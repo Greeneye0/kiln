@@ -1,4 +1,88 @@
-# Ui (Kiln.Ui): part 2 of 6
+# Ui (Kiln.Ui): part 2 of 7
+
+## GpuFrameClock `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the frame counters on the game's own graphics device, read as they are.
+- `GpuFrameClock()`
+- `GpuFrameClock(bool Available, long Next, long Submitted, long Completed, int FramesInFlight, string Detail)`
+- `Available { get; init; } -> bool` — The numbers are the game's own.
+- `Completed { get; init; } -> long` — Every frame up to and including this one has finished on the GPU.
+- `Detail { get; init; } -> string` — Why the clock is not available, in words; empty when it is.
+- `FramesInFlight { get; init; } -> int` — How many frames the GPU may work on at once (2 on the game builds measured).
+- `IsFinished(long frame) -> bool` — The GPU finished every command of `frame` (a `GpuFrameClock.Next` you stamped an image with): true once...
+- `Next { get; init; } -> long` — The frame the game's renderer builds now: stamp each use of an image with it (only while `Available`: it is 0...
+- `Submitted { get; init; } -> long` — The last frame the game handed to the GPU.
+
+## Hud — HUD lines, self-drawn panels, layout editing and short pop-up messages.
+- `static Available { get; } -> bool` `0.2.57` — Whether this client can arrange panels.
+- `static BeginArrangement() -> HudArrangement?` `0.2.57` — Start an exclusive layout preview as the calling mod.
+- `static Find(string id) -> HudLine?` `0.2.71` — The line `Hud.Show` made with `id`, or null when there is none (never shown, or removed).
+- `static IsArranging { get; } -> bool` `0.2.57` — Whether an editor currently has the exclusive arrangement lease.
+- `static MouseActive { get; } -> bool` `1.0.0` — True while the player has freed the mouse for the open `UiWindowOptions.HudMouse` panels, including in toggle mode.
+- `static MouseChanged -> Action<bool>?` `1.0.0` — True when the shared HUD key frees the mouse, false when the game gets it back.
+- `static MousePanels { get; } -> IReadOnlyList<HudMousePanel>` `1.0.0` — All open panels that use the shared HUD key, even between presses, in registration order.
+- `static Panel(string id, HudPanelOptions options) -> HudPanel` `0.2.57` — Register a self-drawn HUD panel from live mod code.
+- `static Panels { get; } -> IReadOnlyList<HudPanelSnapshot>` `0.2.57` — Detached snapshots of registered panels and measured shared HUD-line boxes, including hidden ones.
+- `static Remove(HudLine line) -> void` — Removes `line` from the screen.
+- `static Remove(string id) -> void` — Removes the line with `id`, if there is one and it is your mod's (shown by your mod's `Hud.Show`).
+- `static Show(string id, Func<string> text, HudAnchor anchor = HudAnchor.TopLeft, Color? color = null) -> HudLine` — A line whose text is computed every frame (render thread).
+- `static Show(string id, string text = "", HudAnchor anchor = HudAnchor.TopLeft, Color? color = null) -> HudLine` — Shows (or returns the existing) line `id` at `anchor`.
+- `static Toast(string text, ToastKind kind = ToastKind.Info, double seconds = 4) -> void` — A message in the corner of the screen for `seconds` (any thread).
+
+## HudAnchor — Where HUD text sits.
+enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight
+
+## HudArrangement `0.2.57` — One mod's exclusive layout preview.
+- `Apply() -> bool` — Commit pending changes to the active profile and end the lease.
+- `Cancel() -> bool` — Discard pending edits and end the lease.
+- `Dispose() -> void` — Cancel an unfinished lease.
+- `IsActive { get; } -> bool` — Whether the lease is still active.
+- `MoveTo(HudPanelSnapshot panel, float x, float y) -> bool` — Move the top left to display pixels, keeping the current anchor.
+- `Reset(HudPanelSnapshot panel) -> bool` — Preview the owner's defaults for one panel.
+- `ResetAll() -> bool` — Preview defaults for all currently registered panels and line boxes.
+- `Resize(HudPanelSnapshot panel, float scale) -> bool` — Set an absolute uniform multiplier.
+- `SetHidden(HudPanelSnapshot panel, bool hidden) -> bool` — Change whether this panel is hidden in ordinary play.
+- `SetLayout(HudPanelSnapshot panel, HudPanelLayout layout) -> bool` — Set the whole layout.
+
+## HudLine — A HUD line created by `Hud.Show`.
+- `Anchor { get; set; } -> HudAnchor` — Where on the screen the line sits.
+- `Color { get; set; } -> Color` — The text colour.
+- `Dispose() -> void` — Removes the line from the screen (`Hud.Remove`).
+- `Icon { get; set; } -> UiImage?` `1.0.0` — A picture before the text (`Ui.LoadImage`, `Ui.ItemImage`), drawn as it is, 23 units square, in the game's look (the...
+- `Id { get; } -> string` — The line's id, as given to `Hud.Show`.
+- `PlayHudOnly { get; set; } -> bool` `0.2.35` — Shown only on the game's play HUD: the line is left out while one of the game's menus covers the world...
+- `Provider { get; set; } -> Func<string>?` — When set, called every frame for the text instead of `HudLine.Text` (render thread).
+- `Text { get; set; } -> string` — Text shown (any thread).
+- `Value { get; set; } -> string?` `1.0.0` — A value drawn bold after the text and a dot ("Cinderwatch .
+
+## HudMousePanel `1.0.0` — An open window that takes part in the shared HUD key.
+- `HudMousePanel(string ModId, string DisplayName)`
+- `DisplayName { get; init; } -> string` — The window's visible title, or "Window" if it has none.
+- `ModId { get; init; } -> string` — The mod that opened it.
+
+## HudPanel `0.2.57` — A panel the registering mod draws itself.
+- `Available { get; } -> bool` — False for an inert, removed or retired handle.
+- `Dispose() -> void` — Unregister this handle.
+- `Id { get; } -> string` — The local registration id.
+- `IsArranging { get; } -> bool` — An editor is arranging panels.
+- `IsVisible { get; } -> bool` — Draw the ordinary panel only when true.
+- `OccupiedRect { get; set; } -> UiRect?` `1.0.0` — Optional live occupied rectangle in display pixels for a collapsible or animating panel that currently occupies a...
+- `Placement { get; } -> UiPlacement?` — Last measured placement in window units, or null before measurement or after removal.
+- `Rect { get; } -> UiRect` — The measured rectangle in display pixels, also available to a preview.
+- `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
+- `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
+- `Visible { get; set; } -> bool` — Whether the owner has content to show.
+
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
 
 ## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
 - `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
@@ -224,6 +308,22 @@ enum: Multiply, Add, Invert, Grayscale, Mix, Cycle, DepthFade, CancelExposure
 ## MeshStage `1.0.0` — Where an owned model joins the player's frame.
 enum: None, BeforeWater, BeforeEffects, BeforeGlow, BeforeAA, AfterScene, Auto
 
+## MeshTextureReading `1.0.0` — Which picture of the world a mesh shows.
+- `Detail { get; } -> string` — What is missing, in words.
+- `DisplayName { get; } -> string` — A readable name for the state, never null.
+- `Exposure { get; } -> float` — The game's exposure of that frame, or zero when it is not known.
+- `Frame { get; } -> long` — The game's number of the frame the picture was captured in, the count of `Render.GpuFrames`.
+- `Height { get; } -> int` — Pixels down that the picture used, from the image's top edge.
+- `Projection { get; } -> Matrix4x4?` — View to clip matrix the picture was taken with, or null when it is not known.
+- `Session { get; } -> uint` — The client's world number the picture was captured in.
+- `State { get; } -> MeshTextureState` — What the mesh shows.
+- `Texture { get; } -> RenderTexture?` — The texture set with `SceneMesh.SetTexture`, or null for none.
+- `View { get; } -> Matrix4x4?` — World to view matrix the picture was taken with, or null when it is not known.
+- `Width { get; } -> int` — Pixels across that the picture used, from the image's left edge.
+
+## MeshTextureState `1.0.0` — What a mesh shows of the texture set with `SceneMesh.SetTexture`.
+enum: None, Waiting, Shown
+
 ## MeshUvOp `1.0.0` — An operation on the model's UV coordinates before interpolation.
 enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
 
@@ -430,12 +530,12 @@ enum: None, Highlighted, Disabled
 
 ## OutlineColors `1.0.0` — How many outline colours can show at once now (`World.OutlineColors`).
 - `OutlineColors()`
-- `OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Why)`
+- `OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Reason)`
+- `Reason { get; init; } -> string` — Why there are never more than two on this version of the game, or why there are none; "" otherwise, never null.
 - `Room { get; init; } -> int` — Different colours that can show at once now: up to 4, fewer while other tools use the game's highlight groups, 0...
 - `TakenByOthers { get; init; } -> int` — Highlight groups another tool uses now.
 - `Used { get; init; } -> int` — Colours that show now, of every mod.
 - `Wanted { get; init; } -> int` — Different colours every mod's outlines ask for now.
-- `Why { get; init; } -> string` — Why there are never more than two on this version of the game, or why there are none; empty otherwise.
 
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.
@@ -460,142 +560,3 @@ enum: None, XInput, DualSenseUsb
 
 ## PadButtons `0.2.22` — A game controller's buttons as bits (`PadState.Buttons`): bit `code - 0x200` of the `KeyChord` codes of "Pad:" chords (kiln_ui.h KILN_UI_VK_PAD_*), the triggers as...
 enum: None, Up, Down, Left, Right, Start, Back, LeftStick, RightStick, LB, RB, A, B, X, Y, LT, RT
-
-## PadInput `0.2.22` — The game controllers, read only: what the game's last poll of each read (the game polls XInput every frame), for a mod that follows the sticks or the triggers rather...
-- `static Available { get; } -> bool` — True where Kiln reads the controllers: a game client whose Kiln has kiln.ui.input, once Kiln sees the game's XInput...
-- `const Controllers = 4 -> int` — How many controllers XInput has: 0 to 3.
-- `static OnTouchpad(Action<PadTouch> handler) -> IDisposable` `0.2.61` — Calls `handler` with each change of every controller's touchpad (`PadTouch.Controller` says which), in order, on the...
-- `static Read(int controller = 0) -> PadState` — Controller `controller` (0 to 3) as the game's last poll read it; not `PadState.Connected` before a poll, when it is...
-- `static Touchpad(int controller = 0) -> TouchpadStatus` `0.2.61` — Controller slot `controller`'s touchpad: whether touch samples come from it and why (`TouchpadStatus.Reason`).
-- `const TouchpadCapability = "ui.pad_touch" -> string` `0.2.61` — The capability row of the touchpad (`PadInput.Touchpad`, `PadInput.OnTouchpad`): available while a wired DualSense...
-
-## PadRumble `0.2.56` — The game controllers' rumble motors: a mod plays effects (both motors at a strength, for a time, optionally fading out).
-- `const ActiveController = -1 -> int` — The controller the player last moved (a stick off centre, a button, a trigger).
-- `static Available { get; } -> bool` — True where effects reach the motors: a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37) and an...
-- `static GameRumble { get; } -> bool` — The player's "Controller rumble" setting (Settings, Kiln): Kiln turns the game's own vibration sounds into rumble.
-- `static Play(int controller, float low, float high, TimeSpan duration, bool fade = false) -> RumbleHandle` — Starts an effect on `controller`: the low-frequency motor at `low` and the high-frequency one at `high` (0 to 1...
-- `static State(int controller) -> PadRumbleState` — Controller `controller`'s motors as Kiln last set them, where its rumble goes (`PadRumbleState.Backend`) and why...
-- `static Stop(RumbleHandle effect) -> bool` — Ends `effect` at once: its controller's motors follow its other effects, or stop.
-- `static StopAll() -> int` — Ends every effect the calling mod plays; how many.
-- `const UsbCapability = "ui.pad_rumble.usb" -> string` `0.2.61` — The capability row of the wired DualSense backend: available while a DualSense or DualSense Edge on USB has a...
-
-## PadRumbleState `0.2.56` — A controller's motors as Kiln last set them (`PadRumble.State`).
-- `PadRumbleState()`
-- `PadRumbleState(int Controller, float Low, float High, int Effects, uint LastResult, ulong Sets)`
-- `Backend { get; init; } -> PadBackend` `0.2.61` — Where this controller's rumble goes now: `PadBackend.XInput` (an Xbox controller, or one Steam Input presents as...
-- `Controller { get; init; } -> int` — The logical controller slot, 0 to 3.
-- `DisplayName { get; } -> string` `0.2.61` — The slot and its current rumble backend for display.
-- `Effects { get; init; } -> int` — The effects playing on this controller now (every mod's and Kiln's own).
-- `High { get; init; } -> float` — The high-frequency motor (the right, light one), 0 to 1.
-- `LastResult { get; init; } -> uint` — The last XInput or USB write result for this controller: 0 (ERROR_SUCCESS), 1167 (ERROR_DEVICE_NOT_CONNECTED: no...
-- `Low { get; init; } -> float` — The low-frequency motor (the left, heavy one), 0 to 1: the strongest effect's value (0 when idle).
-- `Reason { get; init; } -> string` `0.2.61` — What Kiln knows of this controller slot, in a sentence (never null): the controller there, or why rumble does not...
-- `Sets { get; init; } -> ulong` — How many times Kiln set this controller's motors since the game started.
-
-## PadState `0.2.22` — One game controller as the game's last poll of it read it (`PadInput.Read`), before Kiln hid a kept or owned button from the game.
-- `PadState()`
-- `PadState(int Controller, bool Connected, PadButtons Buttons, Vector2 LeftStick, Vector2 RightStick, float LeftTrigger, float RightTrigger)`
-- `Buttons { get; init; } -> PadButtons` — The buttons held.
-- `Connected { get; init; } -> bool` — The game's last poll of it succeeded.
-- `Controller { get; init; } -> int` — The controller, 0 to 3: XInput's user index, and for a wired DualSense (since 1.0.0) the lowest one no XInput...
-- `Hidden { get; init; } -> PadButtons` — The buttons the game reads as up now although they are held: owned, kept by a key listener or binding, or everything...
-- `IsDown(PadButtons buttons) -> bool` — Every one of `buttons` is held (false for `PadButtons.None`).
-- `LeftStick { get; init; } -> Vector2` — The left stick, -1 to 1 each way (right and up positive), XInput's dead zone (7849 of 32767, radially) taken out...
-- `LeftTrigger { get; init; } -> float` — The left trigger, 0 to 1: 0 under a pull of 30 of 255, above 0 from there (when `PadButtons.LT` is held).
-- `Owned { get; init; } -> PadButtons` — The buttons an owning key listener (`KeyListenFlags.Own`) owns now.
-- `Packet { get; init; } -> uint` — XInput's packet number of the poll (it changes when the controller's state does).
-- `PolledAtMs { get; init; } -> ulong` — When the game last polled it, in milliseconds since the PC started (GetTickCount64); 0 before any poll.
-- `Polls { get; init; } -> ulong` — The game's polls of this controller since Kiln started (0: never polled; the state is then empty).
-- `RawSticks { get; init; } -> (short LeftX, short LeftY, short RightX, short RightY)` — XInput's own stick values (-32768 to 32767), before the dead zone.
-- `RawTriggers { get; init; } -> (byte Left, byte Right)` — XInput's own trigger values (0 to 255).
-- `RightStick { get; init; } -> Vector2` — The right stick, likewise (dead zone 8689).
-- `RightTrigger { get; init; } -> float` — The right trigger, likewise.
-
-## PadTouch `0.2.61` — One change of a controller's touchpad, for `PadInput.OnTouchpad`: the click pressed or released, a finger put down, moved or lifted, or a release Kiln made...
-- `PadTouch(int Controller, bool Clicked, bool ClickDown, IReadOnlyList<TouchContact> Fingers, string DisplayName)`
-- `ClickDown { get; init; } -> bool` — The click went down in this change (it is never merged into another sample).
-- `Clicked { get; init; } -> bool` — The touchpad is pressed down (its click) after this change.
-- `ClickUp { get; init; } -> bool` — The click came up in this change.
-- `Controller { get; init; } -> int` — The controller slot it came from, 0 to 3 (as `PadInput.Read` and `PadRumble` number them).
-- `DisplayName { get; init; } -> string` — The change in words ("controller 0 touchpad: pressed, finger 1 at 40% from the left"); never null or empty...
-- `Fingers { get; init; } -> IReadOnlyList<TouchContact>` — The contacts Kiln reads, each as it is after this change: one now (the first), with `TouchContact.Active` false when...
-- `Gap { get; init; } -> bool` — Changes before this one were dropped: Kiln keeps 256 and this mod's handlers fell that far behind (a long frame).
-- `Reset { get; init; } -> bool` — A release Kiln made, not the player: the game window lost the front, the world changed, or the controller was...
-- `Sequence { get; init; } -> ulong` — Its place among every controller's touchpad changes: rising, never 0.
-- `TimeMs { get; init; } -> ulong` — When the controller's report was read, in milliseconds since Windows started (GetTickCount64): for how fast a finger...
-
-## PadTrigger `1.0.0` — One of a DualSense's two adaptive triggers.
-enum: L2, R2
-
-## PadTriggerEffect `1.0.0` — An effect for `PadTriggers.Set`.
-- `End { get; } -> int` — Last zone of a weapon effect, or 0 for the other kinds.
-- `Equals(PadTriggerEffect other) -> bool`
-- `Hz { get; } -> int` — Vibrations per second, or 0 for the other kinds.
-- `Kind { get; } -> PadTriggerEffectKind` — The effect chosen by the mod.
-- `static operator !=(PadTriggerEffect left, PadTriggerEffect right) -> bool`
-- `static operator ==(PadTriggerEffect left, PadTriggerEffect right) -> bool`
-- `static Resistance(int start, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` on.
-- `Start { get; } -> int` — First zone of the effect, 0 to 9.
-- `Strength { get; } -> int` — The strength of the effect, 1 to 8.
-- `static Vibration(int start, int strength, int hz) -> PadTriggerEffect` — The trigger vibrates from zone `start` on.
-- `static Weapon(int start, int end, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` to zone `end`, then gives way, like the trigger of a gun.
-
-## PadTriggerEffectKind `1.0.0` — The kind of effect on an adaptive trigger.
-enum: None, Resistance, Weapon, Vibration
-
-## PadTriggers `1.0.0` — Sets effects on the adaptive triggers of a DualSense or DualSense Edge that is connected by USB, and reports the effect that the game requests.
-- `const GameCapability = "ui.pad_triggers.game" -> string` — The capability of `PadTriggers.OnGameEffect`: available when Kiln can read the requested effect in this game build.
-- `static OnGameEffect(Action<GameTriggerChange> handler) -> IDisposable` — Calls `handler` for each change of the effect that the game requests, and of the player's setting for adaptive triggers.
-- `static Set(int controller, PadTrigger trigger, PadTriggerEffect effect, TimeSpan duration) -> TriggerHandle` — Starts an effect on a trigger.
-- `static State(int controller = 0) -> PadTriggerState` — Says whether effects reach the triggers of a controller slot, why (`PadTriggerState.Reason`), and which trigger...
-- `static Stop(TriggerHandle effect) -> bool` — Ends an effect.
-- `static StopAll() -> int` — Ends all trigger effects of the calling mod, and returns their number.
-- `static TryGet(TriggerHandle handle, out int controller, out PadTrigger trigger, out PadTriggerEffect effect, out TimeSpan duration) -> bool` — Reads back a live effect, even while another effect plays or the controller is unplugged.
-- `const UsbCapability = "ui.pad_triggers.usb" -> string` — The capability of `PadTriggers.Set`: available while a wired DualSense is connected that Kiln can use.
-
-## PadTriggerState `1.0.0` — The state of a controller's adaptive triggers, from `PadTriggers.State`.
-- `PadTriggerState()`
-- `PadTriggerState(int Controller, bool Available, bool L2, bool R2, int Effects)`
-- `Available { get; init; } -> bool` — True: a wired DualSense is in this slot, and effects reach its triggers.
-- `Controller { get; init; } -> int` — The controller slot, 0 to 3.
-- `DisplayName { get; } -> string` — The state as text, for example "controller 0 triggers: ready".
-- `Effects { get; init; } -> int` — The number of effects of all mods on both triggers, including those that wait behind a newer one.
-- `L2 { get; init; } -> bool` — True: L2 plays an effect.
-- `R2 { get; init; } -> bool` — True: R2 plays an effect.
-- `Reason { get; init; } -> string` — Says why effects reach the triggers or not, for example because the DualSense is connected over Bluetooth or left to...
-
-## PhotoReading `1.0.0` — The result of taking or checking a photo of the player's view.
-- `Body { get; } -> bool` — The last check saw the local body hide call.
-- `DisplayName { get; } -> string` — A readable name for this state, never null.
-- `ElapsedMilliseconds { get; } -> uint` — Milliseconds since the photo began, frozen when it ends.
-- `Equipment { get; } -> bool` — The last check saw the local equipment hide call.
-- `Frame { get; } -> ulong` — The primary frame copied, or zero before recording.
-- `Frames { get; } -> uint` — Consecutive ready frames.
-- `Generation { get; } -> ulong` — The accepted request number, or zero for no request.
-- `ReadyMilliseconds { get; } -> uint` — How long the view has stayed ready in milliseconds.
-- `State { get; } -> PhotoState` — The result of the request or the last progress check.
-- `Unequipped { get; } -> bool` — A client query confirmed no equipment was linked to the player.
-
-## PhotoState `1.0.0` — The progress of one local photo.
-enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, NoWorldSource
-
-## PlayDisplayHolder `0.2.80` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
-- `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`
-- `DisplayName { get; } -> string` — Short label for logs and diagnostics; never null.
-- `HideKilnOverlay { get; init; } -> bool` — Whether this hold also hides Kiln's own play-time overlays.
-- `Owner { get; init; } -> string` — Id of the mod holding it (`"kiln"` for Kiln's own holds).
-- `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
-- `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
-
-## PlayDisplayHoldOptions `0.2.80` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
-- `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
-- `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
-- `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
-
-## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
-- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
-- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
-- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
-- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
-- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
-- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.

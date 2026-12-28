@@ -1,47 +1,5 @@
 # Blocks (Kiln.Blocks): world, part 2 of 2
 
-## LootChestResult `0.2.44` — The answer of a `LootChests` call.
-- `Chest { get; } -> EntityId` — The chest.
-- `Ok { get; } -> bool` — True when it happened.
-- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
-- `Status { get; } -> LootChestStatus` — How it went.
-
-## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
-- `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
-- `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
-- `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
-- `static Clear(EntityId chest) -> LootChestResult` — Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).
-- `static ClearPolicy(EntityId chest, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Clear`, recorded in Build's history as `LootChests.SetPolicy` records: undo puts the policy back, with...
-- `static Get(EntityId chest) -> LootChestInfo?` — The chest's policy and state; null when it has none.
-- `static LocksAvailable { get; } -> bool` — True when a policy may have a lock here (`LootChests.LocksCapability`).
-- `const LocksCapability = "world.loot_chests.locks" -> string` — The capability of the lock: kiln.gameplay holds a locked chest shut on the server (object protection, the...
-- `static RefillNow(EntityId chest) -> LootChestResult` — Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds.
-- `static Set(EntityId chest, LootChestPolicy policy) -> LootChestResult` — Makes `chest` a loot chest with `policy`, replacing the policy it had (its fill count, timer and lock state start...
-- `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
-- `static SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Set`, recorded in Build's history: pass a `BuildTransaction`'s `BuildTransaction.Options` to make the...
-- `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
-
-## LootChestStatus `0.2.44` — Why a loot chest call did not happen.
-enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
-
-## LootChestUnlockedEvent `0.2.44` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
-- `Amount { get; } -> int` — How many were taken.
-- `Chest { get; } -> EntityId` — The chest.
-- `Item { get; } -> ItemId` — The item taken.
-- `Player { get; } -> EntityId` — The player who paid.
-
-## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
-- `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
-- `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
-- `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
-- `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
-- `OldHash { get; } -> string` — The previously observed table hash.
-
-## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
-- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
-- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
-- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.
-
 ## MenuBlock — The crafting menu a station or villager opens.
 - `Like { get; init; } -> StationKind?` — The station whose menu it opens.
 - `Tabs { get; init; } -> IReadOnlyList<StationMenuTabBlock>?` `0.2.17` — The menu in tabs of its own: each tab a name, the icon of a tab of the menu it is `MenuBlock.Like` (or...
@@ -58,6 +16,70 @@ enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
 - `Player { get; } -> EntityId` — The player's entity.
 - `Position { get; } -> WorldPosition` — Where the player stood when Kiln saw it.
 - `To { get; } -> Place?` — The place they are in now (null: none).
+
+## PlacedText `1.0.0` — One text on one placed thing.
+- `PlacedText(EntityId Entity, string Place, string Text, string Plain)`
+- `Entity { get; init; } -> EntityId` — The placed thing.
+- `Place { get; init; } -> string` — The name of its `TextPlace`.
+- `Plain { get; init; } -> string` — The same without its tags: for a log, chat or a search.
+- `Text { get; init; } -> string` — What it says as it was written, tags included (`TextPlace.Formatting`), lines split with `\n`.
+
+## PlacedTextChange `1.0.0` — What became of a change to a placed text (`PlacedTexts`).
+- `PlacedTextChange(PlacedTextOutcome Outcome, string? Text, bool Kept, string Message)`
+- `Kept { get; init; } -> bool` — The text is kept with the world and there again after a restart.
+- `Message { get; init; } -> string` — What happened in words, for a log.
+- `Ok { get; } -> bool` — `PlacedTextChange.Outcome` is `PlacedTextOutcome.Done`.
+- `Outcome { get; init; } -> PlacedTextOutcome` — What happened.
+- `Text { get; init; } -> string?` — What it says now, as far as that is known; empty: nothing.
+
+## PlacedTextChangedEvent `1.0.0` — A text on a placed thing changed.
+- `Entity { get; } -> EntityId` — The placed thing.
+- `Involves(EntityId entity) -> bool` — True when `entity` is the placed thing or the player.
+- `Old { get; } -> string` — What it said before; empty: nothing.
+- `Place { get; } -> string` — The name of the `TextPlace`.
+- `Plain { get; } -> string` — `PlacedTextChangedEvent.Text` without its tags: what a player reads.
+- `Player { get; } -> EntityId` — The player who wrote it; `EntityId.None`: a mod, or undo.
+- `Text { get; } -> string` — What it says now, tags included; empty: nothing.
+
+## PlacedTextChangingEvent `1.0.0` — A text on a placed thing is about to change: a player confirmed one, a mod set one, or a blueprint brought one along.
+- `Entity { get; } -> EntityId` — The placed thing.
+- `Involves(EntityId entity) -> bool` — True when `entity` is the placed thing or the player.
+- `Old { get; } -> string` — What it says until now; empty: nothing.
+- `Place { get; } -> string` — The name of the `TextPlace`.
+- `Plain { get; } -> string` — `PlacedTextChangingEvent.Text` without its tags: what a player reads.
+- `Player { get; } -> EntityId` — The player who wrote it, or for whom the blueprint is pasted; `EntityId.None`: a mod.
+- `Reason { get; set; } -> string?` — Why you canceled it, for the answer of `PlacedTexts.Set` and logs.
+- `Text { get; set; } -> string` — What it will say, tags included; empty: nothing.
+
+## PlacedTextOutcome `1.0.0` — What became of a change to a placed text, or of a player's try to write one.
+enum: Done, NoWorld, Gone, NoPlace, Canceled, NotAllowed, TooFar, NoWindow
+
+## PlacedTextOutcomes `1.0.0` — Display names of `PlacedTextOutcome`.
+- `static DisplayName(this PlacedTextOutcome outcome) -> string` — A short name of the outcome for logs and tools.
+
+## PlacedTexts `1.0.0` — The text on placed things of blocks with a `TextPlace`: read it, set it, and let a player type it.
+- `static All() -> IReadOnlyList<PlacedText>` — Every text on placed things in this world whose mod is loaded.
+- `static Ask(EntityId player, EntityId entity, string place = "text", TextWriteOptions? options = null) -> PlacedTextChange` — Opens the text window for a player at a placed thing, with what it says now.
+- `static Available { get; } -> bool` — True when texts work in this process (capability `blocks.placed_texts`).
+- `static CanWrite(EntityId player, EntityId entity, string place = "text", TextWriteOptions? options = null) -> PlacedTextChange` — Whether a player may write there now: what `PlacedTexts.Ask` checks before it opens the window.
+- `const Capability = "blocks.placed_texts" -> string` — The capability: text on placed things.
+- `static Clear(EntityId entity, string place = "text", EntityId player = default(EntityId)) -> PlacedTextChange` — Takes the text off a placed thing.
+- `static CopyTo(EntityId from, EntityId to, EntityId player = default(EntityId)) -> PlacedTextChange` — Puts every text of one placed thing on another, for places both have: for a mod that moves a thing by placing it anew.
+- `const DefaultPlace = "text" -> string` — The name of a `TextPlace` that says none: `"text"`.
+- `static Drawn { get; } -> PlacedTextStats` — What this game draws of them now: for a look at what a full market costs.
+- `static Get(EntityId entity, string place = "text") -> string?` — What a placed thing says, as it was written: with its tags.
+- `static GetPlain(EntityId entity, string place = "text") -> string?` — What a placed thing says without the tags that format it: for a log, chat or a search.
+- `static PlacesOf(EntityId entity) -> IReadOnlyList<TextPlace>` — The text places of a placed thing's block.
+- `static Set(EntityId entity, string text, string place = "text", EntityId player = default(EntityId)) -> PlacedTextChange` — Sets what a placed thing says.
+
+## PlacedTextStats `1.0.0` — What a client draws of the texts on placed things (`PlacedTexts.Drawn`).
+- `PlacedTextStats()`
+- `PlacedTextStats(int Known, int Drawn, int Pictures, int Sheets, long Bytes)`
+- `Bytes { get; init; } -> long` — Graphics memory of those images.
+- `Drawn { get; init; } -> int` — Texts drawn now: near enough, in view and seen from the front.
+- `Known { get; init; } -> int` — Texts the server told this game of.
+- `Pictures { get; init; } -> int` — Pictures of text kept now.
+- `Sheets { get; init; } -> int` — Overlay images those pictures are packed into, of the 960 that every mod shares.
 
 ## PlaceKind `0.2.32` — What kind of place a `Place` is.
 enum: Region, Dungeon, PointOfInterest
@@ -99,6 +121,7 @@ enum: Region, Dungeon, PointOfInterest
 - `Placement { get; init; } -> PartRef<PlacementBlock>?` — Where and how a player can place it, as a block or the name of one defined once.
 - `Provides { get; init; } -> bool` — A recipe elsewhere can ask for it nearby: `NeedsProps = ["cold-forge"]` in a `RecipeBlock`.
 - `Recipe { get; init; } -> RecipeBlock?` — How the item that places it is made.
+- `Texts { get; init; } -> IReadOnlyList<TextPlace>?` `1.0.0` — Places on it where text stands that players or your mod write while the game runs, flat on its surface: a sign's...
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
 - `TweakPlaced { get; init; } -> FieldValues` — The same for the template it places: `TweakPlaced = { { GameFields.Templates.Shelter.CheckRange, 20 } }`.
 - `Visual { get; init; } -> PartRef<VisualBlock>?` — What it looks like, as a block or the name of one defined once.
@@ -523,6 +546,38 @@ enum: Registered, Pending, Off
 - `Sliding { get; init; } -> bool?` — Feet slide on it, as on ice.
 - `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it, and what comes out.
 - `Was { get; init; } -> string?` — The block's old name, after a rename: the material's id comes from it, so its cells stay in every world.
+
+## TextPlace `1.0.0` — A rectangle on a placed thing's model where text stands flat, as if painted on it: a sign's board, a shelf's label.
+- `Align { get; init; } -> TextAlign` — Where the lines stand between left and right.
+- `At { get; init; } -> Vector3` — The rectangle's centre in metres from the model's origin, as the model is drawn: x right, y up, z to its front.
+- `Color { get; init; } -> string?` — The paint, `"#rrggbb"` or `"#rrggbbaa"`.
+- `DepthBias { get; init; } -> float` — Metres that rough wood may stick out in front of the rectangle and still not hide the text, 0 to 1000.
+- `Facing { get; init; } -> Vector3` — The direction the text faces, to its reader.
+- `Font { get; init; } -> UiFont` — The letters: `UiFont.Default` is the one the player's Kiln windows use, the others are the game's.
+- `Formatting { get; init; } -> bool` — Players and mods can format the text with tags: `[b]`, `[i]` and `[color=#rrggbb]` around letters, `[left]`...
+- `Glows { get; init; } -> bool` — The text shines by itself, also at night.
+- `Height { get; init; } -> float` — Metres from top to bottom, above 0.
+- `LetterSize { get; init; } -> float?` — The largest letters, in metres (the font's size: a capital is about 0.7 of it).
+- `Lines { get; init; } -> int` — How many lines there can be, wrapped ones included, 1 to 65,535.
+- `MaxLetters { get; init; } -> int` — How many letters a text can have, 1 to 16,000; tags do not count.
+- `Name { get; init; } -> string` — Its name in this block, for a thing with more than one: small letters, digits, `-` and `_`, at most 32.
+- `NightBrightness { get; init; } -> float` — How bright the letters stay when it is dark, 0 to 1, so that they can still be read from a few metres.
+- `Paint { get; } -> string` — The paint its letters have when the text names none: `TextPlace.Color`, or the one Kiln chose.
+- `SeenFrom { get; init; } -> float` — Metres from which players see it, above 0.
+- `SmallestLetters { get; init; } -> float` — The smallest letters, in metres.
+- `SurfaceBrightness { get; init; } -> float` — How bright its surface is in daylight, 0.0625 to 1: what Kiln divides by to tell the light from the wood's own colour.
+- `Up { get; init; } -> Vector3` — Where the top of a letter points.
+- `Width { get; init; } -> float` — Metres across, above 0.
+- `Wrap { get; init; } -> bool` — A line too long for `TextPlace.Width` goes on in the next.
+- `Writers { get; init; } -> TextWriters` — Who may write in the text window by default.
+
+## TextWriteOptions `1.0.0` — How a player writes in the text window (`PlacedTexts.Ask`).
+- `MayWrite { get; init; } -> Func<Player, bool>?` — Your own rule for who may write, in place of `TextPlace.Writers`: asked on the tick thread when the window opens and...
+- `Range { get; init; } -> double` — Metres the player may stand from it, 1 to 64, also when they confirm.
+- `Title { get; init; } -> string?` — The window's title, in the player's language.
+
+## TextWriters `1.0.0` — Who may write on a `TextPlace` through the text window, unless the mod's own code decides (`TextWriteOptions.MayWrite`).
+enum: Builders, Everyone
 
 ## ToggleBlock — A toggle's prompts, and how it starts.
 - `Off { get; init; } -> InteractVerb?` — The prompt while it is on: one of the game's words.

@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
+- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
+- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
+- `Queued { get; } -> int` — How many changes wait for the next step.
+- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
+- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
+
 ## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
 enum: DedicatedServer, HostingClient, JoinedClient
 
@@ -279,6 +286,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `OnMainThread(Action work) -> void` `0.2.10` — Runs `work` on the game client's main thread, where the client world steps (#82): a task started there belongs to...
 - `Outlines { get; } -> TestKit.HarnessOutlines` `0.2.13` — The fake kiln.render's outlines of this harness (Ui.World.Outline): what mods outlined, and the game's side of it...
 - `Pets { get; } -> TestKit.HarnessPets` `0.2.33` — The fake of Kiln.Pets' world (created and installed on first use, gone with the harness).
+- `PlacedTexts { get; } -> TestKit.HarnessPlacedTexts` `1.0.0` — Signs and other placed things with text on them: put one into the test's world, type as a player...
 - `Players { get; } -> TestKit.HarnessPlayers` — The players on this server: `HarnessPlayers.Join` one, `FakePlayer.Leave`.
 - `PlayerStorage { get; } -> TestKit.HarnessPlayerStorage` `0.2.16` — The fake kiln.items.storage of this harness: the game's side of player storage (joins, restores, saves, leaves, deaths).
 - `Programs { get; } -> TestKit.HarnessPrograms` `0.2.4` — The game's ECS programs in the harness's fake server world (kiln.world v4): the ones a test declares, which...

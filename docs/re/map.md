@@ -1156,8 +1156,8 @@ that box 0 is the area the game resets players from, that FogSample may be calle
 
 Kiln 1.0 (GitHub issue 330; clients 26430625, 27054636, 27063612, 27093864, 27234833, 27410447; static only). Guided by
 **Worst Map** (GreeneyeDS, `worst-map-mod-enshrouded`, MIT), which scales `item + 0x40` around the same draw call.
-Kiln's use: `kiln.markers.map` v4 (`native/services/markers/pin_size.cpp`), `Kiln.Map.MapPinSize` (experimental,
-`KILNX002`), sigdb feature `markers.map_pin_size` (`sigdb/symbols/client.d/markers.json`), game-function registry row
+Kiln's use: `kiln.markers.map` v4 (`native/services/markers/pin_size.cpp`), `Kiln.Map.MapPinSize`,
+sigdb feature `markers.map_pin_size` (`sigdb/symbols/client.d/markers.json`), game-function registry row
 `markers.mapIconDraw` (`0x003602a2`). Proofs: `tools/sigport/tests/test_markers_map_pin_size.py` (7 checks on each of
 the six clients) and `native/services/markers/tests/pin_size_test.cpp`.
 
@@ -1271,8 +1271,8 @@ v5 (`native/services/markers/marker_rules.cpp`, `marker_looks.cpp`), `Kiln.Map.M
 
 ## The map filter's list
 
-Same builds, same issue; `kiln.markers.map` v5 (`native/services/markers/marker_kinds.cpp`), `Kiln.Map.MapMarkerKinds`
-(experimental), sigdb feature `markers.kinds`. Proofs: the same sigport test and `marker_kinds_test.cpp`.
+Same builds, same issue; `kiln.markers.map` v5 (`native/services/markers/marker_kinds.cpp`), `Kiln.Map.MapMarkerTypes`,
+sigdb feature `markers.types`. Proofs: the same sigport test and `marker_kinds_test.cpp`.
 
 ### The list and its switches **[dis]**
 - **Where.** In the UI's play data at +0x412070 (26430625: +0x40eaa0): 40 entries of 8 bytes, `{u32 type, u8 category, u8 on}`,
@@ -1323,7 +1323,7 @@ and whether personal pins carry a note field separate from their name (`kiln#330
 - **Server and catalog constraints.** Dedicated servers do not load `MapMarkerRegistryResource` or `UiTextureResource`,
   and `kiln.markers` (`markers.cpp:253`) verifies the SHA-256 of `MapMarkerRegistryResource` against `markers.map_pair`
   and latches `markers.map` off if the registry changes.
-- **Consequence.** Mod-defined custom pin kinds (`MapCustomPins`, `Kiln.Map`, experimental `KILNX002`) live on Kiln's
+- **Consequence.** Mod-defined custom pin kinds (`MapCustomPins`, `Kiln.Map`) live on Kiln's
   side (per-world/character JSON under `kiln/data/custom-pins/`, Kiln's own map overlay + small edit/remove window,
   saved fallback game icon so pins survive mod removal).
 
@@ -1346,7 +1346,9 @@ sites follow GreeneyeDS's The Worst Map Mod (MIT), found again here per build.
   the game itself uses while a menu of the map is open, and what a hold uses.
 - The mouse handler `0xd68920` sets the view's press flags `+0x64/+0x65` only on the press edge and pans while they are
   set, so a hold that starts in the middle of a drag clears them. `+0x158` is the glide after a drag.
-- Action 5 with no tooltip entry (screen `+0x28` 0) selects the free place at screen `+0x38`.
+- Action 5 with no tooltip entry (screen `+0x28` 0) selects the free place at screen `+0x38`. While no marker is selected,
+  MapCanvas `0xc43c20` writes that place again from the view's last right-click place (`+0x28`), so `Map.Select` of a place
+  sets both.
 - The view's `+0x28/+0x2c` is the last right-click place, not the cursor; section 8's table said otherwise.
 
 ### The selected marker and the card **[dis]**

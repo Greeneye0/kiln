@@ -242,7 +242,7 @@ internal static unsafe class MapLayersRuntime
             Fog = layer.Fog == MapFogPlacement.AboveFog ? MapLayersNative.AboveFog : MapLayersNative.BelowFog,
             SortOrder = layer.SortOrder,
             Transparency = 1f - layer.Opacity,
-            // an older kiln.map has no such flag: it is left out there, and Map.CanHideTerrain is false
+            // an older kiln.map has no such flag: it is left out there, and Map.HideTerrainAvailable is false
             Flags = (layer.Visible ? 0u : MapLayersNative.Hidden) |
                     (layer.HidesTerrain && t->Header.Size >= (uint)sizeof(MapHoldNative.Table) ? MapLayersNative.HideTerrain : 0u),
         };

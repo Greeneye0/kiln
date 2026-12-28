@@ -1,4 +1,143 @@
-# Ui (Kiln.Ui): part 3 of 6
+# Ui (Kiln.Ui): part 3 of 7
+
+## PadInput `0.2.22` — The game controllers, read only: what the game's last poll of each read (the game polls XInput every frame), for a mod that follows the sticks or the triggers rather...
+- `static Available { get; } -> bool` — True where Kiln reads the controllers: a game client whose Kiln has kiln.ui.input, once Kiln sees the game's XInput...
+- `const Controllers = 4 -> int` — How many controllers XInput has: 0 to 3.
+- `static OnTouchpad(Action<PadTouch> handler) -> IDisposable` `0.2.61` — Calls `handler` with each change of every controller's touchpad (`PadTouch.Controller` says which), in order, on the...
+- `static Read(int controller = 0) -> PadState` — Controller `controller` (0 to 3) as the game's last poll read it; not `PadState.Connected` before a poll, when it is...
+- `static Touchpad(int controller = 0) -> TouchpadStatus` `0.2.61` — Controller slot `controller`'s touchpad: whether touch samples come from it and why (`TouchpadStatus.Reason`).
+- `const TouchpadCapability = "ui.pad_touch" -> string` `0.2.61` — The capability row of the touchpad (`PadInput.Touchpad`, `PadInput.OnTouchpad`): available while a wired DualSense...
+
+## PadRumble `0.2.56` — The game controllers' rumble motors: a mod plays effects (both motors at a strength, for a time, optionally fading out).
+- `const ActiveController = -1 -> int` — The controller the player last moved (a stick off centre, a button, a trigger).
+- `static Available { get; } -> bool` — True where effects reach the motors: a game client whose Kiln has kiln.ui.input's rumble (0.2.0-dev.32.37) and an...
+- `static GameRumble { get; } -> bool` — The player's "Controller rumble" setting (Settings, Kiln): Kiln turns the game's own vibration sounds into rumble.
+- `static Play(int controller, float low, float high, TimeSpan duration, bool fade = false) -> RumbleHandle` — Starts an effect on `controller`: the low-frequency motor at `low` and the high-frequency one at `high` (0 to 1...
+- `static State(int controller) -> PadRumbleState` — Controller `controller`'s motors as Kiln last set them, where its rumble goes (`PadRumbleState.Backend`) and why...
+- `static Stop(RumbleHandle effect) -> bool` — Ends `effect` at once: its controller's motors follow its other effects, or stop.
+- `static StopAll() -> int` — Ends every effect the calling mod plays; how many.
+- `const UsbCapability = "ui.pad_rumble.usb" -> string` `0.2.61` — The capability row of the wired DualSense backend: available while a DualSense or DualSense Edge on USB has a...
+
+## PadRumbleState `0.2.56` — A controller's motors as Kiln last set them (`PadRumble.State`).
+- `PadRumbleState()`
+- `PadRumbleState(int Controller, float Low, float High, int Effects, uint LastResult, ulong Sets)`
+- `Backend { get; init; } -> PadBackend` `0.2.61` — Where this controller's rumble goes now: `PadBackend.XInput` (an Xbox controller, or one Steam Input presents as...
+- `Controller { get; init; } -> int` — The logical controller slot, 0 to 3.
+- `DisplayName { get; } -> string` `0.2.61` — The slot and its current rumble backend for display.
+- `Effects { get; init; } -> int` — The effects playing on this controller now (every mod's and Kiln's own).
+- `High { get; init; } -> float` — The high-frequency motor (the right, light one), 0 to 1.
+- `LastResult { get; init; } -> uint` — The last XInput or USB write result for this controller: 0 (ERROR_SUCCESS), 1167 (ERROR_DEVICE_NOT_CONNECTED: no...
+- `Low { get; init; } -> float` — The low-frequency motor (the left, heavy one), 0 to 1: the strongest effect's value (0 when idle).
+- `Reason { get; init; } -> string` `0.2.61` — What Kiln knows of this controller slot, in a sentence (never null): the controller there, or why rumble does not...
+- `Sets { get; init; } -> ulong` — How many times Kiln set this controller's motors since the game started.
+
+## PadState `0.2.22` — One game controller as the game's last poll of it read it (`PadInput.Read`), before Kiln hid a kept or owned button from the game.
+- `PadState()`
+- `PadState(int Controller, bool Connected, PadButtons Buttons, Vector2 LeftStick, Vector2 RightStick, float LeftTrigger, float RightTrigger)`
+- `Buttons { get; init; } -> PadButtons` — The buttons held.
+- `Connected { get; init; } -> bool` — The game's last poll of it succeeded.
+- `Controller { get; init; } -> int` — The controller, 0 to 3: XInput's user index, and for a wired DualSense (since 1.0.0) the lowest one no XInput...
+- `Hidden { get; init; } -> PadButtons` — The buttons the game reads as up now although they are held: owned, kept by a key listener or binding, or everything...
+- `IsDown(PadButtons buttons) -> bool` — Every one of `buttons` is held (false for `PadButtons.None`).
+- `LeftStick { get; init; } -> Vector2` — The left stick, -1 to 1 each way (right and up positive), XInput's dead zone (7849 of 32767, radially) taken out...
+- `LeftTrigger { get; init; } -> float` — The left trigger, 0 to 1: 0 under a pull of 30 of 255, above 0 from there (when `PadButtons.LT` is held).
+- `Owned { get; init; } -> PadButtons` — The buttons an owning key listener (`KeyListenFlags.Own`) owns now.
+- `Packet { get; init; } -> uint` — XInput's packet number of the poll (it changes when the controller's state does).
+- `PolledAtMs { get; init; } -> ulong` — When the game last polled it, in milliseconds since the PC started (GetTickCount64); 0 before any poll.
+- `Polls { get; init; } -> ulong` — The game's polls of this controller since Kiln started (0: never polled; the state is then empty).
+- `RawSticks { get; init; } -> (short LeftX, short LeftY, short RightX, short RightY)` — XInput's own stick values (-32768 to 32767), before the dead zone.
+- `RawTriggers { get; init; } -> (byte Left, byte Right)` — XInput's own trigger values (0 to 255).
+- `RightStick { get; init; } -> Vector2` — The right stick, likewise (dead zone 8689).
+- `RightTrigger { get; init; } -> float` — The right trigger, likewise.
+
+## PadTouch `0.2.61` — One change of a controller's touchpad, for `PadInput.OnTouchpad`: the click pressed or released, a finger put down, moved or lifted, or a release Kiln made...
+- `PadTouch(int Controller, bool Clicked, bool ClickDown, IReadOnlyList<TouchContact> Fingers, string DisplayName)`
+- `ClickDown { get; init; } -> bool` — The click went down in this change (it is never merged into another sample).
+- `Clicked { get; init; } -> bool` — The touchpad is pressed down (its click) after this change.
+- `ClickUp { get; init; } -> bool` — The click came up in this change.
+- `Controller { get; init; } -> int` — The controller slot it came from, 0 to 3 (as `PadInput.Read` and `PadRumble` number them).
+- `DisplayName { get; init; } -> string` — The change in words ("controller 0 touchpad: pressed, finger 1 at 40% from the left"); never null or empty...
+- `Fingers { get; init; } -> IReadOnlyList<TouchContact>` — The contacts Kiln reads, each as it is after this change: one now (the first), with `TouchContact.Active` false when...
+- `Gap { get; init; } -> bool` — Changes before this one were dropped: Kiln keeps 256 and this mod's handlers fell that far behind (a long frame).
+- `Reset { get; init; } -> bool` — A release Kiln made, not the player: the game window lost the front, the world changed, or the controller was...
+- `Sequence { get; init; } -> ulong` — Its place among every controller's touchpad changes: rising, never 0.
+- `TimeMs { get; init; } -> ulong` — When the controller's report was read, in milliseconds since Windows started (GetTickCount64): for how fast a finger...
+
+## PadTrigger `1.0.0` — One of a DualSense's two adaptive triggers.
+enum: L2, R2
+
+## PadTriggerEffect `1.0.0` — An effect for `PadTriggers.Set`.
+- `End { get; } -> int` — Last zone of a weapon effect, or 0 for the other kinds.
+- `Equals(PadTriggerEffect other) -> bool`
+- `Hz { get; } -> int` — Vibrations per second, or 0 for the other kinds.
+- `Kind { get; } -> PadTriggerEffectKind` — The effect chosen by the mod.
+- `static operator !=(PadTriggerEffect left, PadTriggerEffect right) -> bool`
+- `static operator ==(PadTriggerEffect left, PadTriggerEffect right) -> bool`
+- `static Resistance(int start, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` on.
+- `Start { get; } -> int` — First zone of the effect, 0 to 9.
+- `Strength { get; } -> int` — The strength of the effect, 1 to 8.
+- `static Vibration(int start, int strength, int hz) -> PadTriggerEffect` — The trigger vibrates from zone `start` on.
+- `static Weapon(int start, int end, int strength) -> PadTriggerEffect` — The trigger pushes back from zone `start` to zone `end`, then gives way, like the trigger of a gun.
+
+## PadTriggerEffectKind `1.0.0` — The kind of effect on an adaptive trigger.
+enum: None, Resistance, Weapon, Vibration
+
+## PadTriggers `1.0.0` — Sets effects on the adaptive triggers of a DualSense or DualSense Edge that is connected by USB, and reports the effect that the game requests.
+- `const GameCapability = "ui.pad_triggers.game" -> string` — The capability of `PadTriggers.OnGameEffect`: available when Kiln can read the requested effect in this game build.
+- `static OnGameEffect(Action<GameTriggerChange> handler) -> IDisposable` — Calls `handler` for each change of the effect that the game requests, and of the player's setting for adaptive triggers.
+- `static Set(int controller, PadTrigger trigger, PadTriggerEffect effect, TimeSpan duration) -> TriggerHandle` — Starts an effect on a trigger.
+- `static State(int controller = 0) -> PadTriggerState` — Says whether effects reach the triggers of a controller slot, why (`PadTriggerState.Reason`), and which trigger...
+- `static Stop(TriggerHandle effect) -> bool` — Ends an effect.
+- `static StopAll() -> int` — Ends all trigger effects of the calling mod, and returns their number.
+- `static TryGet(TriggerHandle handle, out int controller, out PadTrigger trigger, out PadTriggerEffect effect, out TimeSpan duration) -> bool` — Reads back a live effect, even while another effect plays or the controller is unplugged.
+- `const UsbCapability = "ui.pad_triggers.usb" -> string` — The capability of `PadTriggers.Set`: available while a wired DualSense is connected that Kiln can use.
+
+## PadTriggerState `1.0.0` — The state of a controller's adaptive triggers, from `PadTriggers.State`.
+- `PadTriggerState()`
+- `PadTriggerState(int Controller, bool Available, bool L2, bool R2, int Effects)`
+- `Available { get; init; } -> bool` — True: a wired DualSense is in this slot, and effects reach its triggers.
+- `Controller { get; init; } -> int` — The controller slot, 0 to 3.
+- `DisplayName { get; } -> string` — The state as text, for example "controller 0 triggers: ready".
+- `Effects { get; init; } -> int` — The number of effects of all mods on both triggers, including those that wait behind a newer one.
+- `L2 { get; init; } -> bool` — True: L2 plays an effect.
+- `R2 { get; init; } -> bool` — True: R2 plays an effect.
+- `Reason { get; init; } -> string` — Says why effects reach the triggers or not, for example because the DualSense is connected over Bluetooth or left to...
+
+## PhotoReading `1.0.0` — The result of taking or checking a photo of the player's view.
+- `Body { get; } -> bool` — The last check saw the local body hide call.
+- `DisplayName { get; } -> string` — A readable name for this state, never null.
+- `ElapsedMilliseconds { get; } -> uint` — Milliseconds since the photo began, frozen when it ends.
+- `Equipment { get; } -> bool` — The last check saw the local equipment hide call.
+- `Frame { get; } -> ulong` — The primary frame copied, or zero before recording.
+- `Frames { get; } -> uint` — Consecutive ready frames.
+- `Generation { get; } -> ulong` — The accepted request number, or zero for no request.
+- `ReadyMilliseconds { get; } -> uint` — How long the view has stayed ready in milliseconds.
+- `State { get; } -> PhotoState` — The result of the request or the last progress check.
+- `Unequipped { get; } -> bool` — A client query confirmed no equipment was linked to the player.
+
+## PhotoState `1.0.0` — The progress of one local photo.
+enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, NoWorldSource
+
+## PlayDisplayHolder `0.2.80` — One active hold hiding the game's play display (`GameHud.PlayDisplay`).
+- `PlayDisplayHolder(string Owner, DateTimeOffset? Until, bool HideKilnOverlay, string? Reason)`
+- `DisplayName { get; } -> string` — Short label for logs and diagnostics; never null.
+- `HideKilnOverlay { get; init; } -> bool` — Whether this hold also hides Kiln's own play-time overlays.
+- `Owner { get; init; } -> string` — Id of the mod holding it (`"kiln"` for Kiln's own holds).
+- `Reason { get; init; } -> string?` — Optional diagnostic label supplied by the holder, or null.
+- `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
+
+## PlayDisplayHoldOptions `0.2.80` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
+- `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
+- `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
+- `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
+
+## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
+- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
+- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
+- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
+- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
+- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
+- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
 
 ## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
 - `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
@@ -52,6 +191,8 @@ enum: Health, Mana, Stamina, Focus
 - `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
 - `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
+- `static CreateView(WorldPosition eye, ViewOpening opening, RenderViewOptions? options = null) -> RenderView` `1.0.0` — `Render.CreateView` through an opening: every point of the picture belongs on the opening, however the eye stands to...
+- `static CreateView(WorldPosition position, Quaternion rotation, RenderViewOptions? options = null) -> RenderView` `1.0.0` — A second view of the world for the calling mod: the game's own renderer draws the terrain, the buildings, the sky...
 - `static DrawMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform, ReadOnlySpan<byte> picture = default(ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null, MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) -> SceneMesh` `1.0.0` — Draws an indexed model inside the player's frame before the HUD.
 - `static DrawSurface(SceneSurface surface, SurfacePass pass) -> SurfaceDraw` `0.2.61` — Draws `surface` with `pass` for the calling mod (since 0.2.0-dev.33.3), at every frame until the result is disposed.
 - `static FaceDepthAvailable { get; } -> bool` `0.2.44` — `Render.FaceDepthCapability` is available now.
@@ -60,14 +201,20 @@ enum: Health, Mana, Stamina, Focus
 - `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
 - `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
+- `const FrameCostCapability = "render.work_time" -> string` `1.0.0` — The game's own time stamps, for `FrameCost.Graphics`: the sigdb feature that finds them.
 - `static GpuFrames { get; } -> GpuFrameClock` `0.2.45` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
 - `static GpuFramesAvailable { get; } -> bool` `0.2.45` — `Render.GpuFramesCapability` is available now.
 - `const GpuFramesCapability = "render.gpu_frames" -> string` `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
+- `const MeshTextureCapability = "render.scene_picture" -> string` `1.0.0` — A mesh can show a render texture's picture of the world (`SceneMesh.SetTexture`): the sigdb feature that finds how...
+- `static MeshTexturesAvailable { get; } -> bool` `1.0.0` — `Render.MeshTextureCapability` is available now.
 - `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
 - `static ProbeSurface(SceneSurface area) -> SurfaceProbe` `1.0.0` — Measures the visible scene across the proposed picture in a following frame, without drawing or sampling the texture.
+- `static ReadFrameCost() -> FrameCost` `1.0.0` — What the newest finished frame cost: the graphics card's work for the whole frame and Kiln's processor time by part.
 - `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
+- `const SecondViewCapability = "render.second_view" -> string` `1.0.0` — A second view of the world (`Render.CreateView`): the sigdb feature that finds how the game makes, steps and draws...
+- `static SecondViewsAvailable { get; } -> bool` `1.0.0` — `Render.SecondViewCapability` is available now.
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
 - `const SurfaceDepthCapability = "render.surface_depth" -> string` `0.2.61` — Scene surfaces tested against the game's scene depth (`WorldFaceDepth.Tested`): the depth world faces read...
@@ -79,6 +226,8 @@ enum: Health, Mana, Stamina, Focus
 - `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
 - `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
 - `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
+- `static ViewRoom { get; } -> ViewRoom` `1.0.0` — Room for a second view of the world, as it is now (`ViewRoom`).
+- `const ViewRoomCapability = "render.scene_views" -> string` `1.0.0` — The sigdb feature behind `Render.ViewRoom`: Kiln found every start-up number a second view of the world needs on...
 - `static WatchTerrain(Vector3 minimum, Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> TerrainRegion` `1.0.0` — Watches half-metre terrain samples as the client meshes a box.
 - `static WorldCaptureAvailable { get; } -> bool` `0.2.61` — `Render.WorldCaptureCapability` and `Render.TextureCapability` are available now (a frame without an upscaler pass...
 - `const WorldCaptureCapability = "render.capture_world" -> string` `0.2.61` — World captures (`RenderTexture.CaptureWorld`): the picture of the world before the game's HUD, read where the game's...
@@ -229,6 +378,93 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `Live { get; init; } -> int` — Live textures, all mods.
 - `Pending { get; init; } -> int` — Textures with a capture, or since 1.0 a picture a mod set, waiting for one of Kiln's overlay frames.
 
+## RenderView `1.0.0` — A second view of the world, drawn by the game's own renderer from another place while the player plays on (`Render.CreateView`).
+- `DisplayName { get; } -> string` — The name given at creation, or "Second view WxH".
+- `Dispose() -> void` — Ends the view and its texture now.
+- `Hidden { get; set; } -> bool` — Whether it is hidden: kept, and nothing is done for it (`RenderViewOptions.Hidden`).
+- `LookThrough(WorldPosition eye, ViewOpening opening, bool cut = false) -> string?` — Looks through an opening: every point of the picture then belongs on the opening, however the eye stands to it.
+- `Move(WorldPosition position, Quaternion rotation, bool cut = false) -> string?` — Moves the eye.
+- `Opening { get; } -> ViewOpening?` — The opening it looks through, or null (`RenderView.LookThrough`).
+- `Options { get; } -> RenderViewOptions` — What it was asked for last (`RenderView.Update`).
+- `Read() -> RenderViewReading` — How it is now.
+- `ReadCost() -> RenderViewCost` — What its last measured drawing cost, from the game's own time stamps, beside the whole frame.
+- `Texture { get; } -> RenderTexture` — Where its pictures arrive.
+- `Update(RenderViewOptions options) -> string?` — Changes what it is asked for.
+
+## RenderViewCost `1.0.0` — What the last measured drawing of a second view cost (`RenderView.ReadCost`).
+- `RenderViewCost()`
+- `RenderViewCost(bool Ready, long Frame, TimeSpan? Graphics, int CommandLists, FrameCost WholeFrame, string Detail)`
+- `CommandLists { get; init; } -> int` — How many of the frame's stamped command lists belong to the drawing.
+- `Detail { get; init; } -> string` — Why a number is missing, in words; empty when none is.
+- `Frame { get; init; } -> long` — The game's number of the frame it was drawn in, the count of `Render.GpuFrames`.
+- `Graphics { get; init; } -> TimeSpan?` — The graphics card's work for the drawing, from the game's own time stamps.
+- `Ready { get; init; } -> bool` — A drawing has been measured.
+- `WholeFrame { get; init; } -> FrameCost` — The newest finished frame as `Render.ReadFrameCost` gives it.
+
+## RenderViewFeatures `1.0.0` — What the game draws in a second view of the world (`RenderViewQuality.Features`).
+enum: None, Shadows, Fog, Occlusion, Grass, GrassMovement, ContactShadows, Bloom, Water, Reflections, Snow, BouncedLight, WorldDistance, Standard
+
+## RenderViewLevel `1.0.0` — One of the game's own steps of quality.
+enum: Low, Medium, High, Ultra
+
+## RenderViewOptions `1.0.0` — Everything a second view of the world is asked for besides its place.
+- `BudgetMilliseconds { get; init; } -> float` — Milliseconds of graphics time the view may take on average for each of the game's frames, 0.05..1000.
+- `DisplayName { get; init; } -> string?` — A name for logs and tools, or null.
+- `Every { get; init; } -> int` — One drawing in this many of the game's frames, 1..600.
+- `FarPlane { get; init; } -> float` — Metres from the eye to the last thing drawn; 0: the game's own.
+- `FieldOfViewDegrees { get; init; } -> float` — The lens, up and down, 1.2..169 degrees.
+- `Fixed { get; init; } -> bool` — Keep `RenderViewOptions.Scale` and `RenderViewOptions.Every` as they are asked for, whatever that costs.
+- `Height { get; init; } -> int` — Pixels down of the view's texture, 256..4096.
+- `Hidden { get; init; } -> bool` — Keep the view and do nothing for it: it costs no frame time.
+- `NearPlane { get; init; } -> float` — Metres from the eye to the first thing drawn; 0: the game's own.
+- `Quality { get; init; } -> RenderViewQuality` — How it is drawn.
+- `Scale { get; init; } -> float` — The largest part of the texture's width and height that is drawn, 0.01..1.
+- `Width { get; init; } -> int` — Pixels across of the view's texture, 256..4096.
+
+## RenderViewQuality `1.0.0` — How a second view of the world is drawn.
+- `CoarseDetail { get; init; } -> float` — Metres up to which it has the one after that, at least `RenderViewQuality.FineDetail`.
+- `Features { get; init; } -> RenderViewFeatures` — What is drawn at all.
+- `FineDetail { get; init; } -> float` — Metres up to which it has the next one, at least `RenderViewQuality.FinestDetail`.
+- `FinestDetail { get; init; } -> float` — Metres from the eye up to which the terrain has its finest shape.
+- `Fog { get; init; } -> RenderViewLevel` — The fog's step.
+- `LightShadows { get; init; } -> int` — Shadows of lamps and fires, 0 (none) ..
+- `Occlusion { get; init; } -> int` — The step of the ambient occlusion, 0 (cheapest) ..
+- `OcclusionScale { get; init; } -> float` — The ambient occlusion's part of the picture's width and height, 0.25..1.
+- `Reflections { get; init; } -> RenderViewLevel` — The step of the reflections.
+- `ShadowMaps { get; init; } -> int` — Shadow maps, from near to far, 1..6.
+- `ShadowQuality { get; init; } -> int` — How soft the edges of shadows are, 0 (cheapest) ..
+- `ShadowSize { get; init; } -> int` — Pixels a side of one shadow map, 256..4096.
+- `Water { get; init; } -> RenderViewLevel` — The water's step.
+
+## RenderViewReading `1.0.0` — A second view of the world as it is now, and its last drawing (`RenderView.Read`).
+- `Age { get; init; } -> long?` — The game's frames since the last drawing, or null before the first one.
+- `AspectRatio { get; init; } -> float` — Width over height of the last drawing.
+- `AverageTime { get; init; } -> TimeSpan?` — The same spread over all of the game's frames; null when it is not known.
+- `Detail { get; init; } -> string` — The same in words.
+- `DisplayName { get; } -> string` — A short name for the state, for a log line or a debug window.
+- `Drawings { get; init; } -> long` — Drawings so far.
+- `DrawingTime { get; init; } -> TimeSpan?` — Graphics time of one drawing, the average of the last ones; null when it is not known.
+- `Every { get; init; } -> int` — One drawing in this many of the game's frames, in use now.
+- `FarPlane { get; init; } -> float` — Metres to the last thing drawn.
+- `Features { get; init; } -> RenderViewFeatures` — What it is drawn with now.
+- `FieldOfViewDegrees { get; init; } -> float` — The lens of the last drawing, up and down.
+- `LensShift { get; init; } -> Vector2` — Where the lens' middle lies in the picture: zero in its middle, one at its right and upper edge.
+- `NearPlane { get; init; } -> float` — Metres to the first thing drawn.
+- `Position { get; init; } -> WorldPosition` — Where the eye was in the last drawing.
+- `Reason { get; init; } -> ViewRoomReason` — What is in the way, if anything.
+- `RecordTime { get; init; } -> TimeSpan` — Processor time on the game's own thread for the last drawing: recording it.
+- `Rotation { get; init; } -> Quaternion` — How the camera stood in the last drawing.
+- `Scale { get; init; } -> float` — The part of the texture's width and height that is drawn, in use now.
+- `Skipped { get; init; } -> long` — Times it was its turn and it could not be drawn.
+- `State { get; init; } -> RenderViewState` — How far it is.
+- `StepTime { get; init; } -> TimeSpan` — Processor time on the game's own thread for the last drawing: stepping the view's scene.
+- `TimesMade { get; init; } -> int` — How often the game made it: once more after each world and each change that needs another scene.
+- `UsedHeight { get; init; } -> int` — Pixels down of the last drawing.
+- `UsedWidth { get; init; } -> int` — Pixels across of the last drawing.
+
+## RenderViewState `1.0.0` — How far a second view of the world is (`RenderView.Read`).
+enum: Waiting, Making, Loading, Live, Ended
+
 ## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
 - `RumbleHandle()`
 - `RumbleHandle(ulong Value)`
@@ -244,358 +480,3 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `Width { get; init; } -> float` — The width it had, in pixels at UI scale 1 (an `UiWindowOptions.AutoResize` window is not given it back: it follows...
 - `X { get; init; } -> float` — The pivot point, as a fraction of the viewport's width.
 - `Y { get; init; } -> float` — The pivot point, as a fraction of the viewport's height.
-
-## SceneMesh `1.0.0` — A retained, client-local model.
-- `ClearMaterial() -> string?` — Return to the stock textured model.
-- `DisplayName { get; } -> string` — The mod's name for this model.
-- `Dispose() -> void` — Removes the draw.
-- `Move(Matrix4x4 transform, bool cut = false) -> bool` — Changes the pose while keeping the uploaded picture, geometry and stage.
-- `ProjectLight(Vector3 gain, float reach) -> string?` — Project the model's picture onto nearby visible geometry.
-- `Read() -> MeshReading` — Returns the latest status without waiting for a frame.
-- `SetMaterial(ReadOnlySpan<MeshUvOp> vertex, ReadOnlySpan<MeshRgbOp> fragment, Vector4 parameters) -> string?` — Cook a vertex and fragment program for just this model.
-- `Update(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform, ReadOnlySpan<byte> picture = default(ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) -> bool` — Replaces this model and its picture and resets the material to stock.
-
-## SceneSurface `0.2.61` — Where a render texture's picture shows in the world (`Render.DrawSurface`): a flat four-cornered surface around `Center`, `Width` along `Right` and `Height` along `Up`.
-- `SceneSurface(WorldPosition Center, Vector3 Right, Vector3 Up, float Width, float Height, RenderTexture Texture, string DisplayName)`
-- `Center { get; init; } -> WorldPosition` — The surface's centre (world metres, within 1e9 of 0).
-- `DisplayName { get; init; } -> string` — The name given, or "Scene surface".
-- `Height { get; init; } -> float` — Metres along `Up`, above 0 and at most 65,536.
-- `Right { get; init; } -> Vector3` — The texture's +x direction in the world (any length but 0; not parallel to `Up`).
-- `Texture { get; init; } -> RenderTexture` — The render texture whose newest picture it shows (any mod's; nothing while it has none).
-- `Up { get; init; } -> Vector3` — The texture's top direction in the world (any length but 0).
-- `Width { get; init; } -> float` — Metres along `Right`, above 0 and at most 65,536.
-
-## SceneSurfaceStats `0.2.61` — `Render.SurfaceStats`: the scene surfaces of every mod.
-- `SceneSurfaceStats()`
-- `SceneSurfaceStats(bool Available, int Live, int Drawn, bool DepthLive, long Frames, string Detail)`
-- `Available { get; init; } -> bool` — Surfaces draw now (`Render.SurfacePassCapability`'s native side).
-- `DepthLive { get; init; } -> bool` — The last overlay frame had the scene depth.
-- `Detail { get; init; } -> string` — Why surfaces or their depth are off, in words; empty when nothing is.
-- `DisplayName { get; } -> string` — "Scene surfaces".
-- `Drawn { get; init; } -> int` — Surfaces drawn in the last overlay frame.
-- `Frames { get; init; } -> long` — Overlay frames that drew surfaces.
-- `Live { get; init; } -> int` — Live surfaces, all mods.
-
-## ScreenChangedEvent — Posted on Kiln's event bus when the game screen changes (Forge: ScreenEvent.Opening / Closing).
-- `ScreenChangedEvent(GameScreen previous, GameScreen current)`
-- `Current { get; } -> GameScreen` — The screen after the change.
-- `KindChanged { get; } -> bool` — The kind opened (`ScreenChangedEvent.Current`.Kind) when it differs from the previous one.
-- `Previous { get; } -> GameScreen` — The screen before the change.
-
-## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
-enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
-
-## ShapeOutline `1.0.0` — A model's shape shown at a place in this player's world (`World.OutlineShape`).
-- `Active { get; } -> bool` — It is still there: `ShapeOutline.State` is below `ShapeOutlineState.Removed`.
-- `Color { get; } -> Color` — Its colour now.
-- `Dispose() -> void` — Takes the shape away.
-- `Model { get; } -> GameModelRef` — The model it shows.
-- `MoveTo(WorldPosition position, Quaternion? rotation = null, float? scale = null) -> bool` — Puts the shape somewhere else, every frame if you like.
-- `Position { get; } -> WorldPosition` — Where the model's origin (usually its foot) is.
-- `Pulse { get; } -> bool` — Whether its colour breathes now.
-- `Rotation { get; } -> Quaternion` — How the model is turned.
-- `Scale { get; } -> float` — How large the model is drawn; 1 is its own size.
-- `SetColor(Color color, bool? pulse = null) -> bool` — Gives the shape another colour, every frame if you like.
-- `State { get; } -> ShapeOutlineState` — Whether it was drawn in the latest frame, and if not, why.
-
-## ShapeOutlineOptions `1.0.0` — How `World.OutlineShape` draws a model's shape.
-- `Color { get; init; } -> Color` — The colour; its alpha must be above 0.
-- `Duration { get; init; } -> TimeSpan?` — How long the shape stays; null (the default) = until you dispose it, your mod unloads or the player leaves the world.
-- `GlowIntensity { get; init; } -> float` — How strongly the shape glows, as a share of `ShapeOutlineOptions.Color`'s alpha: above 0 and at most 1 (the default).
-- `Pulse { get; init; } -> bool` — The colour breathes (a 1.2 s period, 40 % to 100 % brightness).
-- `Rotation { get; init; } -> Quaternion` — How the model is turned; default: not at all.
-- `Scale { get; init; } -> float` — How large the model is drawn: above 0, 1 (the default) is its own size.
-
-## ShapeOutlineState `1.0.0` — Where a shape stands (`ShapeOutline.State`).
-enum: Reading, Shown, NotInView, NoModel, NoShape, SwitchedOff, Unavailable, Removed, WorldEnded, Expired, ModUnloaded
-
-## SilhouetteReason `0.2.41` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
-enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView, CreatureDead `1.0.0`, LiveUnavailable `1.0.0`, NoLiveRoom `1.0.0`
-
-## SilhouetteShape `0.2.41` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
-enum: Auto, Box, Mesh, Live `1.0.0`
-
-## SlotButton `0.2.12` — A mouse button on a slot.
-enum: Left, Right, Pad `0.2.14`
-
-## SlotClick `0.2.12` — A click on a slot the game drew.
-- `SlotClick(SlotButton Button, SlotModifiers Modifiers, VisibleSlot Slot, GameScreen Screen, bool Taken)`
-- `Button { get; init; } -> SlotButton` — The button that was pressed.
-- `Holder { get; } -> EntityId` — The entity whose inventory holds the slot (the player, a chest), when the game's models said.
-- `Item { get; } -> ItemId` — The item in the slot (`VisibleSlot.Item`); 0 for an empty slot.
-- `ItemEntity { get; } -> EntityId` — The item entity (weapons, tools, armour, cans).
-- `Level { get; } -> int` `0.2.14` — The item's level as the game drew the slot (`VisibleSlot.Level`).
-- `Modifiers { get; init; } -> SlotModifiers` — The modifier keys held with it.
-- `Pad { get; init; } -> KeyChord?` `0.2.14` — The controller chord pressed, for a `SlotClickOptions.Pad` click (`SlotButton.Pad`); null for a mouse click.
-- `Pointer { get; init; } -> Vector2?` `0.2.13` — Where the button went down, in the overlay's pixels: the space `UiDraw` draws in and `UiDraw.Pointer` reports, with...
-- `Rarity { get; } -> ItemRarity?` `0.2.14` — The item's rarity as the game drew the slot (`VisibleSlot.Rarity`).
-- `Screen { get; init; } -> GameScreen` — The game screen the click was on.
-- `Slot { get; init; } -> VisibleSlot` — The slot that was clicked, as the game drew it.
-- `Taken { get; init; } -> bool` — True when Kiln kept the press from the game (`SlotClickOptions.Take`).
-
-## SlotClickOptions `0.2.12` — Which clicks a handler gets (`Inventory.OnClick`).
-- `Button { get; init; } -> SlotButton` — The mouse button.
-- `Modifiers { get; init; } -> SlotModifiers` — Held exactly (None: a plain click).
-- `Pad { get; init; } -> KeyChord?` `0.2.14` — A game controller's button or combination instead of a mouse click (`KeyChord.Parse("Pad:LS")`, `"Pad:LB+A"`...
-- `Take { get; init; } -> bool` — The game never sees the press (no pick-up, no move).
-
-## SlotCorner `1.0.0` — Where a sign goes inside an inventory slot.
-enum: TopLeft, TopRight, BottomLeft, BottomRight
-
-## SlotMark `0.2.12` — A mark on a slot: drawn over the game's slot, in this player's game only.
-- `SlotMark()`
-- `SlotMark(Color Color, SlotMarkStyle Style = SlotMarkStyle.Border, float Thickness = 3)`
-- `Color { get; init; } -> Color` — The mark's colour (use alpha for `SlotMarkStyle.Fill`).
-- `Deconstruct(out Color Color, out SlotMarkStyle Style, out float Thickness) -> void`
-- `Equals(SlotMark other) -> bool`
-- `static operator !=(SlotMark left, SlotMark right) -> bool`
-- `static operator ==(SlotMark left, SlotMark right) -> bool`
-- `Style { get; init; } -> SlotMarkStyle` — How the mark is drawn.
-- `Thickness { get; init; } -> float` — The line width of a border, and the gap of a corner square, in pixels at UI scale 1 (at least 1 pixel is drawn).
-
-## SlotMarkStyle `0.2.12` — How a mark is drawn on a slot.
-enum: Border, Fill, Corner
-
-## SlotModifiers `0.2.12` — Modifier keys held with a click (exact: Ctrl alone is not Ctrl+Shift).
-enum: None, Ctrl, Shift, Alt
-
-## SlotSign `1.0.0` — A tinted game icon in the corner of an item slot.
-- `SlotSign(NativeUiImageRef image)`
-- `Corner { get; init; } -> SlotCorner` — Where to draw it.
-- `Image { get; } -> NativeUiImageRef` — The game's UI image reference.
-- `Tint { get; init; } -> Color` — The sign's colour.
-
-## StatusLine — A status line of a mod (see `StatusLines`).
-- `Dispose() -> void` — Removes the line.
-- `Id { get; } -> string` — The line's name within its mod: giving the same one again replaces the line.
-- `ModId { get; } -> string` — The mod that added it ("kiln" for Kiln's own).
-- `Text { get; } -> IReadOnlyList<string>` — The lines this entry reports right now (a source runs now, on the calling thread).
-
-## StatusLines — Persistent status lines of mods.
-- `static Add(Func<string?> source, string? id = null) -> StatusLine` — Adds a line whose text `source` computes whenever someone looks.
-- `static All() -> IReadOnlyList<ModStatus>` — Every mod that has lines, in load order, with the lines as of now.
-- `static Lines(string modId) -> IReadOnlyList<string>` — The mod's lines now (in the order it added them); empty when it has none.
-- `static Remove(string id) -> bool` — Removes the calling mod's line `id`; false when it has none, and for a late call (your mod has unloaded; since 1.0)...
-- `static Set(string id, string? text) -> StatusLine?` — Sets the text of line `id` of the calling mod, creating it (it stays until changed).
-- `static Summary() -> string` — The status as text, one block per mod: `mod-id 1.2.0` and its lines indented.
-- `static WriteToLog(Logger? log = null) -> void` — Writes `StatusLines.Summary` into the log (one line per status line, tagged "status").
-
-## SurfaceDraw `0.2.61` — A `SceneSurface` drawn with a `SurfacePass` for a mod (since 0.2.0-dev.33.3), by Kiln's overlay at every frame while it lives: under world faces, Kiln's windows and...
-- `Brightness { get; } -> float?` `1.0.0` — The brightness multiplier used on the last draw (0 black to 1 unchanged), or null without an estimate.
-- `DepthTested { get; } -> bool` — The last frame tested it against the scene depth.
-- `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
-- `DisplayName { get; } -> string` — The surface's name (`SceneSurface.DisplayName`).
-- `Dispose() -> void` — Ends the draw now.
-- `EffectivePass { get; } -> SurfacePass` — The pass drawn: `SurfaceDraw.Pass` after every `Render.OverrideSurface` edit.
-- `Frame { get; } -> ulong` — The overlay frame (present count) that last drew it; 0 before the first.
-- `LastFrame { get; } -> SurfaceDrawOutcome` — What the last overlay frame did with it.
-- `Pass { get; } -> SurfacePass` — The pass the mod asked for.
-- `Reason { get; } -> SurfaceDrawReason` — Why it is in its state (None while live).
-- `State { get; } -> SurfaceDrawState` — The current state, also after disposal.
-- `Surface { get; } -> SceneSurface` — Where it draws (the last `SurfaceDraw.Update`'s).
-- `Update(SceneSurface surface, SurfacePass pass) -> SurfaceDrawReason` — Registers the surface again with a new placement and pass: the new native record replaces the old in the same step...
-
-## SurfaceDrawOutcome `0.2.61` — What Kiln's last overlay frame did with a live `SurfaceDraw`.
-enum: Drawn, Waiting, Hidden, NoTexture, OutOfView, NoDepth, NoCamera, Ended, Gpu
-
-## SurfaceDrawOutcomes `0.2.61` — Display names of `SurfaceDrawOutcome`.
-- `static DisplayName(this SurfaceDrawOutcome outcome) -> string` — A short, readable name of the outcome.
-
-## SurfaceDrawReason `0.2.61` — Why a `SurfaceDraw` is in its state.
-enum: None, NoBackend, OverlayOff, Released, OwnerUnloaded, WorldChanged, Replaced
-
-## SurfaceDrawReasons `0.2.61` — Display names of `SurfaceDrawReason`.
-- `static DisplayName(this SurfaceDrawReason reason) -> string` — A short, readable name of the reason.
-
-## SurfaceDrawState `0.2.61` — A `SurfaceDraw`'s state.
-enum: Live, Ended, Unavailable
-
-## SurfaceDrawStates `0.2.61` — Display names of `SurfaceDrawState`.
-- `static DisplayName(this SurfaceDrawState state) -> string` — A short name of the state for logs and tools.
-
-## SurfacePass `0.2.61` — How a `SceneSurface` draws (`Render.DrawSurface`): its tint, how it meets the scene's depth and its texture coordinates.
-- `SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string DisplayName)`
-- `static Default { get; } -> SurfacePass` — The whole texture as captured, tested against the scene's depth.
-- `Depth { get; init; } -> WorldFaceDepth` — How the surface meets the scene (`WorldFaceDepth.Tested`: a part behind terrain, a wall or a character is not drawn...
-- `DepthBias { get; init; } -> float` — Metres a part may lie behind the scene and still count as in front, 0..1000 (default 0.02: a surface on a wall stays...
-- `DepthBiasPerMetre { get; init; } -> float` — Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre).
-- `DisplayName { get; init; } -> string` — The name given, or "Surface pass".
-- `Hidden { get; init; } -> bool` — Kept but not drawn (no overlay frame is drawn for it).
-- `LightFrom { get; init; } -> RenderTexture?` `1.0.0` — An optional full-view `RenderTexture.CaptureWorldEvery` with read-back.
-- `Priority { get; init; } -> int` — The drawing order among surfaces (higher later: on top), then the order of creation.
-- `Tint { get; init; } -> Color` — Multiplies each texel, alpha included (`Color.White`: as captured).
-- `UvTransform { get; init; } -> Vector4` — Texture coordinates: X, Y scale and Z, W offset (a corner's 0..1 position times the scale plus the offset; (1, 1, 0...
-
-## SurfaceProbe `1.0.0` — One request to measure the visible scene under a picture.
-- `Area { get; } -> SceneSurface` — The proposed rectangle, unchanged.
-- `DisplayName { get; } -> string` — The picture's name.
-- `Dispose() -> void` — Releases the reading or cancels the request.
-- `Read() -> SurfaceReading` — Reads without waiting.
-
-## SurfaceProbeState `1.0.0` — What the depth samples across a proposed picture say.
-enum: Pending, Hit, Miss, Unknown
-
-## SurfaceReading `1.0.0` — One frame's reading across the proposed picture.
-- `DepthBias { get; } -> float` — Largest difference in camera depth in metres where the proposed rectangle falls behind the scene.
-- `Detail { get; } -> string` — Why the state is Unknown, empty otherwise.
-- `DisplayName { get; } -> string` — The state in words.
-- `Distance { get; } -> float` — Metres from the camera to Position.
-- `Frame { get; } -> ulong` — The present count at the time of the reading, zero before sampling.
-- `Normal { get; } -> Vector3` — Unit normal of the fitted plane toward the viewer.
-- `Position { get; } -> WorldPosition` — Point on the fitted plane along the ray through the picture's centre, in world metres.
-- `Protrusion { get; } -> float` — Metres the highest sample stands out along Normal above the fitted plane.
-- `State { get; } -> SurfaceProbeState` — Whether the probe is waiting, hit, missed or could not tell.
-
-## TerrainChunk `1.0.0` — A complete grid used by the client's terrain mesher.
-- `AgeMilliseconds { get; } -> ulong` — Elapsed milliseconds from the worker copy to this snapshot.
-- `Origin { get; } -> Vector3` — World position in metres of the first sample.
-- `Samples { get; } -> ReadOnlyMemory<ushort>` — Material in the low byte and density in the high byte.
-- `SizeX { get; } -> int` — Number of samples along X.
-- `SizeY { get; } -> int` — Number of samples along Y.
-- `SizeZ { get; } -> int` — Number of samples along Z.
-
-## TerrainRegion `1.0.0` — A client-local watch on the terrain mesher.
-- `DisplayName { get; } -> string` — The mod's name for this region.
-- `Dispose() -> void` — Stops watching and releases this mod's storage.
-- `Read() -> TerrainSnapshot` — Copies the current revision without asking the game for more terrain.
-- `Update(Vector3 minimum, Vector3 maximum, bool refresh = true) -> bool` — Starts a fresh revision, including when the bounds are unchanged.
-
-## TerrainSnapshot `1.0.0` — One private copy of a terrain watch, including any skipped reads.
-- `CapacityBytes { get; } -> int` — Storage reserved for this watch, including chunk headers and padding.
-- `Chunks { get; } -> IReadOnlyList<TerrainChunk>` — Latest whole grids touching the box.
-- `Detail { get; } -> string` — Why the watch ended, is waiting or can only observe passively.
-- `LastOmission { get; } -> string` — Most recent reason for skipping data, empty when nothing has been skipped.
-- `Maximum { get; } -> Vector3` — Requested upper corner in world metres.
-- `Minimum { get; } -> Vector3` — Requested lower corner in world metres.
-- `Omitted { get; } -> ulong` — Failed reads, malformed grids and chunks that did not fit in this revision.
-- `Refreshed { get; } -> bool` — The renderer accepted the refresh for this revision.
-- `RefreshRequested { get; } -> bool` — Whether the mod asked the client to remesh this box.
-- `Revision { get; } -> ulong` — Changes with the requested box or terrain source.
-
-## TextAlign — Text alignment for `RenderDraw.Text` and its game-style overload.
-enum: Left, Center, Right
-
-## TextStyle — Text look for `RenderDraw.Text`.
-enum: Plain, Shadow, Outline
-
-## ToastKind — The kind of a `Hud.Toast` message, which sets its look.
-enum: Info, Success, Warning, Error
-
-## ToolInput `0.2.44` — Tool input sessions: a mod holds keys, mouse buttons, the wheel, the hotbar and game actions back from the game while one of its tools is in use, and gets them itself.
-- `static Available { get; } -> bool` — Sessions can begin here (capability `ui.tool_input`).
-- `static Begin(ToolInputOptions options) -> ToolInputSession` — Begins a session with `options`: from now until it ends, what they name is the mod's and not the game's.
-- `static HotbarAvailable { get; } -> bool` — `ToolInputOptions.Hotbar` works here (capabilities `ui.tool_input` and `client.actionbar_hold`).
-
-## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
-enum: None, Closed, GameMenu, Death, World, Unloaded
-
-## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
-- `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
-- `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
-- `HoldActions { get; init; } -> IReadOnlyCollection<GameAction>` — The game's own actions held released at every input sample, whatever the player bound them to (capability...
-- `Hotbar { get; init; } -> bool` — The game's action bar (hotbar) keeps its slot, whatever the player bound to change it: the wheel, the slot keys, a...
-- `Keys { get; init; } -> IReadOnlyCollection<uint>` — Keyboard keys taken with any modifiers, as `KeyPress.Code` gives them (the Keys page's codes: letters and digits are...
-- `OnEnd { get; init; } -> Action<ToolInputEnd>?` — Once, when the session ends, with the reason, on the thread that ended it (as the mod; not for...
-- `OnKey { get; init; } -> Action<KeyPress>?` — A taken key or button: its press, repeats and release (`KeyPress.Owned` for the repeats and the release...
-- `OnWheel { get; init; } -> Action<ToolInputWheel>?` — A taken notch of the wheel.
-- `Pointer { get; init; } -> bool` — The left and right mouse buttons over the game's view go to `ToolInputOptions.OnKey` (press, release, with...
-- `Wheel { get; init; } -> bool` — The wheel's notches go to `ToolInputOptions.OnWheel` (with the modifiers held), not to the game.
-
-## ToolInputSession `0.2.44` — A tool input session (`ToolInput.Begin`).
-- `Active { get; } -> bool` — It began and has not ended.
-- `DisplayName { get; } -> string` — Its name: `ToolInputOptions.DisplayName`, else the mod's id.
-- `Dispose() -> void` — Ends the session (`ToolInputEnd.Closed`); nothing after it.
-- `Ended { get; } -> ToolInputEnd` — Why it ended; `ToolInputEnd.None` while active or when it never began.
-- `IsDown(uint code) -> bool` — A key or button the session took (`ToolInputOptions.Keys`, `ToolInputOptions.Chords`, `ToolInputOptions.Pointer`) is...
-- `Ok { get; } -> bool` — The session began.
-- `Reason { get; } -> string?` — Why it did not begin; null when `ToolInputSession.Ok`.
-
-## ToolInputWheel `0.2.44` — One notch of the mouse wheel a session took (`ToolInputOptions.Wheel`).
-- `ToolInputWheel()`
-- `ToolInputWheel(int Delta, bool Horizontal, KeyMods Mods)`
-- `Delta { get; init; } -> int` — +1 for a notch up (or right, `Horizontal`), -1 for down (or left).
-- `Horizontal { get; init; } -> bool` — A tilt of the wheel (left or right) rather than a turn.
-- `Mods { get; init; } -> KeyMods` — Ctrl, Shift and Alt held at the notch.
-
-## TooltipColor `0.2.12` — A tooltip line's colour: the game's own palette (the rarity colours of the detail's header), a positive and a negative colour, and a muted one.
-enum: Default, Positive, Negative, Common, Uncommon, Rare, Epic, Legendary, Unique, Muted
-
-## TooltipLine `0.2.12` — One line in the game's item detail view: its text, colour, and whether it uses the game's smaller detail text size.
-- `TooltipLine()`
-- `TooltipLine(UiText Text, TooltipColor Color = TooltipColor.Default, bool Small = false)`
-- `Color { get; init; } -> TooltipColor` — The line's colour.
-- `Deconstruct(out UiText Text, out TooltipColor Color, out bool Small) -> void`
-- `Equals(TooltipLine other) -> bool`
-- `static operator !=(TooltipLine left, TooltipLine right) -> bool`
-- `static operator ==(TooltipLine left, TooltipLine right) -> bool`
-- `Small { get; init; } -> bool` — True to use the game's smaller detail text size.
-- `Text { get; init; } -> UiText` — The line's text.
-
-## TooltipPlace `0.2.12` — Where a tooltip line goes in the game's item detail view.
-enum: End, AfterStats
-
-## TouchContact `0.2.61` — The first touchpad contact in a `PadTouch`.
-- `TouchContact(int Id, bool Active, float X, string DisplayName)`
-- `Active { get; init; } -> bool` — A finger is on the pad.
-- `DisplayName { get; init; } -> string` — The contact in words ("finger 1 at 40% from the left", "finger 1 lifted"); never null or empty, including when...
-- `Id { get; init; } -> int` — The contact's place in the controller's report: 0 the first (the only one Kiln reads now).
-- `X { get; init; } -> float` — Where the finger is across the pad: 0 the left edge, 1 the right edge.
-
-## TouchpadStatus `0.2.61` — A controller slot's touchpad, from `PadInput.Touchpad`.
-- `TouchpadStatus(bool Available, string Reason, string DisplayName)`
-- `Available { get; init; } -> bool` — Touch samples come from this controller slot now: a wired DualSense (or DualSense Edge) Kiln drives is there.
-- `Backend { get; init; } -> PadBackend` — What is at the slot: `PadBackend.DualSenseUsb` when samples come, `PadBackend.XInput` for an XInput controller (it...
-- `Contacts { get; init; } -> int` — How many contacts each sample fills: 1 now (the first; a second is not confirmed on a real controller yet), 0 when...
-- `Controller { get; init; } -> int` — The controller slot, 0 to 3.
-- `DisplayName { get; init; } -> string` — The slot's touchpad in words ("controller 0 touchpad: ready"); never null or empty, including when initialized or...
-- `Reason { get; init; } -> string` — Why the touchpad is or is not available, in a sentence; never null (empty when initialized with null).
-- `Samples { get; init; } -> ulong` — How many touch samples this slot published since the game started.
-
-## TriggerHandle `1.0.0` — Identifies an effect for `PadTriggers.Stop`.
-- `TriggerHandle()`
-- `TriggerHandle(ulong Value)`
-- `IsValid { get; } -> bool` — True: an effect was started.
-- `Value { get; init; } -> ulong` — kiln.ui.input's handle, 0 when no effect was started.
-
-## Ui — Kiln's overlay: windows, per-frame drawing, the Kiln menu; the game's screens (`Screens`), entries in its menus (`Menus`), crafting menus (`Crafting`) and full mod...
-- `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
-- `static AddMenuSection(string modId, UiMenuSection section) -> UiMenuSectionHandle` `1.0.0` — Adds a section of `modId` to the Kiln menu's rail, under its "Mods" caption between Conflicts and Developer: a row...
-- `static AddSettingsActions(string modId, UiSettingsActions actions) -> IDisposable` `1.0.0` — Adds a row of action buttons under `modId`'s settings in the Kiln menu (Settings, then the mod): for actions that...
-- `static Available { get; } -> bool` — The overlay exists in this process (a game client with a supported renderer).
-- `static CanConfirm { get; } -> bool` `0.2.35` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
-- `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `0.2.35` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
-- `const CharacterPreviewCapability = "ui.character_preview" -> string` `0.2.35` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
-- `const CharacterPreviewEntityCapability = "ui.character_preview.entity" -> string` `0.2.63` — Client support for previews of equipped characters.
-- `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `0.2.35` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
-- `const ConfirmCapability = "ui.confirm" -> string` `0.2.35` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
-- `static ConfirmUnavailableReason { get; } -> string` `0.2.35` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
-- `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `0.2.35` — Creates a session/local-player-bound character preview (each dimension 1..4096).
-- `static CreateEntityPreview(EntityId subject, int width, int height) -> UiCharacterPreview` `0.2.63` — Preview a live client entity with its resolved equipment.
-- `static EntityScreenNavAvailable { get; } -> bool` `0.2.44` — True when `Ui.OpenEntityScreenSession` can open a session now (capability `ui.entity_screens.nav`): a game client on...
-- `const EntityScreenNavCapability = "ui.entity_screens.nav" -> string` `0.2.44` — The capability of `Ui.OpenEntityScreenSession`: a navigation session over an NPC's or a station's crafting screen.
-- `static EntityScreenNavUnavailableReason { get; } -> string` `0.2.44` — Why `Ui.EntityScreenNavAvailable` is false, in plain words; empty when it is true.
-- `const EntityScreensCapability = "ui.entity_screens" -> string` `0.2.35` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
-- `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `0.2.35` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
-- `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
-- `static Frame -> Action<UiDraw>?` — Every overlay frame (render thread).
-- `static ItemIconsAvailable { get; } -> bool` `0.2.7` — Whether `Ui.ItemImage` draws the game's icons here (a game client whose overlay draws, with this Kiln's kiln.ui and...
-- `static ItemImage(ItemId item) -> UiImage?` `0.2.7` — The game's own icon of `item` as an image for `UiDraw.Image`, `UiDraw.ImageButton` and `RenderDraw.Image` (since...
-- `static ItemImageAsShown(ItemId item) -> UiImage?` `0.2.34` — `Ui.ItemImage` of the item the game shows for `item` (`Items.ShownAs`; since 0.2.0-dev.32.1): for an item as a slot...
-- `static LoadFont(byte[] ttf) -> UiFontFile?` `0.2.8` — A TrueType or OpenType font (TTF or OTF) for your own windows (a theme's `UiThemeSpec.Font`, or `UiDraw.ModFont`).
-- `static LoadFont(string path) -> UiFontFile?` `0.2.8` — A font file (absolute, or relative to the calling mod's folder); null when it is missing (see `Ui.LoadFont`).
-- `static LoadImage(byte[] png) -> UiImage?` — A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or there is no...
-- `static LoadImage(string path) -> UiImage?` — A PNG file (absolute, or relative to the calling mod's folder).
-- `static MenuOpen { get; set; } -> bool` — The Kiln menu (mods, network, keys).
-- `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `0.2.35` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
-- `static OpenEntityScreenSession(EntityId target, EntityScreenKind screen, IReadOnlyList<EntityScreenNavEntry> entries, int selected = 0, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenSessionResult>` `0.2.44` — Opens `screen` about `target` (as `Ui.OpenEntityScreen`) with the mod's own `entries` in the screen's top navigation...
-- `static OpenMenuSection(string modId, string? sectionId = null, string? target = null) -> bool` `1.0.0` — Opens the Kiln menu on a section of `modId` (`Ui.AddMenuSection`): the one with `sectionId`, or with none the mod's...
-- `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
-- `static OpenServerWindow(string modId, string windowId) -> bool` `1.0.0` — Opens the Kiln menu on its Server section with the offered server window identified by `modId` and `windowId` chosen...
-- `static OpenSettings(string? modId = null) -> bool` `1.0.0` — Opens the Kiln menu on its Settings section: with no `modId` (or a blank one) on the directory of owners, with one...
-- `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
-- `static OpenWheelTree(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` `1.0.0` — Opens a radial wheel whose entries can have entries of their own (since 1.0): pointing at an entry with...
-- `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).
-- `static SelectedServerWindow { get; } -> (string ModId, string WindowId)?` `1.0.0` — The server window currently chosen on the Kiln menu's Server page as `(ModId, WindowId)` (what `Ui.OpenServerWindow`...
-- `static Status { get; } -> UiStatus` — Overlay diagnostics.
-- `static WheelRingsEnabled { get; } -> bool` `1.0.0` — Whether a wheel shows its entries' sub-entries as outer rings: the player's switch (the launcher's Settings...
-- `static Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null) -> UiWindow` — Creates a window drawn by `draw` every frame while open.

@@ -50,7 +50,7 @@
  *   - A kind is a marker type of a mod's own: kiln.markers draws a marker whose icon_type is the kind's type with the
  *     kind's picture, and the game's map filter lists it like a type of the game. The player's choice in the filter is
  *     Kiln's to keep: it never reaches the game's list, which is saved with the character. Capability row
- *     markers.kinds. Without it, and after the kind is gone, its markers draw as the base type.
+ *     markers.types. Without it, and after the kind is gone, its markers draw as the base type.
  *   - Owners' rules, watches and kinds go when the owner retires. Nothing here is saved. */
 #ifndef KILN_MARKERS_MAP_H
 #define KILN_MARKERS_MAP_H
@@ -244,12 +244,13 @@ typedef struct KilnMarkersMapApi {
     /* The scale in force. UNAVAILABLE (and 1) on a dedicated server or without markers.map_pin_size. Any thread. */
     KilnResult(KILN_CALL* pin_scale)(double* scale);
 
-    /* ---- v5 (1.0): check header.size >= offsetof(KilnMarkersMapApi, subscribe_kind_filter) + sizeof(void*) ---- */
+    /* ---- v5 (1.0): check header.size >= offsetof(KilnMarkersMapApi, marker_rules_order) + sizeof(void*) ---- */
     /* Replaces the rules `owner` set as `group` (count 0: none); its other groups stay. INVALID_ARGUMENT: owner 0, rules
      * null with count > 0, count above the maximum, a rule's size too small, or a field its match or look names is
      * outside what the struct says. NOT_FOUND: an ICON neither the loaded icon catalog nor the kinds have. UNAVAILABLE: a
-     * dedicated server, or rules without markers.game_rules. REVOKED: a retired owner. Any thread; from the next client
-     * step. A look whose capability is off is left out, the rest of the rule counts. */
+     * dedicated server, rules without markers.game_rules, or an ENTITY rule whose world ended during the call. REVOKED: a
+     * retired owner. Any thread; from the next client step, in every world: only a group with an ENTITY rule goes when the
+     * client world ends (entity ids are used again). A look whose capability is off is left out, the rest of the rule counts. */
     KilnResult(KILN_CALL* set_marker_rules)(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t count);
     /* The rules that change a marker of the map now, marker by marker in the list's order, the first rule first. Results
      * and snapshot as game_rows(): kept while asked for within the last 2 s, so the first call may find none. */
@@ -262,7 +263,7 @@ typedef struct KilnMarkersMapApi {
      * INVALID_ARGUMENT: owner 0, a size too small, an empty or too long key or name, text that is not one line of UTF-8, a
      * scale not above 0, a category above 4, a base that is not a map type of the loaded catalog, a key another owner has,
      * or more than KILN_MARKERS_MAP_KINDS_MAX kinds. UNAVAILABLE: a dedicated server, or the icon catalog is not loaded
-     * yet (kiln.markers catalog_count). REVOKED: a retired owner. Without markers.kinds the kind is kept and its markers
+     * yet (kiln.markers catalog_count). REVOKED: a retired owner. Without markers.types the kind is kept and its markers
      * draw as the base type. Any thread. */
     KilnResult(KILN_CALL* add_kind)(KilnOwner owner, const KilnMarkerKind* kind, uint32_t* type);
     /* NOT_FOUND: no such kind of the owner's. Markers that still name it draw as its base type. Any thread. */
@@ -273,6 +274,9 @@ typedef struct KilnMarkersMapApi {
     KilnResult(KILN_CALL* set_kind_on)(uint32_t type, uint32_t on);
     /* fn null: none. One callback per owner; it goes when the owner retires. Any thread. */
     KilnResult(KILN_CALL* subscribe_kind_filter)(KilnOwner owner, KilnMarkerKindFilterFn fn, void* user);
+    /* The number of the set `owner` has as `group`: another one for every set_marker_rules, 0 while it has none (never set,
+     * cleared, or gone with its world). INVALID_ARGUMENT: owner 0. Any thread. */
+    KilnResult(KILN_CALL* marker_rules_order)(KilnOwner owner, uint32_t group, uint64_t* order);
 } KilnMarkersMapApi;
 
 #ifdef __cplusplus
@@ -283,8 +287,9 @@ static_assert(sizeof(KilnMarkerMapRow) == 176 && offsetof(KilnMarkerMapRow, posi
 static_assert(offsetof(KilnMarkersMapApi, rows) == 8, "KilnMarkersMapApi v1 layout");
 static_assert(offsetof(KilnMarkersMapApi, set_game_rules) == 16 && offsetof(KilnMarkersMapApi, game_rows) == 24,
               "KilnMarkersMapApi v2 prefix");
-static_assert(sizeof(KilnMarkersMapApi) == 120 && offsetof(KilnMarkersMapApi, set_marker_rules) == 56 &&
-                  offsetof(KilnMarkersMapApi, subscribe_kind_filter) == 112,
+static_assert(sizeof(KilnMarkersMapApi) == 128 && offsetof(KilnMarkersMapApi, set_marker_rules) == 56 &&
+                  offsetof(KilnMarkersMapApi, subscribe_kind_filter) == 112 &&
+                  offsetof(KilnMarkersMapApi, marker_rules_order) == 120,
               "KilnMarkersMapApi v5 layout");
 static_assert(sizeof(KilnMarkerRule) == 232 && offsetof(KilnMarkerRule, position) == 32 &&
                   offsetof(KilnMarkerRule, image) == 80 && offsetof(KilnMarkerRule, title) == 96,

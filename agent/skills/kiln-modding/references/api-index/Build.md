@@ -744,6 +744,7 @@ enum: None, NotFound, Canceled, HoldsItems, ItemsUnreadable, Zone `1.0.0`
 - `Offset { get; init; } -> Vector3` — The prop's position in metres from the schematic's low corner.
 - `Rotation { get; init; } -> Quaternion` — The prop's orientation as a quaternion.
 - `Template { get; init; } -> Guid` — The GUID of the prop's template; a paste places the prop by it.
+- `Values { get; init; } -> string?` `1.0.0` — What Kiln kept about the thing for its mod, as a JSON object with a member per kind: "kiln:texts", the texts written...
 
 ## SchematicSiteOptions `0.2.63` — Source masks use the unrotated schematic's x-fastest order.
 - `Actor { get; init; } -> EntityId` — The player for protection checks and undo.

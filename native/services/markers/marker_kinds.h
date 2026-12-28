@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A mod's own marker kinds on the game's map (kiln.markers.map v5; GitHub issue 453). A kind is a marker type the game
+// A mod's own marker types on the game's map (kiln.markers.map v5; GitHub issue 453). A kind is a marker type the game
 // does not know: Kiln answers the game's own question for a type's record (markers.typeRecord) with a record made from
 // the kind's base type, and adds the kind to the map filter's list after each client step. The game's filter keeps its
 // hidden types in a list that is saved with the character, so a kind's choice never goes there: Kiln takes the player's
@@ -132,7 +132,7 @@ FilterState sync_filter(uint8_t* ui, const FilterLayout& layout, const KindSet& 
 Kinds& marker_kinds();  // the process's (never destroyed)
 
 // ---- the glue (marker_kinds.cpp; surfaces.cpp calls it on the client's main thread) ------------------------------------
-void marker_kinds_setup();       // surfaces_ready: the guards and the capability row markers.kinds
+void marker_kinds_setup();       // surfaces_ready: the guards and the capability row markers.types
 bool marker_kinds_on();          // the game knows the kinds: their markers may carry the kind's type
 bool marker_kinds_wanted();      // a kind is there, or an entry of one is still in the filter's list
 // The end of a client step: takes the newest kinds, hooks the game at the first one, puts them into the filter's list.

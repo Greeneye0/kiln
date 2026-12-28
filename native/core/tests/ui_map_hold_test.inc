@@ -9,7 +9,7 @@ namespace hld {
 constexpr uintptr_t kViewport = 0xb100, kTexts = 0xb200, kFogColour = 0xb300, kFogQuad = 0xb400, kTerrain = 0xb500,
                     kTerrainSkip = 0xb580, kArrow = 0xb600, kPlayers = 0xb700, kHover = 0x9000;
 constexpr size_t kView = 8, kMenu = 0xf8, kSelected = 0x542e8, kPlace = 0x38, kAnchor = 0xe0, kTip = 0x28;
-constexpr size_t kPress = 0x64, kGlide = 0x158, kSize = 160;
+constexpr size_t kPress = 0x64, kGlide = 0x158, kSize = 160, kClick = 0x28, kMapSize = 0x38;  // the last two in the view block
 constexpr size_t kCaps[4] = {0x40, 0x80, 0xc0, 0x100};
 constexpr size_t kFilterList = 0x200, kFilterCount = 0x340;
 constexpr uint32_t kRed = 0x111, kBlue = 0x222;
@@ -158,7 +158,15 @@ void inner(void*, void*) {
             if (action == 5 && !get<uintptr_t>(s, kTip)) put(s, kSelected, reinterpret_cast<uintptr_t>(s + kPlace));
             if (get<uintptr_t>(s, kSelected)) s[kMenu] = 3;
         }
-        // the draw, its hit test, a marker's own click
+        // the draw: while nothing is selected, the last click becomes the free place
+        float click[2] = {}, size[2] = {};
+        std::memcpy(click, g_game->view + kClick, sizeof click);
+        std::memcpy(size, g_game->view + kMapSize, sizeof size);
+        if (!get<uintptr_t>(s, kSelected) && click[0] > 0 && click[1] > 0) {
+            put(s + kPlace, 0x10, hov::fixed(click[0]));
+            put(s + kPlace, 0x20, hov::fixed(size[1] - click[1]));
+        }
+        // its hit test, a marker's own click
         ctl::read_map_tab();
         if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
         put(s, kTip, g_h->cursor >= 0 ? entry_at(g_h->cursor) : uintptr_t{0});
@@ -607,6 +615,53 @@ void select_a_marker() {
     fake::unreadable.clear();
 }
 
+void select_a_place() {
+    FakeGame g;
+    reset(g);
+    const KilnMapApi* t = map_table();
+    uint32_t why = 0;
+    const KilnMapPick there = pick(0, 0, 640, 480, 0);
+    put(g_h->screen + kPlace, 0x30, kBlue);  // the game's own type for a free place
+    CHECK(t->select(9, &there, &why) == KILN_ERR_NOT_FOUND && why == KILN_MAP_WHY_NOT_OPEN, "the map closed: not open");
+    frame(g);
+    KilnHandle h = 0;
+    CHECK(t->hold(9, &there, &h) == KILN_ERR_INVALID_ARGUMENT, "a free place has no card to point at");
+    const KilnMapPick typed = pick(kRed, 0, 640, 480, 0);
+    CHECK(t->select(9, &typed, &why) == KILN_ERR_INVALID_ARGUMENT, "radius 0 with a type is no place");
+    for (const auto& [x, z] : {std::pair{-5.0, 480.0}, {640.0, -5.0}, {1e6, 480.0}, {640.0, 1e6}}) {
+        const KilnMapPick out = pick(0, 0, x, z, 0);
+        CHECK(t->select(9, &out, &why) == KILN_ERR_NOT_FOUND && why == KILN_MAP_WHY_NOT_SEEN, "a place outside the map");
+    }
+    CHECK(!get<uintptr_t>(g_h->screen, kSelected), "none of them selected anything");
+    CHECK(t->select(9, &there, &why) == KILN_OK && why == KILN_MAP_WHY_NONE, "a free place selected");
+    KilnMapSelection s = selection();
+    CHECK((s.selected.flags & KILN_MAP_MARKER_PLACE) && s.selected.x == 640 && s.selected.z == 480 && s.selected.y == 0,
+          "it reads back as the place, where it was asked");
+    frame(g);
+    frame(g);
+    s = selection();
+    CHECK(s.menu == KILN_MAP_MENU_MARKER && (s.selected.flags & KILN_MAP_MARKER_PLACE) && s.selected.x == 640,
+          "the map opened the place's menu at its next input");
+    hooks_in();
+    CHECK(t->select(9, nullptr, &why) == KILN_OK, "nothing selected any more");
+    frame(g);
+    s = selection();
+    CHECK(s.menu == KILN_MAP_MENU_NONE && !s.selected.flags && !get<uint64_t>(g_h->screen + kPlace, 0x10),
+          "its menu closed, and the place and its click are gone");
+    CHECK(t->hold(9, nullptr, &h) == KILN_OK, "held while a place is selected");
+    hooks_in();
+    frame(g);
+    CHECK(t->select(9, &there, &why) == KILN_OK, "select it in a held map");
+    frame(g);
+    CHECK(selection().selected.x == 640 && selection().menu == KILN_MAP_MENU_MARKER, "the hold does not take it back");
+    t->hold_remove(h);
+    put(g_h->screen, kSelected, uintptr_t{0});
+    g_h->screen[kMenu] = 0;
+    put(g_h->screen + kPlace, 0x30, uint32_t{0});
+    CHECK(t->select(9, &there, &why) == KILN_ERR_UNAVAILABLE && !get<uintptr_t>(g_h->screen, kSelected),
+          "the game takes no place now: nothing selected");
+}
+
 void replaced_selection() {
     FakeGame g;
     reset(g);
@@ -919,6 +974,7 @@ void run() {
     holds_end();
     point_at_a_marker();
     select_a_marker();
+    select_a_place();
     replaced_selection();
     read_the_card();
     hold_faults();

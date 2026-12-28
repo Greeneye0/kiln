@@ -119,7 +119,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 "$out/retire_test"
 
 # kiln.markers.map v1..v5 (issues 154, 330, 453): the rows a client step put on the map, rules, the player's own pin size, kinds.
-printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n_Static_assert(sizeof(KilnMarkersMapApi) == 120, "table v5");\n' |
+printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n_Static_assert(sizeof(KilnMarkersMapApi) == 128, "table v5");\n' |
   gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
 echo "PASS kiln_markers_map.h compiles as C11"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
@@ -129,7 +129,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/game_rows_test.cpp" "$src/game_rows.cpp" "$src/marker_rules.cpp" "$src/map_list.cpp" "$src/text.cpp" -o "$out/game_rows_test"
 "$out/game_rows_test"
-# kiln.markers.map v5 (issue 453): rules for single markers, their look at the draw, a mod's own marker kinds
+# kiln.markers.map v5 (issue 453): rules for single markers, their look at the draw, a mod's own marker types
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
   "$here/marker_rules_test.cpp" "$src/marker_rules.cpp" "$src/map_list.cpp" "$src/text.cpp" -o "$out/marker_rules_test"
 "$out/marker_rules_test"

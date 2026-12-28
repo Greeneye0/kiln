@@ -24,10 +24,14 @@ public static partial class Map
     public static string LayersUnavailableReason => MapLayersRuntime.Available(out var why) ? "" : why;
 
     /// <summary>A layer's <see cref="MapLayerOptions.HidesTerrain"/> works on this client and game version (capability
-    /// <c>map.hide_terrain</c>). Since 1.0.</summary>
+    /// <c>map.hide_terrain</c>). <see cref="HideTerrainUnavailableReason"/> says why not. Since 1.0.</summary>
     /// <seealso cref="MapLayer.HidesTerrain"/>
     [AnyThread, CapabilityGuard("map.hide_terrain")]
-    public static bool CanHideTerrain => MapLookRuntime.Can(MapHoldNative.LookTerrain, out _);
+    public static bool HideTerrainAvailable => MapLookRuntime.Can(MapHoldNative.LookTerrain, out _);
+
+    /// <summary>Why <see cref="HideTerrainAvailable"/> is false, in plain words; "" when it is true. Since 1.0.</summary>
+    [AnyThread]
+    public static string HideTerrainUnavailableReason => MapLookRuntime.Can(MapHoldNative.LookTerrain, out var why) ? "" : why;
 
     /// <summary>Adds a layer owned by the calling mod: Kiln calls <paramref name="draw"/> each frame the map shows it. The
     /// layer exists while the map is closed, before a world is loaded and while map layers are still starting; it starts
@@ -83,7 +87,7 @@ public sealed record MapLayerOptions(string DisplayName)
 
     /// <summary>While the layer is visible the map draws no terrain picture under it, for a map of another place (a
     /// dungeon's own). Markers, the unexplored area and other mods' layers stay. Off by default. Does nothing where
-    /// <see cref="Map.CanHideTerrain"/> is false. Since 1.0.</summary>
+    /// <see cref="Map.HideTerrainAvailable"/> is false. Since 1.0.</summary>
     public bool HidesTerrain { get; init; }
 }
 
@@ -269,7 +273,7 @@ public sealed class MapLayer : IDisposable
 
     /// <summary>The map draws no terrain picture while this layer is visible (<see cref="MapLayerOptions.HidesTerrain"/>).
     /// Since 1.0.</summary>
-    /// <seealso cref="Map.CanHideTerrain"/>
+    /// <seealso cref="Map.HideTerrainAvailable"/>
     public bool HidesTerrain
     {
         get => _hidesTerrain;

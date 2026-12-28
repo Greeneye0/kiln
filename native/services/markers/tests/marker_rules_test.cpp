@@ -31,6 +31,11 @@ static KilnMarkerRule on_entity(uint32_t e, uint32_t look, int32_t priority = 0)
     r.entity = e;
     return r;
 }
+static KilnMarkerRule on_type(uint32_t t, uint32_t look) {
+    KilnMarkerRule r = rule(KILN_MARKER_MATCH_TYPE, look);
+    r.type = t;
+    return r;
+}
 static void title(KilnMarkerRule* r, const char* t) {
     r->look |= KILN_MARKER_LOOK_TITLE;
     std::snprintf(r->title, sizeof r->title, "%s", t);
@@ -236,6 +241,30 @@ static void test_owners() {
     kmk_test::end("groups, and an owner that goes takes its rules");
 }
 
+// The released rules for whole types stay when the player changes world, and so do these, but for an entity's.
+static void test_world_end() {
+    kmk_test::begin();
+    World w;
+    CHECK_EQ(w.rules.order(1, 1), 0u);
+    w.set(1, {on_type(9, KILN_MARKER_LOOK_HIDE)}, 1);
+    w.set(1, {on_type(10, KILN_MARKER_LOOK_HIDE), on_entity(7, KILN_MARKER_LOOK_HIDE)}, 2);
+    const uint64_t kept = w.rules.order(1, 1), gone = w.rules.order(1, 2);
+    CHECK(kept && gone && kept != gone);
+    w.rules.clear_world();
+    CHECK_EQ(w.rules.order(1, 1), kept);
+    CHECK_EQ(w.rules.order(1, 2), 0u);
+    CHECK_EQ(w.look(facts(7, 9)).look, KILN_MARKER_LOOK_HIDE);
+    CHECK_EQ(w.look(facts(7, 10)).look, 0u);  // a set goes whole: its other rules went with the entity's
+    const uint64_t g = w.rules.generation();
+    w.rules.clear_world();
+    CHECK_EQ(w.rules.generation(), g);  // nothing to take away, nothing changes
+    w.set(1, {on_type(9, KILN_MARKER_LOOK_HIDE)}, 1);
+    CHECK(w.rules.order(1, 1) > kept);
+    w.rules.drop(1);
+    CHECK_EQ(w.rules.order(1, 1), 0u);
+    kmk_test::end("the world's end takes the sets that name an entity");
+}
+
 static void test_titles() {
     kmk_test::begin();
     MarkerTitles t;
@@ -367,6 +396,7 @@ int main() {
     test_matches();
     test_order();
     test_owners();
+    test_world_end();
     test_titles();
     test_pass();
     measure();

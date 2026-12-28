@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host tests of a mod's own marker kinds (marker_kinds.cpp; kiln.markers.map v5, GitHub issue 453): what add takes, the
+// Host tests of a mod's own marker types (marker_kinds.cpp; kiln.markers.map v5, GitHub issue 453): what add takes, the
 // type id of a key, the record made from the base type, the rows in the map filter's list next to the game's, the
 // player's clicks there (which never reach the game's list of hidden types), callbacks, owners that go, and what is said
 // when the build was not measured.
@@ -248,7 +248,7 @@ static std::vector<std::string> g_game;  // what the game's own filter functions
 static uint8_t g_known[80];
 
 static void a_build() {
-    G.features = {"qualified/markers.kinds"};
+    G.features = {"qualified/markers.types"};
     G.constants = {{"markers/filter.list", Ui::kList}, {"markers/filter.count", Ui::kList + 320}, {"markers/filter.capacity", 40},
                    {"markers/filter.category", 4}, {"markers/filter.on", 5}, {"markers/type.size", 80}, {"markers/type.id", 0x10},
                    {"markers/type.category", 0x14}, {"markers/type.filterable", 0x17}, {"markers/type.custom", 0x19},
@@ -334,7 +334,7 @@ static void test_glue() {
     CHECK_EQ(marker_kinds().add(6, kind("glue:c"), g_catalog, &a), KILN_OK);
     ui.bytes[ui.layout.count] = 77;
     CHECK(marker_kinds_step(ui.bytes) && !marker_kinds_on() && ui.count() == 77);
-    CHECK(g_reports["markers.kinds"].reason == KILN_CAP_REASON_FAULTED && !marker_kinds_wanted());
+    CHECK(g_reports["markers.types"].reason == KILN_CAP_REASON_FAULTED && !marker_kinds_wanted());
     gate_fake::stop();
     kmk_test::end("the game knows the kinds while they are there");
 }
@@ -345,13 +345,13 @@ static void test_builds() {
         a_build();
         G.constants.erase(missing);
         marker_kinds_setup();
-        CHECK(!marker_kinds_on() && g_reports["markers.kinds"].reason == KILN_CAP_REASON_SYMBOL_MISSING);
+        CHECK(!marker_kinds_on() && g_reports["markers.types"].reason == KILN_CAP_REASON_SYMBOL_MISSING);
     }
     for (const char* other : {"markers/filter.count", "markers/type.icon", "markers/filter.category"}) {
         a_build();
         G.constants[other] += 1;
         marker_kinds_setup();
-        CHECK(!marker_kinds_on() && g_reports["markers.kinds"].reason == KILN_CAP_REASON_FAULTED);
+        CHECK(!marker_kinds_on() && g_reports["markers.types"].reason == KILN_CAP_REASON_FAULTED);
     }
     a_build();
     G.functions.erase(gf::markers::typeFilterSolo::kStableId);

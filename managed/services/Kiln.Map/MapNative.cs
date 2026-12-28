@@ -257,6 +257,7 @@ internal static unsafe class MapNative
         public delegate* unmanaged[Cdecl]<MarkerKind*, uint, uint*, int> Kinds;
         public delegate* unmanaged[Cdecl]<uint, uint, int> SetKindOn;
         public delegate* unmanaged[Cdecl]<ulong, delegate* unmanaged[Cdecl]<uint, uint, uint, void*, void>, void*, int> SubscribeKindFilter;
+        public delegate* unmanaged[Cdecl]<ulong, uint, ulong*, int> MarkerRulesOrder;
     }
 
     public const int MarkerRulesMax = 4096, MarkerKindsMax = 64;
@@ -320,7 +321,7 @@ internal static unsafe class MapNative
     public static readonly int MarkersV2Size = sizeof(ServiceHeader) + 3 * sizeof(nint),
         MarkersV3Size = sizeof(ServiceHeader) + 4 * sizeof(nint),
         MarkersV4Size = sizeof(ServiceHeader) + 6 * sizeof(nint),
-        MarkersV5Size = sizeof(ServiceHeader) + 14 * sizeof(nint);
+        MarkersV5Size = sizeof(ServiceHeader) + 15 * sizeof(nint);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct GameRowDetail
@@ -356,7 +357,8 @@ internal static unsafe class MapNative
     internal static MarkersTable* V5(MarkersTable* t) =>
         t != null && t->Header.Version >= 5 && t->Header.Size >= MarkersV5Size && t->SetMarkerRules != null &&
         t->MarkerRuleHits != null && t->WatchHidden != null && t->AddKind != null && t->RemoveKind != null &&
-        t->Kinds != null && t->SetKindOn != null && t->SubscribeKindFilter != null
+        t->Kinds != null && t->SetKindOn != null && t->SubscribeKindFilter != null &&
+        t->MarkerRulesOrder != null
             ? t : null;
 
     /// <summary>Text into a fixed native field with its NUL; the caller has checked the length.</summary>

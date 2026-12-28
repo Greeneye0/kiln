@@ -1658,6 +1658,12 @@ KilnResult marker_rules_set(KilnOwner owner, uint32_t group, const KilnMarkerRul
     return rc;
 }
 
+KilnResult marker_rules_order(KilnOwner owner, uint32_t group, uint64_t* order) {
+    if (!owner || !order) return KILN_ERR_INVALID_ARGUMENT;
+    *order = marker_rules().order(owner, group);
+    return KILN_OK;
+}
+
 KilnResult marker_rule_hits_copy(KilnMarkerRuleHit* hits, uint32_t capacity, uint32_t* count, uint64_t* step) {
     if (g.side != KILN_SIDE_CLIENT || !g_game_on) return KILN_ERR_UNAVAILABLE;
     g_hits_asked_ms.store(std::max<uint64_t>(1, steady_ms()), std::memory_order_relaxed);

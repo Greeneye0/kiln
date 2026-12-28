@@ -54,12 +54,14 @@ internal static class MapMenuModel
     /// <summary>The mod a member files what it adds under, or null for a late call, which adds nothing (logged once). A live
     /// mod's own thread, timer or await is that mod's (the code that hands over <paramref name="code"/>, its calling code,
     /// <paramref name="calling"/>, or its flow; since 1.0, before it threw). The retired instance's own call keeps the "is
-    /// unloading" throw.</summary>
+    /// unloading" throw; in a member that is <paramref name="since10"/> it is a late call like the others.</summary>
     internal static (ModContext? Mod, string Id, string Name)? Caller(string api, System.Reflection.Assembly calling,
-        string type = "MapMenu", Delegate? code = null)
+        string type = "MapMenu", Delegate? code = null, bool since10 = false)
     {
         if (TestCaller is { } t) return (null, t.Id, t.Name);
-        return ModContext.TryCallerOrRetired($"{type}.{api}", calling, out var mod, code) ? Filed($"{type}.{api}", mod) : null;
+        var member = $"{type}.{api}";
+        if (!since10) return ModContext.TryCallerOrRetired(member, calling, out var mod, code) ? Filed(member, mod) : null;
+        return ModContext.TryCaller(member, calling, out var live, code) ? Filed(member, live) : null;
     }
 
     /// <summary><see cref="Caller"/> once the calling mod is known. Null too for a mod that went since its lookup, on a thread

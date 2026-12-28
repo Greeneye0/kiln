@@ -25,30 +25,34 @@ public sealed record MapArrowTint(Color? Own = null, Color? Others = null);
 public static partial class Map
 {
     /// <summary><see cref="TintPlayerArrows"/> works on this client and game version (capability <c>map.arrow_tint</c>).
-    /// Since 1.0.</summary>
+    /// <see cref="PlayerArrowTintUnavailableReason"/> says why not. Since 1.0.</summary>
     [AnyThread, CapabilityGuard("map.arrow_tint")]
-    public static bool CanTintPlayerArrows => MapLookRuntime.Can(MapHoldNative.LookOwnArrow, out _);
+    public static bool PlayerArrowTintAvailable => MapLookRuntime.Can(MapHoldNative.LookOwnArrow, out _);
+
+    /// <summary>Why <see cref="PlayerArrowTintAvailable"/> is false, in plain words; "" when it is true. Since 1.0.</summary>
+    [AnyThread]
+    public static string PlayerArrowTintUnavailableReason => MapLookRuntime.Can(MapHoldNative.LookOwnArrow, out var why) ? "" : why;
 
     /// <summary>Tints the player arrows on the world map until the handle is disposed or the mod unloads. The newest tint
-    /// shows, for this player's arrow and for the others' each on its own. Does nothing, with one line in kiln.log, where
-    /// <see cref="CanTintPlayerArrows"/> is false. Any thread. Since 1.0.</summary>
+    /// shows, for this player's arrow and for the others' each on its own. Any thread. Since 1.0.</summary>
     /// <param name="tint">The tint: at least one of its two colours.</param>
     /// <returns>Dispose it to take the tint away.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="tint"/> is null.</exception>
     /// <exception cref="ArgumentException">Both colours are null.</exception>
+    /// <exception cref="KilnUnavailableException">Tints do not work here (<see cref="PlayerArrowTintAvailable"/>).</exception>
     /// <seealso cref="PlayerArrowTint"/>
-    [AnyThread]
+    [AnyThread, RequiresCapability("map.arrow_tint")]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable TintPlayerArrows(MapArrowTint tint)
     {
         ArgumentNullException.ThrowIfNull(tint);
         if (tint.Own is null && tint.Others is null) throw new ArgumentException("a tint needs at least one colour", nameof(tint));
         var late = !ModContext.TryCallerOrRetired("Map.TintPlayerArrows", Assembly.GetCallingAssembly(), out var mod);
-        return MapLookRuntime.Set(MapLookRuntime.Of(tint), "Map.TintPlayerArrows", mod, late);
+        return MapLookRuntime.Set(MapLookRuntime.Of(tint), MapCaps.ArrowTint, "Map.TintPlayerArrows", mod, late);
     }
 
     /// <summary>The tint the player arrows have now, every mod's together (white: the game's own look), or null where tints do
-    /// not work (<see cref="CanTintPlayerArrows"/>). Since 1.0.</summary>
+    /// not work (<see cref="PlayerArrowTintAvailable"/>). Since 1.0.</summary>
     /// <seealso cref="TintPlayerArrows"/>
     [AnyThread]
     public static MapArrowTint? PlayerArrowTint => MapLookRuntime.ArrowTint();
@@ -144,7 +148,7 @@ internal static unsafe class MapLookRuntime
             ? new MapArrowTint(Unpacked(i.Look.OwnArrow), Unpacked(i.Look.OtherArrows))
             : null;
 
-    internal static MapLook Set(MapHoldNative.Look look, string api, ModContext? mod, bool late)
+    internal static MapLook Set(MapHoldNative.Look look, string cap, string api, ModContext? mod, bool late)
     {
         var item = new MapLook(mod, api);
         MapLook Nothing(string why)
@@ -155,7 +159,7 @@ internal static unsafe class MapLookRuntime
         }
 
         if (late || (mod is { Alive: false } && ModContext.LateCall(api, mod))) return Nothing("");  // logged already
-        if (!Can(look.Flags, out var off)) return Nothing(off);
+        if (!Can(look.Flags, out var off)) throw new KilnUnavailableException(cap, off);
         var owner = MapCanvasNative.OwnerOf(mod);
         if (owner == 0) return Nothing("it has no native owner (called outside a mod)");
         int rc;
@@ -172,7 +176,7 @@ internal static unsafe class MapLookRuntime
                 return item;
             case MapNative.InvalidArgument: throw new ArgumentException($"kiln.map refused the values of {api}");
             case MapNative.Revoked: return Nothing("");
-            default: return Nothing($"kiln.map answered {rc}");
+            default: throw new KilnUnavailableException(cap, Can(look.Flags, out var why) ? $"kiln.map answered {rc}" : why);
         }
     }
 

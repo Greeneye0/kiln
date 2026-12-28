@@ -107,7 +107,9 @@ public:
     KilnResult set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t n, MarkerTitles* titles,
                    uint32_t* untitled);
     void drop(KilnOwner owner);  // retires the owner under set's lock: no later set of its stays
-    void clear_world();  // entity ids can be used again even if the mod stays loaded
+    // The client world ended: the groups with an ENTITY rule go (the ids can be used again), the others stay.
+    void clear_world();
+    uint64_t order(KilnOwner owner, uint32_t group) const;  // the group's set, a new number for each; 0: none
     std::shared_ptr<const MarkerRuleSet> get() const;
     // One load, for the step: moves with every published set.
     uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
@@ -117,6 +119,7 @@ private:
     struct Owned {
         KilnOwner owner;
         uint32_t group;
+        uint64_t order;
         std::vector<MarkerRule> rules;
     };
     void publish_locked();

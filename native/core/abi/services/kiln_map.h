@@ -562,12 +562,13 @@ typedef struct KilnMapMarker {
     double x, y, z;                     /*  16  world metres, y up */
 } KilnMapMarker;                        /*  40 bytes */
 
-/* Which marker: the nearest one to (x, z) within radius that has the type and the marker id (0: any). */
+/* Which marker: the nearest one to (x, z) within radius that has the type and the marker id (0: any). For select only,
+ * radius 0 with type 0 and marker 0 means the free place (x, z) itself, not a marker. */
 typedef struct KilnMapPick {
     uint32_t size;                      /*   0  sizeof(KilnMapPick) */
     uint32_t type;                      /*   4  0: any */
     uint32_t marker;                    /*   8  0: any */
-    float radius;                       /*  12  metres, 0 < radius <= 1000 */
+    float radius;                       /*  12  metres, 0 < radius <= 1000; select: 0 a free place */
     double x, z;                        /*  16  world metres */
 } KilnMapPick;                          /*  32 bytes */
 
@@ -842,9 +843,9 @@ typedef struct KilnMapApi {
      * NOT_FOUND: the map is not open. UNAVAILABLE: a server or map.select off. WRONG_THREAD: not the thread of the game's
      * UI frames. INVALID_ARGUMENT: out NULL or out->size below 48. */
     KilnResult(KILN_CALL* selected)(KilnMapSelection* out);
-    /* Selects the marker `pick` names, as a click on it does: the map opens its menu in the next frame. pick NULL: selects
-     * nothing and closes that menu. *why (may be NULL): KILN_MAP_WHY_NOT_OPEN, KILN_MAP_WHY_NOT_SEEN (no such marker on
-     * the map) or KILN_MAP_WHY_BUSY (its filters, its marker list or the pin editor is open), all with NOT_FOUND;
+    /* Selects the marker or the free place `pick` names, as a click on it does: the map opens its menu in the next frame.
+     * pick NULL: selects nothing and closes that menu. *why (may be NULL): KILN_MAP_WHY_NOT_OPEN, KILN_MAP_WHY_NOT_SEEN (no
+     * such marker on the map, or a place outside it) or KILN_MAP_WHY_BUSY (its filters, its marker list or the pin editor is open), all with NOT_FOUND;
      * KILN_MAP_WHY_UNAVAILABLE with UNAVAILABLE. Else as `selected` and `hold`. */
     KilnResult(KILN_CALL* select)(KilnOwner owner, const KilnMapPick* pick, uint32_t* why);
     /* The texts of the map's hover card in the last completed map frame, in the player's language (a name a

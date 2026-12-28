@@ -7,7 +7,6 @@ using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
-#pragma warning disable KILNX002  // MapPinSize is experimental
 
 namespace MapTests;
 
@@ -118,8 +117,8 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
         Assert.Throws<ArgumentException>(() => As(mod, 0.5));
         _rc = MapNative.Unavailable;
         Assert.Equal("markers.map_pin_size", Assert.Throws<KilnUnavailableException>(() => As(mod, 0.5)).Capability);
-        _rc = MapNative.Revoked;
-        Assert.Throws<KilnUnavailableException>(() => As(mod, 0.5));
+        _rc = MapNative.Revoked;  // the mod went during the call: late, so nothing happens and nothing is thrown
+        As(mod, 0.5).Dispose();
     }
 
     [Fact]
@@ -127,8 +126,7 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
     {
         var mod = Mod("pins.late", 93);
         LateCalls.LateCall(mod, () => MapPinSize.SetScale(0.5).Dispose(), () => $"sent={_sent.Count}",
-            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
-            e => e is KilnUnavailableException && e.Message.Contains("is unloading", StringComparison.Ordinal));
+            LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, static _ => false);
         LateCalls.LateCall(mod, () => MapPinSize.SetScale(0.5).Dispose(), () => $"sent={_sent.Count}",
             LateCallShapes.NullUnderFlow, static _ => false);
     }
@@ -224,11 +222,7 @@ public sealed unsafe class MapPinSizeTests : MapTestBase, IDisposable
         MapPinSizeCalls.Set(0.5, mod, late: false).Dispose();
         Assert.Empty(_sent);
         ModContext.CurrentMod = mod;
-        try
-        {
-            var e = Assert.Throws<KilnUnavailableException>(() => MapPinSizeCalls.Set(0.5, mod, late: false));
-            Assert.Contains("is unloading", e.Message, StringComparison.Ordinal);
-        }
+        try { MapPinSizeCalls.Set(0.5, mod, late: false).Dispose(); }
         finally { ModContext.CurrentMod = null; }
         Assert.Empty(_sent);
     }
