@@ -1984,6 +1984,11 @@
       },
       "hooks": [
         {
+          "symbol": "preview/AppearancePrefix",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_shape.cpp#arm"
+        },
+        {
           "symbol": "preview/Update",
           "mode": "steer",
           "at": "native/services/visuals/preview_shape.cpp#arm"
@@ -2000,6 +2005,19 @@
         }
       ],
       "writes": [
+        {
+          "what": "a transient subject marker in the padding of six appearance records to distinguish the same outfit on another figure",
+          "via": [
+            "preview/AppearancePrefix"
+          ],
+          "constants": [
+            "preview/prefix.stride",
+            "preview/prefix.base",
+            "preview/prefix.flag_disp",
+            "preview/play.prefix_bytes"
+          ],
+          "at": "native/services/visuals/preview_shape.cpp#on_prefix"
+        },
         {
           "what": "the local joints on the top frame of the graph evaluator's pose stack while the game updates its own character preview: lengths, and the root joint's size for the height",
           "via": [

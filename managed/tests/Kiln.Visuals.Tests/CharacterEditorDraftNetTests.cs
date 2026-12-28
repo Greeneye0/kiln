@@ -118,6 +118,12 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
     private void Hear(EditorBarberNews m) => CharacterEditorDraftNet.OnNews(_peer, Wire(m, EditorBarberNews.Encode, EditorBarberNews.Decode));
     private void Hear(EditorBarberDraft m) => CharacterEditorDraftNet.OnDraft(_peer, Wire(m, EditorBarberDraft.Encode, EditorBarberDraft.Decode));
 
+    private void Submit(EditorBarberDraft m)
+    {
+        Hear(new EditorBarberNews(m.Opening, EditorBarberNews.Staged));
+        Hear(m);
+    }
+
     private static EditorBarberDraft Draft(ulong opening, LookOverlayValue layer, CharacterLook game) =>
         new(opening, Component(game), CharacterEditorDraftNet.Write(layer));
 
@@ -188,7 +194,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         OpenBarber();
         CharacterEditor.SetDraft(Drafted(CharacterEditor.CurrentLook!));
         Close();
-        Hear(_drafts[1]);
+        Submit(_drafts[1]);
         GameHalf();
         AppearanceRuntime.Pump(1);
         Assert.Equal(2, _changing.Count);
@@ -204,7 +210,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Close();
         Assert.Null(CharacterEditorDraftNet.Known(System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(_drafts[0].Layer,
             CharacterEditorRuntime.OverlayJsonOptions)!, out _).Shape);
-        Hear(_drafts[0]);
+        Submit(_drafts[0]);
         GameHalf();
         AppearanceRuntime.Pump(1);
         Assert.Equal(new CharacterColorRef(ModLooksTests.Ember), Appearance.Of(P)!.Skin);
@@ -221,19 +227,94 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = BodyShape.Normal });
         Assert.Equal(BodyShape.Normal, CharacterEditor.CurrentLook!.Shape);
         Close();
-        Hear(Assert.Single(_drafts));
+        Submit(Assert.Single(_drafts));
         AppearanceRuntime.Pump(1);
         Assert.Equal(BodyShape.Normal, Appearance.Of(P)!.Shape);
         Assert.Single(_changing);
     }
 
+    // ---- choosing a size before the next network update ----
+
+    [Fact]
+    public void A_reset_while_the_players_size_is_unknown_still_reaches_the_server()
+    {
+        Assert.True(CharacterBody.Set(P, Tall));
+        OpenBarber();
+        Assert.Equal(BodyShape.Normal, CharacterEditor.CurrentLook!.Shape); // no size message yet
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = BodyShape.Normal });
+        Close();
+        Submit(Assert.Single(_drafts));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(BodyShape.Normal, Appearance.Of(P)!.Shape);
+    }
+
+    [Fact]
+    public void A_reset_on_disconnect_forgets_the_last_size_and_staged_draft()
+    {
+        CharacterEditorDraftNet.OnOwnSize(_server!, new("{\"Height\":1.5}"));
+        Assert.NotNull(CharacterEditorDraftNet.OwnShape);
+        OpenBarber();
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+        VisualsRuntime.OnClientDisconnected();
+        Assert.Null(CharacterEditorDraftNet.OwnShape);
+        Close();
+        Assert.Empty(_drafts);
+    }
+
+    [Fact]
+    public void The_first_size_is_retried_when_the_connection_was_busy()
+    {
+        var tries = 0;
+        CharacterEditorDraftNet.SendOwn = (_, _) => ++tries != 1;
+        CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+        AppearanceRuntime.Pump(1);
+        _now += 1000;
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(2, tries);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_smaller_channel_limit_cannot_interrupt_the_editor_or_the_server_tick(bool server)
+    {
+        if (server)
+        {
+            CharacterEditorDraftNet.SendOwn = (_, _) => throw new ArgumentException("channel limit");
+            CharacterEditorDraftNet.OwnShapeChanged(P, Tall);
+            AppearanceRuntime.Pump(1);
+        }
+        else
+        {
+            OpenBarber();
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+            CharacterEditorDraftNet.SendDraft = _ => throw new ArgumentException("channel limit");
+            Close();
+            Assert.Equal(EditorBarberNews.Nothing, _news.Last().What);
+        }
+        Assert.Single(_editor.Logs, line => line.Contains("channel limit", StringComparison.Ordinal));
+    }
+
     // ---- what a client can't do ----
+
+    [Fact]
+    public void A_reset_of_the_connection_cannot_transfer_a_draft_to_another_peer()
+    {
+        Submit(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        var next = CharacterEditorOpenTests.Peer(6);
+        Give(next, P);
+        CharacterEditorOpenNet.PeerOf = _ => next;
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        Assert.Empty(_looks.Store);
+    }
 
     [Fact]
     public void Unlock_rules_are_asked_here_and_the_rest_of_the_draft_stays()
     {
         ModLooks.Register(new ModStyle("races", "locked", Locked, LookItemKind.Hair, ModLooksTests.BraidBase.Value, [], null, LookUnlock.ModOnly));
-        Hear(Draft(1, new() { Hair = Locked, Skin = ModLooksTests.Ember, Parts = new() { ["Feet"] = Locked } }, _original));
+        Submit(Draft(1, new() { Hair = Locked, Skin = ModLooksTests.Ember, Parts = new() { ["Feet"] = Locked } }, _original));
         AppearanceRuntime.Pump(1);
         var look = Appearance.Of(P)!;
         Assert.Equal((_original.Hair, new CharacterColorRef(ModLooksTests.Ember)), (look.Hair, look.Skin));
@@ -255,11 +336,16 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
                 allowed ? LookUnlock.Always : LookUnlock.ModOnly), out _));
             BodyPlaceCatalog.Register(new ModPlacedPart("m", "fox", 0x7a11, "m:tail", "Fox tail",
                 new PlacedPartDef(0x7a11, BodyPlaceCatalog.NumberOf("m:tail"), 0, 0, 0, 0, 0, 0, [new(0, Guid.Empty, 0)], []), []));
-            Hear(Draft(1, new() { Skin = ModLooksTests.Ember, Places = new() { ["m:tail"] = new() { Part = 0x7a11 } } }, _original));
+            Assert.True(BodyPlaceCatalog.TryRegister(new ModPlace("m", "ears", "m:ears", "Ears", null, LookUnlock.Always), out _));
+            Submit(Draft(1, new() { Skin = ModLooksTests.Ember, Places = new()
+            {
+                ["m:tail"] = new() { Part = 0x7a11 },
+                ["m:ears"] = new() { Part = 0x7a11 },
+            } }, _original));
             AppearanceRuntime.Pump(1);
             var look = Appearance.Of(P)!;
             Assert.Equal(new CharacterColorRef(ModLooksTests.Ember), look.Skin);
-            Assert.Equal(allowed ? 1 : 0, look.Places.Count);
+            Assert.Equal(allowed ? 2 : 0, look.Places.Count);
         }
         finally
         {
@@ -297,7 +383,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
     [InlineData("""{"Shape":{"Height":-3}}""")]
     public void Nonsense_changes_nothing(string layer)
     {
-        Hear(new EditorBarberDraft(1, Component(_original), layer));
+        Submit(new EditorBarberDraft(1, Component(_original), layer));
         for (var i = 0; i < 3; i++) AppearanceRuntime.Pump(1);
         Assert.Equal(_original, Appearance.Of(P));
     }
@@ -307,7 +393,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
     {
         void Say(ulong opening, float height)
         {
-            Hear(Draft(opening, new() { Shape = LookShapeValue.From(BodyShape.Uniform(height)) }, _original));
+            Submit(Draft(opening, new() { Shape = LookShapeValue.From(BodyShape.Uniform(height)) }, _original));
             AppearanceRuntime.Pump(1);
         }
         Say(3, 1.1f);
@@ -330,15 +416,15 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         AppearanceRuntime.Pump(1);
         var layer = new LookOverlayValue { Shape = LookShapeValue.From(Tall) };
         Give(_peer, EntityId.None);
-        Hear(Draft(1, layer, _original));
+        Submit(Draft(1, layer, _original));
         Give(_peer, P);
         CharacterEditorDraftNet.OnDraft(_server!, Draft(1, layer, _original));
         typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(_peer, NetPeerState.Closed);
-        Hear(Draft(1, layer, _original));
+        Submit(Draft(1, layer, _original));
         AppearanceRuntime.Pump(1);
         Assert.Empty(_changing);
         typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(_peer, NetPeerState.Ready);
-        Hear(Draft(1, layer, _original));
+        Submit(Draft(1, layer, _original));
         Give(_peer, Other);   // the connection has another character by the time it is looked at
         AppearanceRuntime.Pump(1);
         Assert.Empty(_changing);
@@ -350,7 +436,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
     {
         // it claims another base than the game sent: the game's stays, after a wait for it
         var claimed = _original with { NewProportions = !_original.NewProportions };
-        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, claimed));
+        Submit(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, claimed));
         AppearanceRuntime.Pump(1);
         Assert.Empty(_changing);
         _now += CharacterEditorDraftNet.GameMs;
@@ -457,7 +543,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Close();
         Assert.Empty(_news);
         Assert.Empty(_drafts);
-        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));   // nor may its own peer come in this way
+        Submit(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));   // nor may its own peer come in this way
         AppearanceRuntime.Pump(1);
         Assert.Empty(_changing);
     }
@@ -488,5 +574,274 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         CharacterEditorDraftNet.OnOwnSize(_server!, size);
         _server = CharacterEditorOpenTests.Peer(uint.MaxValue);   // another server: it told nothing
         Assert.Null(CharacterEditorDraftNet.OwnShape);
+    }
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("refuse")]
+    [InlineData("change")]
+    public void The_server_mod_decides_the_requested_size_before_a_save_or_draw(string decision)
+    {
+        var asked = new BodyShape
+        {
+            Height = 20f, Width = 0.01f, Colliders = 20, Step = 0.1f, Labels = 5, Camera = 0.3f,
+            Proportions = new()
+            {
+                Arms = new(3, 0.2f), Head = new(0.1f, 9),
+                Bones = new Dictionary<string, BoneSize> { ["j40"] = new(12, 0.25f) },
+            },
+        };
+        var draws = _looks.Shapes.Count;
+        BodyShape? seen = null;
+        var savedEarly = false;
+        _handler = e =>
+        {
+            seen = e.Look.Shape;
+            savedEarly = _looks.Store.ContainsKey(Key) || draws != _looks.Shapes.Count;
+            if (decision == "refuse") e.Canceled = true;
+            if (decision == "change") e.Look = e.Look with { Shape = Tall };
+        };
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        Hear(Draft(1, new() { Shape = LookShapeValue.From(asked), Hair = ModLooksTests.Braid }, _original));
+        AppearanceRuntime.Pump(1);
+        Assert.Single(_changing);
+        Assert.Equal(asked, seen);
+        Assert.False(savedEarly);
+        if (decision == "refuse")
+        {
+            Assert.Equal(_original, Appearance.Of(P));
+            Assert.Empty(_looks.Store);
+            Assert.Equal(draws, _looks.Shapes.Count);
+            return;
+        }
+        var expected = decision == "change" ? Tall : asked;
+        Assert.Equal(ModLooksTests.Braid, Appearance.Of(P)!.Hair.Value);
+        Assert.Equal(expected, _looks.Store[Key].ShapeOf());
+        Assert.Equal(expected, _looks.Shapes[^1].Shape);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("0")]
+    [InlineData("1e99")]
+    [InlineData("\"NaN\"")]
+    [InlineData("\"Infinity\"")]
+    public void An_invalid_size_does_not_reset_a_shape_or_cost_a_haircut(string height)
+    {
+        Assert.True(CharacterBody.Set(P, Tall));
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        Hear(new EditorBarberDraft(1, Component(_original), $$$"""{"Hair":{{{ModLooksTests.Braid}}},"Shape":{"Height":{{{height}}}}}"""));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Tall, Appearance.Of(P)!.Shape);
+        Assert.Equal(ModLooksTests.Braid, Appearance.Of(P)!.Hair.Value);
+        Assert.Single(_editor.Logs, line => line.Contains("size", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("news")]
+    [InlineData("draft")]
+    [InlineData("size")]
+    public void The_reader_accepts_only_transport_padding_after_a_complete_message(string which)
+    {
+        var w = new NetWriter();
+        if (which == "news") EditorBarberNews.Encode(new(1, 2), w);
+        else if (which == "draft") EditorBarberDraft.Encode(Draft(1, new() { Hair = ModLooksTests.Braid }, _original), w);
+        else EditorOwnSize.Encode(new("{}"), w);
+        void Read(byte[] bytes)
+        {
+            var r = new NetReader(bytes);
+            if (which == "news") EditorBarberNews.Decode(ref r);
+            else if (which == "draft") EditorBarberDraft.Decode(ref r);
+            else EditorOwnSize.Decode(ref r);
+        }
+        var body = w.WrittenSpan.ToArray();
+        Read(body);
+        Read([.. body, 0, 0, 0]);
+        Assert.Throws<NetFormatException>(() => Read(body[..^1]));
+        Assert.Throws<NetFormatException>(() => Read([.. body, 0, 1]));
+        Assert.Throws<NetFormatException>(() => Read([.. body, 0, 0, 0, 0]));
+    }
+
+    [Fact]
+    public void The_32_KiB_limit_includes_the_setup_and_length()
+    {
+        var m = new EditorBarberDraft(1, Component(_original), new string(' ', 32 * 1024 - 55));
+        Assert.Equal(m.Layer, Wire(m, EditorBarberDraft.Encode, EditorBarberDraft.Decode).Layer);
+        Assert.Throws<NetFormatException>(() => Wire(m with { Layer = m.Layer + " " }, EditorBarberDraft.Encode, EditorBarberDraft.Decode));
+    }
+
+    [Theory]
+    [InlineData("dead")]
+    [InlineData("left")]
+    [InlineData("replaced")]
+    [InlineData("closed")]
+    [InlineData("new visit")]
+    [InlineData("stopped")]
+    public void A_waiting_draft_belongs_to_the_same_living_character_and_visit(string when)
+    {
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original with { NewProportions = !_original.NewProportions }));
+        AppearanceRuntime.Pump(1);
+        Assert.True(CharacterEditorDraftNet.Holds(P));
+        switch (when)
+        {
+            case "dead": _editor.Dead = true; break;
+            case "left": _looks.PlayerList.Clear(); break;
+            case "replaced": _looks.Keys[P.Value] = new(9, Guid.NewGuid()); break;
+            case "closed": typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(_peer, NetPeerState.Closed); break;
+            case "new visit": Hear(new EditorBarberNews(2, EditorBarberNews.Opened)); break;
+            default: CharacterEditorOpenNet.OnServerStopping(); break;
+        }
+        _now += 2_001;
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        Assert.Empty(_looks.Store);
+        Assert.False(CharacterEditorDraftNet.Holds(P));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_expired_or_withdrawn_draft_cannot_change_a_later_haircut(bool expired)
+    {
+        var bare = _original with { NewProportions = !_original.NewProportions };
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        _looks.Setups[P.Value] = Component(bare);
+        AppearanceRuntime.Pump(1);
+        if (expired)
+        {
+            _now += 2_999;
+            Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+            _now++;
+        }
+        else Hear(new EditorBarberNews(1, EditorBarberNews.Nothing));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(bare, Assert.Single(_changing).Look);
+        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, bare));
+        AppearanceRuntime.Pump(1);
+        Assert.Single(_changing);
+        Assert.Equal(bare, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void A_late_packet_cannot_release_a_newer_wait_or_delay_another_player()
+    {
+        Spawn(Other, new(9, Guid.NewGuid()));
+        var second = CharacterEditorOpenTests.Peer(6);
+        Give(second, Other);
+        CharacterEditorOpenNet.PeerOf = p => p == P ? _peer : p == Other ? second : null;
+        AppearanceRuntime.Pump(1);
+        Hear(new EditorBarberNews(2, EditorBarberNews.Staged));
+        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        Assert.True(CharacterEditorDraftNet.Holds(P));
+        CharacterEditorDraftNet.OnNews(second, new(1, EditorBarberNews.Staged));
+        CharacterEditorDraftNet.OnDraft(second, Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Other, Assert.Single(_changing).Character);
+        Assert.True(CharacterEditorDraftNet.Holds(P));
+    }
+
+    [Fact]
+    public void A_disconnected_editor_cannot_send_its_finish_to_a_new_server()
+    {
+        OpenBarber();
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+        _server = CharacterEditorOpenTests.Peer(uint.MaxValue);
+        Close();
+        Assert.Empty(_drafts);
+    }
+
+    [Fact]
+    public void A_refused_preset_cannot_strip_the_style_already_worn()
+    {
+        var worn = _original with { Hair = new(ModLooksTests.Braid), Skin = new(ModLooksTests.Ember) };
+        Assert.True(Appearance.Set(P, worn));
+        ModLooks.Register(new ModPreset("races", "locked", Locked, "Locked", null, _original.Preset,
+            _original with { Preset = new(Locked) }, new Dictionary<BodyPartSlot, LookItemRef>(), null, null, LookUnlock.ModOnly));
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        Hear(Draft(1, new() { Preset = Locked, Shape = LookShapeValue.From(Tall) }, _looks.GameLook(P.Value)));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(worn with { Shape = Tall }, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void A_preset_does_not_grant_a_locked_colour_and_a_worn_style_needs_no_new_grant()
+    {
+        ModLooks.Register(new ModColor("races", "locked", Locked, "Locked", CharacterColorKind.Skin, default, default,
+            CharacterColorRef.None, LookUnlock.ModOnly));
+        var preset = ModLooks.Preset(ModLooksTests.Tiefling)!;
+        const uint hair = Locked + 1;
+        ModLooks.Register(new ModStyle("races", "locked-hair", hair, LookItemKind.Hair, ModLooksTests.BraidBase.Value, [], null, LookUnlock.ModOnly));
+        Assert.True(Appearance.Set(P, _original with { Hair = new(hair) }));
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        Hear(Draft(1, new() { Preset = preset.Id, Hair = hair, Skin = Locked }, _looks.GameLook(P.Value)));
+        AppearanceRuntime.Pump(1);
+        var result = Appearance.Of(P)!;
+        Assert.Equal(preset.Id, result.Preset.Value);
+        Assert.Equal(hair, result.Hair.Value);
+        Assert.Equal(_original.Skin, result.Skin);
+        Assert.Single(_looks.Logs, line => line.Contains("may not pick", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_finish_alone_is_not_a_visit()
+    {
+        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+    }
+
+    [Fact]
+    public void Many_new_openings_cannot_keep_the_game_waiting_for_ever()
+    {
+        var bare = _original with { NewProportions = !_original.NewProportions };
+        _looks.Setups[P.Value] = Component(bare);
+        for (ulong opening = 1; opening <= 9; ++opening)
+        {
+            Hear(new EditorBarberNews(opening, EditorBarberNews.Staged));
+            AppearanceRuntime.Pump(1);
+            _now += 500;
+        }
+        Assert.Equal(bare, Assert.Single(_changing).Look);
+    }
+
+    [Fact]
+    public void A_queued_draft_cannot_follow_a_reused_player_number_from_staging_to_finish()
+    {
+        Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
+        _looks.Keys[P.Value] = new(9, Guid.NewGuid());
+        Hear(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, _original));
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        Assert.Empty(_looks.Store);
+    }
+
+    [Fact]
+    public void The_wait_is_bounded_even_for_a_draft_that_cannot_be_read()
+    {
+        var bare = _original with { NewProportions = !_original.NewProportions };
+        _looks.Setups[P.Value] = Component(bare);
+        CharacterEditorDraftNet.Apply = static (_, _, _, _) => null;
+        Submit(Draft(1, new() { Shape = LookShapeValue.From(Tall) }, bare));
+        AppearanceRuntime.Pump(1);
+        _now += CharacterEditorDraftNet.HoldMs;
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(bare, Assert.Single(_changing).Look);
+        Assert.False(CharacterEditorDraftNet.Holds(P));
+    }
+
+    [Fact]
+    public void Invalid_bone_sizes_are_not_a_request_for_normal_proportions()
+    {
+        Assert.True(CharacterBody.Set(P, Tall));
+        Submit(Draft(1, new()
+        {
+            Hair = ModLooksTests.Braid,
+            Shape = new() { Proportions = new() { Bones = new() { ["j40"] = new() { Length = -1 } } } },
+        }, _original));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(Tall, Appearance.Of(P)!.Shape);
+        Assert.Equal(ModLooksTests.Braid, Appearance.Of(P)!.Hair.Value);
+        Assert.Single(_editor.Logs, line => line.Contains("size", StringComparison.Ordinal));
     }
 }

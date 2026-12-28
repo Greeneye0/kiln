@@ -137,9 +137,28 @@ namespace DocSnippets.docs_services_character_editor_7
     {
         public async Task Run()
         {
-#line 273 "docs/kiln/services/character-editor.md"
+#line 276 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_8
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 303 "docs/kiln/services/character-editor.md"
+Events.On<CharacterLookChangingEvent>(e =>
+{
+    if (e.Source != LookChangeSource.Barber) return;
+    var shape = e.Look.Shape;
+    var height = Math.Clamp(shape.Height, 0.75f, 1.5f);
+    e.Look = e.Look with { Shape = shape with { Height = height } };
+});
 #line default
         }
     }

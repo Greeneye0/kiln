@@ -1208,10 +1208,9 @@ internal static unsafe class CharacterEditorRuntime
             overlay.BarberHair = look.BarberHair;
             overlay.BarberBeard = look.BarberBeard;
         }
-        // The size CurrentLook shows of the character itself is no part of the draft. The game's size is, for a character
-        // that has another: that takes it back.
+        // A copied size isn't a choice. An explicit reset is, even before the server tells us our current size.
         if (!look.ShapeNamed) overlay.Shape = null;
-        else if (look.Shape.IsNormal && st.Mode == CharacterEditorNative.ModeBarber && !_host.OwnShape.IsNormal)
+        else if (look.Shape.IsNormal && st.Mode == CharacterEditorNative.ModeBarber)
             (overlay.Shape, overlay.NormalShape) = (new LookShapeValue(), true);
         var stagedFor = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
         var key = DraftKey.For(st.Mode, stagedFor, st.Slot);

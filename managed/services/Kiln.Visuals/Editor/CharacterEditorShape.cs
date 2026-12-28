@@ -31,7 +31,8 @@ internal static class CharacterEditorShape
     private static readonly object Gate = new();
     private static readonly List<(ulong Owner, BodyShape Shape)> Given = [];  // the last one shows
     private static DrawnShape _sent = DrawnShape.Game;
-    private static HudScreen _hud;
+    private static volatile HudScreen _hud;
+    private static long _screen;
     private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player) _seen;
     private static int _changed, _wanted;
     private static bool _warned;
@@ -48,16 +49,19 @@ internal static class CharacterEditorShape
     internal static void Set(BodyShape? shape, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreviewShape";
-        if (!ModContext.TryCallerOrRetired(api, out _)) return;
+        if (!ModContext.TryCaller(api, callerAssembly, out _)) return;
         CharacterEditorRuntime.RequireClientSide(api);
         CharacterEditorRuntime.EnsureStarted();
+        long screen;
+        lock (Gate) screen = _screen;
+        if (shape is not null && CharacterEditorRuntime.CurrentMode() == CharacterEditorMode.None && !ShowsOwnFigure(_hud)) return;
         var owner = CharacterEditorRuntime.RequireOwner(api, callerAssembly, out var mod);
         if (shape is not null && !CharacterEditorRuntime.Host.PreviewShapeAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.PreviewShapeCapability, "the game's character preview can't show a body shape here");
         if (CharacterEditorRuntime.Unloaded(api, mod) || !CharacterEditorRuntime.WatchMod(mod)) return;
         lock (Gate)
         {
-            if (mod is { Gone: true }) return;
+            if (mod is { Gone: true } || screen != _screen) return;
             Given.RemoveAll(g => g.Owner == owner);
             if (shape is not null) Given.Add((owner, shape));
         }
@@ -74,7 +78,11 @@ internal static class CharacterEditorShape
     /// <summary>The creator or the barber closed: what mods showed in it goes.</summary>
     internal static void OnClosed()
     {
-        lock (Gate) Given.Clear();
+        lock (Gate)
+        {
+            _screen++;
+            Given.Clear();
+        }
         Refresh();
     }
 
@@ -99,8 +107,17 @@ internal static class CharacterEditorShape
         var host = CharacterEditorRuntime.Host;
         var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer);
         if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen) return;
-        _seen = now;
-        _hud = hud;
+        lock (Gate)
+        {
+            if ((_seen.Session != 0 && (_seen.Session != now.ClientWorldSession || _seen.Player != now.LocalPlayer)) ||
+                ShowsOwnFigure(_hud) && !ShowsOwnFigure(hud) && mode == CharacterEditorMode.None)
+            {
+                _screen++;
+                Given.Clear();
+            }
+            _seen = now;
+            _hud = hud;
+        }
         Refresh();
     }
 

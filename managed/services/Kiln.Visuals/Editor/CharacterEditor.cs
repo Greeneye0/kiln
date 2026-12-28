@@ -89,8 +89,8 @@ public static class CharacterEditor
     public static string CurrentName => CharacterEditorRuntime.CurrentName();
 
     /// <summary>The current draft <see cref="CharacterLook"/> (including any staged non-vanilla look overlay) while an
-    /// editor is open, or null when closed. At the barber its <see cref="CharacterLook.Shape"/> is the character's own until a
-    /// draft sets one (since 1.0).</summary>
+    /// editor is open, or null when closed. At the barber <see cref="CharacterLook.Shape"/> shows the draft's choice or
+    /// the character's last known size. Until that size arrives it shows <see cref="BodyShape.Normal"/>. Since 1.0.</summary>
     [AnyThread]
     public static CharacterLook? CurrentLook => CharacterEditorRuntime.CurrentLook();
 
@@ -176,7 +176,8 @@ public static class CharacterEditor
     /// <summary>Shows a body shape on the figure in the game's character previews without staging it: the creator, the barber,
     /// the inventory and character pages. It is drawn with the next picture, over the draft's shape and the character's own;
     /// of several mods the one that set it last shows. It goes with null, <see cref="ClearPreview"/>, the creator or barber
-    /// closing, and the mod's unload. To keep a shape, give the draft one: <see cref="SetDraft"/> shows it here by itself.
+    /// closing, leaving the inventory pages or the world, and the mod's unload. With no such screen open a new shape is
+    /// ignored. To keep a shape, give the draft one with <see cref="SetDraft"/>.
     /// Not yet seen in a running game. Since 1.0.</summary>
     /// <param name="shape">The shape (<see cref="BodyShape.Normal"/>: the game's size), or null to take the mod's back.</param>
     /// <exception cref="KilnUnavailableException"><see cref="PreviewShapeAvailable"/> is false.</exception>
