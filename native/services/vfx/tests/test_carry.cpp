@@ -29,8 +29,10 @@
 // Every operator new of the arming thread fails while armed: the lookup arms it before it throws, the progress callback (the first thing
 // that thread does after the carry decision) disarms it, so whatever the failure path allocates fails too.
 static thread_local bool g_fail_alloc = false;
+static thread_local unsigned full_images = 0;
 void* operator new(std::size_t n) {
     if (g_fail_alloc) throw std::bad_alloc();
+    if (n == 128 * 128 * 4) ++full_images;
     if (void* p = std::malloc(n ? n : 1)) return p;
     throw std::bad_alloc();
 }
@@ -859,6 +861,24 @@ int main(int argc, char** argv) {
     write_png(dir / "tex/b.png", 32, 32, 2);
     write_png(dir / "tex/c.png", 64, 64, 3);
     {
+        // Crossing two narrow pictures produces two full-sized resizes. Reuse
+        // one for the output rather than holding a third copy of the picture.
+        kvb::MapRecipe recipe;
+        recipe.kind = kvb::MapRecipe::Kind::subsurface;
+        recipe.file[0] = "mask";
+        recipe.file[1] = "thickness";
+        kvb::RawImage image;
+        std::string field, why;
+        auto load = [](const std::string& name, kvb::RawImage* in, std::string*) {
+            in->w = name == "mask" ? 128 : 4;
+            in->h = name == "mask" ? 4 : 128;
+            in->px.assign(in->w * in->h * 4, name == "mask" ? 255 : 0);
+            return true;
+        };
+        full_images = 0;
+        CHECK(kvb::map_pixels(recipe, load, &image, &field, &why));
+        CHECK(full_images <= 2);
+        CHECK(image.w == 128 && image.h == 128 && image.px[0] == 255 && image.px.back() == 255);
         kvb::ModInput skin;
         skin.id = "test-mod";
         skin.dir = dir.string();

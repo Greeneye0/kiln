@@ -457,14 +457,16 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
             for (RawImage* src : {&mask, &thickness})
                 if (!src->px.empty() && (src->w != img.w || src->h != img.h)) *src = resize_image(*src, img.w, img.h);
             img.subsurface = true;
-            img.px.resize(size_t{img.w} * img.h * 4);
-            for (size_t i = 0; i < img.px.size(); i += 4) {
+            // Both red samples are read before their pixel is reused for the result.
+            auto& pixels = mask.px.empty() ? thickness.px : mask.px;
+            for (size_t i = 0; i < pixels.size(); i += 4) {
                 const float part = mask.px.empty() ? 1.0f : mask.px[i] / 255.0f;
                 const float thin = thickness.px.empty() ? v[0] : 1.0f - thickness.px[i] / 255.0f;
-                img.px[i] = unit_byte(subsurface::map_value(part, thin));
-                img.px[i + 1] = img.px[i + 2] = 0;
-                img.px[i + 3] = 255;
+                pixels[i] = unit_byte(subsurface::map_value(part, thin));
+                pixels[i + 1] = pixels[i + 2] = 0;
+                pixels[i + 3] = 255;
             }
+            img.px = std::move(pixels);
             return true;
         }
         case MapRecipe::Kind::emissive: {

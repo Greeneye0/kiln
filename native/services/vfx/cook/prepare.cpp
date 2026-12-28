@@ -151,6 +151,7 @@ private:
         };
         Input inputs[2];
         size_t pixels = 0;
+        uint32_t width = 0, height = 0;
         for (int k = 0; k < 2; ++k) {
             if (r.file[k].empty() || (k == 1 && r.file[1] == r.file[0])) continue;
             Input& in = inputs[k];
@@ -160,9 +161,17 @@ private:
                 in.why = "can't read it (" + in.why + ")";
             } else {
                 uint32_t w = 0, h = 0;  // a size decode_png refuses takes nothing
-                if (png_size(in.png, &w, &h) && w <= kMaxTextureFormatSide && h <= kMaxTextureFormatSide) pixels += size_t{w} * h * 4;
+                if (png_size(in.png, &w, &h) && w <= kMaxTextureFormatSide && h <= kMaxTextureFormatSide) {
+                    pixels += size_t{w} * h * 4;
+                    width = std::max(width, w);
+                    height = std::max(height, h);
+                }
             }
         }
+        // A wide mask and a tall thickness map both expand to the full rectangle.
+        // Two uses of the same PNG also hold two images, even though we decode once.
+        if (r.kind == MapRecipe::Kind::subsurface && !r.file[0].empty() && !r.file[1].empty())
+            pixels = size_t{width} * height * 4 * 2;
         const ByteBudget::Share share(pixels_, pixels);
         RawImage first;  // kept while the second file is the same one
         const ImageLoader load = [&](const std::string& rel, RawImage* image, std::string* why) {
