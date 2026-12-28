@@ -2,6 +2,7 @@
 // How a text fits its rectangle, and its picture (since 1.0). Pure: letters come in as pictures (GlyphInk), the layout is in the
 // letters' own pixels (EmPixels to the em), and what comes out is the letters in their paints.
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Kiln;
@@ -269,12 +270,14 @@ internal static class TextLayout
             {
                 var row = gy + y;
                 if (row < 0 || row >= text.Height) continue;
-                for (var x = 0; x < g.Ink.Width; x++)
+                var line = row / factor * w;
+                var ink = g.Ink.Coverage.AsSpan(y * g.Ink.Width, g.Ink.Width);
+                for (var x = 0; x < ink.Length; x++)
                 {
-                    var c = g.Ink.Coverage[y * g.Ink.Width + x];
+                    var c = ink[x];
                     var column = gx + x;
                     if (c == 0 || column < 0 || column >= text.Width) continue;
-                    var at = row / factor * w + column / factor;
+                    var at = line + column / factor;
                     if (who.Length > 0 && (sum[at] == 0 || c > 127)) who[at] = own;
                     sum[at] += c;
                 }
@@ -282,12 +285,18 @@ internal static class TextLayout
         }
         if (who.Length > 0) Spread(sum, who, w, h);
         var picture = new byte[sum.Length * 4];
-        var area = (long)factor * factor;
-        for (var i = 0; i < sum.Length; i++)
+        var pixels = MemoryMarshal.Cast<byte, uint>(picture.AsSpan());
+        var clear = paints.ConvertAll(p => MemoryMarshal.Read<uint>([p.R, p.G, p.B, 0])).ToArray();
+        int area = factor * factor, half = area / 2;
+        for (var i = 0; i < pixels.Length; i++)
         {
-            var p = who.Length > 0 ? paints[who[i]] : paint;
-            var covered = Math.Min(255, (sum[i] + area / 2) / area);  // two letters that touch add up
-            (picture[i * 4], picture[i * 4 + 1], picture[i * 4 + 2], picture[i * 4 + 3]) = (p.R, p.G, p.B, (byte)(covered * p.A / 255));
+            var c = clear[who.Length > 0 ? who[i] : 0];
+            if (sum[i] == 0) pixels[i] = c;
+            else
+            {
+                var covered = Math.Min(255, (sum[i] + half) / area);  // two letters that touch add up
+                pixels[i] = c | MemoryMarshal.Read<uint>([0, 0, 0, (byte)(covered * paint.A / 255)]);
+            }
         }
         return picture;
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Many small pictures of text in one overlay image (since 1.0): Kiln has 960 images for every mod together, and a market has 300
 // signs. Rows of like height ("shelves"), each with its free gaps.
+using System.Runtime.InteropServices;
+
 namespace Kiln;
 
 internal readonly record struct SheetRect(int X, int Y, int Width, int Height);
@@ -105,15 +107,20 @@ internal sealed class TextSheet(ITextImage image, int width, int height)
         lock (_pixels)
         {
             const int edge = SheetRows.Clear;
+            var from = MemoryMarshal.Cast<byte, uint>(picture.AsSpan());
+            var to = MemoryMarshal.Cast<byte, uint>(_pixels.AsSpan());
+            var clear = MemoryMarshal.Read<uint>([255, 255, 255, 0]);
             for (var y = -edge; y < at.Height + edge; y++)
-                for (var x = -edge; x < at.Width + edge; x++)
-                {
-                    int px = Math.Clamp(x, 0, at.Width - 1), py = Math.Clamp(y, 0, at.Height - 1);
-                    var from = (py * at.Width + px) * 4;
-                    var to = ((at.Y + y) * Width + at.X + x) * 4;
-                    picture.AsSpan(from, 4).CopyTo(_pixels.AsSpan(to));
-                    if (px != x || py != y) _pixels[to + 3] = 0;
-                }
+            {
+                var line = from.Slice(Math.Clamp(y, 0, at.Height - 1) * at.Width, at.Width);
+                var row = to.Slice((at.Y + y) * Width + at.X - edge, at.Width + 2 * edge);
+                row[..edge].Fill(line[0] & clear);
+                row[^edge..].Fill(line[^1] & clear);
+                var middle = row.Slice(edge, at.Width);
+                line.CopyTo(middle);
+                if (y < 0 || y >= at.Height)
+                    foreach (ref var p in middle) p &= clear;
+            }
             return ++_version;
         }
     }

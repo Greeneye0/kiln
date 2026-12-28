@@ -33,7 +33,7 @@ internal static class TextNight
         foreach (var p in paints) apart = MathF.Min(apart, MathF.Abs(Bright(p) - board) * light);
         // a quiet colour the author chose is no night
         var dark = 1 - Smooth(0.45f, 0.7f, light);
-        var rest = dark * (1 - Smooth(0.09f, 0.14f, apart));
+        var rest = dark * (1 - Smooth(0.13f, 0.18f, apart));
         // the letters themselves only go as far as the pale ones are easier to read
         var better = rest * (style.Night - board * light) - apart;
         var day = 1 - dark * (1 - Smooth(0.05f, 0.08f, apart)) * Smooth(0, 0.05f, better);
