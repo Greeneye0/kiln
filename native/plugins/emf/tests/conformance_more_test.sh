@@ -29,9 +29,9 @@ par test_doors conf test_doors "$here/../src/api_doors.cpp"
 # the v39/v40 move-order cases: api_orders.cpp and orders_model.cpp through fill_orders() over fakes of kiln.creatures,
 # kiln.creature_control, kiln.spawn, kiln.world, kiln.types and kiln.build (the hit rules are stubs)
 par test_move_orders conf test_move_orders "$here/../src/api_orders.cpp" "$here/../src/orders_model.cpp"
-# the v24 window and v26 picture cases: api_windows.cpp and v26_model.cpp through fill_windows() over a fake kiln.ui and PNG
-# files under a temporary folder (the wheel, the markers and the portrait worker are stubs)
-par test_api_windows conf test_api_windows "$here/../src/api_windows.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"
+# the v24 window and v26 picture cases: api_windows.cpp, png_decode.cpp and v26_model.cpp through fill_windows() over a fake
+# kiln.ui and PNG files under a temporary folder (the wheel, the marker store, the portrait worker and the disk thread are stubs)
+par test_api_windows conf test_api_windows -DKEMF_WINDOWS_TEST -I"$here/../../../third_party" "$here/../src/api_windows.cpp" "$here/../src/api_markers.cpp" "$here/../src/png_decode.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"
 # the v21 world setting cases: api_game.cpp through fill_game() over a fake kiln.settings and kiln.saves, the kept values in a
 # temporary folder
 par test_api_world_settings conf test_api_world_settings "$here/../src/api_game.cpp" "$here/../src/v26_model.cpp" "$out/conformance_util_text.o"

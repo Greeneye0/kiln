@@ -275,8 +275,32 @@ constexpr uint32_t kMaxImages = 128;
 constexpr uint32_t kMaxImageSide = 512;
 constexpr uint32_t kMaxImageFrames = 64;
 constexpr uint64_t kMaxImageBytes = 64ull << 20;  // RGBA pixels of every picture together
+// kiln#498: a picture that does not fit lets go of those used longest ago (images_to_release). One drawn less than
+// kImageIdleMs ago, or less than kImageIdleFrames overlay frames ago while a window is open, is on the screen and stays
+// (kiln.ui's own rule for its pictures, image_registry.h). One let go keeps its handle and loads again when drawn.
+constexpr uint64_t kImageIdleMs = 2000;
+constexpr uint64_t kImageIdleFrames = 30;
+constexpr uint64_t kImageRetryMs = 100;    // kiln.ui had no room: tried again (the places of freed pictures come back a few frames later)
+constexpr uint64_t kImageGiveUpMs = 3000;  // still no room after this long: said once, and no more tries
 // The width and height in a PNG's IHDR (false when it is not a PNG).
 bool png_size(const uint8_t* data, size_t n, uint32_t* w, uint32_t* h);
+
+// Letting go of pictures (#498). A loaded picture holds RGBA bytes of the 64 MB and one overlay picture per frame (kiln.ui
+// keeps 960 for all mods). When a new one does not fit, the pictures used longest ago are let go; their handles stay and load
+// again when they are drawn next.
+struct ImageUse {
+    uint32_t handle = 0;
+    uint64_t used = 0;        // when it was last drawn or loaded (a count that only grows)
+    uint64_t bytes = 0;       // RGBA bytes it holds
+    uint32_t frames = 0;      // overlay pictures it holds
+    bool shown = false;       // drawn right now (an open window draws it every frame): kept, else it would flicker back
+    bool lent = false;        // a map marker or canvas holds its first frame (image_native): never let go
+    bool busy = false;        // being drawn by the portrait worker or loaded
+    bool reloadable = true;   // its file or portrait key can be loaded again
+};
+// The handles to let go, used longest ago first (the same use: the lower handle first), so that at least `need_bytes` bytes
+// and `need_frames` overlay pictures are freed. Empty when that is not needed, or when all that may go would not be enough.
+std::vector<uint32_t> images_to_release(const std::vector<ImageUse>& images, uint64_t need_bytes, uint32_t need_frames);
 
 // ---------------------------------------------------------------------------------------------- v23 ------------
 // Component hashes (keen reflection qualified hashes: FNV-1a-32 of "keen::ecs::<Name>"; EMF's generated headers).

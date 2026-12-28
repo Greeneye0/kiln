@@ -332,6 +332,27 @@ bool png_size(const uint8_t* d, size_t n, uint32_t* w, uint32_t* h) {
     return *w > 0 && *h > 0;
 }
 
+std::vector<uint32_t> images_to_release(const std::vector<ImageUse>& images, uint64_t need_bytes, uint32_t need_frames) {
+    if (!need_bytes && !need_frames) return {};
+    std::vector<const ImageUse*> may;
+    for (const auto& u : images)
+        if ((u.bytes || u.frames) && !u.shown && !u.lent && !u.busy && u.reloadable)
+            may.push_back(&u);
+    std::sort(may.begin(), may.end(), [](const ImageUse* a, const ImageUse* b) {
+        return a->used != b->used ? a->used < b->used : a->handle < b->handle;
+    });
+    std::vector<uint32_t> out;
+    uint64_t bytes = 0, frames = 0;
+    for (const ImageUse* u : may) {
+        if (bytes >= need_bytes && frames >= need_frames) break;
+        out.push_back(u->handle);
+        bytes += u->bytes;
+        frames += u->frames;
+    }
+    if (bytes < need_bytes || frames < need_frames) return {};
+    return out;
+}
+
 // ============================================================================================= v23 =============
 namespace {
 // EMF's curated list (components_api.cpp): the savable ones stay refused until checked in game.
