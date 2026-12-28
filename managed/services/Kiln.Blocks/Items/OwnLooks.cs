@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Looks that wear one model file in different ways (other materials, another attach, other levels). The first look to name a file has the file's model; the cook makes each other one a model of
 // its own, whose name ends in a hash of what the look says (tools/modelcook, cook/worn.py look_key: the same text, byte for byte). Only a player's game draws them, so only there is one chosen, and
-// only when this PC's cook made it and kiln.assets serves it: else the look shows the file's model, as in every version until 0.2.0-dev.33.42.
+// only when kiln.assets serves it under the configured cooked-file policy and its side file matches. Otherwise the plain model is used.
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
