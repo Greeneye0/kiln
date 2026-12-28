@@ -21,7 +21,8 @@ void configure(const std::string&, Sink) {} int tested_builds = 0; void setGameB
 std::vector<ModReport> reports; void (*reported)() = nullptr;
 std::vector<ModReport> modReports() { return reports; } void onModsReported(void (*fn)()) { reported = fn; }
 std::function<void()> on_queue;  // a slow disk for the console thread's look
-void queue(std::string) { if (on_queue) on_queue(); if (throw_queue) throw std::runtime_error("queue failed"); ++queued; }
+std::vector<std::string> commands;
+void queue(std::string s) { if (on_queue) on_queue(); if (throw_queue) throw std::runtime_error("queue failed"); commands.push_back(s); ++queued; }
 // SET-NOLIMITS: the SET mods' settings layers, handed to the registry at start (admin.inl keepSettingsBounds)
 std::vector<std::string> kept; void keepSettingsBounds(const KilnApi*, const std::string& file) { kept.push_back(file); }
 }
@@ -845,6 +846,28 @@ int main(int argc, char** argv) {
         g_running = false;
         g_initialized = false;
         loader_test::modules = clean;
+    }
+    {
+        const auto dir = root / "control/set";
+        std::filesystem::create_directories(dir / "notes.lua");
+        const auto a = dir / "a.lua";
+        std::ofstream writer(a);
+        writer << "print(1" << std::flush;
+        loader_test::writing = a.string();
+        std::ofstream(dir / "b.lua") << "print(3)\n";
+        rt::commands.clear();
+        g_running = true;
+        poll_console();
+        check(rt::commands.empty() && std::filesystem::exists(a), "console: an unfinished file and the one after it wait");
+        writer << ")\r\nprint(2)\n";
+        writer.close();
+        loader_test::writing.clear();
+        poll_console();
+        poll_console();
+        check(rt::commands == std::vector<std::string>{"print(1)", "print(2)", "print(3)"},
+              "console: the complete lines run once in file order");
+        check(std::filesystem::is_directory(dir / "notes.lua"), "console: a folder is never consumed as a command");
+        std::filesystem::remove(dir / "notes.lua");
     }
     {  // The console folder's looks run on their own thread: a disk that stands still holds no step and no frame.
         g_console.run_inline = false;

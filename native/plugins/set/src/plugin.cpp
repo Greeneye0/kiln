@@ -28,6 +28,7 @@
 
 #include "game.h"
 #include "coexist.h"
+#include "console_file.h"
 #include "contracts.h"
 #include "hooks.h"
 #include "kiln_api.h"
@@ -257,14 +258,12 @@ void poll_console() {
     if (!std::filesystem::is_directory(dir, ec)) return;
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(dir, ec))
-        if (e.path().extension() == ".lua") files.push_back(e.path());
+        if (e.path().extension() == ".lua" && std::filesystem::is_regular_file(e.symlink_status(ec))) files.push_back(e.path());
     std::sort(files.begin(), files.end());
     for (const auto& cmd : files) {
-        std::ifstream f(cmd);
-        std::stringstream ss;
-        ss << f.rdbuf();
-        f.close();
-        std::filesystem::remove(cmd, ec);
+        std::string text;
+        if (!g_running || !kset::take_command(cmd, text)) break;  // do not overtake a file still being written
+        std::istringstream ss(std::move(text));
         std::string line;
         while (std::getline(ss, line)) {
             while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
