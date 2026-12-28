@@ -107,6 +107,8 @@ public sealed class DataClientsTests
         { "wornLooks", """{ "like": "Armor_Hat", "icon": "hat.png" }""", "kiln" },
         { "armorSets", """{ "head": { "icon": "helm.png" }, "feet": { "like": "Armor_Boots", "icon": "boots.png" } }""", "kiln" },
         { "armorSets", """{ "head": { "icon": "helm.png" }, "feet": { "model": "boots.glb", "icon": "boots.png" } }""", "mod" },
+        { "armorSets", """{ "cloak": { "like": "Vanity_TX_PactSun_Chest", "icon": "cloak.png" } }""", "kiln" },
+        { "armorSets", """{ "cloak": { "model": "cloak.glb", "icon": "cloak.png" } }""", "mod" },
         { "items", $$"""{ "name": "Gem", "visual": { "model": "{{Guid1}}" } }""", "mod" },
         { "items", """{ "name": "Gem", "visual": { "model": "item:Ember_Sword", "icon": "item:Ember_Sword" } }""", "kiln" },
         { "wands", """{ "name": "Wand", "primary": { "cast": { "manaCost": 5 } } }""", "kiln" },
