@@ -71,13 +71,13 @@ What goes where (owner picks D1 and D2 of 2026-12-18):
   [body slots](visuals.md#body-slots-since-020-dev3317-experimental-kilnx037) (using `ApplyWhenEmpty` so empty slots such
   as `EyeBrow` or a bald head draw too; a mod's `Visuals.Set` override or local preview wins over the base layer, a mod's
   recolour colours the hair and beard, and equipped armour hides custom body parts by the game's normal `hideMask`
-  rules). Players without Kiln see the game's style and the preset's parts. So do Kiln players whose game lacks the
-  item (its mod sends players nothing, or they have a version without that part): the character keeps its own head, body
-  part, hair or beard, each slot for itself, and never shows the "Missing mod item" copy there. When the **server** lacks
-  the item (the mod was removed, or its item could not be made), every player sees the character's own part; a hair or
-  beard colour of a mod that is there still colours the character's own hair. The saved look keeps the mod's part either
-  way, and it is drawn again within about a second of the mod being back, also after a reload (since 0.2.0-dev.33.42; not
-  yet seen in a real game). A mod's colour is drawn the same way: a skin, eyebrow or eye colour
+  rules). Players without Kiln see the game's style and the preset's parts. Kiln players whose game lacks an
+  item (for example, an older version of a mod without that part) should see the character's own head, body part, hair
+  or beard in that slot. If the server has a stand-in for an item or refused it, everyone should see the character's
+  own part. A hair or beard colour that is still available can still colour it. The saved look keeps the mod's part.
+  Once the real item replaces the stand-in, the part should return at the next check (every 25 steps, about a second).
+  Unloading a mod while the world runs leaves its registered items in place until restart. Players who still have an
+  item can keep seeing it (not yet seen in a real game). A mod's colour is drawn the same way: a skin, eyebrow or eye colour
   as a tint of its slot, a hair or beard colour on the hair or beard. A mod's preset is kept and returned by `Of`; what it
   looks like are its fields. A body type other than female or male is kept, but nothing draws it yet.
 - **A player's layer** travels with the character (`CharacterData.Carried` of Kiln's owner `kiln-looks`, key `look`). A

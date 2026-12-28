@@ -273,7 +273,9 @@ The build copies a mod's `models/` folder with it, as `blocks/` and `assets/` (`
 ## What players' games need
 A look with a file or a PNG icon of the mod's own needs `clients: "mod"`: every player needs the model, and nothing can send it. A look like a game item's needs `kiln`. The build works it out from code and from data files, `kiln lint` checks a manifest that says less, and a block that asks for more than the manifest says is refused when it loads.
 
-With `clients: "mod"`, a player without the mod is refused when joining. If a server lets one in anyway, their game draws nothing in that slot of a player who wears a model it lacks, and they see the armour under it or the body. The lookup that draws a slot misses and leaves it empty. A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
+With `clients: "mod"`, a player without the mod is refused when joining. If a player gets in without a particular item, what they see depends on how it is worn. For an actual piece of armour or vanity, Kiln can give the game a "Missing mod item" copy. It can look like the game item it was based on or have no wearable model. For a replacement chosen with `Visuals.Set`, a missing replacement should leave the piece the character actually wears in view (not yet seen in a real game).
+
+A Kiln client with the mod but without a cook sees the look the block starts from, a vanity piece of the game's, and its log says to run the cook.
 
 ## When something is wrong
 | When | What |
