@@ -90,6 +90,17 @@ class ServerImage(unittest.TestCase):
         for name in ("entrypoint.sh", "kilnctl", "kiln-healthcheck"):
             self.assertEqual(0o755, stat.S_IMODE((self.t / "src/scripts" / name).stat().st_mode))
 
+    def test_an_update_brings_only_what_is_new(self):
+        """A server that updates loads a layer again when it, or one below it, is other bytes than before. Kiln itself is new in every release."""
+        with open(f"{KILN}/docker/server/Dockerfile", encoding="utf-8") as f:
+            steps = re.findall(r"^(?:RUN|COPY|ADD)\b(?:.*\\\n)*.*", f.read().rsplit("\nFROM ", 1)[1], re.M)
+        kiln = next(i for i, x in enumerate(steps) if "fetch-artifacts.sh" in x)
+        self.assertEqual(3, kiln, "GE-Proton, the packages and SteamCMD come before Kiln")
+        for x in steps[:kiln]:
+            self.assertRegex(x, r'; \\\n    eval "\$UNTOUCHED"$', "its files would carry the release's time")
+        for x in steps[kiln:]:
+            self.assertNotRegex(x, "^(COPY|ADD).*(artifacts|ge-proton)", "it would lie in the image twice")
+
     def test_the_builder_ends_with_the_build_even_without_the_exit_trap(self):
         self.image(PIPE_MARK="this-run-1234")
         builder = self.asked("moby/buildkit@")

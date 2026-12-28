@@ -2,9 +2,9 @@
 # Base OS + SteamCMD + pinned GE-Proton Wine + kilnctl + Kiln server runtime.
 # Enshrouded game files (app 2278520) are NEVER baked in; SteamCMD manages them inside /data.
 
-# An update of this image should bring what is new and nothing else. So the parts go from the one that changes least to the one that is new
-# every time, nothing lies in two layers, and a layer made of the same files is the same bytes again: each RUN gives whatever it touched one
-# fixed time in place of the build's (UNTOUCHED). BuildKit's own way, SOURCE_DATE_EPOCH, is another time in every release. A layer counts as known only when all layers below it are the same.
+# An update of this image should bring what is new and nothing else, and Docker knows a layer again only when it and all layers below it are
+# the same bytes. So the part that changes least comes first and Kiln itself last, no file lies in two layers, and each RUN that installs
+# something gives whatever it touched one fixed time (UNTOUCHED): the release's own time, SOURCE_DATE_EPOCH, is another one every time.
 
 ARG GE_PROTON_TAG=GE-Proton11-11
 ARG GE_PROTON_ARCHIVE=GE-Proton11-11-x86_64.tar.gz
