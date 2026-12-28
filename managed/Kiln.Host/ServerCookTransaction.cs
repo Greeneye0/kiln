@@ -154,8 +154,12 @@ internal sealed class ServerCookTransaction : IDisposable
         var fresh = ServerCookHash.ReceiptsOf(_game, _mod, Receipts);
         if (fresh.Count == 0 || !ServerCookAnalyzer.RecipesCovered(Work, ServerCookAnalyzer.FindRecipes(Work), fresh) ||
             fresh.Any(r => !ServerCookHash.AsMade(Work, r)) ||
-            !fresh.Any(r => r.Files.Count > 0) || File.Exists(Path.Combine(Work, "assets", "cooked", "left-out.json")))
-            throw new IOException("the cook did not produce complete, verified files");
+            !fresh.Any(r => r.Files.Count > 0))
+        {
+            // Nothing the server needs was left: the tools' own words say more than the missing files.
+            var why = ServerCookAnalyzer.LeftOut(Work).Select(b => $": {b.Key}: {b.Value}").FirstOrDefault();
+            throw new IOException("the cook did not produce complete, verified files" + why);
+        }
         var changes = new List<Change>();
         void Add(string name)
         {

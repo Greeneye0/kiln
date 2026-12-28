@@ -752,6 +752,7 @@ public sealed class ServerCookTests : IDisposable
         File.WriteAllText(Path.Combine(tools, "tools", "modelcook", "modelcook.py"), """
             import hashlib, json, os
             from pathlib import Path
+            assert os.environ["KILN_COOK_LEAVE_OUT"] == "1"
             cooked = Path(os.environ["KILN_SERVER_WORK"]) / "assets/cooked"
             cooked.mkdir(parents=True, exist_ok=True)
             (cooked / "part.bin").write_bytes(b"complete")
@@ -1084,6 +1085,54 @@ public sealed class ServerCookTests : IDisposable
         Assert.Equal("old", File.ReadAllText(old));
     }
 
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_Broken_Block_Is_Left_Out_And_The_Rest_Is_Cooked(bool othersCook)
+    {
+        var py = FindSystemPython();
+        if (py is null) return;
+        var (game, kiln, mods, _, _, _) = MakeServer("left-out");
+        var build = ServerCookHash.GameBuild(game);
+        var mod = WriteMod(mods, "fox");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"modelcook","steps":[]}""");
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(mod, "blocks")).FullName, "fox.json"),
+            """{"animations":{"walk":{"clips":"walk.glb"}},"bodies":{"fox":{"model":"fox.glb"}}}""");
+        var old = Path.Combine(Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName, "old.bin");
+        File.WriteAllText(old, "old");
+        var root = MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        File.WriteAllText(Path.Combine(root, "tools", "modelcook", "modelcook.py"), $$"""
+            import hashlib, json, os
+            from pathlib import Path
+            assert os.environ["KILN_COOK_LEAVE_OUT"] == "1"
+            cooked = Path(os.environ["KILN_SERVER_WORK"]) / "assets/cooked"
+            cooked.mkdir(parents=True, exist_ok=True)
+            (cooked / "left-out.json").write_text('{"animation walk": "clip walk: no animation Walk"}')
+            files = {}
+            if {{(othersCook ? "True" : "False")}}:
+                (cooked / "fox.bin").write_bytes(b"body")
+                files["cooked/fox.bin"] = hashlib.sha256(b"body").hexdigest()
+            receipt = {"format":1, "mod":os.environ["KILN_SERVER_MOD"], "tool":"modelcook", "recipe":"assets/cook.json", "files":files}
+            (Path(os.environ["KILN_SERVER_RECEIPTS"]) / ("1"*24+".json")).write_text(json.dumps(receipt))
+            """);
+        ServerCookInspection Look(string version) => ServerCookAnalyzer.Inspect(game, "fox", "Fox", mod, null, false, null, version, build,
+            ServerCookHash.ReadCookedState(game));
+        var result = ServerCookPool.CookOneMod(game, build, Look("1.0.0").DueJob!, new(root, "1.0.0", "test"),
+            new(py, 3, 14, "stdlib", "test"), ServerCookConfig.Default, Path.Combine(_root, "places"),
+            (_, _) => { }, TestContext.Current.CancellationToken);
+        Assert.Equal(othersCook, result.Ok);
+        Assert.Equal(!othersCook, File.Exists(old));
+        if (!othersCook)
+        {
+            Assert.Contains("animation walk: clip walk: no animation Walk", result.Error);
+            return;
+        }
+        Assert.Equal("body", File.ReadAllText(Path.Combine(assets, "cooked", "fox.bin")));
+        Assert.Null(Look("1.0.0").DueJob);
+        Assert.Equal(ServerCookReason.LastFailed, Look("1.0.1").DueJob?.Reason); // another Kiln's tools may manage it
+    }
 
     [Fact]
     public void Interrupted_Publication_Restores_Old_Tree_And_Metadata_Before_Checking_For_Python()

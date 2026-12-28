@@ -401,7 +401,7 @@ internal sealed class ServerCookPool
         var env = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["KILN_COOK_RECEIPT"] = "1",
-            ["KILN_COOK_LEAVE_OUT"] = null,
+            ["KILN_COOK_LEAVE_OUT"] = "1", // One broken animation or body block is left out, as in a player's game; the rest is cooked.
             ["KILN_SERVER_COOK"] = "1",
             ["KILN_SERVER_GAME"] = gameDir,
             ["KILN_COOK_CLIPS"] = null,

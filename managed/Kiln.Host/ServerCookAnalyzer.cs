@@ -161,8 +161,12 @@ internal static class ServerCookAnalyzer
 
     private static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts, BlocksScan blocks)
     {
-        if (blocks.HasServerAnimations && !receipts.Any(r => r.Tool == "animcook" && r.Files.Count > 0)) return false;
-        if (blocks.HasServerBodies && !receipts.Any(r => r.Tool is "modelcook" or "modelcook.looks" && r.Files.Count > 0)) return false;
+        var left = blocks.HasServerBlocks ? LeftOut(folder) : [];
+        bool Left(string kind) => left.Keys.Any(k => k.StartsWith(kind, StringComparison.Ordinal));
+        if (blocks.HasServerAnimations && !Left("animation ") &&
+            !receipts.Any(r => r.Tool == "animcook" && r.Files.Count > 0)) return false;
+        if (blocks.HasServerBodies && !Left("body ") &&
+            !receipts.Any(r => r.Tool is "modelcook" or "modelcook.looks" && r.Files.Count > 0)) return false;
         foreach (var path in recipes)
         {
             var recipe = Path.GetRelativePath(folder, path).Replace('\\', '/');
@@ -209,6 +213,24 @@ internal static class ServerCookAnalyzer
         if (kilnRange is not null && AsksNewerKilnThan(kilnRange, last.Kiln, currentKiln)) return ServerCookReason.NewerKiln;
         if (!filesIntact) return ServerCookReason.FilesGone;
         return null;
+    }
+
+    /// <summary>The animation and body blocks the cook went on without, "kind name" to the tools' reason
+    /// (assets/cooked/left-out.json, tools/animcook/anicook/blocks.py).</summary>
+    internal static Dictionary<string, string> LeftOut(string folder)
+    {
+        var said = new Dictionary<string, string>(StringComparer.Ordinal);
+        var path = Path.Combine(folder, "assets", "cooked", "left-out.json");
+        try
+        {
+            if (!File.Exists(path) || !ServerCookHash.PlainPathUnder(folder, path) || new FileInfo(path).Length > 4L << 20) return said;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return said;
+            foreach (var block in doc.RootElement.EnumerateObject())
+                if (block.Value.ValueKind == JsonValueKind.String) said[block.Name] = block.Value.GetString()!;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return said;
     }
 
     private static ServerCookReason? LeftOutByAnotherKiln(ServerCookHash.CookedModRecord? last, string folder, string? currentKiln) =>

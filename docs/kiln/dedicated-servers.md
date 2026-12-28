@@ -381,6 +381,9 @@ Leave space for a working copy of each mod being cooked and its new files. Kiln 
 replacing the old files. After an interrupted start, Kiln keeps finished mods and retries unfinished work.
 Up-to-date mods need no cook process.
 
+If one animation or body block of a mod is broken, Kiln leaves that one out and cooks the rest, as it does on a
+player's computer. `kiln/logs/kiln.log` names it and says why.
+
 **If a cook fails, the server starts with the files it has.** The mod and its dependents stay enabled.
 Missing animations can prevent joins. A missing block can affect
 [placed things and their contents](#a-world-that-misses-a-mod-is-copied-first-020-dev3323).
