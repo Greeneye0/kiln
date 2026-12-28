@@ -3424,9 +3424,6 @@ struct VfxUse<'a> {
     /// `"tint"` and `"size"` (0.2.0-dev.32.37): a game VFX's colour and size parameters, a VFX block's `color` and `size`.
     tint: Option<&'a Node>,
     size: Option<&'a Node>,
-    /// The field can't set parameters: since 0.2.0-dev.32.37 every route lays a VFX's block out (Kiln ships the game's layouts), but an item's look
-    /// takes no parameter component.
-    fixed_route: Option<&'static str>,
 }
 
 impl VfxUse<'_> {
@@ -3442,11 +3439,7 @@ impl VfxUse<'_> {
 
 /// Every `vfx` field below a blocks file's root, leaving out the root's own `vfx` section of definitions.
 fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
-    // an item's look (a prop's visual takes them: its template gets the parameter components)
-    fn route(key: &str, section: &str) -> Option<&'static str> {
-        (key == "visual" && section != "props").then_some("an item's look")
-    }
-    fn go<'a>(n: &'a Node, key: &str, section: &str, out: &mut Vec<VfxUse<'a>>) {
+    fn go<'a>(n: &'a Node, out: &mut Vec<VfxUse<'a>>) {
         if let Some(o) = n.as_object() {
             for mm in o {
                 if mm.key == "vfx" {
@@ -3458,16 +3451,15 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
                             parameters: mm.value.get("parameters"),
                             tint: mm.value.get("tint"),
                             size: mm.value.get("size"),
-                            fixed_route: route(key, section),
                         });
                     }
                     continue;
                 }
-                go(&mm.value, &mm.key, section, out);
+                go(&mm.value, out);
             }
         } else if let Some(a) = n.as_array() {
             for x in a {
-                go(x, key, section, out);
+                go(x, out);
             }
         }
     }
@@ -3475,7 +3467,7 @@ fn vfx_uses(root: &Node) -> Vec<VfxUse<'_>> {
     for mm in root.as_object().into_iter().flatten().filter(|m| m.key != "vfx") {
         // a section's blocks: the key is the block's name, which says nothing about what it is
         for b in mm.value.as_object().into_iter().flatten() {
-            go(&b.value, if mm.key == "looks" { "visual" } else { "" }, &mm.key, &mut out);
+            go(&b.value, &mut out);
         }
     }
     out
@@ -3824,10 +3816,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
             }
         }
         for u in vfx_uses(root) {
-            if let (Some(route), Some(n)) = (u.fixed_route, u.parameters.or(u.tint).or(u.size)) {
-                out.push(Diagnostic::new(&f.display, codes::VFX_PARAMETER, n.span, &format!("{route} cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out")).severity(Severity::Error));
-            }
-            if let Some(p) = u.parameters.filter(|_| u.fixed_route.is_none()) {
+            if let Some(p) = u.parameters {
                 if !u.is_game() {
                     // a VFX block (a mod's own) takes Kiln's play settings
                     for mm in p.as_object().into_iter().flatten() {
@@ -3871,9 +3860,6 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
                 );
             }
             // Kiln.Blocks refuses these when the block loads (a game VFX by name: when content is ready); this says so before
-            if u.fixed_route.is_some() {
-                continue;
-            }
             // a VFX that takes a model, a mesh or a joint collection gets no block of Kiln's (their references sit beside the block in the game's component)
             if let (Some(n), Some(r)) = (u.parameters.or(u.tint).or(u.size), info.params.iter().find(|p| matches!(p.ty.as_str(), "model" | "mesh" | "jointCollection"))) {
                 let label = r.name.clone().unwrap_or_else(|| format!("#{:08x}", r.hash));

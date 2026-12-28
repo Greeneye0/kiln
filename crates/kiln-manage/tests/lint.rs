@@ -303,6 +303,27 @@ fn a_vfx_blocks_numbers_are_parameters() {
     assert!(found[0].2.ends_with("it has color, size, speed, brightness, count and number0 to number7"), "{}", found[0].2);
 }
 
+#[test]
+fn held_and_worn_effects_take_play_settings_and_check_their_names() {
+    let dir = tmp("vfx-looks");
+    std::fs::create_dir_all(dir.join("blocks")).unwrap();
+    std::fs::write(dir.join("kiln.mod.json"), r#"{ "id": "fx", "version": "1.0.0", "apiVersion": "0.2", "license": "MIT", "clients": "mod" }"#).unwrap();
+    let blocks = r##"{ "format": 1, "vfx": { "spark": { "particles": [ { "burst": 1 } ] } },
+      "looks": { "lit": { "vfx": { "name": "spark", "tint": "#abcdef", "size": 2 } } },
+      "weapons": { "blade": { "name": "Blade", "class": "sword", "visual": { "vfx": { "name": "spark", "parameters": { "speed": 3 } } } } },
+      "armor": { "hat": { "name": "Hat", "slot": "head", "look": { "like": "Armor_T0_Fur_Helmet", "vfx": { "name": "spark", "size": 2 } } } }
+    }"##;
+    let file = dir.join("blocks/a.json");
+    std::fs::write(&file, blocks).unwrap();
+    let r = run(&[dir.clone()], &opts());
+    assert!(codes_of(&r, "KL321").is_empty(), "{}", r.to_text());
+    std::fs::write(file, blocks.replace("speed", "speeed")).unwrap();
+    let r = run(&[dir], &opts());
+    let found = codes_of(&r, "KL321");
+    assert_eq!(found.len(), 1, "{}", r.to_text());
+    assert!(found[0].2.contains("speeed"), "{}", r.to_text());
+}
+
 /// KL326: a hook module of ABI 2 (its hook reads what 0.2.0-dev.33.28 added) while the manifest lets an older Kiln load the mod.
 #[test]
 fn a_newer_hook_module_wants_a_newer_kiln() {
