@@ -386,7 +386,8 @@ fn write_native_archive(stage: &Path, id: &str, zip: &Path, space: Option<kiln_m
     inputs.sort_by(|a, b| a.0.cmp(&b.0));
     let dir = zip.parent().expect("absolute archive path");
     fs::create_dir_all(dir)?;
-    let temp = dir.join(format!(".kiln-{:032x}.tmp", u128::from_le_bytes(kiln_manage::util::random_bytes()?)));
+    let scratch = kiln_manage::library::TempDir::scratch(dir, "kiln-native")?;
+    let temp = scratch.path().join("archive.tmp");
     let file = fs::File::create_new(&temp)?;
     let result = (|| -> Result<()> {
         let mut writer = zip::ZipWriter::new(BufWriter::new(file));
@@ -406,10 +407,13 @@ fn write_native_archive(stage: &Path, id: &str, zip: &Path, space: Option<kiln_m
         kiln_manage::util::rename_replace(&temp, zip)?;
         Ok(())
     })();
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result
+    result.map_err(|e| {
+        if let Some(message) = e.chain().filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+            .find_map(kiln_manage::error::drive_error) {
+            return message.into();
+        }
+        e
+    })
 }
 
 #[test]
@@ -427,6 +431,9 @@ fn native_archive_preflights_before_replacing_a_good_zip() {
     let error = result.unwrap_err().to_string();
     assert!(error.contains("needed") && error.contains("1 bytes free"), "{error}");
     write_native_archive(&stage, "example", &zip, None).unwrap();
+    let data = std::fs::read(&zip).unwrap();
+    assert!(!data.windows(4).any(|sig| sig == b"PK\x06\x06" || sig == b"PK\x06\x07"));
+    assert_eq!(&data[28..30], &[0, 0], "small files need no ZIP64 local extra");
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
     assert_eq!(archive.len(), 1);
     assert_eq!(archive.by_name("example/assets/data").unwrap().size(), 7);

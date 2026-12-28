@@ -1754,10 +1754,9 @@ fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<
     if req.game_builds.is_empty() {
         req.game_builds = builds;
     }
-    let built = pack::build_from(dirs, &src.profile, &src.config_dir, &req, &out, &mut Scaled { inner: progress, from: 0.0, to: 0.2 })?;
-    let result = archives(dirs, &built, progress);
-    let _ = std::fs::remove_file(&built.file);
-    result
+    let scratch = crate::library::TempDir::scratch(&out, "share")?;
+    let built = pack::build_from(dirs, &src.profile, &src.config_dir, &req, scratch.path(), &mut Scaled { inner: progress, from: 0.0, to: 0.2 })?;
+    archives(dirs, &built, progress)
 }
 
 /// The archives Crucible stores for a built pack (one per mod, the layer, each override), cached by sha256, and the
@@ -1770,9 +1769,10 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
         let mut total = 0u64;
         let cache = root(dirs).join("cache");
         let n = ix.mods.len().max(1);
+        let scratch = crate::library::TempDir::scratch(&cache.join("f"), "upload")?;
         for (i, m) in ix.mods.iter_mut().enumerate() {
             progress.report(Some(0.2 + i as f32 / n as f32 * 0.1), &format!("packing {}", m.name.clone().unwrap_or_else(|| m.id.clone())));
-            let tmp = cache.join("f").join(format!("new-{}-{}.zip", m.kind.as_str(), crate::hash::hex(&crate::util::random_bytes::<4>()?)));
+            let tmp = scratch.path().join("mod.zip");
             let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             let f = pack::mod_archive_with(dirs, &lr, &tmp, progress)?;
             let dest = cache.join("f").join(format!("{}.zip", f.sha256));
@@ -1782,9 +1782,10 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             m.file = Some(f);
         }
         let read = if ix.layer.is_some() {
-            let staging = crate::library::TempDir::new(&out, "share-layer")?;
+            let staging = crate::library::TempDir::scratch(&out, "share-layer")?;
             let r = pack::read(&built.file, Some(&built.sha256), Some(staging.path()))?;
-            let tmp = cache.join("l").join(format!("new-{}.zip", crate::hash::hex(&crate::util::random_bytes::<4>()?)));
+            let scratch = crate::library::TempDir::scratch(&cache.join("l"), "upload")?;
+            let tmp = scratch.path().join("layer.zip");
             let (f, hash) = pack::folder_archive(ModKind::Kiln, &staging.path().join(pack::LAYER_PATH), &tmp)?;
             if Some(&hash) != ix.layer.as_ref().map(|l| &l.hash) {
                 return Err(err(ErrorCode::Internal, "the pack layer's archive hashes differently from its index"));

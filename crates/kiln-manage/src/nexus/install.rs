@@ -127,6 +127,7 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
         super::require_enabled()?;
     use sha2::Digest;
     let mut s = catalog.client().open_download(url)?;
+    let scratch = crate::library::TempDir::scratch(dir, "nexus")?;
     let space = crate::fetch::space(dir);
     let check_size = |n| crate::mod_size::file_size(n).map_err(|_| crate::quick::download_limit(super::MAX_DOWNLOAD));
     if let Some(n) = s.length {
@@ -147,7 +148,7 @@ pub fn download(catalog: &Catalog, url: &str, dir: &Path, fallback: &str, progre
     #[cfg(not(unix))]
     builder.create(&attempt).map_err(crate::util::io_at(&attempt, "creating"))?;
     let mut name = file_name_of(url, fallback);
-    let part = attempt.join("download.part");
+    let part = scratch.path().join("download.part");
     let r = (|| -> Result<(String, u64, [u8; 8])> {
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(crate::util::io_at(&part, "writing"))?;
         let mut h = sha2::Sha256::new();

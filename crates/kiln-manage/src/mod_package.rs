@@ -83,10 +83,12 @@ pub(crate) fn place_with(src: &Path, rec: &crate::library::ImportRecord, dst: &P
     }
     #[cfg(not(feature = "zip"))]
     crate::mod_size::room(dst, size, 0, false, 1)?;
-    let tmp = crate::library::TempDir::new(dst.parent().unwrap(), "kiln-place")?;
+    let tmp = crate::library::TempDir::scratch(dst.parent().unwrap(), "kiln-place")?;
     let staged = tmp.path().join("payload");
-    crate::task::stream(std::fs::File::open(src.join(name))?, std::fs::File::create_new(&staged)?, size,
-        progress, "Copying to the game")?;
+    let mut file = std::fs::File::create_new(&staged)?;
+    crate::task::stream(std::fs::File::open(src.join(name))?, &mut file, size, progress, "Copying to the game")?;
+    file.sync_all()?;
+    drop(file);
     if crate::hash::sha256_file_with(&staged, progress)?.0 != hash { return Err(Error::new(ErrorCode::HashMismatch, "package changed while copying")); }
     crate::util::rename_replace(&staged, dst)?;
     Ok((hash, true))
@@ -1327,8 +1329,8 @@ pub(crate) fn stage_with(path: &Path, parent: &Path, progress: &mut dyn crate::t
     let input = std::fs::File::open(path)?;
     let size = input.metadata()?.len();
     crate::mod_size::file_size(size)?;
+    let tmp = crate::library::TempDir::scratch(parent, "kiln-mod-package")?;
     copy_room(parent, size, reserved)?;
-    let tmp = crate::library::TempDir::new(parent, "kiln-mod-package")?;
     let snapshot = tmp.path().join(".package");
     crate::task::stream(input, std::fs::File::create_new(&snapshot)?, size, progress, "Copying mod")?;
     let inspected = inspect_progress(&snapshot, InspectMode::VerifyOnly { capture_manifest: true }, &|| false, progress)?;
@@ -1590,11 +1592,13 @@ pub(crate) fn audit_release<R: std::io::Read + std::io::Seek>(zip: &mut zip::Zip
     input: &crate::publish::artifact::AuditInput<'_>) -> Result<crate::publish::artifact::AuditReport> {
     use std::io::Read;
     use crate::publish::{artifact, policy};
-    let temp = crate::library::TempDir::new(&std::env::temp_dir(), "kiln-release-audit")?;
+    let temp = crate::library::TempDir::scratch(&std::env::temp_dir(), "kiln-release-audit")?;
     let package = temp.path().join("audit.kiln");
     let mut member = zip.by_index(0).map_err(zip_error)?;
     let declared = member.size();
     if declared > policy::MAX_ZIP_BYTES { return Err(policy::Refusal::new("too-large", None, policy::ASSET_LIMIT).into()); }
+    // The package, its staged copy and the normalized archive coexist during the audit.
+    crate::mod_size::room(temp.path(), declared.saturating_mul(3), 0, false, 3)?;
     let size = std::io::copy(&mut member.by_ref().take(declared.saturating_add(1)), &mut std::fs::File::create(&package)?)?;
     if size != declared { return Err(Error::invalid(".kiln release member size mismatch")); }
     let _mod = stage(&package, temp.path())?; // requires the managed kiln.mod.json too: no native .kiln packages

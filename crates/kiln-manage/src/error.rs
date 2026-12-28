@@ -135,7 +135,8 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Keep the drive's limit understandable through streamed downloads and ZIP writers.
-pub(crate) fn drive_error(e: &std::io::Error) -> Option<Error> {
+#[doc(hidden)]
+pub fn drive_error(e: &std::io::Error) -> Option<Error> {
     use std::io::ErrorKind;
     let message = if e.kind() == ErrorKind::FileTooLarge || cfg!(windows) && e.raw_os_error() == Some(223) {
         "This drive cannot hold a file this large. FAT32 files must be smaller than 4 GiB. Choose another drive."

@@ -2380,18 +2380,79 @@ fn relabel(d: &mut Detected, tmp: &Path, zip: &Path) {
 }
 
 /// A temporary folder removed on drop.
-pub struct TempDir(PathBuf);
+pub struct TempDir(PathBuf, Option<std::fs::File>);
+
+const SCRATCH_MARKER: &str = ".kiln-scratch";
+
+// Only remove a paired, explicitly marked scratch folder. A live writer holds its marker
+// locked even when blocked in I/O. Never infer ownership from the folder's age or prefix.
+fn reclaim_scratch(parent: &Path, tag: &str) {
+    use std::io::Read;
+    let Ok(entries) = std::fs::read_dir(parent) else { return };
+    let prefix = format!(".{tag}-");
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(name) = file.to_str().and_then(|n| n.strip_suffix(SCRATCH_MARKER)) else { continue };
+        let Some(id) = name.strip_prefix(&prefix) else { continue };
+        if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) { continue; }
+        let marker = entry.path();
+        if !std::fs::symlink_metadata(&marker).is_ok_and(|m|
+            m.is_file() && !crate::quick::import_is_link(&m) && m.len() == name.len() as u64) { continue; }
+        let Ok(mut lock) = std::fs::File::options().read(true).write(true).open(&marker) else { continue };
+        let mut contents = vec![0; name.len()];
+        if lock.try_lock().is_err() || lock.read_exact(&mut contents).is_err() || contents != name.as_bytes() { continue; }
+        let dir = parent.join(name);
+        match std::fs::symlink_metadata(&dir) {
+            Ok(m) if m.is_dir() && !crate::quick::import_is_link(&m) => {
+                if std::fs::remove_dir_all(&dir).is_err() { continue; }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => continue,
+        }
+        drop(lock);
+        let _ = std::fs::remove_file(marker);
+    }
+}
 
 impl TempDir {
     pub fn new(parent: &Path, tag: &str) -> Result<TempDir> {
         let p = parent.join(format!(".{tag}-{}", crate::hash::hex(&crate::util::random_bytes::<6>()?)));
         std::fs::create_dir_all(&p).map_err(io(&p, "creating"))?;
-        Ok(TempDir(p))
+        Ok(TempDir(p, None))
+    }
+    /// Large disposable payloads. Reclaim leftovers from a stopped process on the next attempt.
+    #[doc(hidden)]
+    pub fn scratch(parent: &Path, tag: &str) -> Result<TempDir> {
+        use std::io::Write;
+        if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(Error::invalid("invalid scratch folder tag"));
+        }
+        let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+        std::fs::create_dir_all(parent).map_err(io(parent, "creating"))?;
+        reclaim_scratch(parent, tag);
+        let name = format!(".{tag}-{}", crate::hash::hex(&crate::util::random_bytes::<16>()?));
+        let path = parent.join(&name);
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(&path).map_err(io(&path, "creating"))?;
+        let mut temp = TempDir(path, None);
+        let marker = crate::util::with_suffix(&temp.0, SCRATCH_MARKER);
+        let mut lock = std::fs::File::create_new(&marker)?;
+        if let Err(e) = lock.try_lock().map_err(std::io::Error::from)
+            .and_then(|_| lock.write_all(name.as_bytes())).and_then(|_| lock.sync_data()) {
+            drop(lock);
+            let _ = std::fs::remove_file(marker);
+            if e.kind() == std::io::ErrorKind::Unsupported { return Ok(temp); }
+            return Err(e.into());
+        }
+        temp.1 = Some(lock);
+        Ok(temp)
     }
     /// A new folder at `path`, made exclusively (never one that is there already), removed on drop.
     pub(crate) fn create_new(path: PathBuf) -> Result<TempDir> {
         std::fs::create_dir(&path).map_err(io(&path, "creating"))?;
-        Ok(TempDir(path))
+        Ok(TempDir(path, None))
     }
     pub fn path(&self) -> &Path {
         &self.0
@@ -2406,7 +2467,11 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         if !self.0.as_os_str().is_empty() {
-            let _ = std::fs::remove_dir_all(&self.0);
+            if let Err(e) = std::fs::remove_dir_all(&self.0)
+                && e.kind() != std::io::ErrorKind::NotFound { return; } // retry on the next run
+            if self.1.take().is_some() {
+                let _ = std::fs::remove_file(crate::util::with_suffix(&self.0, SCRATCH_MARKER));
+            }
         }
     }
 }
@@ -2435,7 +2500,7 @@ fn unpack_for(zip: &Path, parent: &Path, copies: u64, progress: &mut dyn Progres
     // This is shared by direct Library callers and modpack installation, which do not necessarily go
     // through quick::add. Bound the central directory and expanded bytes before creating any output.
     crate::quick::preflight(zip, None, progress, false)?;
-    let tmp = TempDir::new(parent, UNPACK_TAG)?;
+    let tmp = TempDir::scratch(parent, UNPACK_TAG)?;
     match archive_kind(zip) {
         Some(ArchiveKind::SevenZ) => crate::archive::unpack_sevenz(zip, tmp.path(), copies, progress)?,
         Some(ArchiveKind::Rar) => crate::archive::unpack_rar(zip, tmp.path(), parent, copies, progress)?,
@@ -3387,7 +3452,7 @@ fn import_native_folder(dirs: &DataDirs, d: &Detected, src: &Path, dlls: Vec<Str
     // a mod folder made for CharosDX's dinput8.dll loader: native/*.dll, loaded by Kiln from the Library folder
     // in the loader's order, on the game and on servers alike (the loader ran wherever it was put, and each DLL
     // decides for itself what it does on a dedicated server)
-    let tmp = TempDir::new(&staging_parent, "import")?;
+    let tmp = TempDir::scratch(&staging_parent, "import")?;
     let work = tmp.path().join("m");
     let mut size = copy_mod_tree(src, &work)?;
     if crate::hash::dirhash(&work)? != crate::hash::dirhash(src)? {
@@ -3482,7 +3547,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
                 skip(report, format!("{file} gives the id {id:?}, which is not a Kiln mod id (lower case letters, digits, . _ -, at most 64): the author has to change it"));
                 return Ok(());
             }
-            let tmp = TempDir::new(&staging_parent, "import")?;
+            let tmp = TempDir::scratch(&staging_parent, "import")?;
             let work = tmp.path().join("m");
             // A Kiln mod is known by its identity, which leaves its cook outputs (assets/cooked) out. No hash covers
             // them, so they are not imported either: a file there is made on this PC by a cook, never taken from a
@@ -3526,7 +3591,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
             commit(dirs, &work, rec, report)
         }
         DetectKind::Plugin => {
-            let tmp = TempDir::new(&staging_parent, "import")?;
+            let tmp = TempDir::scratch(&staging_parent, "import")?;
             let work = tmp.path().join("m");
             std::fs::create_dir_all(&work).map_err(io(&work, "creating"))?;
             let file = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "plugin.dll".into());
@@ -3550,7 +3615,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
             };
             let file = file_name(&dll);
             let proxy = crate::quick::read_in_memory(&dll).ok().and_then(|b| crate::pe::parse(&b).ok()).is_some_and(|i| i.exports.iter().any(|x| x == crate::pe::DINPUT8_EXPORT));
-            let tmp = TempDir::new(&staging_parent, "import")?;
+            let tmp = TempDir::scratch(&staging_parent, "import")?;
             let work = tmp.path().join("m");
             let mut size = copy_mod_tree(src, &work)?;
             if crate::hash::dirhash(&work)? != crate::hash::dirhash(src)? {
@@ -3582,7 +3647,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
         }
         DetectKind::BareDll | DetectKind::Emf => {
             // a bare DLL becomes a mod folder: native.json (phase early, or dllmain for a proxy) or an EMF mod.json
-            let tmp = TempDir::new(&staging_parent, "import")?;
+            let tmp = TempDir::scratch(&staging_parent, "import")?;
             let work = tmp.path().join("m");
             std::fs::create_dir_all(&work).map_err(io(&work, "creating"))?;
             let file = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "mod.dll".into());

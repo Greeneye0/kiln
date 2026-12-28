@@ -727,7 +727,7 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_' { c.to_ascii_lowercase() } else { '-' })
         .collect();
     let file = out_dir.join(format!("{stem}.zip"));
-    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let scratch = crate::library::TempDir::scratch(out_dir, "kiln-pack")?;
     let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest.max(315_532_800));
@@ -889,12 +889,10 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
     if total.is_some_and(|n| n > MAX_DOWNLOAD) {
         return Err(crate::quick::download_limit(MAX_DOWNLOAD));
     }
+    let scratch = crate::library::TempDir::scratch(dest.parent().unwrap_or(Path::new(".")), "kiln-download")?;
+    let part = scratch.path().join("download.part");
     let space = crate::fetch::space(dest);
     crate::mod_size::check(space, total.unwrap_or(0), 1)?;
-    let part = crate::util::with_suffix(dest, ".part");
-    if let Some(d) = dest.parent() {
-        std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
-    }
     let result = (|| -> Result<()> {
         let mut f = std::fs::File::create(&part).map_err(crate::util::io_at(&part, "writing"))?;
         let mut r = resp.body_mut().with_config().limit(MAX_DOWNLOAD + 1).reader();
@@ -1190,7 +1188,7 @@ pub fn install(dirs: &DataDirs, game: &GameInstall, request: &ModpackInstallRequ
     if progress.canceled() {
         return Err(err(ErrorCode::Canceled, "canceled"));
     }
-    let staging = crate::library::TempDir::new(&work.join("staging"), "pack")?;
+    let staging = crate::library::TempDir::scratch(&work.join("staging"), "pack")?;
     #[cfg(feature = "zip")]
     let paths = extract_with(&zip_file, &manifest, staging.path(), progress)?;
     #[cfg(not(feature = "zip"))]

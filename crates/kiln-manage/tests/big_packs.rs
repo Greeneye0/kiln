@@ -183,3 +183,41 @@ fn pack_review_rejects_an_index_cut_off_after_valid_json() {
     assert!(error.message.contains("4 MiB"), "{error}");
     assert!(pack::peek_format(&bad).is_err());
 }
+
+#[test]
+fn pack_review_archive_leaves_an_unrelated_temp_file_alone() {
+    let t = tmp("archive");
+    let dirs = DataDirs { root: t.0.join("data") };
+    let p = creator(&dirs, &t.0, "1.0.0", 0);
+    let m = &p.mods.kiln[0];
+    let r = library::LibraryRef { kind: kiln_manage::manifest::ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+    let out = t.0.join("archive.zip");
+    let unrelated = kiln_manage::util::with_suffix(&out, ".tmp");
+    std::fs::write(&unrelated, b"unrelated").unwrap();
+    pack::mod_archive(&dirs, &r, &out).unwrap();
+    assert_eq!(std::fs::read(unrelated).unwrap(), b"unrelated");
+}
+
+#[test]
+fn pack_review_reclaims_only_marked_abandoned_staging() {
+    let t = tmp("abandoned");
+    let dirs = DataDirs { root: t.0.join("data") };
+    let p = creator(&dirs, &t.0, "1.0.0", 0);
+    let out = t.0.join("out");
+    let stale = out.join(".kiln-pack-0123456789abcdef0123456789abcdef");
+    let other = out.join(".kiln-pack-fedcba9876543210fedcba9876543210");
+    for path in [&stale, &other] {
+        std::fs::create_dir_all(path).unwrap();
+        std::fs::write(path.join("partial"), b"waiting").unwrap();
+    }
+    let marker = kiln_manage::util::with_suffix(&stale, ".kiln-scratch");
+    std::fs::write(&marker, stale.file_name().unwrap().as_encoded_bytes()).unwrap();
+    let live = std::fs::File::options().read(true).write(true).open(&marker).unwrap();
+    live.lock().unwrap();
+    pack::build(&dirs, &request(&p, "1.0.0"), &out, &mut NoProgress).unwrap();
+    assert!(stale.join("partial").exists());
+    drop(live);
+    pack::build(&dirs, &request(&p, "1.0.0"), &out, &mut NoProgress).unwrap();
+    assert!(!stale.exists() && !marker.exists());
+    assert!(other.join("partial").exists());
+}

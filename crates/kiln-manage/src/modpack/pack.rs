@@ -513,7 +513,7 @@ fn packaged_code(dirs: &DataDirs, zip_file: &Path, r: &ReadPack) -> BTreeSet<Str
         return BTreeSet::new();
     }
     let all = || packaged.iter().map(|m| m.id.clone()).collect();
-    let Ok(scratch) = crate::library::TempDir::new(&dirs.root.join("modpacks"), "preview") else { return all() };
+    let Ok(scratch) = crate::library::TempDir::scratch(&dirs.root.join("modpacks"), "preview") else { return all() };
     let Some(mut pack) = std::fs::File::open(zip_file).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else { return all() };
     let mut holds = |m: &PackMod| -> Option<bool> {
         let file = crate::mod_package::filename(&m.id);
@@ -1350,7 +1350,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     };
     // the layer, staged with its manifest
     std::fs::create_dir_all(out_dir).map_err(crate::util::io_at(out_dir, "creating"))?;
-    let stage = crate::library::TempDir::new(out_dir, "kilnpack-layer")?;
+    let stage = crate::library::TempDir::scratch(out_dir, "kilnpack-layer")?;
     if let Some(src) = &req.layer {
         if !semver_ok(&index.version) || !mod_id_ok(&index.id) {
             check_index(&index)?;
@@ -1392,7 +1392,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let mut index_bytes = serde_json::to_vec_pretty(&index)?;
     index_bytes.push(b'\n');
     let file = out_dir.join(format!("{}-{}.{EXTENSION}", index.id, index.version));
-    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let scratch = crate::library::TempDir::scratch(out_dir, "kiln-pack")?;
     let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest);
@@ -1541,7 +1541,8 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: 
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
-    let tmp = crate::util::with_suffix(out, ".tmp");
+    let scratch = crate::library::TempDir::scratch(out.parent().unwrap_or(Path::new(".")), "kiln-pack")?;
+    let tmp = scratch.path().join("archive.tmp");
     super::writer_room(&tmp, files.iter().map(|(_, p)| std::fs::metadata(p).map(|m| m.len())), 0)?;
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
@@ -1679,7 +1680,8 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
-    let tmp = crate::util::with_suffix(out, ".tmp");
+    let scratch = crate::library::TempDir::scratch(out.parent().unwrap_or(Path::new(".")), "kiln-pack")?;
+    let tmp = scratch.path().join("archive.tmp");
     let mut done = Assembled { file: out.to_path_buf(), ..Default::default() };
     // A downloaded part is copied compressed. Library files are stored without compression.
     let mut bytes = blobs.values().map(|v| v.len() as u64).sum::<u64>();
@@ -1984,10 +1986,11 @@ pub(crate) fn import_pack_mods(dirs: &DataDirs, zip_file: &Path, sha256: Option<
 
 fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool, progress: &mut dyn Progress)
     -> Result<(ReadPack, Vec<LibraryRef>)> {
-    let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
-    let result = (|| {
+    let staging = crate::library::TempDir::scratch(&dirs.root.join("modpacks").join("staging"), "pack")?;
+    let staging = staging.path();
+    (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
-        let r = read_inner(zip_file, sha256, Some(&staging), &|m| !use_mod(m), use_mod, progress, true)?;
+        let r = read_inner(zip_file, sha256, Some(staging), &|m| !use_mod(m), use_mod, progress, true)?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
         for m in r.index.mods.iter().filter(|m| use_mod(m)) {
@@ -2010,26 +2013,18 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
             }
         }
         Ok((r, report.imported))
-    })();
-    let _ = std::fs::remove_dir_all(&staging);
-    result
+    })()
 }
 
 /// A pack read once for an update ([`stage_read`]): every entry checked and hashed, the client mods the Library lacks
 /// and the layer unpacked into a staging folder (removed when this is dropped).
 struct Staged {
     read: ReadPack,
-    dir: PathBuf,
+    dir: crate::library::TempDir,
     /// The client mods unpacked here (the Library lacks them): (kind, id).
     unpacked: BTreeSet<(ModKind, String)>,
     /// The layer goes into the Library ([`stage_import`]); not while a game runs and the Library has its folder.
     layer: bool,
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
 }
 
 /// Whether the Library has a pack's mod as it was imported ([`library_has`]: its record, its folder, the cheap changed
@@ -2051,7 +2046,7 @@ fn library_entry_there(dirs: &DataDirs, r: &LibraryRef) -> bool {
 /// as changed (a mod wrote into it; on Windows the game runs mods from the Library) is left for the apply with the game
 /// closed: an import would put its files back, and the game holds them.
 fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, game_runs: bool, progress: &mut dyn Progress) -> Result<Staged> {
-    let dir = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
+    let dir = crate::library::TempDir::scratch(&dirs.root.join("modpacks").join("staging"), "pack")?;
     let unpacked = std::cell::RefCell::new(BTreeSet::new());
     let held = |r: &LibraryRef| game_runs && library_entry_there(dirs, r);
     let want = |m: &PackMod| {
@@ -2061,18 +2056,10 @@ fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: 
         }
         w
     };
-    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want, progress, true);
-    let read = match read {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(e);
-        }
-    };
+    let read = read_inner(zip_file, sha256, Some(dir.path()), &|m| client_skips(m) || may_lack(m), &want, progress, true)?;
     let unpacked = unpacked.into_inner();
     // a mod the Library lacks must have come out of the file (by its own path: two kinds of mod may share an id)
-    if let Some(m) = read.index.mods.iter().find(|m| unpacked.contains(&(m.kind, m.id.clone())) && !dir.join(&m.path).exists()) {
-        let _ = std::fs::remove_dir_all(&dir);
+    if let Some(m) = read.index.mods.iter().find(|m| unpacked.contains(&(m.kind, m.id.clone())) && !dir.path().join(&m.path).exists()) {
         return Err(err(ErrorCode::NotFound, format!("{} {} is not in your Library any more and this pack file leaves it out: try the update again",
             m.name.as_deref().unwrap_or(&m.id), m.version)));
     }
@@ -2087,11 +2074,11 @@ fn stage_import(dirs: &DataDirs, st: &Staged, progress: &mut dyn Progress) -> Re
     let mut paths = Vec::new();
     let mut want: Vec<LibraryRef> = Vec::new();
     for m in ix.mods.iter().filter(|m| st.unpacked.contains(&(m.kind, m.id.clone()))) {
-        paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &st.dir.join(&m.path), m.content_hash.as_deref())?);
+        paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &st.dir.path().join(&m.path), m.content_hash.as_deref())?);
         want.push(m.library_ref());
     }
     if let Some(l) = ix.layer.as_ref().filter(|_| st.layer) {
-        paths.push(st.dir.join(&l.path));
+        paths.push(st.dir.path().join(&l.path));
         want.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
     }
     progress.report(Some(0.6), &format!("importing {} new part(s) into the library", paths.len()));
