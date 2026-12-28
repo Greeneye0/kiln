@@ -289,8 +289,11 @@ void init() {
     on_init_before(ev);
     CHECK(!queries && warnings == 3 && std::strstr(line, "513,802,241") && std::strstr(line, "513,802,240"));
     g_init_area = offsetof(Settings, area);
+    check_resource_room(0);  // the hook itself could not be installed
+    CHECK(!queries && warnings == 4 && std::strstr(line, "default") && std::strstr(line, "513,802,241") &&
+          std::strstr(line, "513,802,240") && std::strstr(line, "may stop"));
     on_init_before(ev);
-    CHECK(!open && queries && warnings == 3 && std::strstr(line, "Kiln made room") && cfg.area.at != original &&
+    CHECK(!open && queries && warnings == 4 && std::strstr(line, "Kiln made room") && cfg.area.at != original &&
           cfg.area.size == new_size(kRoom + 1));
 }
 }  // namespace ka

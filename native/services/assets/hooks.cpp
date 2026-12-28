@@ -192,7 +192,12 @@ void make_resource_room(uintptr_t cfg) {
         }
     } else {
         // The default file can only supply a diagnostic. Never resize for a guessed path.
-        path = api_path(KILN_PATH_GAME) + (g_client ? "\\enshrouded.kfc" : "\\enshrouded_server.kfc");
+        path = api_path(KILN_PATH_GAME);
+        if (path.empty()) {
+            LOGW("assets: Kiln can't find the game's .kfc. The game keeps its own room");
+            return;
+        }
+        path += g_client ? "\\enshrouded.kfc" : "\\enshrouded_server.kfc";
     }
     room::Need need;
     {
@@ -206,10 +211,10 @@ void make_resource_room(uintptr_t cfg) {
     const std::string needs = room::digits(need.bytes);
     if (!known) {
         if (need.bytes > room::kUsualRoom)
-            LOGW("assets: the game's resource data unpacks to %s bytes. The game usually has room for %s, and Kiln can't make more on this game "
-                 "build: the game may stop at its start. Fewer data mods need less", needs.c_str(), room::digits(room::kUsualRoom).c_str());
+            LOGW("assets: the default .kfc unpacks to %s bytes. The game usually has room for %s. Kiln can't make more room this time. "
+                 "The game may stop at its start. Fewer data mods need less", needs.c_str(), room::digits(room::kUsualRoom).c_str());
         else
-            LOGI("assets: the game's resource data unpacks to %s bytes; the game's room for it is unknown on this game build", needs.c_str());
+            LOGI("assets: the default .kfc unpacks to %s bytes. Kiln can't check the game's room for it this time", needs.c_str());
         return;
     }
     const std::string had = room::digits(area.size);
@@ -234,12 +239,16 @@ void make_resource_room(uintptr_t cfg) {
              had.c_str(), room::digits(made.size).c_str(), made.at == area.at ? "" : " at another address");
 }
 
-void on_init_before(gf::assets::resourceInit::BeforeEvent& ev) {
-    if (ev.cancelled() || !ev.cfg) return;
+void check_resource_room(uintptr_t cfg) {
     try {
-        make_resource_room(reinterpret_cast<uintptr_t>(ev.cfg));
+        make_resource_room(cfg);
     } catch (...) {  // no memory for a text: the game goes on with what its settings say
+        LOGW("assets: Kiln couldn't finish checking the room for the game's resource data");
     }
+}
+
+void on_init_before(gf::assets::resourceInit::BeforeEvent& ev) {
+    if (!ev.cancelled() && ev.cfg) check_resource_room(reinterpret_cast<uintptr_t>(ev.cfg));
 }
 
 // ---- resources --------------------------------------------------------------------------------------------------
@@ -1386,6 +1395,7 @@ bool install_resource_hooks(std::string* why) {
     if (!feat("assets.resources")) {
         w = "feature assets.resources is off on this build";
         *why = w;
+        check_resource_room(0);
         return false;
     }
     bool ok = resolved_fn(gf::assets::resourceInit::is_resolved(), "assets/ResourceInit", &w) &
@@ -1414,8 +1424,8 @@ bool install_resource_hooks(std::string* why) {
         if (!feat("assets.resource_room") || !cst("assets/init.area", &g_init_area, &no) || !cst("assets/init.kfc", &g_init_kfc, &no)) g_init_area = 0;
         auto& before = subs().init_before;
         before = gf::assets::resourceInit::before<&on_init_before>(g_self, 0, KILN_GF_SUB_NO_CALLER, "assets/ResourceInit.before");
-        if (!before) LOGW("assets: the hook before the game's resource init was not installed: Kiln can't make room for larger resource data");
     }
+    if (!ok || !subs().init_before) check_resource_room(0);
     g_res_on = ok;
     if (ok) {
         set_res_hooks_sync(&sync_resource_hooks);

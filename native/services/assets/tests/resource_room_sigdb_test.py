@@ -5,7 +5,7 @@ assets/init.kfc, feature assets.resource_room). Read as files, never run.
 
     python3 -I native/services/assets/tests/resource_room_sigdb_test.py [--exe <enshrouded.exe | enshrouded_server.exe>] ...
 
-Checks: hooks.cpp reads both offsets from sigdb after the feature's own check and hooks nothing without them; on every exe
+Checks: hooks.cpp reads both offsets from sigdb after the feature's own check and can still report without the hook; on every exe
 given they are 8 and 0x20, the three probes lie inside ResourceInit in the order settings, sums; and a pattern that no longer
 captures an offset, or a changed loop of the sums, turns off exactly assets.resource_room.
 """
@@ -59,6 +59,9 @@ def main():
     at = [body.index(f'feat("{FEATURE}")')] + [body.index(f'cst("{n}"') for n in WANT]
     check(at[0] == min(at) and max(at) < body.index('resourceInit::before<'),
           'install_resource_hooks asks the feature, then both offsets, then hooks')
+    check('check_resource_room(0)' in body[:body.index('return false;')] and
+          re.search(r'if \(!ok \|\| !subs\(\).init_before\) check_resource_room\(0\)', body),
+          'missing resource signatures or failed hooks still report the default file without settings')
 
     docs = {side: merged(str(ROOT / f'sigdb/symbols/{side}.json')) for side in ('server', 'client')}
     for side, doc in docs.items():

@@ -497,7 +497,8 @@ never drawn from the model at run time. So a mod that changes a model ships the 
   empty container (`kiln/data/assets/kiln-content.dat`) to the IO queue and answers reads of it from memory.
 - Before the game unpacks its own resource data (`assets.resource_room`): the game reserves 490 MiB for it and never checks
   whether it fits, so a .kfc that data mods made larger ends the start. Kiln reads the need from the .kfc and makes the room
-  larger when it has to; kiln.log says once per start how much the data needs and how much room there is
+  larger when it can. If the hook or its settings are unavailable, Kiln can only report the default .kfc and warn
+  when it would exceed the usual capacity. On a supported build kiln.log gives the need and capacity
   (`docs/re/resources.md`, section 9).
 - `assets/assets.json` for every mod in the load order is applied before the game's UI builds, so boot-time icons and
   overrides are in place from the first frame. Mods come from the active profile (`kiln.profile`); `kiln/mods/*` is
