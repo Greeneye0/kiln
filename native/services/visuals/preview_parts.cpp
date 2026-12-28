@@ -230,8 +230,8 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
             item = u32(c.setup + g_l.setup_hair);
         else if (s == g_l.beard)
             item = u32(c.setup + g_l.setup_beard);
-        if (s < kBodySlots && !item)
-            if (const uint8_t* at = item_of(c.table.preset, g_l, s)) item = u32(at);
+        else if (const uint8_t* at = item_of(c.table.preset, g_l, s))
+            item = u32(at);  // hair and beard always come from the supplied setup, even when hidden
         if (item) hide |= g_knows.hides(item, ev.itemRegistry);
     }
     uint32_t blend = 0;

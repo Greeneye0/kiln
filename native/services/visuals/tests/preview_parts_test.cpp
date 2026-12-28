@@ -146,8 +146,8 @@ bool prefix(void* out, void* mask, const void* setup_at, const void* selections,
         if (s >= 15) items[s] = kpp::u32(static_cast<const uint8_t*>(selections) + s * kSelection + 8);
         else if (!preset || s == kEyebrow) continue;
         else if (s == 0) items[s] = kpp::u32(preset + 0x1c8);
-        else if (s == kHair) items[s] = kpp::u32(setup + 0xc) ? kpp::u32(setup + 0xc) : kpp::u32(preset + 0x1cc);
-        else if (s == kBeard) items[s] = kpp::u32(setup + 0x10) ? kpp::u32(setup + 0x10) : kpp::u32(preset + 0x1d0);
+        else if (s == kHair) items[s] = kpp::u32(setup + 0xc);
+        else if (s == kBeard) items[s] = kpp::u32(setup + 0x10);
         else items[s] = kpp::u32(preset + 0x1d0 + (s - 3) * 4);
         if (g_items.count(items[s])) hidden |= g_items[items[s]].hides;
     }
@@ -435,6 +435,12 @@ void hair_beard_and_what_is_worn() {
     kpp::put(g_selections.data() + kTorso * kSelection + 8, kCap);  // a cap over the hair
     p.frame(kBarber, setup);
     CHECK(p.model(kHair) == 0 && p.model(kTorso) == 904 && g_stage.last.worn_hide == 1u << kHair);
+    g_selections.fill(0);
+    g_items[kGameItem + kHair].hides = 1u << kChest;
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{KILN_VISUAL_HAIR, 0}}, true) == KILN_OK);
+    p.frame(kBarber, setup);  // the setup is present, its zero means no hair, not the preset's hairstyle
+    CHECK(p.model(kHair) == 0 && !g_stage.last.worn_hide);
+    g_items[kGameItem + kHair].hides = 0;
     all_off(p);
 }
 
