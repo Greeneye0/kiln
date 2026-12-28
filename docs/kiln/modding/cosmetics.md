@@ -38,7 +38,7 @@ Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in dat
 | `Name`, `Description`, `Was` | As every block. Ids follow from the mod id and the name |
 | `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`. Since 1.0 also `Glider` ([a cosmetic glider](#a-cosmetic-glider)) |
 | `Look` | A `WornLook`: inline, from `Blocks.Define`, by name, or `"other-mod:name"` |
-| `Dyes` | Takes the game's dyes. They change what a material has a tint mask for: most game materials, and a material block with [`tintMask`](materials.md#skin-and-dyes) (since 1.0) |
+| `Dyes` | Takes the game's dyes. They change what a material has a tint mask for: many game materials, and a material block with [`tintMask`](materials.md#skin-and-dyes) (since 1.0) |
 | `Recipe`, `Loot`, `Tweak` | As item blocks ([item-blocks.md](item-blocks.md)) |
 
 A piece has no armour, no stats and no tooltip rows. It is made at one level and one rarity, as its recipe shows.

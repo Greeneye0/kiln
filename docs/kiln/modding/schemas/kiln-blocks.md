@@ -878,7 +878,7 @@ A piece for a vanity slot, or a glider that is only looked at: it shows over wha
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask: most of the game's do, and a material block with tintMask. Default false. |
+| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false. |
 | `itemClass` | [itemClass](#itemclass) |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `loot` | [loot](#loot) |  |  |

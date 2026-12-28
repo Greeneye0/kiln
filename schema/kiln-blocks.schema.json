@@ -2109,7 +2109,7 @@
         "description": { "type": "string" },
         "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider"], "description": "Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
-        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask: most of the game's do, and a material block with tintMask. Default false." },
+        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
         "itemClass": { "$ref": "#/$defs/itemClass" },

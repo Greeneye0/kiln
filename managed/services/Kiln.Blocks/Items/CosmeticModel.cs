@@ -275,7 +275,7 @@ public sealed record CosmeticBlock : IBlock, ITweakable
     /// <see cref="WornLook.Animated"/> (a wing of your own), and may have a <see cref="WornLook.Vfx"/> and an <see cref="WornLook.Icon"/>.</summary>
     public required PartRef<WornLook> Look { get; init; }
 
-    /// <summary>Takes the game's dyes. A glider takes none. They change what a material has a tint mask for: most of the game's do, and a
+    /// <summary>Takes the game's dyes. A glider takes none. They change what a material has a tint mask for: many of the game's do, and a
     /// material block with <see cref="MaterialBlock.TintMask"/>.</summary>
     public bool Dyes { get; init; }
 
