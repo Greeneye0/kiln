@@ -282,7 +282,12 @@ text is about Kiln's own kind it says "Kiln mods".
   never marked. The window shows the installed files as before, then a heading "Not installed: kept for when you add it
   back" with "Clear all", then the marked files (an orphan never opens first). A marked file is read-only (form and raw
   file) with a hint that changes do nothing until the mod is back. **Clear settings** is a small bin on each such row and
-  a button in the file's card; Clear all is on the heading. Each asks first (an inline strip naming the files and saying
+  a button in the file's card; Clear all is on the heading. **A mod's own words** (since 0.2.0-dev.33.42, kiln#505): a Kiln mod's
+  settings show the names, descriptions, options and section captions of its `locales/<language>.json` in the launcher's
+  language (`config_texts`, picked as the game picks them: `shell/settingsWords.ts`), and a config with a caption
+  (`config.<file>/name`) has it as its title in the list, the file name under it. The filter finds a setting by the words
+  shown and by its key. Without texts, or for a mod that is not here, the code's words, as before; the web admin's pages
+  keep the code's words (the mod's files may be on another machine). Each asks first (an inline strip naming the files and saying
   an installed mod's settings are never touched), then `config_clear_orphans` moves the files and their `.schema/`
   snapshots into `<data>/backups/mod-settings/config-<profile>-<time>/` (the folder "Remove its settings too" writes to,
   with its layout and `removed.json`) and a toast says where the copy is. The backend checks the orphan state again, so a

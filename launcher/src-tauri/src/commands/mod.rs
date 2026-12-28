@@ -118,6 +118,7 @@ pub const NAMES: &[&str] = &[
     "library_replace_dll",
     "config_list",
     "config_read",
+    "config_texts",
     "config_set",
     "config_write",
     "config_reset",

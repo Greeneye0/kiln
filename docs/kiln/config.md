@@ -264,8 +264,11 @@ Since 0.2.0-dev.33.42 the Settings form shows a mod's settings in the language o
 - **Unmatched keys:** if a `config.*` key in `locales/` matches no registered setting of the mod (a typo in the path, case, config
   file prefix or option name), Kiln logs one info line in the mod's log naming it. Before the mod runs, `kiln lint` gives a hint
   for a name, description or option whose setting its code never names ([KL212](modding/lint.md#kl212-locale-key)).
-- Display only: the config file and its comments, the schema snapshot, the launcher's offline editor, the old config page and a
-  mod's own `Ui.AddConfigPage` screens stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
+- **The launcher:** its Configs window shows the same texts, in the launcher's language, for the mod the profile lists or the
+  one in the game's or server's `kiln/mods` (`config_texts`), and names a config by its `config.<file>/name` in the file list.
+  A server's web admin pages keep the code's words.
+- Display only: the config file and its comments, the schema snapshot, the old config page and a mod's own
+  `Ui.AddConfigPage` screens stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
 
 ## Hints for server admins (`[Personal]`)
 Since 0.2.0-dev.32.37 (mod API 0.2.56) `[Personal("why")]` on an entry, a section or the config class says the setting

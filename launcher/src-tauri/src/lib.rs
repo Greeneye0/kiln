@@ -206,6 +206,7 @@ pub fn run(program: &'static program::Program) {
             commands::library::library_replace_dll,
             commands::config::config_list,
             commands::config::config_read,
+            commands::config::config_texts,
             commands::config::config_set,
             commands::config::config_write,
             commands::config::config_reset,

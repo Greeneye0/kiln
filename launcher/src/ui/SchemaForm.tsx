@@ -3,7 +3,8 @@
 // duration ("5m", "1h30m") → text with a check; list<T> → chips; string → text. Words, not badges: Restart, Synced,
 // Pending. A changed row has a gold diamond before its label and shows the default with Reset; an invalid row shows an
 // iron-red message under the field. One column, max 720 wide; section heads in small caps. A row's label is its key in
-// words ("chatHistory": "Chat History") unless the card gives its own (`labels`).
+// words ("chatHistory": "Chat History") unless the card gives its own (`labels`); a mod's own words (kiln#505) also give the
+// descriptions and the section captions, and the filter finds a setting by the words shown and by its key.
 // A setting that is not used now ([ShowWhen], `showWhen`) is hidden, or kept greyed out with a short hint
 // (`greyed`); it follows the values in the form. A section's head opens and closes it ([Collapsed]: it starts closed) where the
 // form has more than one group. What a setting controls is drawn right under it, indented, and the setting has an arrow before
@@ -30,12 +31,16 @@ export interface SchemaFormProps {
   /** Paths whose new value waits for a restart (running servers). */
   pending?: string[];
   disabled?: boolean;
-  /** Substring filter over path and comment. */
+  /** Substring filter over the key, the name and the description shown. */
   filter?: string;
   /** Field labels by path, for a card whose key names do not read as words ("graphics.fpsCap": "Frame cap"); an entry
    *  without one is named from its key. */
   labels?: Record<string, string>;
   optionLabels?: Record<string, Record<string, string>>;
+  /** What a setting does, by path, in place of its comment (a mod's own words, kiln#505). */
+  descriptions?: Record<string, string>;
+  /** Section captions by section path, one per level ("map", "map.compass"); a level without one is its key in words. */
+  sectionLabels?: Record<string, string>;
   /** A long comment shows its first clause, with More for the rest (Settings: one line of help per row). */
   clamp?: boolean;
   /** The sections the player opened (true) and closed, by schema and section: a page that draws one form after another keeps
@@ -276,7 +281,7 @@ class FormRows extends Component<{
   render() { return <div ref={this.root} className={"k-sform" + (this.props.tree ? " tree" : "")}>{this.props.children}</div>; }
 }
 
-export function SchemaForm({ schema, conditionEntries, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, clamp, folds }: SchemaFormProps) {
+export function SchemaForm({ schema, conditionEntries, values, onChange, onReset, errors = [], pending = [], disabled, filter, labels, optionLabels, descriptions, sectionLabels, clamp, folds }: SchemaFormProps) {
   const t = useT();
   const own = useRef<SectionFolds>(new Map());
   const open = folds ?? own.current;
@@ -330,7 +335,8 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
         const row: Row = { entry: e, needs: unused?.needs ?? null, depth: 0 };
         const s: State = { row, drawn: false, open: f ? null : choice(e), away: false, parent, shows: false, closable: false, openable: false, applies: false };
         const always = warns || !!e.showWhen?.greyed && !hidden;
-        if (f) s.drawn = e.path.toLowerCase().includes(f) || (e.comment ?? "").toLowerCase().includes(f);
+        if (f) s.drawn = e.path.toLowerCase().includes(f) || (labels?.[e.path] ?? label(e.path)).toLowerCase().includes(f)
+          || (descriptions?.[e.path] ?? e.comment ?? "").toLowerCase().includes(f);
         else if (!parent) s.drawn = !hidden;
         else {
           s.drawn = always || parent.drawn && (parent.open ?? (!hidden && !parent.away));
@@ -356,7 +362,7 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
     });
     return { groups: groups.filter((g) => g.rows.length), away };
     // `turned`: the arrows are kept in `open`, which stays the same object
-  }, [schema, filter, values, draft, sections, unusedForPath, pending, errors, open, turned]);
+  }, [schema, filter, values, draft, sections, unusedForPath, pending, errors, open, turned, labels, descriptions]);
 
   if (groups.length === 0) return <div className="k-empty-title">{filter ? t("ui.schemaForm.noMatch") : t("ui.schemaForm.noSettings")}</div>;
   const nameOf = (path: string) => labels?.[path] ?? label(path);
@@ -388,7 +394,8 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
         const key = `${schema.id}/${g.section?.path ?? ""}`;
         const folds = !!g.section && folding && !searching;
         const shown = !folds || isOpen(key, g.section);
-        const title = g.section && <span className="k-sform-section-title">{g.section.path.split(".").map(label).join(" · ")}</span>;
+        const title = g.section && <span className="k-sform-section-title">
+          {g.section.path.split(".").map((part, i, parts) => sectionLabels?.[parts.slice(0, i + 1).join(".")] ?? label(part)).join(" · ")}</span>;
         return (
           <div key={key} className="k-sform-section">
             {g.section && (
@@ -407,7 +414,7 @@ export function SchemaForm({ schema, conditionEntries, values, onChange, onReset
               <EntryRow key={e.path} entry={e} value={getPath(values, e.path)} onChange={onChange} onReset={onReset} disabled={disabled} needs={needs ? needsLine(needs) : undefined}
                 depth={depth} arrow={arrow} onTurn={arrow && arrow.turn !== null ? () => turn(e, arrow) : undefined}
                 preview={conditional ? setDraft : undefined}
-                error={errors.find((x) => x.path === e.path)?.message} pending={pending.includes(e.path)} name={labels?.[e.path]} optionLabels={optionLabels?.[e.path]} clamp={clamp} />
+                error={errors.find((x) => x.path === e.path)?.message} pending={pending.includes(e.path)} name={labels?.[e.path]} description={descriptions?.[e.path]} optionLabels={optionLabels?.[e.path]} clamp={clamp} />
             ))}
           </div>
         );
@@ -445,6 +452,8 @@ interface RowProps {
   disabled?: boolean;
   /** The field's label (SchemaFormProps.labels); else from its key. */
   name?: string;
+  /** What it does (SchemaFormProps.descriptions); else its comment. */
+  description?: string;
   optionLabels?: Record<string, string>;
   clamp?: boolean;
   /** Why the setting is not used now (its line; the control is off, Reset still works); undefined: it is used. */
@@ -456,9 +465,10 @@ interface RowProps {
   onTurn?: () => void;
 }
 
-function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled: off, name: given, optionLabels, clamp, needs, preview, depth = 0, arrow, onTurn }: RowProps) {
+function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled: off, name: given, description, optionLabels, clamp, needs, preview, depth = 0, arrow, onTurn }: RowProps) {
   const t = useT();
   const name = given ?? label(e.path);
+  const help = description ?? e.comment;
   const disabled = off || !!needs;
   const v = value === undefined ? e.default : value;
   const changed = value !== undefined && !same(value, e.default);
@@ -469,7 +479,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
   // the control is described by the entry's comment, ServerReads note and what it needs (a screen reader reads them with the control);
   // the controls are of many kinds, so the attribute goes on the element itself
   const row = useRef<HTMLDivElement>(null);
-  const described = [e.comment ? `${id}-help` : "", e.serverReads ? `${id}-reads` : "", needs ? `${id}-needs` : ""].filter(Boolean).join(" ") || null;
+  const described = [help ? `${id}-help` : "", e.serverReads ? `${id}-reads` : "", needs ? `${id}-needs` : ""].filter(Boolean).join(" ") || null;
   useEffect(() => {
     const el = row.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
     if (!el) return;
@@ -493,7 +503,7 @@ function EntryRow({ entry: e, value, onChange, onReset, error, pending, disabled
           {e.synced && <span className="k-word-sm k-tone-info" title={t("ui.schemaForm.syncedTitle")}>{t("ui.schemaForm.synced")}</span>}
           {pending && <span className="k-word-sm k-tone-ember" title={t("ui.schemaForm.pendingTitle")}>{t("ui.schemaForm.pending")}</span>}
         </div>
-        {e.comment && <Comment id={`${id}-help`} text={e.comment} clamp={clamp} label={name} />}
+        {help && <Comment id={`${id}-help`} text={help} clamp={clamp} label={name} />}
         {e.serverReads && <span id={`${id}-reads`} className="k-hint">{t("ui.schemaForm.serverReads")}</span>}
         {needs && <span id={`${id}-needs`} className="k-hint k-sform-needs">{needs}</span>}
         <span className="k-sform-key">{e.path}</span>
