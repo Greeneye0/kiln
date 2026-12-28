@@ -368,7 +368,7 @@ bool resolve(const KilnGateFunctionsApi* gf_api, char (&why)[160]) {
     if (!cst("render/scene_image.format_depth", &s.scene_depth, none) || !cst("render/scene_image.usage", &s.scene_usage, none) ||
         s.scene_depth > 0xff || s.scene_usage > 0xffff)
         s.scene_depth = s.scene_usage = 0;
-    if (!g_api->feature(KilnStr{"render.view_target", 18}) || !cst("preview/target.usage", &s.view_usage, none) ||
+    if (!g_images_api->feature(KilnStr{"render.view_target", 18}) || !cst("preview/target.usage", &s.view_usage, none) ||
         !cst("render/view_target.depth_format", &s.view_depth, none) || !cst("render/view_target.depth_usage", &s.view_depth_usage, none) ||
         !cst("render/view_target.depth_start", &s.view_start, none) || !cst("render/view_target.depth_start_at", &s.view_start_at, none) ||
         s.view_usage > 0xffff || s.view_depth > 0xff || s.view_depth_usage > 0xffff || s.view_start > 0xffff ||
