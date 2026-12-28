@@ -33,6 +33,7 @@
 #include "seh.h"
 #include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_character_editor.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_own_bones.h"
@@ -308,12 +309,16 @@ std::recursive_mutex g_gate_mu;  // the lists of taps and subscriptions, and who
 // Before and after the update of a character preview (KILN_GF_PHASE_*).
 struct Sub {
     KilnHandle handle;
+    uint32_t id;
     uint32_t phase;
     KilnGameFuncFn fn;
     void* user;
     KilnGameFuncDestroyFn destroy;
 };
 std::vector<Sub> g_subs;
+KilnCharacterEditorApi g_editor{};
+KilnCharEditorState g_editor_state{};
+constexpr uintptr_t kLocal = 0x1100, kBarber = 0x1200, kSelection = 0x1300, kJournal = 0x1400;
 // The links after anim/PoseMatrices, each in a place of its own that calls on to the ones below it.
 using MatricesFn = void (*)(void*, void*, const void*);
 std::atomic<MatricesFn> g_chain[2];
@@ -448,9 +453,10 @@ void fake_core() {
     g_gate.tap_state = [](uint32_t, uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
     g_gate.state = [](uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
     g_gate.subscribe = [](KilnOwner, const KilnGameFuncSubDesc* d, KilnGameFuncFn fn, void* user, KilnHandle* out) -> KilnResult {
-        assert(d->func_id == kiln::gate::functions::preview::update::kStableId);
+        assert(d->func_id == kiln::gate::functions::preview::update::kStableId ||
+               d->func_id == kiln::gate::functions::preview::appearancePrefix::kStableId);
         std::lock_guard lock(g_gate_mu);
-        g_subs.push_back({g_next, d->phase, fn, user, d->destroy_user});
+        g_subs.push_back({g_next, d->func_id, d->phase, fn, user, d->destroy_user});
         return *out = g_next++, KILN_OK;
     };
     g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void* user, KilnHandle* out) -> KilnResult {
@@ -514,6 +520,9 @@ void fake_core() {
     };
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         static const std::map<std::string, uintptr_t> all = {
+            {"preview/LocalAppearancePrefixRet", kLocal},
+            {"ui/BarberAppearancePrefixRet", kBarber},
+            {"ui/CharSelAppearancePrefixRet", kSelection},
             {"anim/GraphInstance", reinterpret_cast<uintptr_t>(&graph_instance)},
             {"anim/PoseMatrices", reinterpret_cast<uintptr_t>(&pose_matrices)},
             {"ownpose/GraphInstance", reinterpret_cast<uintptr_t>(&graph_instance)},
@@ -525,8 +534,11 @@ void fake_core() {
         const auto s = all.find(text(name));
         return s == all.end() ? KILN_ERR_NOT_FOUND : (*out = s->second, KILN_OK);
     };
+    g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_editor.state = [](KilnCharEditorState* s) -> KilnResult { *s = g_editor_state; return KILN_OK; };
     g_api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n = text(name);
+        if (n == KILN_CHARACTER_EDITOR_SERVICE) return &g_editor;
         return n == KILN_HOOKS_SERVICE ? static_cast<const void*>(&g_hooks) : n == KILN_TYPES_SERVICE ? &g_types : nullptr;
     };
     g_api.register_service = [](KilnOwner, KilnStr name, const void* table) -> KilnResult {
@@ -676,9 +688,26 @@ void around(Preview& p, uint32_t phase, uintptr_t caller) {
     KilnGameFuncCall call{};
     call.size = sizeof call, call.func_id = kiln::gate::functions::preview::update::kStableId, call.frame = &frame, call.caller = caller;
     for (const Sub& s : g_subs)
-        if (s.phase == phase) s.fn(&call, s.user);
+        if (s.id == call.func_id && s.phase == phase) s.fn(&call, s.user);
 }
-void update(Preview& p, uintptr_t caller = kFromTheGame, Actor* meanwhile = nullptr) {
+void produce(Preview& p, uintptr_t source, uint16_t slot = 0) {
+    std::lock_guard lock(g_gate_mu);
+    std::vector<uint8_t> entry(0x1000);
+    put(entry.data() + at_of("ui/selection_preview.slot"), slot);
+    auto* records = entry.data() + at_of("ui/selection_preview.records");
+    KilnCallFrame frame{};
+    uint64_t stack[2]{};
+    frame.stack = stack;
+    frame.gpr[0] = reinterpret_cast<uintptr_t>(records);
+    KilnGameFuncCall call{};
+    call.size = sizeof call, call.func_id = kiln::gate::functions::preview::appearancePrefix::kStableId;
+    call.frame = &frame, call.caller = source;
+    for (const Sub& s : g_subs)
+        if (s.id == call.func_id && s.phase == KILN_GF_PHASE_AFTER) s.fn(&call, s.user);
+    std::memcpy(p.options.data(), records, at_of("preview/play.prefix_bytes"));
+}
+void update(Preview& p, uintptr_t caller = kFromTheGame, Actor* meanwhile = nullptr, uintptr_t source = kLocal, uint16_t slot = 0) {
+    produce(p, source, slot);
     around(p, KILN_GF_PHASE_BEFORE, caller);
     if (meanwhile) evaluate(*meanwhile, true);
     evaluate(p.figure, true);
@@ -1329,7 +1358,7 @@ void figure() {
 
     // in at once and without a step: the character creator has no world
     assert(show(kMod, 1.25f, rows) == KILN_OK);
-    assert(g_subs.size() == 2 && g_taps.size() == 1 && g_link && g_wraps.empty() && !g_step);
+    assert(g_subs.size() == 3 && g_taps.size() == 1 && g_link && g_wraps.empty() && !g_step);
     for (Preview* p : {&barber, &bag})
         for (int again = 0; again < 3; ++again) {
             update(*p, kFromTheGame, &world);
@@ -1353,7 +1382,7 @@ void figure() {
     assert(as_the_game_has_it(*g_game->find(1001)));
     assert(g_layer->proportions(kMod, 1000, nullptr, 0, 0) == KILN_OK);
     steps(5);
-    assert(as_the_game_has_it(world) && g_subs.size() == 2 && g_link);  // the layer in the world goes, this one stays
+    assert(as_the_game_has_it(world) && g_subs.size() == 3 && g_link);  // the layer in the world goes, this one stays
 
     // not the game's own preview (UiCharacterPreview shows others), and one the game empties
     update(barber, kFromKiln);
@@ -1378,7 +1407,7 @@ void figure() {
     assert(std::fabs(axis_length(g_game->matrices_of(before) + 40 * 16, 1) - 1) < 1e-3f);
 
     // lengths alone need no link after the matrices; back to normal takes everything out
-    assert(show(kMod, 1, {{3, 0, 1.2f, 1}}) == KILN_OK && !g_link && g_subs.size() == 2);
+    assert(show(kMod, 1, {{3, 0, 1.2f, 1}}) == KILN_OK && !g_link && g_subs.size() == 3);
     update(barber);
     assert(std::fabs(barber.figure.finished[4 * 12 + 4] - 0.42f * 1.2f) < 1e-5f && std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 1) < 1e-3f);
     assert(show(kMod, 1, {{3, 0, 1, 1}}) == KILN_OK && nothing_in_the_game());
@@ -1405,6 +1434,48 @@ void figure() {
     stop();  // with a shape still set
     update(barber);
     assert(as_the_game_has_it(barber.figure));
+}
+
+void figure_identity() {
+    start(1);
+    Preview p(true);
+    assert(show(kMod, 1.5f, {{40, 0, 1, 2}}) == KILN_OK);
+    update(p);
+    assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    // The same preview, pose handle, caller and even an identical outfit, but a different subject.
+    update(p, kFromTheGame, nullptr, kJournal);
+    assert(as_the_game_has_it(p.figure) && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 1) < 1e-3f);
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
+    g_editor_state.slot = 4;
+    update(p, kFromTheGame, nullptr, kSelection, 4);
+    assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    update(p, kFromTheGame, nullptr, kSelection, 5);
+    assert(as_the_game_has_it(p.figure) && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 1) < 1e-3f);
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_BARBER;
+    update(p, kFromTheGame, nullptr, kBarber);
+    assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    update(p);
+    assert(as_the_game_has_it(p.figure));
+    // A call under way as the screen closed must not borrow the newly opened screen's layer.
+    produce(p, kBarber);
+    around(p, KILN_GF_PHASE_BEFORE, kFromTheGame);
+    assert(show(kMod, 1, {}) == KILN_OK && nothing_in_the_game());
+    assert(show(kOther, 2, {}) == KILN_OK);
+    evaluate(p.figure, true);
+    assert(as_the_game_has_it(p.figure));
+    around(p, KILN_GF_PHASE_AFTER, kFromTheGame);
+    stop();
+}
+
+void figure_clear() {
+    start(1);
+    Preview p(true);
+    assert(show(kMod, 1.5f, {}) == KILN_OK && show(kOther, 2, {}) == KILN_OK);
+    assert(show(kMod, 1, {}) == KILN_OK);
+    update(p);
+    assert(!as_the_game_has_it(p.figure));
+    assert(show(kOther, 1, {}) == KILN_OK && nothing_in_the_game());
+    stop();
 }
 
 // A slider and the game's drawing on threads of their own.
@@ -1498,6 +1569,8 @@ int main(int argc, char** argv) {
                                                             {"refused", &refused},
                                                             {"threads", &threads},
                                                             {"figure", &figure},
+                                                            {"figure_identity", &figure_identity},
+                                                            {"figure_clear", &figure_clear},
                                                             {"figure_threads", &figure_threads},
                                                             {"bench", &bench}};
         all.at(what)();

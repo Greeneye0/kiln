@@ -23,6 +23,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
+from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
+from capstone.x86_const import X86_OP_MEM, X86_REG_R15, X86_REG_RSI  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import merged  # noqa: E402
 from sigdb_check import Resolver, parse  # noqa: E402
@@ -62,7 +64,8 @@ def subdoc(doc):
             continue
         symbols[name] = doc["symbols"][name]
         pending += [f["scope"]["symbol"] for f in doc["symbols"][name]["find"] if "scope" in f]
-    constants = {n: doc["constants"].get(n, {}) for n in (*WANT, "preview/instance.scene", "anim/render_scene.poses")}
+    constants = {n: doc["constants"].get(n, {}) for n in (*doc["features"][FEATURE]["constants"], "preview/play.prefix",
+                                                         "preview/instance.scene", "anim/render_scene.poses")}
     return {"symbols": symbols, "constants": constants, "features": {FEATURE: doc["features"][FEATURE]}}
 
 
@@ -96,6 +99,28 @@ def client_case(steam, path):
             for name, value in WANT.items():
                 self.assertEqual(self.constants[name].get("value"), value, f"client-{steam}: {name}")
             self.assertEqual(self.constants["preview/figure.scene"]["value"], self.constants["preview/instance.scene"]["value"])
+
+        def test_subject_comes_from_local_producer_and_survives_the_copy(self):
+            ret = self.symbols["preview/LocalAppearancePrefixRet"]["rva"]
+            self.assertEqual(self.image.img[ret - 5], 0xE8)
+            self.assertEqual(ret + struct.unpack_from("<i", self.image.img, ret - 4)[0], self.symbols["preview/AppearancePrefix"]["rva"])
+            self.assertEqual(self.constants["preview/play.prefix_bytes"]["value"], 24 * 0x58)
+            self.assertEqual(self.constants["preview/prefix.stride"]["value"], 0x58)
+            self.assertEqual(self.constants["preview/prefix.base"]["value"] + self.constants["preview/prefix.flag_disp"]["value"], 0x54)
+            # Last directly addressed byte in each record is the flag. The two bytes at +56 and +57 are padding.
+            decoder = Cs(CS_ARCH_X86, CS_MODE_64)
+            decoder.detail = True
+            for name, size, reg, base, start, step in (
+                ("preview/AppearancePrefix", 1712, X86_REG_RSI, 0x50, "add rsi, 0x50", "add rsi, 0x58"),
+                ("preview/Update", 4815, X86_REG_R15, 0x54, "lea r15, [rbp + ", "add r15, 0x58"),
+            ):
+                at = self.symbols[name]["rva"]
+                insns = list(decoder.disasm(self.image.img[at:at + size], at))
+                begin = next(i for i, op in enumerate(insns) if f"{op.mnemonic} {op.op_str}".startswith(start))
+                end = next(i for i, op in enumerate(insns) if f"{op.mnemonic} {op.op_str}" == step)
+                accessed = [base + a.mem.disp + a.size - 1 for op in insns[begin:end] for a in op.operands
+                            if a.type == X86_OP_MEM and a.mem.base == reg and op.mnemonic != "lea"]
+                self.assertEqual(max(accessed), 0x54, f"client-{steam}: {name}")
 
         def test_the_joints_go_through_the_worlds_submit(self):
             at = self.site(SUBMIT)

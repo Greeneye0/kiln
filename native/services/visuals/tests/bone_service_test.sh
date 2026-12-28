@@ -17,7 +17,7 @@ builds = [json.loads(p.read_text()) for p in (sigdb / "builds/client").glob("*.j
 new = max(builds, key=lambda b: int(b.get("steam_build") or 0))
 print("#ifdef KILN_CONSTANTS")
 for name, value in sorted(new["constants"].items()):
-    if name.startswith(("anim/", "preview/figure.", "preview/options.valid")):
+    if name.startswith(("anim/", "preview/", "ui/selection_preview.")):
         print(f'{{"{name}", {int(str(value), 0)}}},')
 print("#endif\n#ifdef KILN_TYPES")
 types = {t["qualifiedName"]: t for t in json.loads((sigdb / "types/client" / f'{new["sha256"]}.json').read_text())["types"]}
@@ -71,7 +71,7 @@ run figure-tsan "$out/service-tsan" figure_threads
 run files "$out/files-asan" "$out/cooked/line.kbones" "$out/cooked/line.kbclip" "${KILN_FUZZ_SECONDS:-3}"
 run hips "$out/service-asan" hips
 all_done
-for scenario in unused drawn lengths lengths_rejected lengths_wrong_pass lengths_unreached lengths_unavailable late stopped refused threads figure figure_threads fault_create fault_submit fault_joints fault_instance fault_release fault_layer_instance; do
+for scenario in unused drawn lengths lengths_rejected lengths_wrong_pass lengths_unreached lengths_unavailable late stopped refused threads figure figure_identity figure_clear figure_threads fault_create fault_submit fault_joints fault_instance fault_release fault_layer_instance; do
     run "$scenario" "$out/service-asan" "$scenario"
     [[ ${#pids[@]} -lt 4 ]] || all_done
 done

@@ -351,6 +351,9 @@
     "native/services/visuals/preview_shape.cpp#on_pose_ready": [
       "void on_pose_ready(const"
     ],
+    "native/services/visuals/preview_shape.cpp#on_prefix": [
+      "void on_prefix("
+    ],
     "native/services/visuals/preview_shape.cpp#on_update": [
       "void on_update(Update"
     ],
