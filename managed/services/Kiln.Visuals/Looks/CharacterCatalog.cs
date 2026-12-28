@@ -69,8 +69,12 @@ public sealed class CharacterPresetInfo
         p.Look.HairColor, p.Look.BeardColor, p.Look.Skin, p.Look.EyeBrows, p.Look.Eyes)
     {
         Mod = p.Mod; Block = p.Block; Group = p.Group; Base = p.Base; Preview = p.Preview; Data = p.Data; Unlock = p.Unlock;
-        Name = p.Name;
+        Name = p.Name; InCreator = p.InCreator;
+        Parts = p.Parts;   // ModPreset's read-only copy: never Hair or Beard (the preset's own fields)
     }
+
+    private static readonly IReadOnlyDictionary<BodyPartSlot, LookItemRef> NoParts =
+        new Dictionary<BodyPartSlot, LookItemRef>().AsReadOnly();
 
     internal string? Name { get; }
 
@@ -109,6 +113,10 @@ public sealed class CharacterPresetInfo
     /// <summary>True when the creator offers the preset (<see cref="Number"/> is not 0).</summary>
     public bool Offered => Number > 0;
 
+    /// <summary>True for a mod's preset that asks for a tile in the first tab of the game's own creator and barber
+    /// (<c>CharacterPresetBlock.InCreator</c>). <see cref="CharacterEditor.PresetTiles"/> has those that have one now. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public bool InCreator { get; }
+
     /// <summary>The preset's body type.</summary>
     public BodyType Body { get; }
 
@@ -135,6 +143,13 @@ public sealed class CharacterPresetInfo
 
     /// <summary>The eye colour a character made from the preset gets.</summary>
     public CharacterColorRef Eyes { get; }
+
+    /// <summary>The body parts the preset gives (a mod's preset, <c>CharacterPresetBlock.Parts</c>): a slot to a mod's part
+    /// or the game's, <see cref="LookItemRef.None"/> for a slot it hides. A slot left out draws <see cref="Base"/>'s part.
+    /// Applying the preset (<see cref="CharacterLook.WithPreset"/>) sets these in place of a look's custom parts. Empty for
+    /// the game's presets (the game draws their parts) and a mod's without parts; never null, never Hair or Beard (the
+    /// preset's own <see cref="Hair"/> and <see cref="Beard"/>). Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; } = NoParts;
 
     /// <summary>The preset's name (<see cref="CharacterPresetRef.DisplayName"/>: "Preset 07", a mod's block <c>Name</c>).</summary>
     public string DisplayName => Id.DisplayName;
@@ -476,6 +491,11 @@ public static class CharacterCatalog
     internal static BodyPartInfo? FindPartByName(BodyPartSlot part, string name, bool allowHex) =>
         FindPartIn(Parts(part), name, allowNumber: true, allowHex: allowHex);
 
+    /// <summary>One of the game's body parts (no mod's) by debug name (<c>VC_Body_...</c>), display name or 8-digit id: of
+    /// <paramref name="part"/>, or of any slot when null. For a mod preset's parts (Kiln.Blocks).</summary>
+    internal static BodyPartInfo? FindGamePart(BodyPartSlot? part, string name) =>
+        FindPartIn(part is { } slot ? Load().GamePartsFor(slot) : Load().GameParts, name, allowNumber: false, allowHex: true);
+
     private static BodyPartInfo? FindPartIn(IReadOnlyList<BodyPartInfo> list, string? name, bool allowNumber, bool allowHex)
     {
         var key = name?.Trim();
@@ -552,8 +572,15 @@ public static class CharacterCatalog
     /// case), a mod's block name ("my-mod:tiefling", or "tiefling"), its creator number ("7", "07") or its id in hex
     /// ("0x8dda1c5c", "8dda1c5c"). Null when nothing matches.</summary>
     /// <param name="name">The name, number or id.</param>
-    public static CharacterPresetInfo? FindPreset(string name) =>
-        Find(Presets, name, static p => p.DisplayName, static p => (p.Mod, p.Block), static p => p.Number, static p => p.Id.Value);
+    public static CharacterPresetInfo? FindPreset(string name)
+    {
+        var key = name?.Trim();
+        var presets = Presets;
+        // An exact qualified block wins even when a different preset has the key as its display name.
+        if (key is not null && key.IndexOf(':') > 0 && presets.FirstOrDefault(p => p.IsMod &&
+            string.Equals($"{p.Mod}:{p.Block}", key, StringComparison.OrdinalIgnoreCase)) is { } match) return match;
+        return Find(presets, key, static p => p.DisplayName, static p => (p.Mod, p.Block), static p => p.Number, static p => p.Id.Value);
+    }
 
     /// <summary>A colour by name in one of the lists: its <see cref="CharacterColorRef.DisplayName"/> ("Skin 03", a mod's
     /// "Ember"; any case), a mod's block name ("my-mod:ember", or "ember"), its number in the creator's list ("3") or its id
@@ -804,6 +831,28 @@ public static class CharacterCatalog
     private static readonly List<ModPartEntry> ModParts = [];
     private static readonly Dictionary<uint, BodyPartInfo> ModPartsById = new();
 
+    // Both mod ids and block names may contain dots. Match registered keys instead
+    // of guessing where the provider's name ends.
+    internal static BodyPartInfo? ResolveDottedPart(PresetPartBinding binding, out bool ambiguous)
+    {
+        ambiguous = false;
+        BodyPartInfo? found = null;
+        lock (ModPartsGate)
+        {
+            foreach (var entry in ModParts)
+            {
+                if (entry.Info.BlockKey is not { } key || !binding.Matches(key)) continue;
+                if (found is not null)
+                {
+                    ambiguous = true;
+                    return null;
+                }
+                found = entry.Info;
+            }
+        }
+        return found;
+    }
+
     internal static void RegisterPart(LookItemRef id, BodyPartSlot part, string blockKey, string? displayName, string? modId)
     {
         if (id.IsNone || !Enum.IsDefined(part)) return;
@@ -816,6 +865,7 @@ public static class CharacterCatalog
         if (string.IsNullOrWhiteSpace(cleanName)) cleanName = $"Item {LookApi.Hex(id.Value)}";
         var info = new BodyPartInfo(id, part, number: 0, isMod: true, blockKey: cleanKey, debugName: "", displayName: cleanName);
         var owner = modId ?? "";
+        List<string>? displaced = null;
         lock (ModPartsGate)
         {
             for (var i = ModParts.Count - 1; i >= 0; i--)
@@ -823,22 +873,30 @@ public static class CharacterCatalog
                 if (ModParts[i].Info.Id == id ||
                     (cleanKey is not null && string.Equals(ModParts[i].Info.BlockKey, cleanKey, StringComparison.OrdinalIgnoreCase)))
                 {
+                    if (ModParts[i].Info.BlockKey is { } old && old != cleanKey) (displaced ??= []).Add(old);
                     ModParts.RemoveAt(i);
                 }
             }
             ModParts.Add(new ModPartEntry(info, owner));
             RebuildModPartsIndexLocked();
         }
+        if (displaced is not null)
+            foreach (var key in displaced) ModLooks.PartChanged(key, null);
+        ModLooks.PartChanged(cleanKey, info);
     }
 
     internal static void UnregisterModParts(string? modId)
     {
         if (string.IsNullOrEmpty(modId)) return;
+        List<ModPartEntry> removed;
         lock (ModPartsGate)
         {
-            var removed = ModParts.RemoveAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0) RebuildModPartsIndexLocked();
+            removed = ModParts.FindAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
+            if (removed.Count == 0) return;
+            ModParts.RemoveAll(e => string.Equals(e.ModId, modId, StringComparison.OrdinalIgnoreCase));
+            RebuildModPartsIndexLocked();
         }
+        foreach (var e in removed) ModLooks.PartChanged(e.Info.BlockKey, null);
     }
 
     private static void RebuildModPartsIndexLocked()

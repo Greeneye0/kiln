@@ -41,6 +41,52 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             WornReads++;
             return character == LocalPlayer ? Worn : WornParts.None;
         }
+        // Mods' presets as tiles, as native's PresetTiles: the last list stands, answers to an older pick are refused.
+        public bool PresetTilesAvailable { get; set; } = true;
+        public readonly List<PresetTile[]> PresetLists = [];
+        public readonly List<(ulong Key, uint Flags)> Marks = [];
+        public ulong Pick;
+        public PresetTile[] Tiles => PresetLists.Count == 0 ? [] : PresetLists[^1];
+        public Func<EntityId, uint> Held = static _ => 0;
+        public uint HeldPreset(EntityId player) => Held(player);
+        public int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles)
+        {
+            PresetLists.Add(tiles.ToArray());
+            return 0;
+        }
+        public int MarkPreset(ulong key, ulong pick, uint flags)
+        {
+            if (pick != Pick) return 4;
+            Marks.Add((key, flags));
+            return 0;
+        }
+        public int DraftPreset(ReadOnlySpan<byte> setup44, ulong pick) => pick != Pick ? 4 : SetDraft(setup44);
+
+        /// <summary>The player picks a tile while mods' tiles stand in the list: the game has applied the preset the tile's
+        /// record names (a mod's: its base), and the event says which tile it was (0: one of the game's).</summary>
+        public void PickTile(uint mod, CharacterPresetRef game)
+        {
+            var bytes = (byte[])DraftSetup.Clone();
+            CharacterLook.DecodeComponent(bytes).WithPreset(game).EncodeComponent(bytes);
+            DraftSetup = bytes;
+            Say(CharacterEditorNative.EvPreset, mod);
+        }
+
+        /// <summary>The barber's Reset: the setup the page opened with.</summary>
+        public void ResetTo(CharacterLook opened)
+        {
+            DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+            opened.EncodeComponent(DraftSetup);
+            Say(CharacterEditorNative.EvReset, 0);
+        }
+
+        private void Say(uint kind, uint tile)
+        {
+            var ev = MakeEvent(kind, Mode, false, CharacterGuid, "", DraftSetup);
+            (ev.TabId, ev.RowId, ev.Slot) = (tile, ++Pick, Slot);
+            PendingEvents.Enqueue(ev);
+        }
+
         public BodyShape OwnShape { get; set; } = BodyShape.Normal;
         public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
         public int SessionReads;
@@ -48,14 +94,18 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }
         public EntityId LocalPlayer { get; set; } = EntityId.None;
-        public bool Dead;
-        public bool IsDead(EntityId player) => Dead;
+
+        public CharacterKey LocalCharacter { get; set; }
+        public ulong Visit { get; set; }
+        public bool ApplyOnHost { get; set; }
+        public bool? LastBarberApply;  // what the last ApplyBarberOverlay answered
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId player) => (LocalCharacter, Visit);
 
         public uint Mode;
-        public ushort Slot;
         public Guid CharacterGuid;
         public string Name = "";
         public byte[] DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+        public ushort Slot;
 
         public readonly Dictionary<(ulong Owner, ulong TabKey), EditorTab> Tabs = new();
         public readonly Dictionary<(ulong Owner, uint Layer), CharacterEditorNative.PreviewStruct> Previews = new();
@@ -65,7 +115,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public int ClearOwnerCount;
         public readonly List<byte[]> DraftWrites = [];
         public readonly List<(Guid Id, LookOverlayValue Overlay)> SavedOverlays = [];
-        public readonly List<(LookOverlayValue Overlay, CharacterLook GameLook, CharacterLook? Opened)> AppliedBarberOverlays = [];
+        public readonly List<(LookOverlayValue Overlay, CharacterLook GameLook)> AppliedBarberOverlays = [];
         public readonly Queue<CharacterEditorNative.EventStruct> PendingEvents = new();
         public readonly List<string> Logs = [];
 
@@ -74,7 +124,6 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             state = default;
             state.Size = (uint)sizeof(CharacterEditorNative.StateStruct);
             state.Mode = Mode;
-            state.Slot = Slot;
             state.Available = (HooksAvailable ? CharacterEditorNative.AvailHooks : 0u) |
                               (NativeTabsAvailable ? CharacterEditorNative.AvailNativeTabs : 0u) |
                               (PreviewAvailable ? CharacterEditorNative.AvailPreview : 0u);
@@ -84,6 +133,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
                 var gb = CharacterGuid.ToByteArray();
                 for (var i = 0; i < 16; i++) state.CharacterGuid[i] = gb[i];
             }
+            state.Slot = Slot;
             for (var i = 0; i < CharacterEditorNative.SetupBytes; i++) state.DraftSetup[i] = DraftSetup[i];
             var nb = Encoding.UTF8.GetBytes(Name);
             var n = Math.Min(nb.Length, CharacterEditorNative.NameCap - 1);
@@ -141,6 +191,14 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
+        public int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height)
+        {
+            if (png.IsEmpty || png[0] != 0x89) return CharacterEditorRuntime.ErrInvalidArgument;
+            ImageUploadCount++;
+            Images[(owner, imageKey)] = (width, height, png.ToArray());
+            return 0;
+        }
+
         public int ReleaseImage(ulong owner, ulong imageKey)
         {
             ImageReleaseCount++;
@@ -156,11 +214,17 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
+        public bool Dead;
+        public bool IsDead(EntityId player) => Dead;
+
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay) =>
             SavedOverlays.Add((characterId, overlay.Copy()));
 
-        public void ApplyBarberOverlay(LookOverlayValue overlay, CharacterLook finalGameLook, CharacterLook? opened) =>
-            AppliedBarberOverlays.Add((overlay.Copy(), finalGameLook, opened));
+        public bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening)
+        {
+            AppliedBarberOverlays.Add((overlay.Copy(), finalGameLook));
+            return LastBarberApply = ApplyOnHost ? AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry, opening) : true;
+        }
 
         public void Log(LogLevel level, string text) => Logs.Add($"{level}: {text}");
 
@@ -175,6 +239,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
             var ev = MakeEvent(CharacterEditorNative.EvOpened, mode, false, guid, name, DraftSetup);
             ev.Slot = Slot;
+            ev.RowId = ++Pick;
             PendingEvents.Enqueue(ev);
         }
 
@@ -330,6 +395,86 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void CreatorDraft_QueuedFinishAndNextDraft_KeepEachCharactersPartsSeparate()
+    {
+        var second = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, second, "Brenna", game);
+        var next = CharacterEditor.CurrentLook!;
+        CharacterEditor.SetDraft(next.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, second, "Brenna");
+        CharacterEditorRuntime.Pump();
+
+        Assert.Empty(next.Parts);
+        var firstLayer = Assert.Single(_host.SavedOverlays, x => x.Id == NewCharGuid).Overlay;
+        Assert.Equal(0xf1234567u, firstLayer.Parts!["Head"]);
+        var nextLayer = Assert.Single(_host.SavedOverlays, x => x.Id == second).Overlay;
+        Assert.Equal(0u, nextLayer.Parts!["Feet"]);
+        Assert.Single(nextLayer.Parts);
+    }
+
+    [Fact]
+    public void Creators_waiting_for_their_ids_keep_separate_drafts_by_slot()
+    {
+        var game = BaseLook();
+        _host.Slot = 1;
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, false, Guid.Empty, "Aldric");
+        _host.Slot = 2;
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Brenna", game);
+        Assert.Empty(CharacterEditor.CurrentLook!.Parts);
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Brenna");
+        CharacterEditorRuntime.Pump();
+        var layer = Assert.Single(_host.SavedOverlays).Overlay;
+        Assert.Equal(0u, Assert.Single(layer.Parts!).Value);
+        Assert.True(layer.Parts!.ContainsKey("Feet"));
+    }
+
+    [Fact]
+    public void A_creator_without_an_id_cannot_donate_its_draft_to_an_earlier_queued_finish()
+    {
+        var game = BaseLook();
+        var second = Guid.NewGuid();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Brenna", game);
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        Assert.Empty(_host.SavedOverlays);
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, second, "Brenna");
+        CharacterEditorRuntime.Pump();
+        var saved = Assert.Single(_host.SavedOverlays);
+        Assert.Equal(second, saved.Id);
+        Assert.Equal(0u, saved.Overlay.Parts!["Feet"]);
+    }
+
+    [Fact]
+    public void A_creator_receiving_its_id_on_finish_keeps_its_draft_until_that_event_is_pumped()
+    {
+        var game = BaseLook();
+        var second = Guid.NewGuid();
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.Empty, "Aldric", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, true, NewCharGuid, "Aldric");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, second, "Brenna", game);
+        Assert.Empty(CharacterEditor.CurrentLook!.Parts);
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.Pump();
+        Assert.Equal(0xf1234567u, Assert.Single(_host.SavedOverlays).Overlay.Parts!["Head"]);
+        Assert.Equal(LookItemRef.None, CharacterEditor.CurrentLook!.Part(BodyPartSlot.Feet));
+    }
+
+    [Fact]
     public void CreatorSetDraft_ForNextCharacter_BeforeLastFinishIsPumped_GoesToTheNextCharacterOnly()
     {
         var secondGuid = Guid.Parse("11111111-2222-3333-4444-555555555555");
@@ -393,7 +538,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
         CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
 
         Assert.Single(_host.AppliedBarberOverlays);
         Assert.Equal(ModHairItem, _host.AppliedBarberOverlays[0].Overlay.Hair);
@@ -408,8 +553,49 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
         var otherVanillaHair = CharacterCatalog.HairStyles.First(h => h.Id != baseLook.Hair).Id;
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "", baseLook with { Hair = otherVanillaHair });
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
 
+        Assert.Empty(_host.AppliedBarberOverlays);
+    }
+
+    [Fact]
+    public void A_queued_barber_finish_cannot_apply_a_draft_to_the_next_hosted_world()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.ClientWorldSession = 1;
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        _host.ClientWorldSession = 2;
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        var next = CharacterEditor.CurrentLook!;
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Feet, LookItemRef.None));
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.Empty(_host.AppliedBarberOverlays);
+        Assert.Empty(next.Parts);
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        CharacterEditorRuntime.OnServiceTick(default);
+        var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
+        Assert.True(applied.TryGetPart(BodyPartSlot.Feet, out var feet) && feet == 0);
+        Assert.False(applied.TryGetPart(BodyPartSlot.Head, out _));
+    }
+
+    [Fact]
+    public void A_queued_barber_finish_cannot_apply_a_draft_to_another_local_player()
+    {
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.ClientWorldSession = 1;
+        var game = BaseLook();
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.Pump();
+        CharacterEditor.SetDraft(game.WithPart(BodyPartSlot.Head, new(0xf1234567)));
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, true, Guid.Empty, "");
+        _host.LocalPlayer = new EntityId(2);
+        CharacterEditorRuntime.OnServiceTick(default);
         Assert.Empty(_host.AppliedBarberOverlays);
     }
 
@@ -432,6 +618,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             CharacterEditor.SetDraft(draft(CharacterEditor.CurrentLook!));
             _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
             CharacterEditorRuntime.Pump();
+            CharacterEditorRuntime.OnServiceTick(default);  // the finished draft is handed over on the service tick
             return Assert.Single(_host.AppliedBarberOverlays).Overlay;
         }
 
@@ -474,7 +661,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(baseLook.WithPart(BodyPartSlot.Chest, new LookItemRef(modChest)));
         Assert.Equal(new LookItemRef(modChest), CharacterEditor.CurrentLook!.Part(BodyPartSlot.Chest));
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         var applied = Assert.Single(_host.AppliedBarberOverlays).Overlay;
         Assert.True(applied.TryGetPart(BodyPartSlot.Chest, out var chest) && chest == modChest);
 
@@ -485,7 +672,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         CharacterEditor.SetDraft(baseLook.WithPart(BodyPartSlot.Chest, new LookItemRef(modChest)));
         var otherPreset = CharacterCatalog.Presets.First(p => p.Offered && p.Id != baseLook.Preset);
         _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "", baseLook.WithPreset(otherPreset.Id));
-        CharacterEditorRuntime.Pump();
+        CharacterEditorRuntime.OnServiceTick(default);
         Assert.Empty(_host.AppliedBarberOverlays);
     }
 

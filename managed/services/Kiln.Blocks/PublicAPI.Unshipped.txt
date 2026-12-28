@@ -54,3 +54,5 @@ override Kiln.SubsurfaceBlock.ToString() -> string!
 static Kiln.SubsurfaceBlock.implicit operator Kiln.SubsurfaceBlock!(bool on) -> Kiln.SubsurfaceBlock!
 static Kiln.SubsurfaceBlock.operator !=(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
 static Kiln.SubsurfaceBlock.operator ==(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
+[KILNX037]Kiln.CharacterPresetBlock.InCreator.get -> bool
+[KILNX037]Kiln.CharacterPresetBlock.InCreator.init -> void

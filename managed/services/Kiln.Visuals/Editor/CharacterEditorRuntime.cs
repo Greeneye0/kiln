@@ -27,6 +27,16 @@ internal interface ICharacterEditorHost
     bool ShowPreviewParts(FigureParts parts, out bool left);
     /// <summary>What a character of this client's world wears of mods' parts.</summary>
     WornParts PartsOf(EntityId character);
+    /// <summary>Mods' presets can be tiles of the game's own list here.</summary>
+    bool PresetTilesAvailable { get; }
+    /// <summary>The tiles after the game's; the list replaces the last one.</summary>
+    int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles);
+    /// <summary>The tile of the draft's preset (0: none), as the answer to a pick.</summary>
+    int MarkPreset(ulong key, ulong pick, uint flags);
+    /// <summary><see cref="SetDraft"/> as the answer to a pick: refused once the player picked again.</summary>
+    int DraftPreset(ReadOnlySpan<byte> setup44, ulong pick);
+    /// <summary>The mod preset a character of this game's own world has (0: none).</summary>
+    uint HeldPreset(EntityId player);
     /// <summary>The shape the local player's character has in the world.</summary>
     BodyShape OwnShape { get; }
     /// <summary>The same as it is drawn: a joined client gets the bones resolved.</summary>
@@ -35,8 +45,7 @@ internal interface ICharacterEditorHost
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
     EntityId LocalPlayer { get; }
-    /// <summary>Server: a dead character has no barber draft.</summary>
-    bool IsDead(EntityId player);
+    (CharacterKey Key, ulong Visit) IdentityOf(EntityId player);
 
     int ReadState(out CharacterEditorNative.StateStruct state);
     int SetTab(ulong owner, ulong tabKey, EditorTab tab);
@@ -46,19 +55,21 @@ internal interface ICharacterEditorHost
     int ClearPreview(ulong owner, uint layer);
     int SetDraft(ReadOnlySpan<byte> setup44);
     int SupplyImage(ulong owner, ulong imageKey, int width, int height, ReadOnlySpan<byte> rgba8);
+    /// <summary>The same from a PNG file's bytes: native reads it and cuts it to that shape. Not on the UI thread.</summary>
+    int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height);
     int ReleaseImage(ulong owner, ulong imageKey);
     int PollEvents(Span<CharacterEditorNative.EventStruct> buffer, out int count);
+    bool IsDead(EntityId player);
 
     void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay);
-    /// <param name="opened">The look the host held for its player when the barber opened (null: none).</param>
-    void ApplyBarberOverlay(LookOverlayValue overlay, CharacterLook finalGameLook, CharacterLook? opened);
+    bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening);
     void Log(LogLevel level, string text);
 }
 
 internal static unsafe class CharacterEditorRuntime
 {
     private const int Ok = 0;
-    private const int ErrInvalidArgument = 1;
+    internal const int ErrInvalidArgument = 1;
     private const int ErrUnavailable = 3;
     private const int ErrRevoked = 6;
     private const int MaxEventsPerPump = 64;
@@ -94,6 +105,53 @@ internal static unsafe class CharacterEditorRuntime
             return items.Count == 0 && draw is null ? WornParts.None : new(items, draw);
         }
 
+        public bool PresetTilesAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailPresets);
+        public uint HeldPreset(EntityId player) => AppearanceRuntime.HeldPreset(player);
+
+        public int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null) return ErrUnavailable;
+            var rows = new CharacterEditorNative.PresetTileStruct[tiles.Length];
+            var names = new GCHandle[tiles.Length];
+            try
+            {
+                for (var i = 0; i < tiles.Length; i++)
+                {
+                    var name = Encoding.UTF8.GetBytes(tiles[i].Name);
+                    names[i] = GCHandle.Alloc(name, GCHandleType.Pinned);
+                    rows[i] = new()
+                    {
+                        Size = (uint)sizeof(CharacterEditorNative.PresetTileStruct),
+                        BasePreset = tiles[i].Base,
+                        Key = tiles[i].Id,
+                        Flags = (tiles[i].Locked ? CharacterEditorNative.TileLocked : 0) | (tiles[i].BaseKnown ? CharacterEditorNative.TileBaseKnown : 0),
+                        ImageKey = tiles[i].Image,
+                        Name = new() { Ptr = (byte*)names[i].AddrOfPinnedObject(), Len = (nuint)name.Length },
+                    };
+                }
+                fixed (CharacterEditorNative.PresetTileStruct* p = rows) return t->SetPresets(owner, p, (uint)rows.Length);
+            }
+            finally
+            {
+                foreach (var name in names)
+                    if (name.IsAllocated) name.Free();
+            }
+        }
+
+        public int MarkPreset(ulong key, ulong pick, uint flags)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            return t == null ? ErrUnavailable : t->MarkPreset(key, pick, flags);
+        }
+
+        public int DraftPreset(ReadOnlySpan<byte> setup44, ulong pick)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null || setup44.Length < CharacterEditorNative.SetupBytes) return ErrUnavailable;
+            fixed (byte* p = setup44) return t->DraftPreset(p, pick);
+        }
+
         public BodyShape OwnShape
         {
             get
@@ -119,7 +177,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool IsDedicatedServer => Client.Available && !Client.IsClient;
         public bool IsHosting => Client.Available && Client.IsHosting;
         public EntityId LocalPlayer => Client.Available && Client.HasLocalPlayer ? Client.LocalPlayer : EntityId.None;
-        public bool IsDead(EntityId player) => !player.IsNone && PlayerStates.Is(player, PlayerStateId.Dead);
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId player) => LiveAppearanceHost.Instance.IdentityOf(player);
 
         private static bool ReadAvailBit(uint bit)
         {
@@ -329,6 +387,13 @@ internal static unsafe class CharacterEditorRuntime
                 return t->SetDraft(p);
         }
 
+        public int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null) return ErrUnavailable;
+            fixed (byte* p = png) return t->SupplyPng(owner, imageKey, p, (ulong)png.Length, (uint)width, (uint)height);
+        }
+
         public int SupplyImage(ulong owner, ulong imageKey, int width, int height, ReadOnlySpan<byte> rgba8)
         {
             var t = CharacterEditorNative.T;
@@ -358,6 +423,8 @@ internal static unsafe class CharacterEditorRuntime
             }
         }
 
+        public bool IsDead(EntityId player) => !player.IsNone && PlayerStates.Is(player, PlayerStateId.Dead);
+
         public void SaveNewCharacterOverlay(Guid characterId, LookOverlayValue overlay)
         {
             if (characterId == Guid.Empty || overlay.IsEmpty) return;
@@ -382,14 +449,8 @@ internal static unsafe class CharacterEditorRuntime
             }
         }
 
-        public void ApplyBarberOverlay(LookOverlayValue overlay, CharacterLook finalGameLook, CharacterLook? opened)
-        {
-            if (overlay.IsEmpty || !IsHosting) return;
-            // the draft, not a whole look: the service tick lays it over the look the character has (AppearanceRuntime)
-            var draft = overlay.Copy();
-            lock (Gate)
-                _pendingBarberDraft = (_openedDraft, draft, finalGameLook, opened);
-        }
+        public bool? ApplyBarberOverlay(EntityId player, LookOverlayValue overlay, CharacterLook finalGameLook, bool retry, long opening) =>
+            AppearanceRuntime.ApplyBarberDraft(player, overlay, finalGameLook, retry, opening);
 
         public void Log(LogLevel level, string text) => Backend.Current.Log(0, level, "character_editor: " + text);
     }
@@ -455,14 +516,28 @@ internal static unsafe class CharacterEditorRuntime
     private static CharacterLook? _cachedLook;
     private static long _screen;  // changes at either edge, including an opening after a missed close
     private static CharacterLook? _openedLook;  // the game's fields when the editor that is open was opened
-    // SetDraft for a new character can precede delivery of the last character's FINISHED.
+    // FINISHED for one creator can still be queued when the next character reads or edits its draft.
     private sealed record Draft(LookOverlayValue Overlay, CharacterLook Game);
     private readonly record struct DraftKey(uint Mode, Guid Character, ushort Slot, uint Session = 0,
-        EntityId Player = default, bool Hosting = false)
+        EntityId Player = default, bool Hosting = false, (CharacterKey Key, ulong Visit) Occupant = default)
     {
-        internal static DraftKey Barber => new(CharacterEditorNative.ModeBarber, Guid.Empty, 0,
-            _host.ClientWorldSession, _host.LocalPlayer, _host.IsHosting);
+        // The barber has no creator guid. A hosted player id can be reused within a world.
+        internal static DraftKey Barber
+        {
+            get
+            {
+                var player = _host.LocalPlayer;
+                var hosting = _host.IsHosting;
+                var now = new DraftKey(CharacterEditorNative.ModeBarber, Guid.Empty, 0, _host.ClientWorldSession, player,
+                    hosting, hosting && !player.IsNone ? _host.IdentityOf(player) : default);
+                if (!now.Occupant.Key.IsNone && now.Occupant.Visit != 0)
+                    MoveDrafts(now with { Occupant = (CharacterKey.None, now.Occupant.Visit) }, now);
+                return now;
+            }
+        }
 
+        // Native state keeps the identity from OPENED until close. A creator is its guid and its slot; FINISHED can
+        // supply the guid later.
         internal static DraftKey For(uint mode, Guid character, ushort slot) =>
             mode == CharacterEditorNative.ModeBarber ? Barber : new(mode, character, slot);
 
@@ -471,16 +546,27 @@ internal static unsafe class CharacterEditorRuntime
     }
     private static readonly Dictionary<DraftKey, Draft> Staged = [];
     private static DraftKey _openedDraft;
-    private static (DraftKey Owner, LookOverlayValue Draft, CharacterLook Game, CharacterLook? Opened)? _pendingBarberDraft;
-    // The look the host held for its own player when the hosted barber opened: a refused pick in the draft goes back to it.
-    private static CharacterLook? _barberOpened;
-    // Which barber visit this is, rising: what a joined server is told of a draft names it.
     private static long _barberOpening;
     internal static long BarberOpening => Volatile.Read(ref _barberOpening);
-    internal static ICharacterEditorHost Host => _host;
+    private static (DraftKey Owner, Draft Draft, long Opening)? _pendingBarberDraft;
+    // Set with every draft. False: neither a staged nor a finished one, so the ticks need no lock to know.
+    private static volatile bool _drafts;
+
+    // The player's character can become known while the barber is open (the world's saved
+    // data is read, the id comes). What was staged in this visit before that stays theirs.
+    private static void MoveDrafts(DraftKey unknown, DraftKey known)
+    {
+        lock (Gate)
+        {
+            if (Staged.Remove(unknown, out var draft)) Staged.TryAdd(known, draft);
+            if (_openedDraft == unknown) _openedDraft = known;
+            if (_pendingBarberDraft is { } finish && finish.Owner == unknown) _pendingBarberDraft = finish with { Owner = known };
+        }
+    }
 
     // Test seams (matched to VisualsRuntime).
     internal static Func<ulong>? CallerOwnerOverride;
+    internal static ICharacterEditorHost Host => _host;
 
     internal static void ResetForTests(ICharacterEditorHost? host = null)
     {
@@ -510,12 +596,13 @@ internal static unsafe class CharacterEditorRuntime
             _cachedLook = null;
             _openedLook = null;
             Staged.Clear();
+            _drafts = false;
             _openedDraft = default;
             _pendingBarberDraft = null;
-            _barberOpened = null;
             CallerOwnerOverride = null;
             CharacterEditorShape.ResetForTests();
             CharacterEditorParts.ResetForTests();
+            CharacterEditorPresets.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
     }
@@ -567,6 +654,7 @@ internal static unsafe class CharacterEditorRuntime
     {
         Pump();
         var mode = _cachedMode;
+        CharacterEditorPresets.OnUiFrame(mode);
         CharacterEditorShape.OnUiFrame(hud, mode);
         CharacterEditorParts.OnUiFrame(hud, mode);
     }
@@ -579,7 +667,7 @@ internal static unsafe class CharacterEditorRuntime
         {
             if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return null;
             var key = DraftKey.For(in st);
-            // A preset without a size leaves the draft's or the character's own in place.
+            // a preset's look, say, has no size of its own: the draft's or the character's stays
             if (key == _openedDraft && EditorPreviews.Values.Where(p => p.Look is not null).MaxBy(p => p.LookSet)
                 is { Look: { ShapeNamed: true } look }) return look.Shape;
             return Staged.TryGetValue(key, out var draft) && draft.Overlay.Shape is not null ? draft.Overlay.ShapeOf() : null;
@@ -600,6 +688,79 @@ internal static unsafe class CharacterEditorRuntime
         return (game.Preset.Value, game.Hair.Value, game.Beard.Value, st.Slot);
     }
 
+    /// <summary>The mod preset the open page's draft is (0: one of the game's), where the character has <paramref name="held"/>,
+    /// and whether a barber's draft has something the game's own fields don't show.</summary>
+    internal static (uint Preset, bool More) ChosenPreset(uint held)
+    {
+        lock (Gate)
+        {
+            if (_openedLook is not { } opened || _host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return default;
+            var key = DraftKey.For(in st);
+            if (key != _openedDraft) return default;
+            var game = DecodeSetup(st.DraftSetup);
+            var staged = ResolveEffectiveOverlay(Staged.GetValueOrDefault(key), game);
+            var preset = staged is { Preset: not 0 } ? staged.Preset : staged is { GamePreset: true } || game.Preset != opened.Preset ? 0 : held;
+            return (preset, st.Mode == CharacterEditorNative.ModeBarber && staged is not null);
+        }
+    }
+
+    // The player picked a tile of the first tab while mods' tiles stand there. The game has applied the tile's own preset
+    // already (a mod's tile is its base's for the game), so this lays the rest of the mod's preset over it as a draft.
+    private static void OnPresetPicked(in CharacterEditorNative.EventStruct ev)
+    {
+        var barber = ev.Mode == CharacterEditorNative.ModeBarber;
+        var held = barber ? CharacterEditorPresets.Held(_host) : 0;  // before the lock: it takes the look layer's
+        var picked = new CharacterPresetRef((uint)ev.TabId);
+        CharacterEditorPresets.Picked(ev.TabId, ev.RowId);
+        bool staged;
+        lock (Gate)
+        {
+            if (_host.ReadState(out var st) != Ok || st.Mode != ev.Mode) return;
+            var key = DraftKey.For(in st);
+            if (key != _openedDraft) return;
+            var game = DecodeEventSetup(in ev);
+            var overlay = new LookOverlayValue();
+            if (ModLooks.Preset(picked.Value) is not null && AppearanceRuntime.Split(game.WithPreset(picked), game) is var (split, layer) &&
+                CharacterCatalog.IsGamePreset(split.Preset))
+            {
+                var setup44 = new Span<byte>(st.DraftSetup, CharacterEditorNative.SetupBytes);
+                split.EncodeComponent(setup44);
+                if (_host.DraftPreset(setup44, ev.RowId) != Ok) return;  // the player picked again: that pick's event follows
+                (game, overlay) = (split, layer);
+            }
+            else overlay.GamePreset = held != 0;  // the game's choice of a preset can be the very base the character's bytes have
+            // as with the game's tiles: another preset keeps the size
+            if (Staged.GetValueOrDefault(key)?.Overlay is { } was) (overlay.Shape, overlay.NormalShape) = (was.Shape, was.NormalShape);
+            staged = !overlay.IsEmpty;
+            if (staged) (Staged[key], _drafts) = (new Draft(overlay, game), true);
+            else Staged.Remove(key);
+            _cachedLook = overlay.Over(game);
+            SyncDraftOverlayPreview(overlay);
+        }
+        DraftChanged(barber, staged);
+    }
+
+    // The barber's Reset: the draft is what the page opened with, for the mods' part of it too.
+    private static void OnReset(in CharacterEditorNative.EventStruct ev)
+    {
+        CharacterEditorPresets.Picked(0, ev.RowId);
+        lock (Gate)
+        {
+            Staged.Remove(_openedDraft);
+            _cachedLook = DecodeEventSetup(in ev);
+            SyncDraftOverlayPreview(null);
+        }
+        DraftChanged(ev.Mode == CharacterEditorNative.ModeBarber, staged: false);
+    }
+
+    private static void DraftChanged(bool barber, bool staged)
+    {
+        CharacterEditorPresets.Mark(_host);
+        CharacterEditorShape.Refresh();
+        CharacterEditorParts.Refresh();
+        if (barber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, staged);
+    }
+
     /// <summary>The look the open editor's figure shows, for its parts: a mod's in the preview (the one set last), else the
     /// staged draft as it would be applied now. Null: no editor is open, or its opening is not known yet.</summary>
     internal static EditedLook? Edited()
@@ -616,8 +777,9 @@ internal static unsafe class CharacterEditorRuntime
             game = DecodeSetup(st.DraftSetup);
             slot = st.Mode == CharacterEditorNative.ModeCreator ? st.Slot : null;
             var key = DraftKey.For(in st);
+            // Native may already be on another character while the UI still holds the last OPENED.
             if (key != _openedDraft) return null;
-            staged = ResolveEffectiveOverlayLocked(key, game);
+            staged = ResolveEffectiveOverlay(Staged.GetValueOrDefault(key), game);
             previewed = EditorPreviews.Values.Where(p => p.Look is not null).MaxBy(p => p.LookSet)?.Look;
             hair = Shows(VisualSlot.Hair);
             beard = Shows(VisualSlot.Beard);
@@ -631,27 +793,80 @@ internal static unsafe class CharacterEditorRuntime
             p.BodySlots.TryGetValue(style, out var entry) && (entry.Hidden || entry.Item is not null));
     }
 
-    private static void OnServiceTick(in TickInfo _)
+    // Visuals can run before the editor service. Decide a finished hosted draft as a
+    // whole before the appearance pump treats its game bytes as a separate barber pick.
+    internal static bool BeforeAppearance(EntityId player = default)
     {
-        Pump();
-        (DraftKey Owner, LookOverlayValue Draft, CharacterLook Game, CharacterLook? Opened)? pending;
+        if (!_drafts) return true;
+        lock (Gate)
+            if (_pendingBarberDraft is null && Staged.Count == 0)
+            {
+                _drafts = false;
+                return true;
+            }
+        if (!_host.IsHosting || (!player.IsNone && player != _host.LocalPlayer)) return true;
+        return DispatchBarberDraft(retry: !player.IsNone);
+    }
+
+    internal static void OnServiceTick(in TickInfo _)
+    {
+        DispatchBarberDraft(retry: false);
+        CharacterEditorPresets.AskRules(_cachedMode);
+    }
+
+    // The game sends Apply before native queues FINISHED (three frames without
+    // the page). Until then the staged draft still owns its vanilla update.
+    internal static CharacterLook? StagedBarberGame(EntityId player)
+    {
+        if (!_drafts) return null;
         lock (Gate)
         {
+            if ((Staged.Count == 0 && _pendingBarberDraft is null) || !_host.IsHosting || player != _host.LocalPlayer) return null;
+            var owner = DraftKey.Barber;
+            if (_pendingBarberDraft is { } finish && finish.Owner == owner && finish.Draft.Overlay.OneDecision)
+                return finish.Draft.Game;
+            if (!Staged.TryGetValue(owner, out var draft) || !draft.Overlay.OneDecision ||
+                _host.ReadState(out var state) != Ok || state.Mode != CharacterEditorNative.ModeBarber) return null;
+            var game = DecodeSetup(state.DraftSetup);
+            // A later vanilla preset or style discards the staged one, as at finish.
+            return ResolveEffectiveOverlay(draft, game) is { OneDecision: true } ? game : null;
+        }
+    }
+
+    private static bool DispatchBarberDraft(bool retry)
+    {
+        Pump();
+        if (!_drafts) return true;
+        (DraftKey Owner, Draft Draft, long Opening)? pending;
+        DraftKey player = default;
+        lock (Gate)
+        {
+            if (_pendingBarberDraft is not null && _host.IsHosting) player = DraftKey.Barber;   // before the draft is taken: it can move
             pending = _pendingBarberDraft;
             _pendingBarberDraft = null;
         }
-        if (pending is { } draft && _host.IsHosting && draft.Owner == DraftKey.Barber)
+        if (pending is { } item && _host.IsHosting && !item.Owner.Player.IsNone && item.Owner == player)
         {
-            var local = draft.Owner.Player;
-            if (!local.IsNone)
+            try
             {
-                try { AppearanceRuntime.ApplyBarberDraft(local, draft.Draft, draft.Game, draft.Opened); }
-                catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+                if (_host.ApplyBarberOverlay(item.Owner.Player, item.Draft.Overlay, item.Draft.Game, retry, item.Opening) is null)
                 {
-                    _host.Log(LogLevel.Warn, $"could not apply barber look overlay on host: {e.Message}");
+                    // No decision yet. Keep this finish with its owner until the layer
+                    // can be read. A newer finish or a different occupant takes priority.
+                    lock (Gate)
+                    {
+                        _pendingBarberDraft ??= item;
+                        _drafts = true;
+                    }
+                    return false;
                 }
             }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException)
+            {
+                _host.Log(LogLevel.Warn, $"could not apply barber look overlay on host: {e.Message}");
+            }
         }
+        return true;
     }
 
     // ---- Availability & live state ----
@@ -684,6 +899,12 @@ internal static unsafe class CharacterEditorRuntime
     {
         EnsureStarted();
         return !_host.IsDedicatedServer && _host.PreviewPartsAvailable;
+    }
+
+    internal static bool IsPresetTilesAvailable()
+    {
+        EnsureStarted();
+        return CharacterEditorPresets.Available(_host);
     }
 
     internal static bool IsOpen() => CurrentMode() != CharacterEditorMode.None;
@@ -720,29 +941,34 @@ internal static unsafe class CharacterEditorRuntime
         EnsureStarted();
         if (_host.IsDedicatedServer || !_host.NativeAvailable) return null;
         var own = _host.OwnShape;  // before the lock: it takes the look layer's
-        if (_host.ReadState(out var st) == Ok)
+        lock (Gate)
         {
+            if (_host.ReadState(out var st) != Ok) return _cachedLook;
             if (st.Mode == CharacterEditorNative.ModeNone) return null;
             var game = DecodeSetup(st.DraftSetup);
-            var hostedBarber = st.Mode == CharacterEditorNative.ModeBarber && _host.IsHosting;
-            lock (Gate)
+            var key = DraftKey.For(in st);
+            Staged.TryGetValue(key, out var draft);
+            var eff = ResolveEffectiveOverlay(draft, game);
+            // Once a new preset has been observed the old parts are gone, even
+            // if the player subsequently picks the original vanilla base again.
+            if (draft is not null && draft.Game.Preset != game.Preset)
             {
-                var eff = ResolveEffectiveOverlayLocked(DraftKey.For(in st), game);
-                var look = eff is not null ? eff.Over(game) : game;
-                // The size the character has: a slider starts there. A draft made from this look names it only when a mod sets one.
-                if (st.Mode == CharacterEditorNative.ModeBarber && eff?.Shape is null && !own.IsNormal)
-                    look = look with { Shape = own, ShapeNamed = false };
-                if (!hostedBarber) return look;
-                // A mod can copy CurrentLook to change a colour or a part: mark the styles the player picked (a mod's in
-                // the game's bytes, or one SetDraft kept marked), so the host checks their unlock.
-                return look with
-                {
-                    BarberHair = eff is { Hair: not 0 } ? eff.BarberHair : !CharacterCatalog.IsGameStyle(game.Hair),
-                    BarberBeard = eff is { Beard: not 0 } ? eff.BarberBeard : !CharacterCatalog.IsGameStyle(game.Beard),
-                };
+                if (eff is null) Staged.Remove(key);
+                else Staged[key] = new Draft(eff, game);
             }
+            var look = eff is not null ? eff.Over(game) : game;
+            // The size the character has: a slider starts there. A draft made from this look names it only when a mod sets one.
+            if (st.Mode == CharacterEditorNative.ModeBarber && eff?.Shape is null && !own.IsNormal)
+                look = look with { Shape = own, ShapeNamed = false };
+            if (st.Mode != CharacterEditorNative.ModeBarber || !_host.IsHosting) return look;
+            // A picker can copy CurrentLook to change a colour or proportions.
+            // Keep the player's styles distinct from ones the mod supplied.
+            return look with
+            {
+                BarberHair = eff is { Hair: not 0 } ? eff.BarberHair : !CharacterCatalog.IsGameStyle(game.Hair),
+                BarberBeard = eff is { Beard: not 0 } ? eff.BarberBeard : !CharacterCatalog.IsGameStyle(game.Beard),
+            };
         }
-        lock (Gate) return _cachedLook;
     }
 
     // ---- Native tabs ----
@@ -1131,7 +1357,8 @@ internal static unsafe class CharacterEditorRuntime
 
         var currentGame = DecodeSetup(st.DraftSetup);
         var (gameLook, overlay) = AppearanceRuntime.Split(look, currentGame);
-        // A tile the player picked stays the player's pick through the mod's copies of CurrentLook.
+        // A picker may edit a colour or proportions before it adds the first
+        // part. Keep the tile's source through those intermediate copies.
         if (st.Mode == CharacterEditorNative.ModeBarber && _host.IsHosting)
         {
             overlay.BarberHair = look.BarberHair;
@@ -1141,18 +1368,19 @@ internal static unsafe class CharacterEditorRuntime
         if (!look.ShapeNamed) overlay.Shape = null;
         else if (look.Shape.IsNormal && st.Mode == CharacterEditorNative.ModeBarber)
             (overlay.Shape, overlay.NormalShape) = (new LookShapeValue(), true);
+        var key = DraftKey.For(in st);
 
-        Span<byte> setup44 = stackalloc byte[CharacterEditorNative.SetupBytes];
+        // EncodeComponent writes the look fields only. Keep the remaining bytes of the current setup.
+        var setup44 = new Span<byte>(st.DraftSetup, CharacterEditorNative.SetupBytes);
         gameLook.EncodeComponent(setup44);
 
-        var stagedFor = DraftKey.For(in st);
         lock (Gate)
         {
             if (screen != _screen) return;
             var rc = _host.SetDraft(setup44);
             CheckNativeResult(rc, CharacterEditor.Capability, api);
-            if (overlay.IsEmpty) Staged.Remove(stagedFor);
-            else Staged[stagedFor] = new(overlay, gameLook);
+            if (overlay.IsEmpty) Staged.Remove(key);
+            else (Staged[key], _drafts) = (new Draft(overlay, gameLook), true);
             _cachedLook = overlay.IsEmpty ? gameLook : overlay.Over(gameLook) with
             {
                 BarberHair = overlay.BarberHair, BarberBeard = overlay.BarberBeard,
@@ -1161,9 +1389,7 @@ internal static unsafe class CharacterEditorRuntime
             SyncDraftOverlayPreview(overlay);
         }
 
-        CharacterEditorShape.Refresh();
-        CharacterEditorParts.Refresh();
-        if (st.Mode == CharacterEditorNative.ModeBarber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, !overlay.IsEmpty);
+        DraftChanged(st.Mode == CharacterEditorNative.ModeBarber, !overlay.IsEmpty);
     }
 
     private static void SyncDraftOverlayPreview(LookOverlayValue? overlay)
@@ -1210,7 +1436,8 @@ internal static unsafe class CharacterEditorRuntime
         _host.SetPreview(draftOwner, CharacterEditorNative.PreviewLayerVisuals, in p);
     }
 
-    private static ulong GetDraftOverlayOwner()
+    /// <summary>Kiln's own native owner: the staged draft's preview, and screens a server's mod opens.</summary>
+    internal static ulong GetDraftOverlayOwner()
     {
         var o = Volatile.Read(ref _draftOverlayOwner);
         if (o != 0) return o;
@@ -1265,30 +1492,29 @@ internal static unsafe class CharacterEditorRuntime
                 List<ulong>? staleVisuals = null;
                 LookOverlayValue? staged;
                 bool replaced;
-                // On the host the game's half of the Apply arrives as its own Barber change, before the draft is decided
-                // and maybe without a worn mod style: the draft puts a refused pick back to the look from before the visit.
-                var opened = mode == CharacterEditorMode.Barber && _host.IsHosting && !_host.LocalPlayer.IsNone
-                    ? AppearanceRuntime.HeldLook(_host.LocalPlayer) : null;
                 lock (Gate)
                 {
-                    if (mode == CharacterEditorMode.Barber) Interlocked.Increment(ref _barberOpening);
-                    _barberOpened = opened;
                     if (mode == CharacterEditorMode.Creation)
                         ForgetVisualsLocalPreviewsLocked();
                     else if (mode == CharacterEditorMode.Barber)
+                    {
+                        Interlocked.Increment(ref _barberOpening);
                         staleVisuals = TakeOtherSessionVisualsPreviewsLocked(_host.ClientWorldSession);
-                    _screen++;
-                    var owner = DraftKey.For(ev.Mode, key.Id, ev.Slot);
+                    }
+                    // A missed close must not leave a draft alive past the next open. Keep entries
+                    // staged before their own OPENED was pumped, including a later creator's.
+                    var opened = DraftKey.For(ev.Mode, key.Id, ev.Slot);
                     replaced = _cachedMode != CharacterEditorMode.None;
-                    if (replaced && _openedDraft != owner) Staged.Remove(_openedDraft);
-                    _openedDraft = owner;
+                    if (replaced && _openedDraft != opened) Staged.Remove(_openedDraft);
+                    _openedDraft = opened;
+                    _screen++;
                     _cachedMode = mode;
                     _cachedCharacter = key;
                     _cachedName = name;
                     _cachedLook = look;
                     _openedLook = look;
                     // A SetDraft already made for this session (its OPENED was still queued) stays.
-                    staged = Staged.GetValueOrDefault(owner)?.Overlay;
+                    staged = Staged.GetValueOrDefault(opened)?.Overlay;
                     EditorPreviews.Clear();
                 }
                 if (staleVisuals is not null && _host.PreviewAvailable)
@@ -1297,6 +1523,8 @@ internal static unsafe class CharacterEditorRuntime
                         _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerVisuals);
                 }
                 SyncDraftOverlayPreview(staged);
+                CharacterEditorPresets.Picked(0, ev.RowId);
+                CharacterEditorPresets.Mark(_host);
                 if (replaced) CharacterEditorShape.OnClosed();
                 else CharacterEditorShape.Refresh();
                 CharacterEditorParts.Refresh();
@@ -1314,25 +1542,23 @@ internal static unsafe class CharacterEditorRuntime
                 var gameLook = DecodeEventSetup(in ev);
 
                 LookOverlayValue? effectiveOverlay = null;
-                CharacterLook? opened;
                 lock (Gate)
                 {
-                    opened = _barberOpened;
-                    _barberOpened = null;
                     // Only this session's staged overlay: one staged for the next session (SetDraft ran before this
                     // event was pumped) is neither written into this character nor dropped.
                     var closing = DraftKey.For(ev.Mode, key.Id, ev.Slot);
-                    // A new creator's guid can first become known at FINISHED.
+                    var staleBarber = mode == CharacterEditorMode.Barber && _openedDraft.Mode == ev.Mode && _openedDraft != closing;
+                    if (staleBarber) closing = _openedDraft;
                     if (mode == CharacterEditorMode.Creation && _openedDraft.Mode == ev.Mode &&
                         _openedDraft.Character == Guid.Empty && (_openedDraft.Slot == ev.Slot || _openedDraft.Slot == ushort.MaxValue))
                         closing = _openedDraft;
-                    if (mode == CharacterEditorMode.Barber && _openedDraft != closing)
-                        Staged.Remove(_openedDraft);
-                    else
-                    {
-                        if (applied) effectiveOverlay = ResolveEffectiveOverlayLocked(closing, gameLook);
-                        Staged.Remove(closing);
-                    }
+                    if (Staged.Remove(closing, out var draft) && applied && !staleBarber)
+                        effectiveOverlay = ResolveEffectiveOverlay(draft, gameLook);
+                    // A newer applied vanilla choice also supersedes a waiting draft.
+                    if (mode == CharacterEditorMode.Barber && applied && !staleBarber && _host.IsHosting)
+                        _pendingBarberDraft = effectiveOverlay is { IsEmpty: false }
+                            ? (closing, new Draft(effectiveOverlay, gameLook), BarberOpening) : null;
+                    _openedDraft = default;
                     if (mode == CharacterEditorMode.Creation)
                         ForgetVisualsLocalPreviewsLocked();
                     EditorPreviews.Clear();
@@ -1353,18 +1579,19 @@ internal static unsafe class CharacterEditorRuntime
                         CharacterEditorDraftNet.Finished(BarberOpening, effectiveOverlay, new(setup, CharacterEditorNative.SetupBytes));
 
                 var finalLook = effectiveOverlay is { IsEmpty: false } ? effectiveOverlay.Over(gameLook) : gameLook;
-                if (applied && effectiveOverlay is { IsEmpty: false })
-                {
-                    if (mode == CharacterEditorMode.Creation && key.Id != Guid.Empty)
-                        _host.SaveNewCharacterOverlay(key.Id, effectiveOverlay);
-                    else if (mode == CharacterEditorMode.Barber)
-                        _host.ApplyBarberOverlay(effectiveOverlay, gameLook, opened);
-                }
+                if (mode == CharacterEditorMode.Creation && key.Id != Guid.Empty && effectiveOverlay is { IsEmpty: false })
+                    _host.SaveNewCharacterOverlay(key.Id, effectiveOverlay);
 
                 if (Events.HasSubscribers<CharacterEditorFinishedEvent>())
                     Events.Post(new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook));
                 break;
             }
+            case CharacterEditorNative.EvPreset:
+                OnPresetPicked(in ev);
+                break;
+            case CharacterEditorNative.EvReset:
+                OnReset(in ev);
+                break;
             case CharacterEditorNative.EvTabChanged:
             {
                 string? tabId = null;
@@ -1401,7 +1628,7 @@ internal static unsafe class CharacterEditorRuntime
     {
         CharacterEditorDraftNet.Opened(BarberOpening);
         bool staged;
-        lock (Gate) staged = Staged.ContainsKey(_openedDraft);
+        lock (Gate) staged = Staged.TryGetValue(_openedDraft, out var draft) && !draft.Overlay.IsEmpty;
         if (staged) CharacterEditorDraftNet.Staged(BarberOpening, true);
     }
 
@@ -1492,9 +1719,9 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- Helpers ----
 
-    private static LookOverlayValue? ResolveEffectiveOverlayLocked(DraftKey key, CharacterLook currentGame)
+    private static LookOverlayValue? ResolveEffectiveOverlay(Draft? draft, CharacterLook currentGame)
     {
-        if (!Staged.TryGetValue(key, out var draft)) return null;
+        if (draft is null) return null;
 
         // Mirror AppearanceRuntime.Barber: if the player clicked a vanilla control after SetDraft, drop that field from
         // the staged overlay so the player's newer vanilla choice wins.
@@ -1504,6 +1731,7 @@ internal static unsafe class CharacterEditorRuntime
         if (currentGame.Preset != s.Preset)
         {
             o.Preset = 0;
+            o.GamePreset = false;  // now the game's own bytes say so
             o.Parts = null;   // a new preset replaces the character's body, its custom parts too (as at the barber)
             o.Places = null;
         }

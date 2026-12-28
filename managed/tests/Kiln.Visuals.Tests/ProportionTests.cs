@@ -312,6 +312,7 @@ public sealed class ProportionTests : IDisposable
         public byte[]? ReadSetup(EntityId entity) => null;
         public Task<bool>? WriteSetup(EntityId entity, byte[] setup) => null;
         public CharacterKey KeyOf(EntityId entity) => default;
+        public (CharacterKey Key, ulong Visit) IdentityOf(EntityId entity) => default;
         public LookOverlayValue? LoadOverlay(CharacterKey character) => overlay.Copy();
         public void SaveOverlay(CharacterKey character, LookOverlayValue? value) { }
         public void Draw(EntityId entity, VisualSlot slot, VisualOverride? entry) { }

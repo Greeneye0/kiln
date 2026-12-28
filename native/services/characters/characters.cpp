@@ -226,5 +226,6 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     }
     server_characters::initialize(api, owner, g_off_id >= 0 && !g_sim, g_sim);
     kiln::chareditor::initialize(api, owner);
+    info->on_unload = [](void*) { kiln::chareditor::shutdown(); };
     return api->register_service(owner, KilnStr{KILN_CHARACTERS_SERVICE, sizeof(KILN_CHARACTERS_SERVICE) - 1}, &kTable);
 }

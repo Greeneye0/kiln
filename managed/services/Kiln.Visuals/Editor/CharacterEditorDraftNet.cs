@@ -7,6 +7,8 @@
 //   3 client -> server  news:    u64 opening (which barber visit, rising), u8 what (1 opened, 2 a draft is staged, 3 none is)
 //   4 client -> server  draft:   u64 opening, 44 bytes the game's customization setup as finished, str the layer (JSON)
 //   5 server -> client  size:    str the shape the player's own character has (JSON, empty: the game's size)
+//   6 server -> client  presets: u32 the mod preset the player's own character has (0: none), u16 n, n x (u32 a preset with a
+//                                tile in the game's list, u8 whether its rule lets this player pick it) (CharacterEditorPresets)
 //
 // The server believes little of it:
 //   - only a ready client's word, only about its own player, one draft a visit, one a second at most
@@ -16,7 +18,7 @@
 // A server can't see whether that player stands at a barber: the game has no such state in the world.
 //
 // One change: the game's own update arrives some frames before the draft, so once a client says that a draft is staged, the
-// next update of its look waits for the draft, HoldMs at most (AppearanceRuntime.PumpPlayer).
+// next update of its look waits for the draft, HoldMs at most (AppearanceRuntime.ObservePlayer).
 using System.Text;
 using System.Text.Json;
 
@@ -76,7 +78,7 @@ internal static class CharacterEditorDraftNet
     {
         public ulong Opening, Finished;
         public EntityId Player;
-        public CharacterKey Identity;
+        public (CharacterKey Key, ulong Visit) Identity;
         public bool Staged;
         public long HeldSince = -1, NoHoldBefore = long.MinValue, NoDraftBefore = long.MinValue;
         public (LookOverlayValue Layer, CharacterLook Game, long At)? Draft;
@@ -123,7 +125,9 @@ internal static class CharacterEditorDraftNet
         .Register<EditorBarberDraft>(4, EditorBarberDraft.Encode, static (ref NetReader r) => EditorBarberDraft.Decode(ref r),
             static (m, ctx) => OnDraft(ctx.Sender, m), NetDirection.ToServer)
         .Register<EditorOwnSize>(5, EditorOwnSize.Encode, static (ref NetReader r) => EditorOwnSize.Decode(ref r),
-            static (m, ctx) => OnOwnSize(ctx.Sender, m), NetDirection.ToClient);
+            static (m, ctx) => OnOwnSize(ctx.Sender, m), NetDirection.ToClient)
+        .Register<EditorPresetTiles>(6, EditorPresetTiles.Encode, static (ref NetReader r) => EditorPresetTiles.Decode(ref r),
+            static (m, ctx) => CharacterEditorPresets.OnTiles(ctx.Sender, m), NetDirection.ToClient);
 
     // ---- Joined client ----
 
@@ -182,6 +186,7 @@ internal static class CharacterEditorDraftNet
     internal static void OnClientDisconnected()
     {
         lock (Sync) (_own, _ownFrom, _saidTo, _staged) = (null, null, null, false);
+        CharacterEditorPresets.OnClientDisconnected();
     }
 
     /// <summary>The own character's shape with its proportions, as this server told it. Null: it told none.</summary>
@@ -218,7 +223,7 @@ internal static class CharacterEditorDraftNet
                 v.End();
                 v.Opening = m.Opening;
                 v.Player = from.Player;
-                v.Identity = identity ?? CharacterKey.None;
+                v.Identity = identity ?? default;
             }
             if (identity is null || v.Player != from.Player || v.Identity != identity || v.Expired(CharacterEditorOpenNet.Now()))
             {
@@ -263,7 +268,8 @@ internal static class CharacterEditorDraftNet
             if (invalidSize || read.Shape is not null && layer.Shape is null)
                 Log(LogLevel.Warn, $"player {from.Player.Value}: kept the previous body size because a requested factor was not finite and positive");
             if (unknown.Count != 0) Log(LogLevel.Info, $"player {from.Player.Value}: the barber draft goes on without {string.Join(", ", unknown.Take(8))}: not this server's");
-            if (layer.IsEmpty) return;
+            layer.MissingPreset = read.Preset != 0 && layer.Preset == 0 && !CharacterCatalog.IsGamePreset(new(read.Preset));
+            if (layer.IsEmpty && !layer.MissingPreset) return;
             v.Draft = (layer, CharacterLook.DecodeComponent(m.Setup), now);
         }
     }
@@ -390,6 +396,7 @@ internal static class CharacterEditorDraftNet
             Owed.Remove(peer.Player);
             Told.Remove(peer.Player);
         }
+        CharacterEditorPresets.OnPeerLeft(peer);
     }
 
     internal static void OnServerStopping()
@@ -400,6 +407,7 @@ internal static class CharacterEditorDraftNet
             Owed.Clear();
             Told.Clear();
         }
+        CharacterEditorPresets.OnServerStopping();
     }
 
     private static Visit VisitOf(NetPeer peer) => Visits.TryGetValue(peer, out var v) ? v : Visits[peer] = new();
@@ -421,6 +429,7 @@ internal static class CharacterEditorDraftNet
     {
         var said = layer.Copy();
         said.Regions = null;
+        said.Extra = layer.GamePreset ? new(StringComparer.Ordinal) { [nameof(LookOverlayValue.GamePreset)] = JsonSerializer.SerializeToElement(true) } : null;
         return JsonSerializer.Serialize(said, CharacterEditorRuntime.OverlayJsonOptions);
     }
 
@@ -462,6 +471,7 @@ internal static class CharacterEditorDraftNet
             Skin = Id(said.Skin, "a skin colour", Color),
             EyeBrows = Id(said.EyeBrows, "an eyebrow colour", Color),
             Eyes = Id(said.Eyes, "an eye colour", Color),
+            GamePreset = said.Preset == 0 && (said.GamePreset || said.Extra?.GetValueOrDefault(nameof(LookOverlayValue.GamePreset)).ValueKind == JsonValueKind.True),
         };
         if (said.Shape is { } shape && ValidSize(shape))
         {
@@ -469,9 +479,12 @@ internal static class CharacterEditorDraftNet
             o.Shape = LookShapeValue.From(size) ?? new();
             o.NormalShape = size.IsNormal;
         }
+        // A mod's preset may name one of the game's parts: then this server's own copy of the preset defines it, for that slot.
+        var given = ModLooks.Preset(o.Preset)?.Parts;
         foreach (var (name, item) in said.Parts ?? [])
         {
-            if (LookOverlayValue.TryParsePartKey(name, out var slot) && (item == 0 || CharacterCatalog.Part(new(item)) is { IsMod: true }))
+            if (LookOverlayValue.TryParsePartKey(name, out var slot) && (item == 0 || CharacterCatalog.Part(new(item)) is { IsMod: true } ||
+                    given is not null && given.TryGetValue(slot, out var part) && part.Value == item))
                 (o.Parts ??= new(StringComparer.OrdinalIgnoreCase))[slot.ToString()] = item;
             else left.Add("a body part");
         }

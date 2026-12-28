@@ -403,12 +403,14 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         {
             Preset = _original.Preset.Value, Hair = _original.Hair.Value, Skin = CharacterCatalog.SkinColors[1].Id.Value, Beard = 0x1234, Eyes = 0x99,
             HairColor = ModLooksTests.Ash, Body = (byte)BodyType.Female, Regions = ["m:tail"],
+            Extra = new() { ["later"] = System.Text.Json.JsonSerializer.SerializeToElement(1) },
             Parts = new() { ["Feet"] = ModFeet, ["Head"] = 0, ["Nonsense"] = 0 },
             Places = new() { ["m:nowhere"] = new() { Part = 5 } },
         }, out var unknown);
         Assert.Equal((0u, 0u, 0u, 0u, 0u, ModLooksTests.Ash), (known.Preset, known.Hair, known.Skin, known.Beard, known.Eyes, known.HairColor));
         Assert.Null(known.Body);
         Assert.Null(known.Regions);
+        Assert.Null(known.Extra);
         Assert.Null(known.Places);
         Assert.Equal(["Head"], known.Parts!.Keys);
         Assert.Equal(8, unknown.Count);
@@ -797,7 +799,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         var worn = _original with { Hair = new(ModLooksTests.Braid), Skin = new(ModLooksTests.Ember) };
         Assert.True(Appearance.Set(P, worn));
         ModLooks.Register(new ModPreset("races", "locked", Locked, "Locked", null, _original.Preset,
-            _original with { Preset = new(Locked) }, new Dictionary<int, string>(), null, null, LookUnlock.ModOnly));
+            _original with { Preset = new(Locked) }, new Dictionary<BodyPartSlot, LookItemRef>(), null, null, LookUnlock.ModOnly));
         Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
         Hear(Draft(1, new() { Preset = Locked, Shape = LookShapeValue.From(Tall) }, _looks.GameLook(P.Value)));
         AppearanceRuntime.Pump(1);
@@ -974,6 +976,56 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Equal(worn with { NewProportions = game.NewProportions, Shape = Tall }, Appearance.Of(P));
     }
 
+    [Fact]
+    public void A_game_part_comes_only_with_the_preset_that_names_it_and_only_in_its_slot()
+    {
+        var heads = CharacterCatalog.Parts(BodyPartSlot.Head).Where(p => !p.IsMod).Select(p => p.Id).Take(2).ToArray();
+        ModLooks.Register(new ModPreset("faces", "old", Locked, "Old", null, _original.Preset, _original with { Preset = new(Locked) },
+            new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Head] = heads[0] }, null, null, LookUnlock.Always));
+        LookOverlayValue Said(uint preset, string slot, LookItemRef item) =>
+            CharacterEditorDraftNet.Known(new() { Preset = preset, Parts = new() { [slot] = item.Value } }, out _);
+        Assert.Equal(heads[0].Value, Said(Locked, "Head", heads[0]).Parts!["Head"]);
+        Assert.Null(Said(Locked, "Head", heads[1]).Parts);
+        Assert.Null(Said(Locked, "Feet", heads[0]).Parts);
+        Assert.Null(Said(0, "Head", heads[0]).Parts);
+        Assert.Null(Said(ModLooksTests.Tiefling, "Head", heads[0]).Parts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_preset_that_left_takes_its_base_and_what_it_hid_along(bool beforeReceipt)
+    {
+        CharacterCatalog.RegisterPart(new(ModFeet), BodyPartSlot.Feet, "m:boots", "Boots", "m");
+        var worn = _original.WithPart(BodyPartSlot.Feet, new(ModFeet));
+        Assert.True(Appearance.Set(P, worn));
+        var other = CharacterCatalog.Presets.First(p => !p.IsMod && p.Id != _original.Preset).Id;
+        ModLooks.Register(new ModPreset("faces", "bare", Locked, "Bare", null, other, _original with { Preset = new(Locked) },
+            new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Feet] = LookItemRef.None }, null, null, LookUnlock.Always));
+        var game = _original with { Preset = other };
+        if (beforeReceipt) ModLooks.Forget("faces");
+        Submit(Draft(1, new() { Preset = Locked, Parts = new() { ["Feet"] = 0 } }, game));
+        if (!beforeReceipt) ModLooks.Forget("faces");
+        _looks.Setups[P.Value] = Component(game);
+        AppearanceRuntime.Pump(1);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(worn, Appearance.Of(P));
+    }
+
+    [Fact]
+    public void One_of_the_games_presets_is_still_that_choice_after_the_wait()
+    {
+        var preset = ModLooks.Preset(ModLooksTests.Tiefling)!;
+        Assert.True(Appearance.Set(P, _original.WithPreset(new(preset.Id))));
+        var game = _looks.GameLook(P.Value) with { NewProportions = !_original.NewProportions };
+        Submit(Draft(1, new() { GamePreset = true }, game));
+        AppearanceRuntime.Pump(1);
+        Assert.Empty(_changing);
+        _looks.Setups[P.Value] = Component(game);
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(game, Appearance.Of(P));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -986,5 +1038,24 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Close();
         Assert.Empty(_drafts);
         Assert.Empty(_editor.AppliedBarberOverlays);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Wearing_a_locked_preset_is_not_permission_to_claim_its_new_parts_or_styles(bool namesPreset)
+    {
+        var head = CharacterCatalog.Parts(BodyPartSlot.Head).First(p => !p.IsMod).Id;
+        const uint hair = Locked + 1;
+        ModLooks.Register(new ModStyle("faces", "curl", hair, LookItemKind.Hair, _original.Hair.Value, [], null, LookUnlock.ModOnly));
+        ModLooks.Register(new ModPreset("faces", "old", Locked, "Old", null, _original.Preset,
+            _original with { Preset = new(Locked), Hair = new(hair) },
+            new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Head] = head }, null, null, LookUnlock.ModOnly));
+        var worn = (_original with { Preset = new(Locked) }).WithPart(BodyPartSlot.Feet, LookItemRef.None);
+        Assert.True(Appearance.Set(P, worn)); // e.g. an old grant, before the mod supplied the head
+        Submit(Draft(1, new() { Preset = namesPreset ? Locked : 0, Hair = hair, Parts = new() { ["Head"] = head.Value },
+            Shape = LookShapeValue.From(Tall) }, _looks.GameLook(P.Value)));
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(worn with { Shape = Tall }, Appearance.Of(P));
     }
 }

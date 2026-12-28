@@ -128,7 +128,7 @@ public sealed class CharacterLookBlockTests : IDisposable
         {
             Name = "Tiefling", Group = "Race", Base = "Preset 08", Skin = "ember", HairColor = "ash", BeardColor = "ash",
             Eyes = "Eye Colour 03", Beard = "none", Voice = "Voice 02",
-            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = new("VC_Head_Tiefling") },
+            Parts = new Dictionary<BodyPart, ItemRef> { [BodyPart.Head] = new("VC_Body_Head_01_old") },
             Data = new { darkvision = 18, tags = new[] { "fire" } },
         });
 
@@ -143,7 +143,7 @@ public sealed class CharacterLookBlockTests : IDisposable
         Assert.Equal(CharacterCatalog.FindColor(CharacterColorKind.Eyes, "Eye Colour 03")!.Id, p.Look.Eyes);
         Assert.Equal(ModLooks.Snapshot().Colors.Single(c => c.Block == "ember").Id, p.Look.Skin.Value);
         Assert.Equal(p.Look.HairColor, p.Look.BeardColor);       // a hair colour may be a beard colour
-        Assert.Equal("VC_Head_Tiefling", p.Parts[0]);
+        Assert.Equal(CharacterCatalog.FindPart(BodyPartSlot.Head, "VC_Body_Head_01_old")!.Id, p.Parts[BodyPartSlot.Head]);   // the game's head
         Assert.Equal(18, p.Data!.Value.GetProperty("darkvision").GetInt32());
         Assert.Equal("fire", p.Data.Value.GetProperty("tags")[0].GetString());
 
@@ -221,6 +221,22 @@ public sealed class CharacterLookBlockTests : IDisposable
         var e = Assert.Throws<BlockError>(() => Compiler.Define(mod, "bad", new HairBlock
             { Name = "Bad", Look = new WornLook { Like = "VC_Hair_04_01_pixie" }, Colors = ["Skin 01"] }));
         Assert.Equal("colors[0]", e.Field);
+    }
+
+    // ---- a tile in the game's own creator ----
+
+    [Theory]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\"}", false)]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\",\"inCreator\":false}", false)]
+    [InlineData("{\"name\":\"X\",\"base\":\"Preset 08\",\"inCreator\":true}", true)]
+    public void A_preset_asks_for_a_tile_only_when_it_says_so(string json, bool asks)
+    {
+        var mod = Mod();
+        var preset = Compiler.Define(mod, "x", BlockJson.Parse<CharacterPresetBlock>(json));
+        Assert.Equal(asks, ModLooks.Preset(preset.Id)!.InCreator);
+        Assert.Equal(asks, ModLooks.AnyInCreator);
+        Assert.Equal(asks, CharacterCatalog.Presets[^1].InCreator);
+        Assert.Equal(asks ? "true" : null, mod.Lowered["x"]["characterPreset"]!["inCreator"]?.ToJsonString());
     }
 
     // ---- the sample ----

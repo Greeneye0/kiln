@@ -36,6 +36,7 @@ NEW_CLIENTS = [27054636, 27063612, 27093864, 27234833, 27410447]
 FEATURES = {
     "ui.character_editor.native": NEW_CLIENTS,
     "ui.character_editor.preview": NEW_CLIENTS,
+    "ui.character_editor.presets": NEW_CLIENTS,
 }
 
 PINNED = {
@@ -58,6 +59,9 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e77a,
         "preview/HairGradientTap": 0x2471b4,
         "ui/CustomizationTabBarIconTap": 0xb926f9,
+        "ui/CustomizationTilePictureTap": 0xb91dfd,
+        "ui/CustomizationTileEndTap": 0xb92177,
+        "ui/BarberChangedTap": 0xbfb2df,
     },
     27063612: {
         "ui/GridLayout": 0xa43240,
@@ -70,6 +74,9 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e72a,
         "preview/HairGradientTap": 0x2471b4,
         "ui/CustomizationTabBarIconTap": 0xb926a9,
+        "ui/CustomizationTilePictureTap": 0xb91dad,
+        "ui/CustomizationTileEndTap": 0xb92127,
+        "ui/BarberChangedTap": 0xbfb27f,
     },
     27093864: {
         "ui/GridLayout": 0xa43790,
@@ -82,6 +89,9 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e83a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92c09,
+        "ui/CustomizationTilePictureTap": 0xb9230d,
+        "ui/CustomizationTileEndTap": 0xb92687,
+        "ui/BarberChangedTap": 0xbfb7ef,
     },
     27234833: {
         "ui/GridLayout": 0xa43a00,
@@ -94,6 +104,9 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84ef0a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92e79,
+        "ui/CustomizationTilePictureTap": 0xb9257d,
+        "ui/CustomizationTileEndTap": 0xb928f7,
+        "ui/BarberChangedTap": 0xbfba6f,
     },
     27410447: {
         "ui/GridLayout": 0xa43ad0,
@@ -106,6 +119,9 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84ef7a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92f49,
+        "ui/CustomizationTilePictureTap": 0xb9264d,
+        "ui/CustomizationTileEndTap": 0xb929c7,
+        "ui/BarberChangedTap": 0xbfbb3f,
     },
 }
 
@@ -120,6 +136,7 @@ EXPECTED_CONSTS = {
     "preview/update.gradients": 0x18,
     "ui/customization_page.current_tab": 0xc0,
     "ui/customization_page.tab_stride": 0xe50,
+    "ui/customization_page.grid_resync": 0xb9,
     "ui/customization_page.camera_bundle": 0xd580,
     "ui/customization_page.cam_creation_head": 0x1c,
     "ui/customization_page.cam_barber_head": 0xe0,
@@ -133,6 +150,8 @@ PROBES = {
     "@save/CharacterRecord.fields",
     "@ui/CharSelPreviews.slot",
     "@ui/CustomizationPage.tabs",
+    "@ui/CommitSelections.preset",
+    "@ui/CustomizationOptionGrid.resync",
 }
 
 
@@ -263,6 +282,36 @@ def exe_cases(build, path):
             self.assertEqual(ins2[1].mnemonic, "lea")
             self.assertGreaterEqual(ins2[0].size + ins2[1].size, 5)
 
+        def test_preset_tiles(self):
+            """Kiln tells a mod's tile apart by its index alone, so everything that reads the picked record or that index has
+            to be what preset_tiles.h and its made-up page say."""
+            if build not in NEW_CLIENTS:
+                self.skipTest("features off on 26430625")
+            from capstone import Cs, CS_ARCH_X86, CS_MODE_64  # noqa: E402
+            md = Cs(CS_ARCH_X86, CS_MODE_64)
+            code = lambda at, n: [f"{i.mnemonic} {i.op_str}".strip() for i in md.disasm(self.image.img[at:at + n * 15], at)][:n]
+            pins = PINNED[build]
+            picture, end, changed_at = (pins[f"ui/{n}Tap"] for n in ("CustomizationTilePicture", "CustomizationTileEnd", "BarberChanged"))
+            self.assertEqual(code(picture, 2), ["mov rdx, rax", "lea rcx, [rsp + 0x40]"])
+            self.assertEqual(code(picture, 4)[3], "cmp byte ptr [rsi + r15 + 0x2c], 0")  # the record's lock
+            self.assertEqual(code(end, 1), ["mov r9b, 1"])
+            self.assertEqual(code(end, 4)[3], "lea rcx, [rsp + 0x40]")
+            self.assertEqual(code(changed_at, 1), ["xor edx, edx"])
+            # Nothing jumps into the bytes a tap replaces, only to its first.
+            grid, barber = self.symbols["ui/CustomizationOptionGrid"]["rva"], self.symbols["ui/BarberPage"]["rva"]
+            for start, size, taps in ((grid, 4600, (picture, end)), (barber, 4352, (changed_at,))):
+                targets = {int(i.op_str, 16) for i in md.disasm(self.image.img[start:start + size], start)
+                           if i.mnemonic.startswith("j") and i.op_str.startswith("0x")}
+                for tap in taps:
+                    self.assertFalse(targets & set(range(tap + 1, tap + 8 if tap != changed_at else tap + 6)), hex(tap))
+            # CommitSelections takes the preset's id from the record and nowhere else: one store into draft A's preset, whose
+            # value was just loaded from the record at the index.
+            commit = self.symbols["ui/CommitSelections"]["rva"]
+            lines = code(commit, 110)
+            stores = [n for n, line in enumerate(lines) if line == "mov dword ptr [rdx + 8], ecx"]
+            self.assertEqual(len(stores), 1, lines)
+            self.assertEqual(lines[stores[0] - 1], "mov ecx, dword ptr [rcx + rax + 0x18]")
+
         def mutated(self, anchor_rva, size, old, new, feature):
             if build not in NEW_CLIENTS:
                 self.skipTest(f"{feature} off on {build}")
@@ -284,6 +333,12 @@ def exe_cases(build, path):
             tap = PINNED[build]["preview/HairGradientTap"]
             self.mutated(tap - 16, 20, bytes([0x49, 0x8B, 0x4E, 0x18]),
                          bytes([0x49, 0x8B, 0x4E, 0x20]), "ui.character_editor.preview")
+            # Another record size, or another place of the id, in ui/CommitSelections -> no tile is offered
+            commit = self.symbols["ui/CommitSelections"]["rva"]
+            self.mutated(commit, 160, bytes([0x48, 0x6B, 0x0C, 0xF0, 0x38]), bytes([0x48, 0x6B, 0x0C, 0xF0, 0x40]),
+                         "ui.character_editor.presets")
+            self.mutated(commit, 120, bytes([0x44, 0x3B, 0x44, 0x01, 0x18]), bytes([0x44, 0x3B, 0x44, 0x01, 0x1C]),
+                         "ui.character_editor.presets")
 
     Exe.__name__ = f"Exe_client_{build}"
     return Exe

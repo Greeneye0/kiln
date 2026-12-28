@@ -101,13 +101,13 @@ public sealed partial class PlayerStorageStoreTests
         var player = new EntityId(1);
         t.Join(1, Guid.Empty, peer: 7);                  // in game, and the id is not in the record yet
         Assert.True(CharacterData.KeyOf(player).IsAccountOnly);
-        Assert.Equal(CharacterKey.None, looks.KeyOf(player));
+        Assert.Equal(CharacterKey.None, looks.IdentityOf(player).Key);
         Ticking.Ids = false;                             // a build without ids: the account is all there will ever be
-        try { Assert.Equal(CharacterData.KeyOf(player), looks.KeyOf(player)); }
+        try { Assert.Equal(CharacterData.KeyOf(player), looks.IdentityOf(player).Key); }
         finally { Ticking.Ids = true; }
 
         t.Join(1, who, peer: 7);
-        Assert.Equal(new CharacterKey(1, who), looks.KeyOf(player));
+        Assert.Equal(new CharacterKey(1, who), looks.IdentityOf(player).Key);
 
         // the world's folder can't be read for now: "none saved" would be wrong
         t.Save(1, "played", item: 8);
@@ -116,8 +116,8 @@ public sealed partial class PlayerStorageStoreTests
         try { typeof(WorldStore).GetMethod("Load", Hidden)!.Invoke(InstanceHarness.Store, [1u, 1001u]); }
         finally { WorldStore.IoHook = hook; }
         Assert.False(SavesRuntime.WorldDataReady);
-        Assert.Equal(CharacterKey.None, looks.KeyOf(player));
+        Assert.Equal(CharacterKey.None, looks.IdentityOf(player).Key);
         Assert.True(InstanceHarness.Store.RetryLoad());
-        Assert.Equal(new CharacterKey(1, who), looks.KeyOf(player));
+        Assert.Equal(new CharacterKey(1, who), looks.IdentityOf(player).Key);
     }
 }
