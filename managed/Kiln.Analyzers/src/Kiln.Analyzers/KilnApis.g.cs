@@ -1510,6 +1510,7 @@ internal static partial class KilnApis
         "P:Kiln.AnimalProduce.Available=taming.produce", // Available(): Is("taming.produce")
         "P:Kiln.Animals.CanRead=animals.read", // [CapabilityGuard("animals.read")]
         "P:Kiln.Animals.CanWrite=animals.write", // [CapabilityGuard("animals.write")]
+        "P:Kiln.AnimatedBodies.Available=kiln.bodies", // T != null: Services.Get("kiln.bodies")
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Attachments.RootAvailable=attachments.root", // Is("attachments.root")
         "P:Kiln.Attributes.ShroudTimeRestoreAvailable=kiln.combat", // t != null: Services.Get("kiln.combat")
