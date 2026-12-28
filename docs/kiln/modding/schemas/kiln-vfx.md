@@ -71,6 +71,7 @@ A surface on the game's own shaders. Everything has a default: a material with n
 | `contactShadows` | boolean |  | Default true. |
 | `dissolve` | boolean or object |  | The game can fade it in and out with an edge glow, as it does to creatures and placed objects. |
 | `doubleSided` | boolean |  | Draw both faces, with the normal turned on the back. |
+| `edits` | string |  | Add subsurface lighting to a game material by GUID. Keeps its textures and settings. Only subsurface and comment go with edits. |
 | `emissive` | [materialPng](#materialpng) or [colour](#colour) or object |  | What glows: a PNG, a colour, or both with a strength. |
 | `flipBackNormals` | boolean |  | With doubleSided: false leaves the normal on the back as it is, so that both faces are lit alike, as most of the game's hair does. Default true. Since 0.2.0-dev.33.42. |
 | `frost` | boolean |  | Takes frost in the cold. Default true. |
@@ -88,6 +89,7 @@ A surface on the game's own shaders. Everything has a default: a material with n
 | `shader` | string |  | Reserved for surface shaders, which aren't built yet: Kiln refuses a material that names one. min length 1 |
 | `shadows` | boolean |  | Casts a shadow. Default true. |
 | `snow` | boolean |  | Takes snow. Default true. |
+| `subsurface` | [subsurface](#subsurface) |  |  |
 | `tint` | [colour](#colour) |  | sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own. |
 | `tintMask` | [materialPng](#materialpng) |  | Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the albedo (skin, eyebrow and eye colour on a body, the dye's or the item's three on armour). Grey everywhere is one mask, for colour 0. An empty channel costs no texture. May be smaller than the albedo. Since 0.2.0-dev.33.42. |
 | `translucent` | number |  | How much light comes through from behind. Default 0, 1 for kind foliage. Warns above 1. min 0 |
@@ -181,6 +183,12 @@ Type: number or [positiveRange](#positiverange)
 Effects by name. Each becomes one VFX with an id from your mod id and its name.
 
 Type: object
+
+## subsurface
+
+Light under the skin. True uses the defaults, false leaves the game's light.
+
+Type: boolean or object
 
 ## unit
 
