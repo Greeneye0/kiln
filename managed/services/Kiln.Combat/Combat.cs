@@ -160,10 +160,10 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
     /// <see cref="PlayerGaveUpEvent"/> are posted (since 0.2.0-dev.33.23).</summary>
     public bool Revives { get; init; }
     /// <summary>The hits a guard takes are read on this build: <see cref="HitBlockedEvent"/> is posted (capability
-    /// <c>combat.blocks</c>, since Kiln 1.0).</summary>
+    /// <c>combat.blocks</c>, since 0.2.0-dev.33.42).</summary>
     public bool Blocks { get; init; }
     /// <summary>The game's parries are read on this build: <see cref="AttackParriedEvent"/> is posted (capability
-    /// <c>combat.parries</c>, since Kiln 1.0).</summary>
+    /// <c>combat.parries</c>, since 0.2.0-dev.33.42).</summary>
     public bool Parries { get; init; }
     /// <summary>Fall damage events kiln.combat saw (see <see cref="EntityFallEvent"/>).</summary>
     public ulong FallsSeen { get; init; }
@@ -618,7 +618,7 @@ public static unsafe partial class Combat
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
         if (Events.HasSubscribers<EntityKnockbackEvent>()) m |= CombatNative.Mask(CombatNative.Knockback);
         if (Events.HasSubscribers<EntityFallEvent>()) m |= CombatNative.Mask(CombatNative.Fall);
-        // read from the game's own events after the step: neither holds a hit (since Kiln 1.0)
+        // read from the game's own events after the step: neither holds a hit (since 0.2.0-dev.33.42)
         if (Events.HasSubscribers<HitBlockedEvent>()) m |= CombatNative.Mask(CombatNative.Blocked);
         if (Events.HasSubscribers<AttackParriedEvent>()) m |= CombatNative.Mask(CombatNative.Parried);
         return m;

@@ -296,7 +296,7 @@ int main() {
         CHECK(died_layout(fake::api(), kBlock, &drec, &dat, &why) && drec == 0x10 && dat == 8);
     }
 
-    // HitEvent and ParryEvent for the blocks and parries programs (since Kiln 1.0): every supported build has the offsets of
+    // HitEvent and ParryEvent for the blocks and parries programs (since 0.2.0-dev.33.42): every supported build has the offsets of
     // the fake; one missing or strange field and no block is read (parries, deaths and revives are unaffected, and the other
     // way round); without WasBlockBroken blocks are still read
     {

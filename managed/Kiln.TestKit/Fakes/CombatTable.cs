@@ -76,7 +76,7 @@ internal static unsafe class CombatAbi
         public float HitShapeDamageFactor;  // since mod API 0.2.80: custom joint-attached hit shape
         public byte HitShapePresent, R4, R5, R6;
         public fixed byte HitShapeName[64];
-        public int Stamina;  // since Kiln 1.0: BLOCKED and PARRIED
+        public int Stamina;  // since 0.2.0-dev.33.42: BLOCKED and PARRIED
         public uint WeaponCategoryId;
     }
 
@@ -452,7 +452,7 @@ internal sealed unsafe class CombatFake
         }
     }
 
-    // A hit a guard took, as kiln.combat reports the game's HitEvent (since Kiln 1.0): at the next step, no health changed.
+    // A hit a guard took, as kiln.combat reports the game's HitEvent (since 0.2.0-dev.33.42): at the next step, no health changed.
     public void Block(uint blocker, uint attacker, uint source, int stamina, bool broken, uint guardMaterial, uint sourceMaterial,
         byte attacks, WorldPosition? at)
     {

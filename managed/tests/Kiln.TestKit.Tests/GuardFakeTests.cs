@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Blocks, broken guards and parries on the kit (since Kiln 1.0): Kiln.Combat's own code on what the test says a guard did.
+// Blocks, broken guards and parries on the kit (since 0.2.0-dev.33.42): Kiln.Combat's own code on what the test says a guard did.
 using Xunit;
 
 namespace Kiln.TestKit.Tests;

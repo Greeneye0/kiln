@@ -490,7 +490,7 @@ private void OnHurt(EntityHurtEvent e)
 - Not yet seen in a real client: that a written material changes what is heard. The server writes it into the hit every
   client receives, and the client picks sound and sparks by those two numbers (read from the game's code).
 
-### Blocks and parries (since Kiln 1.0)
+### Blocks and parries (since 0.2.0-dev.33.42)
 
 Two events tell what a guard did, after the fact, on the server and on a host. They hold nothing and change nothing: no hit
 waits for them, and to change a hit there is `EntityHurtEvent`.

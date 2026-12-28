@@ -106,7 +106,7 @@ public sealed class FakeHit
 /// The fake kiln.combat of a harness (<see cref="KilnHarness.Combat"/>): Kiln.Combat's own code (<c>Combat.GetHealth</c>,
 /// <c>SetHealth</c>, <c>Heal</c>, <c>Damage</c>, <c>Kill</c>, god mode, <c>EntityHurtEvent</c>, <c>EntityHealEvent</c>,
 /// <c>EntityDamagedEvent</c>, <c>EntityDeathEvent</c>, <c>PlayerRespawnEvent</c>, and since 0.2.0-dev.33.23
-/// <c>PlayerDownedEvent</c>, <c>PlayerRevivedEvent</c> and <c>PlayerGaveUpEvent</c>, since Kiln 1.0 <c>HitBlockedEvent</c> and
+/// <c>PlayerDownedEvent</c>, <c>PlayerRevivedEvent</c> and <c>PlayerGaveUpEvent</c>, since 0.2.0-dev.33.42 <c>HitBlockedEvent</c> and
 /// <c>AttackParriedEvent</c>) runs on it.
 /// </summary>
 /// <remarks>
@@ -201,7 +201,7 @@ public sealed class HarnessCombat
 
     /// <summary>A guard takes a hit of the game's: <c>HitBlockedEvent</c> at the next step. The kit has no guards and no
     /// stamina, so the test says that it was blocked and what it cost; nobody's health or stamina changes. A hit that is not
-    /// blocked is <see cref="Hit"/>. Since Kiln 1.0.</summary>
+    /// blocked is <see cref="Hit"/>. Since 0.2.0-dev.33.42.</summary>
     /// <param name="blocker">Who blocked: a fake player or an entity of the fake world.</param>
     /// <param name="attacker">Who hit; none for a trap.</param>
     /// <param name="staminaCost">The stamina the event names.</param>
@@ -223,7 +223,7 @@ public sealed class HarnessCombat
     }
 
     /// <summary>Somebody parries an attack: <c>AttackParriedEvent</c> at the next step, and no hit, as in the game. Since
-    /// Kiln 1.0.</summary>
+    /// 0.2.0-dev.33.42.</summary>
     /// <param name="parrier">Who parries.</param>
     /// <param name="attacker">Whose attack it is.</param>
     /// <param name="staminaDrain">The stamina drain the event names.</param>

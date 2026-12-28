@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent queue walks of the kiln_combat_blocks and
+// kiln.combat blocks and parries (since 0.2.0-dev.33.42): the HitEvent and ParryEvent queue walks of the kiln_combat_blocks and
 // kiln_combat_parries programs (engine.cpp walk_blocked_queue, walk_parry_queue; cut out by run.sh into
 // revive_queue_under_test.h) over a fake events-in queue, and the events made of what they copy (guard_events.h).
 #include <cstddef>

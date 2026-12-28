@@ -148,7 +148,7 @@ PYCODE
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
     -I"$here/../../../core/abi" -I"$out" "$here/revive_queue_test.cpp" -o "$out/revive-queue-test"
 "$out/revive-queue-test"
-# blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent walks out of the same cut, and their events
+# blocks and parries (since 0.2.0-dev.33.42): the HitEvent and ParryEvent walks out of the same cut, and their events
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
     -I"$here/../../../core/abi" -I"$out" "$here/guard_queue_test.cpp" -o "$out/guard-queue-test"
 "$out/guard-queue-test"

@@ -81,14 +81,14 @@ internal static unsafe class CombatNative
         public float HitShapeDamageFactor;
         public byte HitShapePresent, R4, R5, R6;
         public fixed byte HitShapeName[64];
-        // since Kiln 1.0: BLOCKED and PARRIED
+        // since 0.2.0-dev.33.42: BLOCKED and PARRIED
         public int Stamina;
         public uint WeaponCategoryId;
     }
 
     public static readonly uint MinEventSize = (uint)Marshal.OffsetOf<Event>(nameof(Event.Direction));
 
-    // the bytes the hit shape fields need: an event that ends there (before Kiln 1.0) still has its shape
+    // the bytes the hit shape fields need: an event that ends there (before 0.2.0-dev.33.42) still has its shape
     private static readonly uint HitShapeEnd = (uint)Marshal.OffsetOf<Event>(nameof(Event.Stamina));
 
     internal static string? ReadHitShapeName(in Event e)

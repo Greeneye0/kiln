@@ -183,8 +183,8 @@ inline bool revived_layout(const KilnTypesApi* T, int64_t max_rec, int64_t* rec,
     return true;
 }
 
-// keen::ecs::HitEvent, as the blocks program reads it from its events-in queue (engine.cpp walk_blocked_queue, since Kiln
-// 1.0): every field a blocked hit reports, by name (most are BaseHitEvent's; reflected_field looks through the bases), and
+// keen::ecs::HitEvent, as the blocks program reads it from its events-in queue (engine.cpp walk_blocked_queue, since
+// 0.2.0-dev.33.42): every field a blocked hit reports, by name (most are BaseHitEvent's; reflected_field looks through the bases), and
 // the two HitEventFlags bits. WasBlocked is the feature itself; without WasBlockBroken blocks are still read and no guard
 // counts as broken. max_rec as died_layout's. False with the reason when a field is missing, has another size or lies
 // outside the record.
@@ -216,7 +216,7 @@ inline bool blocked_layout(const KilnTypesApi* T, int64_t max_rec, BlockedLayout
     return true;
 }
 
-// keen::ecs::ParryEvent, as the parries program reads it (engine.cpp walk_parry_queue, since Kiln 1.0): attackerEntityId,
+// keen::ecs::ParryEvent, as the parries program reads it (engine.cpp walk_parry_queue, since 0.2.0-dev.33.42): attackerEntityId,
 // blockerEntityId and staminaDrain, 4 bytes each inside the record.
 inline bool parry_layout(const KilnTypesApi* T, int64_t max_rec, ParryLayout* out, std::string* why) {
     if (!T) return *why = "kiln.types is not available", false;
