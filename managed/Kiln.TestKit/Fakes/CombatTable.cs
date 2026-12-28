@@ -656,7 +656,13 @@ internal sealed unsafe class CombatFake
         var batch = new List<CombatAbi.Event>();
         lock (_lock)
         {
-            batch.AddRange(_events);
+            foreach (var queued in _events)
+            {
+                var e = queued;
+                // Native constructs these events in the reporting Pre, after the game step that produced them.
+                if (e.Kind is CombatAbi.Blocked or CombatAbi.Parried) e.Step = step;
+                batch.Add(e);
+            }
             _events.Clear();
             foreach (var h in held)
             {

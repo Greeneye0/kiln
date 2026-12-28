@@ -91,6 +91,18 @@ public sealed class GuardFakeTests
     }
 
     [Fact]
+    public void The_step_is_the_Pre_that_reports_the_guard_events()
+    {
+        var (kiln, mod, ada, wolf) = Start();
+        using var _ = kiln;
+        kiln.Combat.Block(ada.Entity, wolf);
+        kiln.Combat.Parry(ada.Entity, wolf);
+        kiln.Step();
+        Assert.Equal(kiln.CurrentStep, Assert.Single(mod.Blocks).Step);
+        Assert.Equal(kiln.CurrentStep, Assert.Single(mod.Parries).Step);
+    }
+
+    [Fact]
     public void A_filter_lets_only_its_players_blocks_through()
     {
         var (kiln, mod, ada, wolf) = Start();
