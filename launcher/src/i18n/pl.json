@@ -4548,6 +4548,26 @@
       "copyFailed": "Nie udało się skopiować",
       "openFailed": "Nie udało się otworzyć folderu"
     },
+    "join": {
+      "title": "Dołącz przez",
+      "kind": {
+        "this-pc": "Ten komputer",
+        "network": "Sieć domowa",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "Kopiuj {address}",
+      "copyPort": "Kopiuj port {port}",
+      "copied": "Skopiowano adres",
+      "portCopied": "Skopiowano port",
+      "how": "W grze: „Join > Dedicated server > Search by IPv4”, potem jeden z tych adresów i port.",
+      "stopped": "Serwer odpowiada tam, gdy działa.",
+      "only": "Serwer nasłuchuje tylko na {address}, zgodnie z enshrouded_server.json.",
+      "outside": "Znajomi spoza domu potrzebują twojego publicznego adresu (pokazuje go router) i portu UDP {port} przekierowanego na ten komputer.",
+      "outsidePublic": "Znajomi spoza domu używają adresu internetowego; port UDP {port} musi być otwarty w zaporze tego komputera.",
+      "unread": "Nie udało się odczytać adresów do dołączenia: {reason}"
+    },
     "control": {
       "copyAddress": "Kopiuj adres",
       "state": {

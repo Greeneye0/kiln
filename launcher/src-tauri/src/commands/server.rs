@@ -406,6 +406,12 @@ pub async fn server_world_reset(app: AppHandle, server_id: String) -> Result<Tas
     }))
 }
 
+/// (1.0.0) "Join at" on a local server's page (kiln_manage::server::join): its addresses on this PC and the UDP port.
+#[tauri::command]
+pub async fn server_join(server_id: String) -> Result<kiln_manage::server::join::ServerJoin, Error> {
+    blocking(move || kiln_manage::server::join::read(&instance::get(&server_id)?)).await
+}
+
 #[tauri::command]
 pub async fn server_query(server_id: String) -> Result<ServerQuery, Error> {
     blocking(move || {

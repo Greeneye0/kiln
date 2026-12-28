@@ -4390,6 +4390,26 @@
       "copyFailed": "복사하지 못했습니다",
       "openFailed": "폴더를 열지 못했습니다"
     },
+    "join": {
+      "title": "참가 주소",
+      "kind": {
+        "this-pc": "이 PC",
+        "network": "홈 네트워크",
+        "vpn": "VPN",
+        "public": "인터넷"
+      },
+      "port": "포트 (UDP)",
+      "copyAddress": "{address} 복사",
+      "copyPort": "포트 {port} 복사",
+      "copied": "주소를 복사했습니다",
+      "portCopied": "포트를 복사했습니다",
+      "how": "게임에서 'Join > Dedicated server > Search by IPv4'를 연 다음 이 주소 중 하나와 포트를 입력하세요.",
+      "stopped": "서버가 실행되면 그 주소에서 응답합니다.",
+      "only": "enshrouded_server.json 설정에 따라 서버는 {address}에서만 연결을 받습니다.",
+      "outside": "집 밖의 친구에게는 공인 주소(공유기에서 확인할 수 있음)와 이 PC로 포워딩된 UDP 포트 {port}이(가) 필요합니다.",
+      "outsidePublic": "집 밖의 친구는 인터넷 주소를 사용합니다. 이 PC의 방화벽에서 UDP 포트 {port}이(가) 열려 있어야 합니다.",
+      "unread": "참가할 주소를 읽을 수 없습니다: {reason}"
+    },
     "control": {
       "copyAddress": "주소 복사",
       "state": {

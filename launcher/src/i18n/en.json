@@ -4576,6 +4576,26 @@
       "copyFailed": "Could not copy",
       "openFailed": "Could not open the folder"
     },
+    "join": {
+      "title": "Join at",
+      "kind": {
+        "this-pc": "This PC",
+        "network": "Home network",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "Copy {address}",
+      "copyPort": "Copy port {port}",
+      "copied": "Address copied",
+      "portCopied": "Port copied",
+      "how": "In the game: Join > Dedicated server > Search by IPv4, then one of these addresses and the port.",
+      "stopped": "The server answers there once it runs.",
+      "only": "The server listens only on {address}, as set in enshrouded_server.json.",
+      "outside": "Friends outside your home need your public address (your router shows it), and UDP port {port} forwarded to this PC.",
+      "outsidePublic": "Friends outside your home use the internet address; UDP port {port} must be open in this PC's firewall.",
+      "unread": "The addresses to join couldn't be read: {reason}"
+    },
     "control": {
       "copyAddress": "Copy the address",
       "state": {

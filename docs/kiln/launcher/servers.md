@@ -289,6 +289,13 @@ where the server's folder is"; `pages/servers/ServerFolder.tsx`) Under the live 
 in mono, shortened in the middle (the whole path on hover), with Open folder and Copy path; a remote or rented server
 shows its host and the folder there, with Copy. Overview shows it too, labelled, and the `···` menu and the server
 list's right-click menu have Open folder for a server on this PC.
+- **overview, "Join at"** (1.0.0; `server_join`, `kiln_manage::server::join`; `pages/servers/ServerJoin.tsx`): for a
+  server on this PC, what players type into the game's "Search by IPv4": `127.0.0.1` for this PC, the IPv4 addresses of
+  the home network (the adapter's name where there are several), VPN addresses marked as such, and the UDP query port,
+  each with a copy button. Adapters of virtual machines and containers are left out. When `ip` in
+  `enshrouded_server.json` names one address, only that one is listed. Friends from outside need the public address and
+  the forwarded port; the launcher asks no outside service for that address and shows it only when an adapter of this PC
+  has it. The addresses are read again every 30 seconds.
 - **overview**: the Console (above) and an aside: step p99 over the last minutes (tick stats), steps per second, max
   step, run by, port, admin endpoint, policy, game and Kiln versions, pid. A local server without Kiln gets a banner
   above them, "Kiln isn't installed" with Install Kiln (the same dialog as the menu; held, with "Stop the server to
@@ -1028,6 +1035,8 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
 `detail {op, transport, kapCode}`, `busy`, `timeout`.
 
 ## Tests
+- "Join at" (1.0.0): `cargo test -p kiln-manage --all-features --lib -- server::join`, Playwright
+  `tests/server-join.spec.ts` (mock).
 - After a launcher restart (0.2.0-dev.32.14): `cargo test -p kiln-manage --features server,admin --lib server::adopt`
   (adoption by pid, program and start against a fake process table: a reused pid, another folder, a 32.13 state file,
   rights, Keep running), `server::tests::` `a_server_the_launcher_started_is_its_own_again_after_a_restart`,

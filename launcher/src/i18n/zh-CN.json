@@ -4350,6 +4350,26 @@
       "copyFailed": "无法复制",
       "openFailed": "无法打开文件夹"
     },
+    "join": {
+      "title": "加入地址",
+      "kind": {
+        "this-pc": "此电脑",
+        "network": "家庭网络",
+        "vpn": "VPN",
+        "public": "互联网"
+      },
+      "port": "端口（UDP）",
+      "copyAddress": "复制 {address}",
+      "copyPort": "复制端口 {port}",
+      "copied": "已复制地址",
+      "portCopied": "已复制端口",
+      "how": "在游戏中打开“Join > Dedicated server > Search by IPv4”，然后输入其中一个地址和端口。",
+      "stopped": "服务器运行后会在这些地址响应。",
+      "only": "根据 enshrouded_server.json 的设置，服务器只在 {address} 上监听。",
+      "outside": "不在你家网络中的朋友需要你的公网地址（可在路由器中查看），并且 UDP 端口 {port} 要转发到此电脑。",
+      "outsidePublic": "不在你家网络中的朋友使用互联网地址；此电脑的防火墙必须开放 UDP 端口 {port}。",
+      "unread": "无法读取加入地址：{reason}"
+    },
     "control": {
       "copyAddress": "复制地址",
       "state": {

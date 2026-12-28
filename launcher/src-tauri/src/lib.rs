@@ -336,6 +336,7 @@ pub fn run(program: &'static program::Program) {
             commands::server::server_backup_restore,
             commands::server::server_world_reset,
             commands::server::server_query,
+            commands::server::server_join,
             commands::server::server_modpack_status,
             commands::server::server_modpack_build,
             commands::server::server_modpack_publish,

@@ -4390,6 +4390,26 @@
       "copyFailed": "コピーできませんでした",
       "openFailed": "フォルダーを開けませんでした"
     },
+    "join": {
+      "title": "参加先",
+      "kind": {
+        "this-pc": "この PC",
+        "network": "ホームネットワーク",
+        "vpn": "VPN",
+        "public": "インターネット"
+      },
+      "port": "ポート (UDP)",
+      "copyAddress": "{address} をコピー",
+      "copyPort": "ポート {port} をコピー",
+      "copied": "アドレスをコピーしました",
+      "portCopied": "ポートをコピーしました",
+      "how": "ゲーム内で「Join > Dedicated server > Search by IPv4」を開き、このアドレスのいずれかとポートを入力します。",
+      "stopped": "サーバーは起動すると、そこで応答します。",
+      "only": "enshrouded_server.json の設定により、サーバーは {address} でのみ待ち受けます。",
+      "outside": "自宅の外のフレンドには、あなたのグローバルアドレス (ルーターで確認できます) と、この PC に転送された UDP ポート {port} が必要です。",
+      "outsidePublic": "自宅の外のフレンドはインターネットのアドレスを使います。この PC のファイアウォールで UDP ポート {port} を開いておく必要があります。",
+      "unread": "参加用のアドレスを読み取れませんでした: {reason}"
+    },
     "control": {
       "copyAddress": "アドレスをコピー",
       "state": {

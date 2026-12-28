@@ -241,6 +241,7 @@ pub const NAMES: &[&str] = &[
     "server_backup_restore",
     "server_world_reset",
     "server_query",
+    "server_join",
     "server_modpack_status",
     "server_modpack_build",
     "server_modpack_publish",

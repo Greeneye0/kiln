@@ -18,6 +18,8 @@ pub mod effects;
 /// enshrouded_server.json, the game log, the savegame folder (kilnctl's server.rs).
 pub mod game;
 pub mod instance;
+/// (1.0.0) The addresses a server on this PC is joined at ("Join at" on its page).
+pub mod join;
 /// (0.2.0-dev.32.25) The server Mods page's own changes: removals into the launcher's backups with an Undo, copies put
 /// there by hand replaced on the player's yes, and the plan that makes a server's mods match a profile.
 pub mod manage;

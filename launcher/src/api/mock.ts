@@ -4544,6 +4544,15 @@ const handlers: Record<string, Handler> = {
   },
   ...serverMockHandlers,
   // the server's own name and slots (?servers=3: each server's)
+  // (1.0.0) kiln_manage::server::join: two adapters of the home network and a VPN (virtual ones are left out there)
+  server_join: (a) => {
+    const { inst } = srvOf(a);
+    if (inst.kind === "remote") reject("unsupported", `${inst.id} is a remote server`);
+    return { serverId: inst.id, port: inst.queryPort, only: null, addresses: [
+      { address: "127.0.0.1", kind: "this-pc", adapter: null }, { address: "192.168.1.23", kind: "network", adapter: "enp5s0" },
+      { address: "192.168.1.31", kind: "network", adapter: "wlan0" }, { address: "100.101.102.103", kind: "vpn", adapter: "tailscale0" },
+    ] };
+  },
   server_query: (a) => {
     const rec = srvOf(a);
     return { name: rec.inst.name, players: rec.status.players ?? 0, maxPlayers: rec.maxPlayers, version: "0.0.15.0", pingMs: 2 };

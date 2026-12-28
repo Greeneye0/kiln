@@ -4337,6 +4337,26 @@
       "copyFailed": "Copie impossible",
       "openFailed": "Impossible d'ouvrir le dossier"
     },
+    "join": {
+      "title": "Rejoindre à",
+      "kind": {
+        "this-pc": "Ce PC",
+        "network": "Réseau domestique",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "Copier {address}",
+      "copyPort": "Copier le port {port}",
+      "copied": "Adresse copiée",
+      "portCopied": "Port copié",
+      "how": "Dans le jeu : « Join > Dedicated server > Search by IPv4 », puis l'une de ces adresses et le port.",
+      "stopped": "Le serveur y répond dès qu'il est lancé.",
+      "only": "Le serveur n'écoute que sur {address}, comme indiqué dans enshrouded_server.json.",
+      "outside": "Vos amis hors de chez vous ont besoin de votre adresse publique (votre routeur l'affiche) et du port UDP {port} redirigé vers ce PC.",
+      "outsidePublic": "Vos amis hors de chez vous utilisent l'adresse internet ; le port UDP {port} doit être ouvert dans le pare-feu de ce PC.",
+      "unread": "Impossible de lire les adresses pour rejoindre : {reason}"
+    },
     "control": {
       "copyAddress": "Copier l'adresse",
       "state": {

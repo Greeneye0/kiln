@@ -4461,6 +4461,26 @@
       "copyFailed": "Não foi possível copiar",
       "openFailed": "Não foi possível abrir a pasta"
     },
+    "join": {
+      "title": "Entrar em",
+      "kind": {
+        "this-pc": "Este PC",
+        "network": "Rede doméstica",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Porta (UDP)",
+      "copyAddress": "Copiar {address}",
+      "copyPort": "Copiar a porta {port}",
+      "copied": "Endereço copiado",
+      "portCopied": "Porta copiada",
+      "how": "No jogo: \"Join > Dedicated server > Search by IPv4\", depois um destes endereços e a porta.",
+      "stopped": "O servidor responde ali quando está em execução.",
+      "only": "O servidor escuta apenas em {address}, conforme enshrouded_server.json.",
+      "outside": "Amigos fora da sua casa precisam do seu endereço público (seu roteador mostra) e da porta UDP {port} encaminhada para este PC.",
+      "outsidePublic": "Amigos fora da sua casa usam o endereço da internet; a porta UDP {port} precisa estar aberta no firewall deste PC.",
+      "unread": "Não foi possível ler os endereços para entrar: {reason}"
+    },
     "control": {
       "copyAddress": "Copiar o endereço",
       "state": {
