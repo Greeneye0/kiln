@@ -24,7 +24,7 @@ public sealed class CrowdConfig
 public sealed class CrowdServerConfig
 {
     [Comment("For how long.")] public TimeSpan Wait { get; set; } = TimeSpan.FromMinutes(5);
-    [Comment("Where it is on."), Synced] public Dictionary<string, bool> Places { get; set; } = new() { ["meadow"] = true };
+    [Comment("Where it is on."), Synced] public List<string> Places { get; set; } = ["meadow"];
 }
 
 public sealed class SettingsMod : Mod

@@ -240,14 +240,30 @@ public sealed class CircleOrdersLabMod : Mod
 
     // ---- a wolf at a door ----
 
+    /// <summary>Six even metres, as far from the player as there are: the door on the near end, the wolf on the far one.</summary>
+    private static (WorldPosition Door, WorldPosition Wolf, float Yaw)? Flat6(WorldPosition at)
+    {
+        for (var far = 40; far >= 20; far -= 5)
+            for (var yaw = 0; yaw < 360; yaw += 30)
+            {
+                var (x, z) = (Math.Sin(yaw * Math.PI / 180), Math.Cos(yaw * Math.PI / 180));
+                var way = new List<WorldPosition>();
+                for (var d = -1; d <= 7; d++)
+                    if (Ground(at.X + x * (far + d), at.Y, at.Z + z * (far + d)) is { } g) way.Add(new(at.X + x * (far + d), g, at.Z + z * (far + d)));
+                if (way.Count == 9 && way.Zip(way.Skip(1)).All(p => Math.Abs(p.First.Y - p.Second.Y) < 0.35)) return (way[1], way[7], yaw);
+            }
+        return null;
+    }
+
     private async Task MakeDoor(EntityId player)
     {
         Away();
         var at = Here(player);
-        WorldPosition On(double x) => new(x, Ground(x, at.Y, at.Z) ?? throw new InvalidOperationException("no ground there"), at.Z);
-        var door = On(at.X + 40);
-        _door = await Spawn.Entity(Door, door, 90f, Options);
-        _wolf = await Spawn.Entity(Wolf, On(door.X + 6) with { Y = On(door.X + 6).Y + 0.3 }, 270f, Options);
+        (WorldPosition Door, WorldPosition Wolf, float Yaw)? flat = null;
+        for (var i = 0; i < 600 && (flat = Flat6(at)) is null; i += 30) await Steps(30);  // the ground out there comes a little after the player
+        var (door, wolf, yaw) = flat ?? throw new InvalidOperationException("no even ground for a door within 40 m");
+        _door = await Spawn.Entity(Door, door, yaw, Options);
+        _wolf = await Spawn.Entity(Wolf, wolf with { Y = wolf.Y + 0.3 }, (yaw + 180) % 360, Options);
         await Steps(120);
         Tell("DOOR", new()
         {

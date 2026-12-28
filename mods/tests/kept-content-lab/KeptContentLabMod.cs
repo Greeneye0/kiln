@@ -21,6 +21,7 @@ public sealed class KeptContentLabMod : Mod
         WithGuid = new("c10e3342-0000-4000-8000-000000000003"), WithoutGuid = new("c10e3342-0000-4000-8000-000000000004");
 
     private bool _broken;
+    private string? _source;
 
     public override void OnLoad()
     {
@@ -36,10 +37,16 @@ public sealed class KeptContentLabMod : Mod
             Fields = { ["defaultLifeTime"] = 3600, ["isSaved"] = true, ["despawnOnDeath"] = false, ["hideInUi"] = false },
         }));
         Define("without", () => Content.Sequences.Define(new GameDataClone { Guid = WithoutGuid, Name = Without, Base = Daggers }));
-        Define("with", () => Content.Sequences.Define(new GameDataClone
+        // whose event it is has to be looked up: the page's own example names an attack that has none (seen on 2026-12-28)
+        Content.OnReady(_ => Define("with", () =>
         {
-            Guid = WithGuid, Name = With, Base = Daggers,
-            AddEvents = { new GameDataEventCopy { Event = Added, From = Sword, Time = TimeSpan.FromSeconds(0.2), Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 } } },
+            _source = Content.Sequences.Select(e => e.Name).Where(n => n.StartsWith("Attack_Player_Melee_Heavy", StringComparison.Ordinal) && n != Daggers)
+                .Order(StringComparer.Ordinal).FirstOrDefault(n => Has(n, Added)) ?? throw new InvalidOperationException($"no heavy attack has a {Added}");
+            return Content.Sequences.Define(new GameDataClone
+            {
+                Guid = WithGuid, Name = With, Base = Daggers,
+                AddEvents = { new GameDataEventCopy { Event = Added, From = _source, Time = TimeSpan.FromSeconds(0.2), Fields = { ["scaleMod.z"] = 1.5, ["duration"] = 0.4 } } },
+            });
         }));
         Commands.Register("kcl", OnCommand, usage: "<look|give>", description: "Kept content lab");
     }
@@ -95,7 +102,7 @@ public sealed class KeptContentLabMod : Mod
         {
             ["broken"] = _broken,
             ["perk"] = Entry(PerkGuid), ["buff"] = Entry(BuffGuid), ["with"] = Entry(WithGuid), ["without"] = Entry(WithoutGuid),
-            ["base_events"] = Count(Daggers), ["with_events"] = Count(With), ["without_events"] = Count(Without), ["added"] = AddedOne(),
+            ["base_events"] = Count(Daggers), ["with_events"] = Count(With), ["without_events"] = Count(Without), ["added"] = AddedOne(), ["source"] = _source, ["source_of_the_page"] = Has(Sword, Added),
             ["buff_id"] = id, ["buff_on"] = on is not null, ["buff_left"] = Math.Round(on?.Remaining?.TotalSeconds ?? -1, 1), ["buff_slot"] = on?.Slot,
             ["buff_name"] = on?.DisplayName, ["buff_saved"] = Abilities.IsBuffSaved(id),
             ["armour"] = slot is not null, ["own_perk"] = slot?.IsOverridden, ["armour_perk"] = slot?.Perk?.Value,
@@ -113,6 +120,8 @@ public sealed class KeptContentLabMod : Mod
         ? new JsonObject { ["state"] = d.State, ["placeholder"] = d.IsPlaceholder, ["name"] = d.Name, ["base"] = d.Base, ["error"] = d.Error } : null;
 
     private static JsonArray? EventsOf(string name) => Content.Sequences.Get(name)?.GetJson("events")?["value"]?.AsArray();
+
+    private static bool Has(string name, string type) => EventsOf(name)?.Any(e => ((string?)e?["$type"] ?? "").Contains(type)) == true;
 
     private static int? Count(string name) => EventsOf(name)?.Count;
 
