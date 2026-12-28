@@ -61,6 +61,8 @@ klog, data, proxy = kiln / "logs/kiln.log", kiln / "data" / COUNT, lab / "dinput
 aside = lab / "aside"
 results = {"PASS": 0, "FAIL": 0}
 told = {}
+starts = {}
+exit_file = kiln / "state/exit-code.txt"  # the keeper replaces this after each Wine process exits
 
 
 class Incomplete(Exception):
@@ -106,15 +108,47 @@ def until(what, seconds, holds, every=0.5, alive=lambda: pid() is not None):
 
 
 def begin(number):
+    starts[number] = dict(start=number, begin_ns=time.time_ns(), kill_pid=None, sent_ns=None, exit_before_kill=None)
     if (started := ctl("start")).returncode:
         raise Incomplete(f"the server didn't start: {started.stdout[-1500:]}")
+    starts[number].update(up_ns=time.time_ns(), reply=started.stdout.strip(), pid=pid())
+
+
+def exit_code():
+    try:
+        return int(exit_file.read_text().strip())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def kill_server(number, server):
+    row = starts[number]
+    row.update(kill_pid=server, exit_before_kill=exit_code())
+    if row["exit_before_kill"] is not None:
+        return
+    row["signal_ns"] = time.time_ns()
+    try:
+        os.kill(server, signal.SIGKILL)
+        row["sent_ns"] = time.time_ns()
+    except ProcessLookupError:
+        row["gone_before_signal"] = True
+    time.sleep(1)
 
 
 def end(number, kill):
-    if kill and (p := pid()):
-        os.kill(p, signal.SIGKILL)
-        time.sleep(1)
-    ctl("stop")  # also the Wine processes a killed server leaves
+    row = starts[number]
+    if kill and not row["kill_pid"] and (p := pid()):
+        kill_server(number, p)
+    row.update(exit_before_stop=exit_code(), stop_ns=time.time_ns())
+    stopped = ctl("stop")  # also the Wine processes a killed server leaves
+    row.update(stopped_ns=time.time_ns(), stop_rc=stopped.returncode, stop_reply=stopped.stdout.strip(),
+               exit=exit_code(), exit_ns=exit_file.stat().st_mtime_ns if exit_file.exists() else None, revision=revision())
+    with (out / "server-exits.jsonl").open("a") as stream:
+        print(json.dumps(row), file=stream)
+    say("INFO server exit", json.dumps(row))
+    server_log = lab / "logs/enshrouded_server.log"
+    if server_log.exists():
+        shutil.copy(server_log, out / f"server-start{number}.log")
     if klog.exists():
         shutil.move(klog, out / f"kiln-start{number}.log")
     if world.exists():
@@ -132,12 +166,12 @@ def run(number, kill=True):
     answer, dying = data / f"told-{number}.json", data / f"dying-{number}"
     begin(number)
     if number in DIES:
-        server = until("the server's process", 60, pid)
+        server = starts[number]["pid"] or until("the server's process", 60, pid)
         until("the save", 200, lambda: dying.exists() or (answer.exists() and "error" in json.loads(answer.read_text())), every=0.002,
               alive=lambda: Path(f"/proc/{server}").exists())
+        starts[number].update(marker_ns=dying.stat().st_mtime_ns if dying.exists() else None, delay_s=DIES[number])
         time.sleep(DIES[number])
-        os.kill(server, signal.SIGKILL)
-        time.sleep(1)
+        kill_server(number, server)
     else:
         until("the mod's answer", 420, answer.exists)
     shutil.copy(answer, out / answer.name)
@@ -329,7 +363,11 @@ except Incomplete as e:
     whole = say("INFO", e)
 finally:
     if not JUDGE:
-        ctl("stop")
+        pending = next((n for n, row in starts.items() if "stopped_ns" not in row), None)
+        if pending is not None:
+            end(pending, kill=False)  # keep early exits, even when the answer never came
+        else:
+            ctl("stop")
 try:
     judge()  # also what there is of a lab that stopped early
 except (Incomplete, KeyError) as e:
