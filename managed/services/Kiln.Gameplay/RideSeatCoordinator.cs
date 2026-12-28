@@ -739,7 +739,7 @@ internal sealed class RideSeatCoordinator(Action<string>? say = null, Action<Rid
     {
         if (binding.Cause is not { } cause) return;
         var line = $"kiln rides: {key.Mod} can't seat a rider on creature {key.Body}: {cause}";
-        if (_noLease.Count >= Capacity) _noLease.Clear();
+        if (_noLease.Count >= TestedCapacity) _noLease.Clear();
         if (_noLease.Add(line)) say?.Invoke(line);
     }
 

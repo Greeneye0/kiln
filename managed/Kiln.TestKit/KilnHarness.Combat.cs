@@ -236,6 +236,21 @@ public sealed class HarnessCombat
         _harness.Run(() => Fake.Parry(parrier.Value, attacker.Value, staminaDrain));
     }
 
+    /// <summary>Says what a player's body is made of (<c>Combat.BodyMaterial</c>). The kit does not work it out from the armour a
+    /// fake player wears: until a test says it, it can't be read (null). Since Kiln 1.0.</summary>
+    /// <param name="player">The player's entity.</param>
+    /// <param name="material">The material; null: it can't be read.</param>
+    /// <exception cref="ArgumentException">No player.</exception>
+    public void SetBodyMaterial(EntityId player, HitMaterial? material)
+    {
+        if (player.IsNone) throw new ArgumentException("no player", nameof(player));
+        _harness.Run(() =>
+        {
+            if (material is { } m) Fake.BodyMaterials[player.Value] = m.Id;
+            else Fake.BodyMaterials.Remove(player.Value);
+        });
+    }
+
     /// <summary>Every hit, mods' and the game's, in the order they were dealt.</summary>
     public IReadOnlyList<FakeHit> Hits => _harness.Run(() => (IReadOnlyList<FakeHit>)[.. Fake.Hits.Select(h => new FakeHit(h))]);
 }
