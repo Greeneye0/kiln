@@ -185,19 +185,20 @@ internal static class BodyPlacesClient
         {
             row = null;
             if (!Tried.TryGetValue(entity, out var places) || !places.TryGetValue(place, out var choices)) return false;
+            if (!OverridesPlace(place, choices)) return false;
             row = choices[^1].Row;
             return true;
         }
     }
 
-    /// <summary>What the server sent for a place, or null.</summary>
+    /// <summary>The drawable part sent for a place. Keep the original row for a later definition.</summary>
     internal static PlacedRow? SentAt(uint entity, uint place)
     {
         lock (Gate)
         {
             if (Server.TryGetValue(entity, out var draw))
                 foreach (var row in draw.Parts)
-                    if (row.Place == place) return row;
+                    if (row.Place == place) return StandInItems.Has(row.Item) ? null : row;
             return null;
         }
     }
@@ -262,13 +263,18 @@ internal static class BodyPlacesClient
         }
     }
 
+    // A missing cloak preview leaves the worn cloak. An explicit empty choice still hides it.
+    private static bool OverridesPlace(uint place, List<Choice> choices) =>
+        place != CloakSlots.Number || choices[^1].Row is not { } row || !StandInItems.Has(row.Item);
+
     private static PlacedDraw? Effective(uint entity)
     {
         lock (Gate)
         {
             Server.TryGetValue(entity, out var server);
             if (!Tried.TryGetValue(entity, out var tried) && (server is null || !server.Parts.Any(r => StandInItems.Has(r.Item)))) return server;
-            var rows = (server?.Parts ?? []).Where(r => tried?.ContainsKey(r.Place) != true && !StandInItems.Has(r.Item)).ToList();
+            var rows = (server?.Parts ?? []).Where(r => !StandInItems.Has(r.Item) &&
+                (tried is null || !tried.TryGetValue(r.Place, out var at) || !OverridesPlace(r.Place, at))).ToList();
             if (tried is not null)
                 foreach (var choices in tried.Values)
                     if (choices[^1].Row is { } row && !StandInItems.Has(row.Item)) rows.Add(row);

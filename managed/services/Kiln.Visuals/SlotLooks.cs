@@ -247,6 +247,9 @@ internal static class SlotLooksRuntime
         }
         // An entity id alone is no reason to keep a previous player's look during restore.
         if (look.Slot.Equipped(player) is not { } cell) return;
+        // A missing definition can leave a registered cloak or an item with the glider type.
+        // Keep the stored item. A later sweep will show it again when its definition returns.
+        if ((glider || cloak) && StandInItems.Has(cell.Item.Value)) return;
         if (glider && !GliderSlots.IsGlider(cell.Item))
         {
             Tell($"glider:{look.Slot.FullId}:{cell.Item.Value}", $"{cell.DisplayName} in {look.Slot.FullId} is no glider, or its mod is gone: it is not shown.");

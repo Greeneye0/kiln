@@ -267,6 +267,30 @@ public sealed class CloakSlotTests : IDisposable
     // ---- no player loses a cloak ----
 
     [Fact]
+    public void A_stand_in_in_the_cloak_slot_keeps_the_saved_part_and_the_same_item()
+    {
+        var slot = Ready();
+        var saved = new PlacedRow(CloakSlots.Number, _silk.Value, 0, 0, 0, 0);
+        _kit.Run(() => BodyPartSync.Set(_player.Entity, new PlacedDraw([saved], [])));
+        Put(slot, _wool);
+        Sweep();
+        Assert.Equal(_wool.Value, Row()?.Item);
+        try
+        {
+            StandInItems.Add(_wool.Value);
+            Sweep();
+            Assert.Equal(_wool, In(slot));
+            Assert.Equal(saved, Row());
+            Assert.Null(Seen());
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Equal(_wool.Value, Row()?.Item);
+            Assert.Equal(_wool, In(slot));
+        }
+        finally { StandInItems.Set([]); }
+    }
+
+    [Fact]
     public void A_mod_that_goes_leaves_its_cloak_in_the_slot_unseen_while_another_asks_and_shows_it_again_when_it_is_back()
     {
         var slot = Ready();

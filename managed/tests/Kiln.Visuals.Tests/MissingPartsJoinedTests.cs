@@ -67,6 +67,25 @@ public sealed class MissingPartsJoinedTests : IDisposable
     }
 
     [Fact]
+    public void A_joined_glider_waits_for_its_real_item_and_follows_later_changes()
+    {
+        JoinedClient();
+        StandInItems.Add(FirstPart);
+        var delta = Assert.Single(VisualsWire.EncodeDeltaChunks([new VisualsWireChange(P.Value, (byte)VisualSlot.Glider,
+            (byte)VisualsNative.ModeItem, 0, FirstPart, 0)], VisualsWire.MaxMessageBytes, VisualsWire.FormatVersionV4));
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgDelta, delta));
+        Assert.Null(Shown(VisualSlot.Glider));
+        Assert.Null(VisualsRuntime.ServerGlider(P));
+        StandInItems.Set([]);
+        VisualsRuntime.ClientPump();
+        Assert.Equal(new ItemId(FirstPart), Shown(VisualSlot.Glider));
+        Assert.Equal(new ItemId(FirstPart), VisualsRuntime.ServerGlider(P));
+        StandInItems.Add(FirstPart);
+        VisualsRuntime.ClientPump();
+        Assert.Null(Shown(VisualSlot.Glider));
+    }
+
+    [Fact]
     public void The_first_delta_alone_can_be_waiting_for_its_item()
     {
         var client = JoinedClient();

@@ -140,6 +140,30 @@ public sealed class SlotLooksTests : IDisposable
     }
 
     [Fact]
+    public void A_stand_in_with_the_gliders_equipment_type_never_replaces_the_worn_wing()
+    {
+        var slot = Ask(_a);
+        _kit.PlayerStorage.JoinAndRestore(_player);
+        _kit.Step();
+        Put(slot, _eagle);
+        Sweep();
+        Assert.Equal(_eagle, Shown(VisualSlot.Glider));
+        try
+        {
+            StandInItems.Add(_eagle.Value);
+            Sweep();
+            Assert.Equal(_eagle, In(slot));
+            Assert.Null(Shown(VisualSlot.Glider));
+            Assert.Null(_kit.Run(() => VisualsRuntime.ServerGlider(_player.Entity)));
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Equal(_eagle, Shown(VisualSlot.Glider));
+            Assert.Equal(_eagle, In(slot));
+        }
+        finally { StandInItems.Set([]); }
+    }
+
+    [Fact]
     public void A_reused_player_id_does_not_keep_the_old_look_while_waiting_for_storage()
     {
         var slot = Ask(_a);
