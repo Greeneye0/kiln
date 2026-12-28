@@ -36,31 +36,38 @@ the last two seconds and, while a window is open, in the last 30 overlay frames.
 until the mod replaces or removes the marker, clears its markers or leaves the world. A canvas can keep a copy of
 the first frame's handle, so a picture handed to a canvas stays loaded until shutdown, even after the canvas goes.
 
-So show many pictures in a window, never on a canvas: a canvas that paged through 59 portraits stopped at 18, and from
-then on a window was refused pictures too, until the game was restarted. A window with pages keeps only what it shows:
+Use a window for a gallery. In one test a canvas reached the limit at 18 pictures and prevented a window
+from loading more until restart. Opening a window needs a running world. A first `emf.image` call can decode
+the picture immediately, so request only the current page. In this client mod example, load a world and run
+`my_mod.portraits` in the console. Replace `my_mod` with your mod id and use keys from your manifest.
 
 ```lua
-local keys = { "my_mod.wolf", "my_mod.bear" --[[, ... ]] }
-local pics, page = {}, 0
-for i, key in ipairs(keys) do pics[i] = emf.image("portrait:" .. key) end  -- handles only: pictures load when drawn
-local function rows()
-    local list = {}
-    for i = page * 6 + 1, math.min(#keys, page * 6 + 6) do
-        list[#list + 1] = { image = pics[i], height = 6, fps = 12, key = keys[i] }
+local keys = { "my_mod.wolf", "my_mod.bear" }  -- add your other manifest keys here
+emf.command("portraits", "Show creature portraits", function(world)
+    local page = 0
+    local function rows()
+        local list = {}
+        for i = page * 6 + 1, math.min(#keys, page * 6 + 6) do
+            local pic = emf.image("portrait:" .. keys[i])
+            list[#list + 1] = { image = pic, height = 6, fps = 12, key = keys[i] }
+        end
+        list[#list + 1] = { button = "back", text = "Back", disabled = page == 0 }
+        list[#list + 1] = { button = "next", text = "Next", same_line = true, disabled = (page + 1) * 6 >= #keys }
+        return { title = "Portraits", world = "client", rows = list }
     end
-    list[#list + 1] = { button = "back", text = "Back", disabled = page == 0 }
-    list[#list + 1] = { button = "next", text = "Next", same_line = true, disabled = (page + 1) * 6 >= #keys }
-    return { title = "Portraits", rows = list }
-end
-emf.window("portraits", rows(), function(world, ev)
-    if ev.kind ~= "click" then return end
-    if ev.key == "next" then page = page + 1 elseif ev.key == "back" then page = page - 1 else return end
-    emf.window_update("portraits", rows())
+    emf.window("portraits", rows(), function(w, ev)
+        if ev.kind ~= "click" then return end
+        if ev.key == "next" and (page + 1) * 6 < #keys then
+            page = page + 1
+        elseif ev.key == "back" and page > 0 then
+            page = page - 1
+        else
+            return
+        end
+        emf.window_update("portraits", rows())
+    end)
 end)
 ```
-
-The pictures of the other pages are let go when room runs short, and come back a moment after their page is shown
-again.
 
 A picture that was let go keeps its EMF handle. Drawing it or asking for it on a marker or canvas starts a reload on
 the disk thread. It can be blank briefly. If too few pictures can go, a new `image_load` over the pixel limit returns
