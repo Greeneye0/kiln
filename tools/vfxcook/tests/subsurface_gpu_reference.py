@@ -20,8 +20,10 @@ def optics(word):
 
 
 def transmission(nl, thin, color, strength):
-    loss = (6 - 5.5*thin[:, None]) / (1.42*color)
-    return (.36 * strength * smooth(-nl, 0, .45) * (thin > 0))[:, None] * np.exp(-loss)
+    # Thickness in radii: six (white, no light) down to a half (black).
+    def left(radii):
+        return np.exp(-radii/(1.42*color))
+    return (.36 * strength * smooth(-nl, 0, .45))[:, None] * (left(6 - 5.5*thin[:, None]) - left(6))
 
 
 def point(position, normal, thin, lamp, payload):

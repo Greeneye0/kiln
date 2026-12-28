@@ -128,8 +128,11 @@ void main() {
     float cosine = isnan(nl) ? 0.0 : clamp(nl, -1.0, 1.0);
     unpack(word);
     vec3 through = vec3(0);
+    // Black in the map: half a radius thick. White: six radii, where the light
+    // ends, so the first step away from white is not an edge.
     if (thin > 0.0 && cosine < 0.0)
-        through = exp(-mix(6.0, 0.5, thin) / (1.42 * color)) * (0.36 * strength * smoothstep(0.0, 0.45, -cosine));
+        through = (exp(-mix(6.0, 0.5, thin) / (1.42 * color)) - exp(-6.0 / (1.42 * color)))
+                * (0.36 * strength * smoothstep(0.0, 0.45, -cosine));
 #ifdef SUN
     vec3 response = scatter(max(cosine, 0.0) * shadow) + through * shadow;
     vec3 source = light * cloud * atmosphere * factor;

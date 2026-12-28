@@ -83,13 +83,9 @@ def geometry(r, fixed):
         fs.append(np.array(part["indices"]).reshape(-1, 3)+sum(map(len, vs)))
         vs.append((v-[0, 1.730, .012]) @ rotation)
         mats.append(mat)
-        # Paint the outer rim of each ear thin, with a gradual transition into the cheek.
-        x, y, z = v.T
-        rim = smooth(abs(x), .085, .105) * (1-smooth(abs(y-1.727), .027, .050))
-        rim *= 1-smooth(abs(z+.030), .022, .046)
         tangent = np.array(part["tangents"])
         attrs.append(np.column_stack((np.array(part["normals"])[:, :3] @ rotation, tangent[:, :3] @ rotation,
-                                      tangent[:, 3], part["uvs"], rim)))
+                                      tangent[:, 3], part["uvs"])))
     v, faces = np.concatenate(vs), np.concatenate(fs)
     mat_id = np.repeat(np.arange(len(fs)), list(map(len, fs)))
     dist = DISTANCE-v[:, 2]
@@ -128,7 +124,10 @@ def geometry(r, fixed):
             tint[visible] = tex[112]
             skin[visible] = True
     thin = np.zeros_like(depth)
-    thin[obj] = a[:, 9]
+    # Paint the outer rim of each ear thin. The skull beside it is thick bone.
+    x, y, z = (p @ rotation.T + [0, 1.730, .012]).T
+    thin[obj] = smooth(abs(x), .086, .104) * smooth(y, 1.688, 1.700) * (1-smooth(y, 1.736, 1.747))
+    thin[obj] *= 1-smooth(abs(z+.030), .022, .040)
     thin[~skin] = 0
     assert skin.any() and thin.max() > .7
     print(f"{model.desc['debugName']}, {skin.sum()} skin pixels, {(thin > 0).sum()} thin")
