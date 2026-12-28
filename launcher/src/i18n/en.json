@@ -6439,7 +6439,8 @@
     "backUp": "Back up",
     "note": "Note",
     "optional": "Optional.",
-    "notePlaceholder": "before the boss"
+    "notePlaceholder": "before the boss",
+    "contents": "In this backup: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge's own loader is installed",

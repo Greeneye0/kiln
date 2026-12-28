@@ -6719,7 +6719,8 @@
     "backUp": "Zrób kopię",
     "note": "Notatka",
     "optional": "Opcjonalnie.",
-    "notePlaceholder": "przed bossem"
+    "notePlaceholder": "przed bossem",
+    "contents": "W tej kopii: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "Zainstalowany jest własny loader ShroudForge",

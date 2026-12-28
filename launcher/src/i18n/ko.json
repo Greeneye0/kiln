@@ -6356,7 +6356,8 @@
     "backUp": "백업",
     "note": "메모",
     "optional": "선택 사항.",
-    "notePlaceholder": "보스전 전에"
+    "notePlaceholder": "보스전 전에",
+    "contents": "이 백업에 든 세이브: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge 자체 로더가 설치되어 있습니다",

@@ -9,7 +9,7 @@ import type {
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, RuntimePending, OldRuntime, RuntimesRemoved, SaveBackup, SaveSlot,
-  LogicalSaveSlot, SaveArchive, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
+  LogicalSaveSlot, SaveArchive, BackupSlot, ArchiveSlotResult, SlotOccupancy, RestoreArchiveResult, SaveOwner, SeedMode, ProfileSavesStatus, SetIsolationResult, StashedProfileInfo,
   TransferScope, TransferProfileMeta, TransferSummary, TransferExportResult, TransferInspectResult, TransferImportResult,
   WorldVoxelEnvelope, VoxelEnvelopeReport,
   SchemaSnapshot, ServerInstance, ServerSpec, ServerStatus, Task, TaskState, StartMode, StartSettings, StartSetup, RunnerInfo, BuildCheck,
@@ -574,16 +574,18 @@ const onceBootSnapshots = new Map<string, BootSnapshot>();
  *  it runs (profile_activate, the re-apply after profile_save, a reinstall's resume). */
 let activationPlan: Pick<Activation, "retained" | "keptFiles" | "warnings"> | null = null;
 
-const liveSaveFiles: Record<string, SaveSlot[]> = {};
+/** A save file; `ownName`: the name the player gave the world or character in the game. */
+type MockSaveFile = SaveSlot & { ownName?: string };
+const liveSaveFiles: Record<string, MockSaveFile[]> = {};
 const liveSaveOwner: Record<string, SaveOwner> = {};
 const stashedSaveSets: Record<string, Record<string, { files: SaveSlot[]; updated: string }>> = {};
-const mockArchivesByGame: Record<string, { archive: SaveArchive; files: SaveSlot[] }[]> = {};
+const mockArchivesByGame: Record<string, { archive: SaveArchive; files: MockSaveFile[] }[]> = {};
 /** `?oldSaves`: the game has moved six old worlds into `default/migrated`, and one of them was archived before 33.33.
  *  `?oldSaves=taken`: the folder has another file of the archived one's name by now. */
 const OLD_SAVES = typeof location !== "undefined" ? new URLSearchParams(location.search).get("oldSaves") : null;
 const OLD_SAVES_SEED = OLD_SAVES !== null;
 const MOCK_OLD_COPIES_FOLDER = "C:/Users/player/Saved Games/keen games/Enshrouded/default/migrated";
-const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: SaveSlot[] } => ({
+const mockOldCopyArchive = (gameId: string): { archive: SaveArchive; files: MockSaveFile[] } => ({
   archive: {
     id: "20261221T203000Z-old",
     gameId,
@@ -1286,7 +1288,17 @@ const LEGACY_WORLD_SLOTS = [
   "37d85631", "34d85178", "35d8530b", "32d84e52", "33d84fe5",
 ] as const;
 
-const defaultSaveSlots = (): SaveSlot[] => [
+/** `?worldNames`: saves of the newer format, three worlds with their own names and one whose name can't be read. */
+const WORLD_NAMES_SEED = typeof location !== "undefined" && new URLSearchParams(location.search).has("worldNames");
+const namedSaveSlots = (): MockSaveFile[] => ([
+  ["world0.ksd", "Mega Citadel", "2026-11-04T09:40:00Z", 48_884_112],
+  ["world1.ksd", "Winter Farm", "2026-11-02T18:10:00Z", 9_120_400],
+  ["world2.ksd", "Mega Citadel", "2026-10-20T20:00:00Z", 41_006_220],
+  ["world4.ksd", undefined, "2026-10-01T12:00:00Z", 2_411_008],
+  ["character0.ksd", "Ember", "2026-11-04T09:40:00Z", 96_220],
+] as const).map(([file, ownName, modified, size]) => ({ kind: file.startsWith("world") ? "world" : "character", file,
+  path: `userdata/12345678/1203620/remote/${file}`, modified, size, steamId: "12345678", ownName }));
+const defaultSaveSlots = (): MockSaveFile[] => WORLD_NAMES_SEED ? namedSaveSlots() : [
   { kind: "world", file: "3ad85aea", path: "userdata/12345678/1203620/remote/3ad85aea", modified: "2026-11-04T09:40:00Z", size: 2_884_112, steamId: "12345678" },
   { kind: "world", file: "3ad85aea-1", path: "userdata/12345678/1203620/remote/3ad85aea-1", modified: "2026-11-04T09:30:00Z", size: 2_880_000, steamId: "12345678" },
   { kind: "character", file: "characters", path: "userdata/12345678/1203620/remote/characters", modified: "2026-11-04T09:40:00Z", size: 96_220, steamId: "12345678" },
@@ -1310,7 +1322,7 @@ function voxelReport(target: unknown): ReportFinding[] {
     text: `Voxel saves:   ${worlds.length} over vanilla limit: ${slots.join(", ")}${worlds.length > 5 ? ` (+${worlds.length - 5} more)` : ""}` }];
 }
 
-function gameSaveFiles(gameId: string): SaveSlot[] {
+function gameSaveFiles(gameId: string): MockSaveFile[] {
   return (liveSaveFiles[gameId] ??= defaultSaveSlots());
 }
 function gameKilnData(gameId: string): MockKilnDataFile[] {
@@ -1412,7 +1424,7 @@ function classifyMockFile(file: string): { kind: "world" | "character"; format: 
 }
 
 function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
-  const groups = new Map<string, { meta: NonNullable<ReturnType<typeof classifyMockFile>>; rows: SaveSlot[] }>();
+  const groups = new Map<string, { meta: NonNullable<ReturnType<typeof classifyMockFile>>; rows: MockSaveFile[] }>();
   for (const s of gameSaveFiles(gameId)) {
     const meta = classifyMockFile(s.file);
     if (!meta) continue;
@@ -1442,7 +1454,7 @@ function mockLogicalSlots(gameId: string): LogicalSaveSlot[] {
       steamId: first.steamId,
       steamCloud: !!first.steamId,
       entityGuid: null,
-      displayName: null,
+      displayName: first.ownName ?? null,
       hasKilnData: meta.kind === "world",
       kilnDataFiles: meta.kind === "world" ? 2 : 0,
     };
@@ -1472,6 +1484,7 @@ function mockSlotOptions(gameId: string, archiveId: string): SlotOccupancy[] {
       file: c.file,
       occupied: !!occ,
       existingFile: occ?.primaryFile ?? null,
+      existingName: occ?.displayName ?? null,
       isOriginal: c.slotKey.toLowerCase() === a.originalSlot.toLowerCase(),
       recommended: false,
       targetDirLabel: a.sourceDirLabel,
@@ -3619,11 +3632,16 @@ const handlers: Record<string, Handler> = {
   saves_delete: (a) => { backups[S(a.gameId)] = (backups[S(a.gameId)] ?? []).filter((b) => b.id !== a.backupId); return null; },
   saves_slots: (a) => { const gid = S(a.gameId); gameOf(gid); return mockLogicalSlots(gid); },
   saves_old_copies: (a) => { gameOf(S(a.gameId)); return OLD_SAVES_SEED ? [{ folder: MOCK_OLD_COPIES_FOLDER, count: 6 }] : []; },
+  saves_backup_slots: (a) => {
+    const gid = S(a.gameId);
+    if (!(backups[gid] ?? []).some((b) => b.id === a.backupId)) reject("not_found", "No such backup.");
+    return mockLogicalSlots(gid).map(({ kind, format, slotKey, slotIndex, displayName }) => ({ kind, format, slotKey, slotIndex, displayName }) satisfies BackupSlot);
+  },
   saves_archives: (a) => {
     const gid = S(a.gameId);
     gameOf(gid);
     if (OLD_SAVES_SEED) mockArchivesByGame[gid] ??= [mockOldCopyArchive(gid)];
-    return (mockArchivesByGame[gid] ?? []).map((r) => clone(r.archive));
+    return (mockArchivesByGame[gid] ?? []).map((r) => ({ ...clone(r.archive), displayName: r.files[0]?.ownName ?? null }));
   },
   saves_archive: (a) => {
     const gid = S(a.gameId);
@@ -3692,7 +3710,7 @@ const handlers: Record<string, Handler> = {
       backupId = makeBackup(gid, "restore", `before restoring archive "${rec.archive.name}" into ${chosen.slotKey}`).id;
     }
     const cur = gameSaveFiles(gid).filter((f) => classifyMockFile(f.file)?.slotKey !== chosen.slotKey);
-    const restored: SaveSlot[] = rec.files.map((f) => {
+    const restored: MockSaveFile[] = rec.files.map((f) => {
       const remappedFile =
         rec.archive.slotFormat === "ksd"
           ? `${chosen.slotKey}.ksd`

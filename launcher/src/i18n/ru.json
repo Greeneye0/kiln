@@ -6717,7 +6717,8 @@
     "backUp": "Копировать",
     "note": "Заметка",
     "optional": "Необязательно.",
-    "notePlaceholder": "перед боссом"
+    "notePlaceholder": "перед боссом",
+    "contents": "В этой копии: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "Установлен собственный загрузчик ShroudForge",

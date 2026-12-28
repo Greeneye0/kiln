@@ -6461,7 +6461,8 @@
     "backUp": "Sichern",
     "note": "Notiz",
     "optional": "Optional.",
-    "notePlaceholder": "vor dem Boss"
+    "notePlaceholder": "vor dem Boss",
+    "contents": "In dieser Sicherung: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForges eigener Loader ist installiert",

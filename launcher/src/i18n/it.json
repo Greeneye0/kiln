@@ -6461,7 +6461,8 @@
     "backUp": "Backup",
     "note": "Nota",
     "optional": "Facoltativa.",
-    "notePlaceholder": "prima del boss"
+    "notePlaceholder": "prima del boss",
+    "contents": "In questo backup: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "È installato il loader di ShroudForge",

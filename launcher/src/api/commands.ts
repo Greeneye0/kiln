@@ -1658,6 +1658,16 @@ export interface SaveArchive {
   /** (0.2.0-dev.33.33) The files came out of a `migrated` folder (old copies the game doesn't load): they go back
    *  there and into no save slot. */
   fromOldCopies?: boolean;
+  /** (1.0.0) The world's or character's own name, read from the archived save. */
+  displayName?: string | null;
+}
+/** (1.0.0) A world or character inside a save backup. */
+export interface BackupSlot {
+  kind: ArchiveKind;
+  format: SlotFormat;
+  slotKey: string;
+  slotIndex?: number | null;
+  displayName?: string | null;
 }
 /** (0.2.0-dev.33.33) A `migrated` folder with saves of the old format, and how many worlds and characters it holds. */
 export interface OldSaveCopies {
@@ -1675,6 +1685,8 @@ export interface SlotOccupancy {
   file: string;
   occupied: boolean;
   existingFile?: string | null;
+  /** (1.0.0) The own name of what is in an occupied slot. */
+  existingName?: string | null;
   isOriginal: boolean;
   recommended: boolean;
   targetDirLabel: string;
@@ -3650,6 +3662,8 @@ export const savesRestore = (gameId: GameId, backupId: string) => call<SaveResto
 export const savesDelete = (gameId: GameId, backupId: string) => call<null>("saves_delete", { gameId, backupId });
 export const savesSlots = (gameId: GameId) => call<LogicalSaveSlot[]>("saves_slots", { gameId });
 export const savesOldCopies = (gameId: GameId) => call<OldSaveCopies[]>("saves_old_copies", { gameId });
+/** (1.0.0) The worlds and characters inside a backup, by their own names. */
+export const savesBackupSlots = (gameId: GameId, backupId: string) => call<BackupSlot[]>("saves_backup_slots", { gameId, backupId });
 export const savesArchives = (gameId: GameId) => call<SaveArchive[]>("saves_archives", { gameId });
 export const savesArchive = (gameId: GameId, path: string, name: string, note: string | null, freeSlot: boolean) =>
   call<ArchiveSlotResult>("saves_archive", { gameId, path, name, note, freeSlot });
@@ -4033,7 +4047,7 @@ export const COMMANDS = [
   "registry_report_read", "registry_pack_level_cap",
   "registry_rollback", "registry_replay_opt_ins", "registry_replay_opt",
   "saves_list", "saves_backups", "saves_backup", "saves_restore", "saves_delete",
-  "saves_slots", "saves_old_copies", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
+  "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive", "saves_archive_slots", "saves_archive_restore", "saves_archive_delete",
   "saves_profile_status", "saves_profile_set_isolation",
   "saves_transfer_summary", "saves_export_transfer", "saves_inspect_transfer", "saves_import_transfer", "saves_voxel_envelope",
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",

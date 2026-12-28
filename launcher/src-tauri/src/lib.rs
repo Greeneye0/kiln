@@ -251,6 +251,7 @@ pub fn run(program: &'static program::Program) {
             commands::saves::saves_delete,
             commands::saves::saves_slots,
             commands::saves::saves_old_copies,
+            commands::saves::saves_backup_slots,
             commands::saves::saves_archives,
             commands::saves::saves_archive,
             commands::saves::saves_archive_slots,

@@ -12,6 +12,7 @@ import {
   RestoreArchiveModal,
   RestoreArchiveModalView,
   SteamCloudFreeWarning,
+  formatNamedSlot,
   formatSlotLabel,
   restoreArchiveSlotsOptions,
 } from "../src/components/SaveArchives";
@@ -654,4 +655,11 @@ test("RestoreArchiveModal blocks stale occupancy options and overwrite confirmat
     unsubscribe();
     qc.clear();
   }
+});
+
+test("a slot goes by its world's own name with the slot number beside it, or by the number alone", () => {
+  const slot = { kind: "world", format: "ksd", slotKey: "world2", slotIndex: 2 } as const;
+  expect(formatNamedSlot({ ...slot, displayName: "Mega Citadel" })).toBe("Mega Citadel (World slot 3)");
+  expect(formatNamedSlot({ ...slot, displayName: null })).toBe("World slot 3");
+  expect(formatNamedSlot({ ...slot, displayName: "  " })).toBe("World slot 3");
 });

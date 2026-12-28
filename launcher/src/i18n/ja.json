@@ -6356,7 +6356,8 @@
     "backUp": "バックアップ",
     "note": "メモ",
     "optional": "任意です。",
-    "notePlaceholder": "ボス戦の前"
+    "notePlaceholder": "ボス戦の前",
+    "contents": "このバックアップの内容：{saves}。"
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge 独自のローダーがインストールされています",

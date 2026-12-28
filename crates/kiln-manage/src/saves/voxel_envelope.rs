@@ -311,10 +311,8 @@ fn exceeds_vanilla_envelope(chunks: u32, mib: f64) -> bool {
     chunks >= VANILLA_CHUNK_THRESHOLD || mib >= VANILLA_MIB_THRESHOLD
 }
 
-fn scan_reader(input: &mut (impl Read + Seek), size: u64, remaining: &mut usize) -> Option<ParsedWorldEnvelope> {
-    if !(48..=MAX_KSD_FILE_BYTES).contains(&size) {
-        return None;
-    }
+/// Where the block directory of an SV2C file starts, and its 20-byte rows.
+fn read_directory(input: &mut (impl Read + Seek), size: u64) -> Option<(u64, Vec<u8>)> {
     let mut header = [0u8; 48];
     input.read_exact(&mut header).ok()?;
     if &header[..4] != b"SV2C" {
@@ -328,6 +326,64 @@ fn scan_reader(input: &mut (impl Read + Seek), size: u64, remaining: &mut usize)
     input.seek(SeekFrom::Start(dir_off)).ok()?;
     let mut directory = vec![0; count * 20];
     input.read_exact(&mut directory).ok()?;
+    Some((dir_off, directory))
+}
+
+/// The name of a world, from its save's directory and its small `world_metadata` block alone: nothing else of the file
+/// is read, however big it is. `Err` when the file could not be read, `Ok(None)` when it has no name to show.
+fn read_name(input: &mut (impl Read + Seek), size: u64) -> std::io::Result<Option<String>> {
+    let Some((dir_off, directory)) = read_directory(input, size) else {
+        return Ok(None);
+    };
+    const WANTED: &[u8] = b"world_metadata";
+    for (i, entry) in directory.chunks_exact(20).enumerate() {
+        let word = |at| u64::from(read_u32_le(entry, at).unwrap_or(0));
+        let (name_off, off, len) = (dir_off + (i * 20) as u64 + word(0), word(8), word(12));
+        if word(4) != WANTED.len() as u64 || name_off + WANTED.len() as u64 > size {
+            continue;
+        }
+        let mut name = [0; WANTED.len()];
+        input.seek(SeekFrom::Start(name_off))?;
+        input.read_exact(&mut name)?;
+        if name == WANTED {
+            if off < 48 || off + len > size {
+                return Ok(None);
+            }
+            input.seek(SeekFrom::Start(off))?;
+            return Ok(read_block(input.take(len), 11, parse_world_metadata_name));
+        }
+    }
+    Ok(None)
+}
+
+/// The world's own name out of a `world<N>.ksd`, without following a link; `None` when it can't be read.
+/// Remembered by the file's time and size, so a page that asks again reads nothing.
+pub(super) fn world_name(path: &Path) -> Option<String> {
+    type Known = HashMap<PathBuf, (std::time::SystemTime, u64, Option<String>)>;
+    static KNOWN: std::sync::LazyLock<std::sync::Mutex<Known>> = std::sync::LazyLock::new(Default::default);
+    const MAX_KNOWN: usize = 4_096;
+
+    let (mut file, md) = open_plain(path)?;
+    let time = md.modified().ok()?;
+    if let Some((t, size, name)) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get(path)
+        && (*t, *size) == (time, md.len())
+    {
+        return name.clone();
+    }
+    let name = read_name(&mut file, md.len()).ok()?;
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if known.len() >= MAX_KNOWN {
+        known.clear();
+    }
+    known.insert(path.to_owned(), (time, md.len(), name.clone()));
+    name
+}
+
+fn scan_reader(input: &mut (impl Read + Seek), size: u64, remaining: &mut usize) -> Option<ParsedWorldEnvelope> {
+    if !(48..=MAX_KSD_FILE_BYTES).contains(&size) {
+        return None;
+    }
+    let (dir_off, directory) = read_directory(input, size)?;
     let mut blocks = Vec::new();
     let mut incomplete = false;
     for (i, entry) in directory.chunks_exact(20).enumerate() {
@@ -416,6 +472,23 @@ fn scan_slot(path: &Path, steam_id: Option<String>, remaining: &mut usize) -> Op
     if !plain_directory(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))) {
         return None;
     }
+    let (mut file, md) = open_plain(path)?;
+    let parsed = scan_reader(&mut file, md.len(), remaining)?;
+    let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    Some((WorldVoxelEnvelope {
+        display_name: parsed.display_name,
+        file: file_name,
+        path: path.display().to_string(),
+        steam_id,
+        base_count: parsed.base_count,
+        unique_l6_chunks: parsed.unique_l6_chunks,
+        estimated_l6_mib: parsed.estimated_l6_mib,
+        exceeds_vanilla: parsed.exceeds_vanilla,
+    }, parsed.incomplete))
+}
+
+/// Opens a plain file to read, never through a link.
+fn open_plain(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
     let pre_md = std::fs::symlink_metadata(path).ok()?;
     if !pre_md.is_file() || crate::util::is_link_path(path, &pre_md) {
         return None;
@@ -436,23 +509,12 @@ fn scan_slot(path: &Path, steam_id: Option<String>, remaining: &mut usize) -> Op
             open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
         }
     }
-    let mut file = open.open(path).ok()?;
+    let file = open.open(path).ok()?;
     let md = file.metadata().ok()?;
     if !md.is_file() || crate::util::is_link_path(path, &md) {
         return None;
     }
-    let parsed = scan_reader(&mut file, md.len(), remaining)?;
-    let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
-    Some((WorldVoxelEnvelope {
-        display_name: parsed.display_name,
-        file: file_name,
-        path: path.display().to_string(),
-        steam_id,
-        base_count: parsed.base_count,
-        unique_l6_chunks: parsed.unique_l6_chunks,
-        estimated_l6_mib: parsed.estimated_l6_mib,
-        exceeds_vanilla: parsed.exceeds_vanilla,
-    }, parsed.incomplete))
+    Some((file, md))
 }
 
 /// True for Enshrouded Save2 world slot filenames (`world<digits>.ksd`, matching `saves::archive::classify_save_file`).
@@ -809,6 +871,52 @@ mod tests {
         assert_eq!(parsed.unique_l6_chunks, 16_709);
         assert!(parsed.estimated_l6_mib < VANILLA_MIB_THRESHOLD, "mib={}", parsed.estimated_l6_mib);
         assert!(!parsed.exceeds_vanilla);
+    }
+
+    #[test]
+    fn a_world_name_is_read_from_the_head_alone_and_remembered_by_time_and_size() {
+        /// Counts what is read of a save.
+        struct Counted<R>(R, u64);
+        impl<R: Read> Read for Counted<R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.0.read(buf)?;
+                self.1 += n as u64;
+                Ok(n)
+            }
+        }
+        impl<R: Seek> Seek for Counted<R> {
+            fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+                self.0.seek(pos)
+            }
+        }
+        let ksd = build_sv2c(&[
+            ("base00", vec![7; 20 * 1024 * 1024]),
+            ("world_metadata", build_world_metadata("Starter Valley", false)),
+            ("base01", vec![7; 1024 * 1024]),
+        ]);
+        let mut input = Counted(Cursor::new(&ksd), 0);
+        assert_eq!(read_name(&mut input, ksd.len() as u64).unwrap().as_deref(), Some("Starter Valley"));
+        assert!(input.1 < 64 * 1024, "{} bytes read", input.1);
+
+        let dir = std::env::temp_dir().join(format!("kiln-world-name-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("world0.ksd");
+        let put = |bytes: &[u8], at: u64| {
+            std::fs::write(&path, bytes).unwrap();
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at);
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        let named = |name: &str| build_sv2c(&[("world_metadata", build_world_metadata(name, false))]);
+        put(&named("First"), 1_000);
+        assert_eq!(world_name(&path).as_deref(), Some("First"));
+        put(&named("Other"), 1_000); // the same time and size: not read again
+        assert_eq!(world_name(&path).as_deref(), Some("First"));
+        put(&named("Other"), 2_000);
+        assert_eq!(world_name(&path).as_deref(), Some("Other"));
+        put(b"no save at all", 3_000);
+        assert_eq!(world_name(&path), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(world_name(&path), None);
     }
 
     #[test]

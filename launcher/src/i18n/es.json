@@ -6461,7 +6461,8 @@
     "backUp": "Hacer copia",
     "note": "Nota",
     "optional": "Opcional.",
-    "notePlaceholder": "antes del jefe"
+    "notePlaceholder": "antes del jefe",
+    "contents": "En esta copia de seguridad: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "El cargador propio de ShroudForge está instalado",

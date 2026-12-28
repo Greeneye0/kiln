@@ -6345,7 +6345,8 @@
     "backUp": "Copier",
     "note": "Note",
     "optional": "Facultatif.",
-    "notePlaceholder": "avant le boss"
+    "notePlaceholder": "avant le boss",
+    "contents": "Dans cette copie de secours : {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "Le chargeur propre à ShroudForge est installé",

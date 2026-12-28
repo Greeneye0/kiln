@@ -6461,7 +6461,8 @@
     "backUp": "Fazer backup",
     "note": "Nota",
     "optional": "Opcional.",
-    "notePlaceholder": "antes do chefe"
+    "notePlaceholder": "antes do chefe",
+    "contents": "Neste backup: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "O loader próprio do ShroudForge está instalado",

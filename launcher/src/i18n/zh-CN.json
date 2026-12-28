@@ -6316,7 +6316,8 @@
     "backUp": "备份",
     "note": "备注",
     "optional": "选填。",
-    "notePlaceholder": "挑战首领前"
+    "notePlaceholder": "挑战首领前",
+    "contents": "此备份包含：{saves}。"
   },
   "sfSelfHostedNotice": {
     "title": "已安装 ShroudForge 自带的加载器",
