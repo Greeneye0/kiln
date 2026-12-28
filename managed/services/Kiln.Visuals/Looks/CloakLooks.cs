@@ -15,7 +15,7 @@ internal static unsafe partial class VisualsRuntime
     private const uint NativeMask = (1u << VisualsNative.SlotCount) - 1;
 
     /// <summary>A preview set before the player's character is there, by owner.</summary>
-    private static readonly Dictionary<ulong, (ModContext? Mod, VisualOverride Entry)> PendingCloaks = [];
+    private static readonly Dictionary<ulong, (ModContext? Mod, VisualOverride Entry, uint Session)> PendingCloaks = [];
 
     /// <summary>Gives the winner of the cloak slot to the drawing side.</summary>
     private static void DrawCloak(EntityId entity)
@@ -62,7 +62,7 @@ internal static unsafe partial class VisualsRuntime
             if (!_host.InGame && LocalPlayerOverride is not { IsNone: false }) return;
             if (_host.LocalPlayer.IsNone)
             {
-                PendingCloaks[owner] = (mod, entry);
+                PendingCloaks[owner] = (mod, entry, _host.ClientWorldSession);
                 return;
             }
             PendingCloaks.Remove(owner);
@@ -119,15 +119,18 @@ internal static unsafe partial class VisualsRuntime
     private static void PumpCloakPreviews()
     {
         if (PendingCloaks.Count == 0) return;
-        KeyValuePair<ulong, (ModContext? Mod, VisualOverride Entry)>[] waiting;
+        (ModContext? Mod, VisualOverride Entry, uint Session)[] waiting;
         var local = _host.LocalPlayer;
+        var active = _host.InGame || LocalPlayerOverride is { IsNone: false };
+        var session = _host.ClientWorldSession;
         lock (StateLock)
         {
-            if (_host.InGame && local.IsNone) return;
-            waiting = local.IsNone ? [] : [.. PendingCloaks];
+            if (active && local.IsNone) return;
+            waiting = active ? [.. PendingCloaks.Values] : [];
             PendingCloaks.Clear();
         }
-        foreach (var (_, (mod, entry)) in waiting) TryCloak(local, mod, entry);
+        foreach (var (mod, entry, requested) in waiting)
+            if (requested == 0 || requested == session) TryCloak(local, mod, entry);
     }
 }
 

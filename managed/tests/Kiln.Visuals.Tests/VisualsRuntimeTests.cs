@@ -21,6 +21,29 @@ public sealed class PlainBackend
 [Collection("VisualsRuntime")]
 public sealed class VisualsRuntimeTests : IDisposable
 {
+    [Fact]
+    public void A_waiting_cloak_preview_cannot_follow_the_player_to_another_world()
+    {
+        _host.IsClient = true;
+        _currentOwner = 100;
+        _host.LocalPlayer = EntityId.None;
+        var write = BodyPlacesClient.Write;
+        BodyPlacesClient.Write = (_, _) => { };
+        try
+        {
+            Visuals.SetLocalPreview(VisualOverride.Hide(VisualSlot.Cloak));
+            _host.ClientWorldSession++;
+            _host.LocalPlayer = new(10);
+            VisualsRuntime.ClientPump();
+            Assert.False(BodyPlacesClient.TriedAt(10, CloakSlots.Number, out _));
+        }
+        finally
+        {
+            BodyPlacesClient.Reset();
+            BodyPlacesClient.Write = write;
+        }
+    }
+
     /// <summary>In-memory faithful mirror of native kiln.visuals Store + captured network frames.</summary>
     internal sealed class MockVisualsHost : IVisualsHost
     {
