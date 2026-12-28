@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Lab probe for server.crowded.
 //   csl room    the places for programs, and what each of the lab's settings mods says of its settings
+//   csl put <hex>   the game's half of the look, as a save brings it; then as look
 //   csl look    how the server has the caller: size, the game's half of the look as bytes, place; and every change of a look it heard of
 using System.Text.Json.Nodes;
 using Kiln;
@@ -18,7 +19,7 @@ public sealed class CrowdedServerLabMod : Mod
         {
             ["who"] = e.Character.Value, ["source"] = e.Source.ToString(), ["height"] = e.Look.Shape.Height,
         }));
-        Commands.Register("csl", OnCommand, usage: "<room|look>", description: "Crowded server lab");
+        Commands.Register("csl", OnCommand, usage: "<room|look|put>", description: "Crowded server lab");
     }
 
     private void Tell(string kind, JsonObject what) => Log.Info($"{Me}: {kind} {what.ToJsonString()}");
@@ -30,7 +31,8 @@ public sealed class CrowdedServerLabMod : Mod
         try
         {
             if (args.FirstOrDefault() == "room") Room();
-            else if (args.FirstOrDefault() == "look") await Look(player);
+            else if (args.FirstOrDefault() == "look") Look(player);
+            else if (args.FirstOrDefault() == "put") await Put(player, Convert.FromHexString(args[1]));
             else throw new ArgumentException($"unknown: {string.Join(' ', args)}");
             Log.Info($"{Me}: DONE");
         }
@@ -48,11 +50,18 @@ public sealed class CrowdedServerLabMod : Mod
 
     private static JsonObject Say(CapacityInfo c) => new() { ["text"] = c.ToString() };
 
-    private async Task Look(EntityId player)
+    /// <summary>The game's half of a look as a player's save brings it: a bot that comes back has none.</summary>
+    private async Task Put(EntityId player, byte[] setup)
+    {
+        for (var i = 0; i + 4 <= setup.Length; i += 4)
+            if (!World.WriteRaw(player, "CharacterSetup", i, BitConverter.ToUInt32(setup, i))) throw new InvalidOperationException($"CharacterSetup +{i} was not written");
+        for (var i = 0; i < 120; i++) await Context.Scheduler.NextTick();
+        Look(player);
+    }
+
+    private void Look(EntityId player)
     {
         if (player.IsNone) throw new InvalidOperationException("no player asked");
-        // a bot has no game that offers its character, so the server takes its own copy 15 s after the player came
-        for (var i = 0; i < 1800 && Appearance.Of(player) is null; i++) await Context.Scheduler.NextTick();
         var look = Appearance.Of(player);
         var at = World.Position(player);
         var legs = look?.Shape.Proportions?.Legs;

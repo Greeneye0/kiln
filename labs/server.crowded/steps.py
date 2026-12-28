@@ -14,8 +14,9 @@ from lab import seen
 MOD, CHANNEL = "crowded-server-lab", "kiln:character_editor"
 NEWS, DRAFT, OWN_SIZE = 3, 4, 5
 OPENED, STAGED = 1, 2
+SETUP = []  # the game's half of the player's look in the first start
 CROWD = [f"crowd-settings-{i}" for i in range(1, 9)]
-SLOTS = re.compile(r"program slots: (\d+) of (\d+) taken, (\d+) by Kiln's services and loaders, (\d+) by mods' declarations: (.*)")
+SLOTS = re.compile(r"program slots: (\d+) of (\d+) taken, (\d+) by Kiln's services and loaders, (\d+) by mods' declarations")
 
 
 # ---- steps ----
@@ -34,20 +35,24 @@ def _look(lab, who):
 
 def barber(lab, who, visit, shape):
     """The player is at the barber, sets this size and is done. What the server has of them before and after, and what it told their game."""
-    told = []
+    told, all_told = [], []
 
     def heard(game, msg, body):
+        all_told.append([msg, len(body)])
         if msg == OWN_SIZE:
             told.append(bytes(body).decode("utf-8", "replace"))
 
     game = lab.game_of(who, CHANNEL, "1", heard)
     before = _look(lab, who)
+    if SETUP and not int(before["setup"], 16):  # a bot that comes back has no look of the game's; a player's save brings it
+        before = lab.do("command", who.name, line=f"csl put {SETUP[0]}", mod=MOD, within_s=30).get("LOOK")
+    SETUP[:] = [before["setup"]]
     game.send(CHANNEL, NEWS, struct.pack("<QB", visit, OPENED))
     game.send(CHANNEL, NEWS, struct.pack("<QB", visit, STAGED))
     lab.settle(10)
     game.send(CHANNEL, DRAFT, struct.pack("<Q", visit) + bytes.fromhex(before["setup"]) + _text(json.dumps(dict(Shape=shape))))
     lab.settle(240)  # the server gives the game's own half two seconds
-    return dict(before=before, after=_look(lab, who), told=told)
+    return dict(before=before, after=_look(lab, who), told=told, all_told=all_told)
 
 
 def files(lab):
@@ -65,10 +70,10 @@ def places(record, start):
     if not m:
         j.fact("the log has no line about program slots", None)
         return j
-    taken, most, kiln, mods = map(int, m.groups()[:4])
+    taken, most, kiln, mods = map(int, m.groups())
     j.fact(f"{taken} of {most} places taken: {kiln} by Kiln, {mods} by mods; {most - taken} left", taken <= most - 8)  # Kiln keeps the last eight for itself
     j.same("mods' programs", mods, len(CROWD))
-    j.fact(f"the program of blocks and parries is there: {m[5][:1500]}", "kiln_combat_blocks" in m[5])
+    j.fact("the program of blocks and parries is there", "program kiln_combat_blocks registered" in record.log(start))
     refused = [x for x in record.log(start).splitlines() if re.search(r"programs? .*refused|holds \d+ programs at most|no program slot", x)]
     j.fact(f"refused: {refused[:4]}", not refused)
     return j

@@ -95,8 +95,9 @@ id     = "the normal size reaches the server too"
 expect = "reached(reset, 1, 1)"
 
 [[fact]]
-id     = "no error was logged"
-expect = "len(errors()) == 0"
+# EMF writes one at each stop of a server with a mod that listens for hits on the world (known: out/labs-3342/FAULTS.md, 3)
+id     = "no other error was logged"
+expect = 'len(errors()) == said("environment hit subscription could not drain")'
 
 [[control]]
 id     = "all settings files are there"
