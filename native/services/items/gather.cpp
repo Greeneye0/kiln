@@ -73,11 +73,12 @@ constexpr uint64_t kInlineMaterials = 8;   // kiln-game-value: sigdb @gather/Dig
 constexpr size_t kPart = 24;               // kiln-game-value: sigdb gather/NodeTemplateParts (one override { hash, data, size })
 constexpr size_t kTransform = 0x38;        // kiln-game-value: sigdb gather/SpawnLoot (the WorldTransform it copies)
 constexpr size_t kArgsTransform = 0x18, kArgsSource = 0x50;  // kiln-game-value: sigdb gather/SpawnLoot (its [rsi+0x18], [rsi+0x50])
-// kiln-game-value: the places' AddItem arguments, as items/InventoryAddItems takes them (stack arguments 0 and 1)
+// kiln-game-value: sigdb gather/RegrowGive ([rsp+0x20] = item, [rsp+0x28] = count), as items/InventoryAddItems takes them
 constexpr size_t kStackArg0 = 0x20, kStackArg1 = 0x28;
 constexpr size_t kPatch = 14;              // not a game value: the longest jump kiln.hooks writes
 
 // How much one loose item can carry: the game's fields are a u16 (nodes) and one byte (SpawnRandomLoot).
+// kiln-game-value: not a game value: the most a u16 and a byte hold
 constexpr uint32_t kNodeMost = 0xFFFF, kLooseMost = 0xFF;
 constexpr uint32_t kBagMost = 0x7FFFFFFF;
 constexpr uint32_t kMaxLines = 256;        // more than any table of the game: a list this long is a misread
@@ -380,11 +381,13 @@ void blow_begin(KilnRegisters* regs) {
 
     const auto count = rd<uint64_t>(regs->rbp + static_cast<uintptr_t>(P.node_count));
     const auto rel = rd<int32_t>(regs->r15);
+    // kiln-game-value: sigdb gather/NodeDrops ({ i32 offset, u32 count })
     const auto kinds = rd<uint32_t>(regs->r15 + 4);
     if (!rel || !kinds || kinds > kMaxLines || !count || count > kMaxLines) return;
     const uintptr_t drops = regs->r15 + static_cast<uintptr_t>(static_cast<intptr_t>(rel));
     const bool world = rd<uint8_t>(regs->r14 + kDropsInWorld) != 0;
     const uintptr_t rng_at = regs->rsp + static_cast<uintptr_t>(P.node_rng);
+    // kiln-game-value: sigdb @gather/NodePick (the random state: two u32)
     Random rng{rd<uint32_t>(rng_at), rd<uint32_t>(rng_at + 4)};
     Scratch& s = scratch();
     s.game.clear();
@@ -395,6 +398,7 @@ void blow_begin(KilnRegisters* regs) {
         if (k < 0) continue;
         const uintptr_t e = drops + static_cast<size_t>(k) * kDrop;
         Line l = line_of(0, 0, s.game.size());
+        // kiln-game-value: sigdb gather/NodePut (its movups of the entry's 16-byte template GUID)
         const bool own = rd<uint64_t>(e) || rd<uint64_t>(e + 8);
         if (own && world) {
             std::memcpy(l.template_guid, reinterpret_cast<const void*>(e), 16);
@@ -413,6 +417,7 @@ void blow_begin(KilnRegisters* regs) {
     h.root = rd<uint32_t>(target + static_cast<uintptr_t>(P.hit_root - P.hit_target));
     who_and_what(p, t_blow.entity, &h);
     place_of(frame_at(P.node_transform), &h);
+    // kiln-game-value: sigdb @gather/NodeState (the drops left, a byte the program counts down)
     if (const uintptr_t state = frame_at(P.node_state); state && rd<uint8_t>(state + 2) == 0) h.flags |= KILN_GATHER_LAST;
     // The picks are made: from here on the loop gets these, changed or not. Without a plan the random state is still the
     // game's own and it picks for itself.
@@ -432,6 +437,7 @@ void blow_begin(KilnRegisters* regs) {
         to[kDropAmount] = static_cast<uint8_t>(std::min<uint32_t>(q.amount, 0xFF));
     }
     wr<uint32_t>(rng_at, rng.a);
+    // kiln-game-value: sigdb @gather/NodePick (the random state: two u32)
     wr<uint32_t>(rng_at + 4, rng.b);
     wr<uint64_t>(regs->rbp + static_cast<uintptr_t>(P.node_count), t_blow.pieces.size());
     t_blow.ours = true;
@@ -474,14 +480,18 @@ void node_parts(KilnRegisters* regs) {
     if (!q || q->change != KILN_GATHER_AMOUNT) return;
     const uintptr_t at = regs->rbp + static_cast<uintptr_t>(P.node_parts);
     const auto parts = rd<uintptr_t>(at);
+    // kiln-game-value: sigdb gather/NodeTemplateParts ({ overrides, u64 count = 3 })
     if (!parts || rd<uint64_t>(at + 8) != 3) return;
     std::memcpy(b->over.parts, reinterpret_cast<const void*>(parts), 3 * kPart);
     b->over.loose = {q->item, 0, 0, static_cast<uint16_t>(q->amount)};
     const auto mine = reinterpret_cast<uintptr_t>(b->over.parts) + 3 * kPart;
     wr<uint64_t>(mine, kHashLoose);
+    // kiln-game-value: sigdb gather/NodeTemplateParts (one override: { u32 hash, void* data, u64 size })
     wr<uint64_t>(mine + 8, reinterpret_cast<uintptr_t>(&b->over.loose));
+    // kiln-game-value: sigdb gather/NodeTemplateParts (one override: { u32 hash, void* data, u64 size })
     wr<uint64_t>(mine + 16, sizeof b->over.loose);
     wr<uint64_t>(at, reinterpret_cast<uintptr_t>(b->over.parts));
+    // kiln-game-value: sigdb gather/NodeTemplateParts ({ overrides, u64 count })
     wr<uint64_t>(at + 8, 4);
 }
 void KILN_CALL on_node_parts(KilnRegisters* regs, void*) {
@@ -653,6 +663,7 @@ void piece_loot(KilnRegisters* regs) {
     Program p;
     if (!server_program(regs->r15, &p) || !regs->rcx || !regs->rdx) return;
     const auto item = rd<uint32_t>(regs->rdx);
+    // kiln-game-value: sigdb gather/PieceLoot (rdx -> { item u32, amount u16 })
     const uint32_t amount = rd<uint16_t>(regs->rdx + 4);
     const auto entity = rd<uint32_t>(regs->rcx + kArgsSource);
     if (!item || !amount || !entity) return;

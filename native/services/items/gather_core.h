@@ -21,7 +21,7 @@ using Line = KilnGatherLine;
 struct Random {  // the program's state, two words
     uint32_t a = 0, b = 0;
 };
-// kiln-game-value: not a game value kept from a build: the two multipliers of the well known multiply-with-carry generator
+// kiln-game-value: not a game value: the two multipliers of the well known multiply-with-carry generator
 constexpr uint32_t kCarryA = 18000, kCarryB = 36969;
 
 inline float random_between(Random* r, float lo, float hi) {
