@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.creatures' table rows of 1.0 that this release doesn't have: control_target, rules_job_handler_get and
-// rules_job_handlers before the graph numbers; the noises and circle orders before where in its clip a
-// creature is. This release holds their places, so that the rows after them sit at 1.0's offsets, and answers
+// rules_job_handlers before the graph numbers; the noises before the circle orders. This release holds
+// their places, so that the rows after them sit at 1.0's offsets, and answers
 // KILN_ERR_UNAVAILABLE to each, with its out parameters cleared. 1.0's own functions take their place.
 #pragma once
 #include <algorithm>
@@ -34,15 +34,6 @@ inline KilnResult KILN_CALL rules_job_handlers_later(KilnRuleJobHandlerInfo*, ui
 
 inline KilnResult KILN_CALL make_noise_later(const KilnCreatureNoiseRequest*) { return KILN_ERR_UNAVAILABLE; }
 inline KilnResult KILN_CALL last_noise_later(KilnEntity, KilnCreatureLastNoise* out) {
-    clear_after_size(out);
-    return KILN_ERR_UNAVAILABLE;
-}
-inline KilnResult KILN_CALL circle_set_later(KilnOwner, KilnEntity, const KilnCreatureCircleOrder*, KilnStr* reason) {
-    if (reason) *reason = {};
-    return KILN_ERR_UNAVAILABLE;
-}
-inline KilnResult KILN_CALL circle_stop_later(KilnOwner, KilnEntity) { return KILN_ERR_UNAVAILABLE; }
-inline KilnResult KILN_CALL circle_get_later(KilnEntity, KilnCreatureCircleState* out) {
     clear_after_size(out);
     return KILN_ERR_UNAVAILABLE;
 }

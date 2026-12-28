@@ -4,10 +4,12 @@ here, each operation run through the encoder and compared with what it must give
 `python3 -m unittest discover -s tools/animcook/tests -v`. Nothing is written outside a temp folder."""
 import json
 import math
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -584,6 +586,165 @@ class RecipeRun(unittest.TestCase):
         with self.assertRaises(R.RecipeError) as e:
             R.load(self.r)
         self.assertIn("gltf missing", str(e.exception))
+
+
+class OtherRig(unittest.TestCase):
+    """"from" a clip of another skeleton ("fromSkeleton"): two "game" skeletons that know the same joints by their stored name hashes, in another
+    order, one of them twice the size and with a joint the other has not."""
+
+    RIG_A, RIG_B = "aaaaaaaa-0000-0000-0000-000000000001", "bbbbbbbb-0000-0000-0000-000000000002"
+    WALK = "cccccccc-0000-0000-0000-000000000003"
+
+    def setUp(self):
+        from kfc import animgraph
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name) / "assets"
+        self.dir.mkdir()
+        make_golem.write(self.dir / "golem.glb")
+        self.r = self.dir / "cook.json"
+        doc = Doc(self.dir / "golem.glb")
+        g = K.from_gltf(doc)
+        _, _, rm, lv = C.cook_clip(doc, "Step", g, root_motion={})  # a path of 2 m
+        raw, *_ = C.cook_clip(doc, "WalkF", g)  # joints that move
+        step = CO.Source("s", anim.parse(raw), g)
+        # rig B: the golem's joints last to first under their parents, a "tail" first, everything twice as large
+        order = [0]
+        for j in reversed(range(1, len(g))):
+            chain = []
+            while j not in order and j not in chain:
+                chain.append(j)
+                j = g.parents[j]
+            order += reversed(chain)
+        names_b = [g.names[0], "tail"] + [g.names[j] for j in order[1:]]
+        parents_b = [0xFFFF, 0] + [names_b.index(g.names[g.parents[j]]) for j in order[1:]]
+        rest_b = [g.rest[0], ((0.0, 0.5, -0.5), (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0))] + [g.rest[j] for j in order[1:]]
+        game = FakeGame()
+        enc = R.Encoder(TYPES)
+        self.sk = {}
+        for guid, names, parents, rest, size in ((self.RIG_A, g.names, g.parents, g.rest, 1.0), (self.RIG_B, names_b, parents_b, rest_b, 2.0)):
+            value, _ = animgraph.skeleton_value(guid, names, parents, [tuple(size * v for v in r[0]) for r in rest], [r[1] for r in rest],
+                                                [r[2] for r in rest])
+            game.put(guid, R.HIER, enc.encode(TYPES.get(R.HIER), value))
+            self.sk[guid] = K.from_game(value, guid)
+        self.names_a, self.names_b = list(g.names), names_b
+        a = self.sk[self.RIG_A]
+        self.frames_a = frames(step)
+        raw, *_ = C.finish_clip(self.frames_a, step.n, a, "walk")
+        game.put(self.WALK, "keen::JointAnimation", raw)
+        game.put(self.WALK, "keen::RootMotionAnimation", enc.encode(TYPES.get("keen::RootMotionAnimation"), rm))
+        game.put(self.WALK, "keen::LveAnimation", enc.encode(TYPES.get("keen::LveAnimation"), lv))
+        self.game = game
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cook(self, clips, skeleton="@b"):
+        self.r.write_text(json.dumps({"format": 1, "tool": "animcook", "mod": "m", "steps": [{"op": "clips", "skeleton": skeleton, "clips": clips}],
+                                      "inputs": {"a": {"type": R.HIER, "guid": self.RIG_A}, "b": {"type": R.HIER, "guid": self.RIG_B},
+                                                 "walk": {"type": "keen::JointAnimation", "guid": self.WALK}}}))
+        rep = R.Run(self.r, TYPES, kfc=self.game).run(update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        return {c["name"]: c for c in rep["steps"][0]["clips"]}
+
+    def played(self, name):
+        sk = self.sk[self.RIG_B]
+        return CO.Source(name, anim.parse((self.dir / f"cooked/clip_{name}.bin").read_bytes()), sk)
+
+    def test_the_paired_joints_move_as_the_source_does_and_the_path_grows(self):
+        by = self.cook({"walk": {"from": "@walk", "fromSkeleton": "@a", "loop": True}})
+        self.assertEqual(by["walk"]["retarget"]["paired"], len(self.names_a))
+        self.assertEqual(by["walk"]["retarget"]["unpaired"], ["j1"])  # the tail
+        self.assertAlmostEqual(by["walk"]["retarget"]["scale"], 2.0, places=3)
+        self.assertAlmostEqual(by["walk"]["rootMotionEnd"]["z"], 4.0, places=2)  # the path goes 2 m
+        a, b = self.sk[self.RIG_A], self.sk[self.RIG_B]
+        out = self.played("walk")
+        moved = 0.0
+        for fa, fb in zip(self.frames_a, frames(out)):
+            ma, mb = RT.model_space(a, fa), RT.model_space(b, fb)
+            for i, n in enumerate(self.names_a):
+                j = self.names_b.index(n)
+                self.assertLess(qangle(ma[i][1], mb[j][1]), 1.0, n)
+                self.assertLess(max(abs(2 * x - y) for x, y in zip(ma[i][0], mb[j][0])), 0.01, n)
+            moved = max(moved, max(qangle(tuple(q), tuple(q0)) for q, q0 in zip(fa[0], self.frames_a[0][0])))
+            self.assertLess(max(abs(x - y) for x, y in zip(fb[1][1], b.rest[1][0])), 0.002)
+        self.assertGreater(moved, 1.0, "the source clip moves")
+
+    def test_only_the_mapped_joints_without_the_names(self):
+        a, b = self.sk[self.RIG_A], self.sk[self.RIG_B]
+        src = {n: f"j{i}" for i, n in enumerate(self.names_a)}
+        dst = {n: f"j{i}" for i, n in enumerate(self.names_b)}
+        one = self.names_a[1]
+        by = self.cook({"one": {"from": "@walk", "fromSkeleton": "@a", "retarget": {"byName": False, "map": {src[one]: dst[one]}}}})
+        self.assertEqual(by["one"]["retarget"]["paired"], 1)
+        # an entry of the map comes before the names: the same source joint onto the tail
+        by = self.cook({"two": {"from": "@walk", "fromSkeleton": "@a", "retarget": {"map": {src[one]: "j1"}}}})
+        self.assertEqual(by["two"]["retarget"]["paired"], len(self.names_a))
+        self.assertEqual(by["two"]["retarget"]["unpaired"], [dst[one]])
+
+    def test_a_clip_that_is_not_there_is_named_among_those_the_recipe_made(self):
+        with self.assertRaises(R.RecipeError) as e:
+            self.cook({"walk": {"from": "@walk", "fromSkeleton": "@a"}, "back": {"from": "wakl"}})
+        self.assertIn("(made so far: walk)", str(e.exception))
+
+    def test_joints_that_do_not_pair_say_so(self):
+        for rt, words in (({"byName": False}, "no joint"), ({"map": {"j1": "j99"}}, "j99"), ({"map": {"j99": "j1"}}, "j99"),
+                          ({"map": ["j1"]}, "retarget.map"), ({"scale": 0}, "retarget.scale"), ({"translate": ["j99"]}, "retarget.translate")):
+            with self.subTest(rt=rt):
+                with self.assertRaises(R.RecipeError) as e:
+                    self.cook({"one": {"from": "@walk", "fromSkeleton": "@a", "retarget": rt}})
+                self.assertRegex(str(e.exception), "^clip one: ")
+                self.assertIn(words, str(e.exception))
+                self.assertFalse((self.dir / "cooked").exists())
+
+    def test_the_compiled_clip_cook_leaves_it_to_python(self):
+        """Beside a clip of a file, which `kiln --cook-clips` (KILN_TEST_COOK_CLIPS: a built one) may make: the same files either way."""
+        from anicook import native as N
+        walk = {"from": "@walk", "fromSkeleton": "@a", "retarget": {"map": {f"j{i}": n for i, n in enumerate(self.names_a) if i}}}
+        recipe = {"format": 1, "tool": "animcook", "mod": "m",
+                  "inputs": {"a": {"type": R.HIER, "guid": self.RIG_A}, "walk": {"type": "keen::JointAnimation", "guid": self.WALK}},
+                  "steps": [{"op": "skeleton", "name": "golem", "gltf": "golem.glb"},
+                            {"op": "clips", "skeleton": "golem", "gltf": "golem.glb", "clips": {"idle": {"animation": "Idle"}, "walk": walk}}]}
+        self.r.write_text(json.dumps(recipe))
+        asked, start, cooked = [], N.start, []
+        with mock.patch.object(N, "start", side_effect=lambda *a: asked.append([j[0] for j in a[4]]) or start(*a)):
+            for env in ({"KILN_COOK_JOBS": "1", "KILN_COOK_CLIPS": ""},
+                        {"KILN_COOK_JOBS": "2", "KILN_COOK_CLIPS": os.environ.get("KILN_TEST_COOK_CLIPS", "").strip()}):
+                with mock.patch.dict(os.environ, env):
+                    self.assertTrue(R.Run(self.r, TYPES, kfc=self.game).run(update_manifest=True)["ok"])
+                cooked.append({f.name: f.read_bytes() for f in (self.dir / "cooked").glob("clip*")})
+        self.assertEqual(asked, [["Idle"]])
+        self.assertIn("clip_walk.bin", cooked[0])
+        self.assertEqual(cooked[0], cooked[1])
+
+    def test_a_clip_of_the_result_can_be_reworked_again(self):
+        by = self.cook({"walk": {"from": "@walk", "fromSkeleton": "@a"}, "back": {"from": "walk", "reverse": True}})
+        self.assertNotIn("retarget", by["back"])
+        wq, _ = worst(self.sk[self.RIG_B], frames(self.played("back")), list(reversed(frames(self.played("walk")))))
+        self.assertLess(wq, 1.0)
+
+    def test_refusals(self):
+        for clip, word in (({"animation": "Idle", "fromSkeleton": "@a"}, "has none"),
+                           ({"from": "@walk", "retarget": True}, "fromSkeleton"),
+                           ({"from": "@walk", "fromSkeleton": "@a", "retarget": {"reference": {"animation": "Idle"}}}, "reference"),
+                           ({"from": "@walk", "fromSkeleton": 3}, "fromSkeleton")):
+            with self.subTest(word=word):
+                with self.assertRaises(R.RecipeError) as e:
+                    self.cook({"a": clip})
+                self.assertIn(word, str(e.exception))
+        with self.assertRaises(R.RecipeError) as e:  # the clip is rig A's, not the one named
+            self.cook({"a": {"from": "@walk", "fromSkeleton": "@b"}})
+        self.assertRegex(str(e.exception), "^clip a: @walk is a clip of another skeleton")
+        self.game.res = {k: v for k, v in self.game.res.items() if k != R.ResourceKey(self.RIG_A, TYPES.get(R.HIER)["hash"], 0)}
+        for ref, words in (("@a", f"@a: the installed game has no skeleton {self.RIG_A}"), ("@c", "@c: no such input"),
+                           ("@walk", "@walk is a keen::JointAnimation"), ("drake", "skeleton 'drake' is not made by an earlier step")):
+            with self.subTest(ref=ref):
+                with self.assertRaises(R.RecipeError) as e:  # words, not a traceback, and nothing is written
+                    self.cook({"a": {"from": "@walk", "fromSkeleton": ref}})
+                self.assertIn(words, str(e.exception))
+                self.assertFalse((self.dir / "cooked").exists())
+        with self.assertRaises(R.RecipeError) as e:  # without fromSkeleton it must be the step's own, as before
+            self.cook({"a": {"from": "@walk"}})
+        self.assertIn("fromSkeleton", str(e.exception))
 
 
 if __name__ == "__main__":

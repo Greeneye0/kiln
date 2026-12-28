@@ -19,3 +19,27 @@ public sealed class HorseSize { public float Scale { get; set; } }
 #line default
     }
 }
+
+namespace DocSnippets.docs_services_creatures_4
+{
+    public sealed partial class Snippet : Mod
+    {
+#pragma warning disable KILN121
+#line 363 "docs/kiln/services/creatures.md"
+CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
+    Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
+
+CircleResult Hunt(EntityId dragon, EntityId player) =>                    // the circle follows the player, and it attacks
+    Creatures.Of(dragon).Circle(CircleOrder.Of(player) with { Radius = 20, Height = 10 });
+
+CircleResult PerchAt(EntityId dragon, WorldPosition perch) =>             // there, hovering, without attacks
+    Creatures.Of(dragon).FlyTo(perch);
+
+bool LetItBe(EntityId dragon) => Creatures.Of(dragon).StopCircling();     // back to its own ways
+
+string Report(EntityId dragon) =>
+    Creatures.Of(dragon).Circling is { } c ? $"{c.DisplayName}. {c.Detail}" : "no enemy AI";
+#line default
+#pragma warning restore KILN121
+    }
+}

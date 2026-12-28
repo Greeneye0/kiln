@@ -772,6 +772,8 @@ void scan() {
 
 }  // namespace
 
+int64_t world_now_ns() { return ecs_now(); }
+
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) { brains_world_event(ev); }
 
 void brains_init(const KilnApi* api) {

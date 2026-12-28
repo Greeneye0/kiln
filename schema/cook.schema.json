@@ -303,6 +303,8 @@
         "comment": {},
         "animation": { "type": "string", "description": "The glTF animation's name. Default: the clip's key. Not with \"from\"." },
         "from": { "type": "string", "minLength": 1, "description": "Rework a clip instead of sampling glTF: @input (one of the game's clips, an input of type keen::JointAnimation) or the key of a clip an earlier entry or step made. The operations run in this order, whatever the order of the keys: trim, reverse, speed, mirror, blend, offset." },
+        "fromSkeleton": { "type": "string", "minLength": 1, "description": "The skeleton \"from\" was made for, when it is not the step's: @input (keen::ModelHierarchyResource) or an earlier skeleton step. The operations run on it, then the clip is moved onto the step's skeleton." },
+        "retarget": { "$ref": "#/$defs/animRetarget", "description": "With \"fromSkeleton\": how the two skeletons pair (map, byName, translate, scale). Between two game skeletons, joints pair by their stored names." },
         "trim": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2, "description": "[start, end]: keeps that span, in seconds of the source." },
         "reverse": { "type": "boolean", "description": "Plays it backwards." },
         "speed": { "type": "number", "exclusiveMinimum": 0, "description": "The length divided by this (2 plays twice as fast), sampled again at 60 frames a second." },

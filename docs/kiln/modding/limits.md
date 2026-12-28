@@ -153,6 +153,15 @@ and active client session are required. Callbacks run after the chest builder on
 faults remove a button. No gameplay state is written. Placement and native controller navigation have not been
 observed in a real game ([chest buttons](../ui.md#native-chest-row-buttons-since-0217)).
 
+## Known to work, and above it
+
+For the settings in this table a number may be more than Kiln has tested: Kiln runs what the mod asked for and logs a
+warning instead of refusing. Values inside the known-good range behave unchanged.
+
+| Setting | Known to work | Above or outside it | Reference |
+|---|---|---|---|
+| Circle orders (`CreatureRef.Circle`) | Radius up to 70 m, height up to 75 m over the centre (the game's own dragon) | Warns once per world; written as asked. A negative radius and non-numbers stay refused | [Creatures](../services/creatures.md#circle-orders-creaturerefcircle-since-020-dev3342) |
+
 ## Testing without damaging saves or accounts
 
 - A modded save loaded without its mods can lose their content. Use throwaway worlds and characters; backups must

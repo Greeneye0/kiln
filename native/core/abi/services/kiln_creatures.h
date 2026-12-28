@@ -554,7 +554,7 @@ typedef struct KilnHitShapesStatus {
     uint64_t exports;       /* 16  custom joint export calls completed */
 } KilnHitShapesStatus;      /* 24 bytes */
 
-/* ---- Circle orders: what 1.0's circle_* take (held rows here) ----
+/* ---- circle orders (since 0.2.0-dev.33.42) ----
  * The game's enemy AI can fly (or walk) a creature round a circle (its Circling state), and a fight uses the same circle
  * where the creature's template says so (the Young Dragon's does). A circle order writes that circle's values: the creature
  * keeps its own AI, animations and attacks, and every player sees it, with Kiln or without. A flyer on the ground takes off
@@ -922,11 +922,22 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* hit_shapes_get)(KilnEntity parent, KilnHitShapePartState* out, uint32_t capacity, uint32_t* out_count);
     KilnResult(KILN_CALL* hit_shapes_status)(KilnHitShapesStatus* out);
 
-    /* ---- 1.0's five rows between hit_shapes_status and graph_time_get, here so that graph_time_get sits at 1.0's offset.
+    /* ---- 1.0's two rows between hit_shapes_status and circle_set, here so that the rows after them sit at 1.0's offsets.
      * Until 1.0 each answers KILN_ERR_UNAVAILABLE whatever it is given, with its out parameters cleared (a struct keeps its
      * size, a count or a text reads 0). A reader that went by header.size alone calls nothing that isn't there. ---- */
     KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
     KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
+
+    /* ---- since 0.2.0-dev.33.42: circle orders (check header.size >= 616; 0.2.0-dev.33.37 to 33.41 answer KILN_ERR_UNAVAILABLE) ----
+     * circle_set: `owner`'s order on `entity` (the newest order on a creature wins and the earlier one is gone). It lasts
+     *   until circle_stop, release_owner, the creature's death or despawn, or the world's end. A kiln.creature_control lease
+     *   or an AI switched off later makes it wait. KILN_ERR_UNAVAILABLE: the creature cannot
+     *   take it (no enemy AI, dead, its AI off, another driver), with the reason in `out_reason` (static text);
+     *   KILN_ERR_NOT_FOUND, KILN_ERR_INVALID_ARGUMENT, KILN_ERR_REVOKED, KILN_ERR_WRONG_THREAD.
+     * circle_stop: ends `owner`'s order; the creature's own circle values and switches come back and its AI goes on.
+     *   KILN_ERR_NOT_FOUND: no order of this owner there.
+     * circle_get: the creature's circle as it is now, with or without an order. KILN_ERR_UNAVAILABLE: no enemy AI.
+     * Tick thread, server world. */
     KilnResult(KILN_CALL* circle_set)(KilnOwner owner, KilnEntity entity, const KilnCreatureCircleOrder* order, KilnStr* out_reason);
     KilnResult(KILN_CALL* circle_stop)(KilnOwner owner, KilnEntity entity);
     KilnResult(KILN_CALL* circle_get)(KilnEntity entity, KilnCreatureCircleState* out);
@@ -1007,9 +1018,9 @@ static_assert(offsetof(KilnCreaturesApi, hit_shapes_get) == 560, "KilnCreaturesA
 static_assert(offsetof(KilnCreaturesApi, hit_shapes_status) == 568, "KilnCreaturesApi.hit_shapes_status (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (1.0's row; no managed mirror in this release)");
 static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, circle_stop) == 600, "KilnCreaturesApi.circle_stop (1.0's row; no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.circle_get (1.0's row; no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, circle_stop) == 600, "KilnCreaturesApi.circle_stop (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.circle_get (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
 static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, TimeTable)");
 static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (no managed mirror in this release)");
@@ -1020,7 +1031,8 @@ static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (n
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
 static_assert(sizeof(KilnHitShapePartDesc) == 108 && sizeof(KilnHitShapePartState) == 80 && sizeof(KilnHitShapesStatus) == 24, "KilnHitShape* (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs)");
 static_assert(sizeof(KilnCreatureNoiseRequest) == 48 && sizeof(KilnCreatureLastNoise) == 72, "KilnCreatureNoiseRequest, KilnCreatureLastNoise (1.0's rows; no managed mirror in this release)");
-static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160, "KilnCreatureCircleOrder, KilnCreatureCircleState (1.0's rows; no managed mirror in this release)");
+static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
+              "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");
 static_assert(sizeof(KilnCreatureControlTarget) == 16, "KilnCreatureControlTarget (1.0's row; no managed mirror in this release)");
 static_assert(sizeof(KilnRuleJobHandlerInfo) == 16 && offsetof(KilnRuleJobHandlerInfo, owner) == 8, "KilnRuleJobHandlerInfo (1.0's row; no managed mirror in this release)");
 #endif
