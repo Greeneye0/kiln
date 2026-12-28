@@ -4,6 +4,7 @@
 //
 // kiln.ui: memory for a second view of the world in this game (scene_memory.h holds what is decided; this file is the game's
 // side of it). Nothing here runs before something is prepared for a second view (memory().hold()).
+// gate: binder localRender (the render memory of a second view of the world; client only)
 // gate: raw-function each wrapper calls only the continuation supplied by kiln.gate.functions wrap
 #include <windows.h>
 
