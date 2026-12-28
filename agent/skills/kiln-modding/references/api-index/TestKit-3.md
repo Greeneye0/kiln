@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 3 of 3
 
+## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
+- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
+- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
+- `Queued { get; } -> int` — How many changes wait for the next step.
+- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
+- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.
+
 ## TestKit.HarnessSide `0.2.10` — Which game process a `KilnHarness` stands for, for its mods' Kiln tasks (#82).
 enum: DedicatedServer, HostingClient, JoinedClient
 
@@ -276,6 +283,7 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `Queries { get; } -> TestKit.HarnessQueries` `0.2.3` — The fake kiln.queries of this harness: what a voxel ray answers, and the rays mods asked for.
 - `ReadLogFile() -> string` `0.2.11` — The text of `KilnHarness.LogFile` as written so far ("" when it was not created).
 - `Reload(TestKit.ModHandle mod, bool checkCollected = true) -> TestKit.ModHandle` — Reloads `mod` from the harness's folder or archive with its dependents (they unload first and load again after it)...
+- `RenderTextures { get; } -> TestKit.HarnessRenderTextures` `0.2.82` — The render textures of this harness's mods (`Render.CreateTexture`): the pictures they set, and the graphics card's...
 - `Repl { get; } -> TestKit.HarnessRepl` `0.2.17` — The fake kiln.repl of this harness (the network inspector, Kiln.Replication): the peers on the server's machine...
 - `ReplNet { get; } -> TestKit.HarnessReplNet` `0.2.17` — Script and inspect the fake kiln.repl.net service used by Kiln.Replication.
 - `ReportWorldRunning() -> void` — The game says its world runs (the line Kiln's lifecycle waits for): with `KilnHarnessOptions.WaitForWorldRunning`...

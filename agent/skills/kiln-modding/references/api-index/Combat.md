@@ -54,6 +54,15 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 ## AttackCategoryNames `0.2.56` — Names of `AttackCategories` for players.
 - `static DisplayName(this AttackCategories attacks) -> string` — The kinds as players read them, in English, never null or empty: "Melee", "Magic, Area", "None".
 
+## AttackParriedEvent `0.2.82` — A player parried an attack: the attacker's swing was stopped.
+- `Attacker { get; } -> EntityId` — Whose attack was parried.
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): who parried or whose attack it was.
+- `IsPlayer { get; } -> bool` — True when a player parried.
+- `Parrier { get; } -> EntityId` — Who parried.
+- `Position { get; } -> WorldPosition` — Where the one who parried stands (metres).
+- `StaminaDrain { get; } -> int` — The stamina drain the game's event names.
+- `Step { get; } -> ulong` — The sim step the parry was reported for.
+
 ## AttributeFormula `0.2.56` — Makes a mod attribute's effective value: `i => i.Value + 0.01 * i.Get(GameAttributes.Strength)`.
 - `Invoke(in AttributeFormulaInput input) -> double`
 
@@ -151,6 +160,7 @@ enum: Game, Kiln, Other
 - `AttributeHeals { get; init; } -> bool` — changeAttributeValue health gains reach `EntityHealEvent`.
 - `AttributeHealsCorrected { get; init; } -> ulong` — Direct health gains that a handler canceled or changed, so Kiln corrected the health.
 - `AttributeHealsSeen { get; init; } -> ulong` — Direct health gains (`changeAttributeValue`: potions, food, skills) kiln.combat saw.
+- `Blocks { get; init; } -> bool` `0.2.82` — The hits a guard takes are read on this build: `HitBlockedEvent` is posted (capability `combat.blocks`, since...
 - `Deaths { get; init; } -> bool` — Death events work on this build.
 - `DeathsSeen { get; init; } -> ulong` — Deaths that kiln.combat reported.
 - `DropsCanceled { get; init; } -> ulong` — Loot containers that handlers canceled (they are destroyed).
@@ -177,11 +187,51 @@ enum: Game, Kiln, Other
 - `KilnHits { get; init; } -> ulong` — Hits from `Combat.Damage` and `Combat.Kill` that were applied (a hit of `Combat.DamageOfKind` is a game hit, not...
 - `KnockbacksModified { get; init; } -> ulong` — Push-back and hit-reaction events that a handler changed or canceled.
 - `KnockbacksSeen { get; init; } -> ulong` — Push-back and hit-reaction events kiln.combat saw (see `EntityKnockbackEvent`).
+- `Parries { get; init; } -> bool` `0.2.82` — The game's parries are read on this build: `AttackParriedEvent` is posted (capability `combat.parries`, since...
 - `RegenCanceled { get; init; } -> ulong` — Natural regeneration events that handlers canceled.
 - `Regeneration { get; init; } -> bool` — Natural regeneration reaches `EntityHealEvent`.
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
 - `Revives { get; init; } -> bool` `0.2.71` — The game's revives are read on this build: `PlayerRevivedEvent` and `PlayerGaveUpEvent` are posted (since...
+
+## ComboHandover `0.2.82` — Per-player multiplier on the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` written into...
+- `static Available { get; } -> bool` — Combo hand-over scaling works in this game (server, host or joined client).
+- `static Changed -> Action<ComboHandoverChanged>?` — An effective player-layer combo hand-over factor changed (any side).
+- `static Clear(EntityId player, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's values for one player and `triggers` (player, category and defaults restored).
+- `static ClearCategory(EntityId player, WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's factor for one player and one weapon category.
+- `static ClearCategoryDefault(WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's default factor for one weapon category.
+- `static ClearDefault(ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's default factor for `triggers`.
+- `static ClearItem(ItemId item, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's factor for one item.
+- `static Get(EntityId player, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective player-layer factor for one player and single trigger bucket (every mod's value multiplied; `1.0` when...
+- `static GetCategory(EntityId player, WeaponCategory category, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective weapon-category factor for one player and single trigger bucket (`1.0` when none).
+- `static GetCategoryDefault(WeaponCategory category, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective default factor of one weapon category for a single trigger bucket (`1.0` when none).
+- `static GetDefault(ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective default factor for a single trigger bucket (every mod's default multiplied; `1.0` when none).
+- `static GetEffective(EntityId player, WeaponCategory category, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective factor applied to a combo hand-over of `trigger` with a weapon of `category`: player factor times...
+- `static GetEffectiveForItem(EntityId player, ItemId item, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective factor applied to a combo hand-over of `trigger` with `item`: player factor times the item's...
+- `static GetItem(ItemId item, ComboHandoverTrigger trigger = ComboHandoverTrigger.Primary) -> double` — The effective item-layer factor for one item and single trigger bucket (`1.0` when none).
+- `static Set(EntityId player, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one player; overrides this mod's default for that player.
+- `static SetCategory(EntityId player, WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one player and one weapon category.
+- `static SetCategoryDefault(WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's default factor for one weapon category for every player.
+- `static SetDefault(double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's default factor for every player, now and later joins.
+- `static SetItem(ItemId item, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one item for every player.
+- `static Status { get; } -> ComboHandoverStatus` — Which parts work here, with the reason for any that don't.
+
+## ComboHandoverChanged `0.2.82` — An effective combo hand-over factor changed (`ComboHandover.Changed`).
+- `ComboHandoverChanged()`
+- `ComboHandoverChanged(EntityId Player, ComboHandoverTrigger Trigger, double Factor)`
+- `Factor { get; init; } -> double` — The new effective player-layer factor (every mod's value multiplied).
+- `Player { get; init; } -> EntityId` — The player whose factor changed.
+- `Trigger { get; init; } -> ComboHandoverTrigger` — The single trigger bucket whose factor changed.
+
+## ComboHandoverStatus `0.2.82` — Which parts of `ComboHandover` work in this game (capability `combat.combo_handover`).
+- `ComboHandoverStatus(bool Authority, bool Prediction, bool WeaponCategories, string? Reason)`
+- `Authority { get; init; } -> bool` — The server world (dedicated server or host) scales `FollowUp.localExecutionTime`.
+- `Prediction { get; init; } -> bool` — A joined client applies the server's factors to its own player's prediction.
+- `Reason { get; init; } -> string?` — Why a part is off, or null.
+- `WeaponCategories { get; init; } -> bool` — The game's weapon categories are known here, so category layers apply.
+
+## ComboHandoverTrigger `0.2.82` — Which follow-up triggers of a combo (`keen::actor::SetActionOportunity.triggeredBy`) a `ComboHandover` factor applies to.
+enum: None, Primary, Heavy, Special, Other, All, Attacks
 
 ## CostEvent `0.2.56` — One usage cost as the game reads it (`Combat.OnCost`): who pays, from which pool, the game's amount, and the `CostEvent.Amount` the game pays or checks.
 - `Amount { get; set; } -> int` — What the game pays or checks: starts at `CostEvent.GameAmount`, or at what the handler before this one left.
@@ -439,6 +489,24 @@ enum: Hit, Kiln, Regeneration, Attribute
 - `HasActor { get; init; } -> bool` — The entity has an Actor (creatures, players, NPCs).
 - `Invulnerable { get; init; } -> bool` — Kiln god mode is on for it.
 - `Max { get; init; } -> int` — The computed maximum.
+
+## HitBlockedEvent `0.2.82` — A guard took a hit: somebody was blocking, and the hit cost them stamina instead of health.
+- `AttackCategory { get; } -> byte` — The kind of attack as the raw number the game uses (typed: `HitBlockedEvent.Attacks`).
+- `Attacker { get; } -> EntityId` — Who dealt the hit (the player for player hits, the creature for creature hits); None when the game names nobody (a...
+- `Attacks { get; } -> AttackCategories` — The kinds of attack the hit belongs to: melee, ranged, magic and the others.
+- `Blocker { get; } -> EntityId` — Who blocked: a player or a creature.
+- `GuardBroken { get; } -> bool` — The hit also broke the guard: no stamina was left.
+- `GuardMaterial { get; } -> HitMaterial?` — What the hit struck: the material of the shield or the weapon that blocked.
+- `ImpactId { get; } -> uint` — The engine's impact instance id (one swing or projectile); 0 when none.
+- `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): who blocked, the attacker or the source.
+- `IsPlayer { get; } -> bool` — True when a player blocked.
+- `OwnerPlayer { get; } -> EntityId` — The player behind the hit: `HitBlockedEvent.Attacker` when it is a player, or the owner of a summoned creature Kiln...
+- `Position { get; } -> WorldPosition` — Where the hit met the guard (metres).
+- `Source { get; } -> EntityId` — What the hit came from directly: a weapon, a projectile, a spell or the attacker itself.
+- `SourceMaterial { get; } -> HitMaterial?` — What hit: the material of the attacker's weapon, claw or arrow.
+- `StaminaCost { get; } -> int` — The stamina the hit took from the blocker, as the game's record of the hit has it; 0 when it cost none.
+- `Step { get; } -> ulong` — The sim step the block was reported for.
+- `WeaponCategory { get; } -> WeaponCategory?` — The class of the weapon that hit (`"Great Sword"`); null when the hit names none (most creatures) or the game's...
 
 ## HitFlags — The engine's HitEventFlags (what the hit was).
 enum: None, Blocked, Parried, BlockBroken, Crit, Visceral, Backstab, Weakspot, SkillShot, Resistance, Immune, Ineffective, KillingBlow, Healing, Terrain, Building, ForceInterrupt

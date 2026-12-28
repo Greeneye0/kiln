@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 3 of 4
 
+## ToolInputEnd `0.2.44` — Why a tool input session ended (`ToolInputSession.Ended`).
+enum: None, Closed, GameMenu, Death, World, Unloaded
+
 ## ToolInputOptions `0.2.44` — What `ToolInput.Begin` holds back from the game and hands to the mod.
 - `Chords { get; init; } -> IReadOnlyCollection<KeyChord>` — Presses taken only with exactly these modifiers (Ctrl+Z, Shift+R); the same key with other modifiers goes on to the...
 - `DisplayName { get; init; } -> string?` — A name for kiln.log and the refusals of other sessions; null or empty: the mod's id.
@@ -387,6 +390,7 @@ enum: Stretch, Fixed
 - `CloseScreen() -> void` — Closes the `UiScreen` being drawn (inside its draw callback).
 - `CollapsingHeader(string label, bool defaultOpen = false) -> bool` — A header that folds what follows it; true while it is open.
 - `ColorPicker(string id, ref Color color, ReadOnlySpan<Color> swatches = default(ReadOnlySpan<Color>), float size = 0) -> bool` `0.2.54` — A colour picker: a square to pick saturation (left to right) and brightness (top to bottom), a bar beside it to pick...
+- `ColorPickerWithAlpha(string id, ref Color color, ReadOnlySpan<Color> swatches = default(ReadOnlySpan<Color>), float size = 0) -> bool` `0.2.82` — As `UiDraw.ColorPicker`, for a colour that may be see-through: the box under the picker also shows and takes the...
 - `Combo(string label, ref int index, IReadOnlyList<string> items) -> bool` — A drop-down list; true when `index` changed.
 - `CurrentScreen { get; } -> UiScreen?` — The `UiScreen` being drawn, if any.
 - `Cursor { get; } -> UiCursor` — Where the next widget goes and the space left.

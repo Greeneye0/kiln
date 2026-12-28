@@ -403,7 +403,7 @@ enum: Local, Server
 - `Parameters { get; init; } -> Dictionary<string, VfxValue>?` — Named parameters.
 - `Seconds { get; init; } -> double?` — On an effect, how long it plays.
 - `Size { get; init; } -> float?` `0.2.56` — How big it draws: a Kiln VFX's `size` factor, a game VFX's size parameter (`VfxLayout.SizeParameter`...
-- `Slot { get; init; } -> VfxSlot?` — Where on the body it shows, where there is a body.
+- `Slot { get; init; } -> VfxSlot?` — Where on the body it shows.
 - `Tint { get; init; } -> string?` `0.2.56` — A colour (`"#rrggbb"` or `"#rrggbbaa"`) for the VFX: a Kiln VFX's `color`, a game VFX's colour parameter...
 
 ## VfxSlot — A place on a body: the game's attachment slots.

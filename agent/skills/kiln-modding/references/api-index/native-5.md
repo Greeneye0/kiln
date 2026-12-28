@@ -2,6 +2,13 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_ui_ammo.h — service `kiln.ui.ammo`
+### KilnUiAmmoApi — 40 bytes
+- kiln_ui_ammo.h `KilnUiAmmoApi.publish` @8 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.context` @16 `0.2.15` — Any thread, owned copy, set out->size.
+- kiln_ui_ammo.h `KilnUiAmmoApi.take_picks` @24 `0.2.15` — Client main/UI thread.
+- kiln_ui_ammo.h `KilnUiAmmoApi.list` @32 `0.2.71` — v2.
+
 ## services/kiln_ui_blocks.h — service `kiln.ui.blocks`
 ### KilnUiBlocksApi — 56 bytes
 - kiln_ui_blocks.h `KilnUiBlocksApi.begin_tab_item_ex` @8 `0.2.17`
@@ -295,6 +302,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.placed_part_defs` @160 `0.2.79` — Appended at 160 (since 0.2.0-dev.33.34, experimental).
 - kiln_visuals.h `KilnVisualsApi.placed_parts` @168 `0.2.79` — The whole list of one character for this owner (entity_id as this game numbers it); 0 parts and 0 regions...
 - kiln_visuals.h `KilnVisualsApi.placed_part_state` @176 `0.2.79` — What the last drawn step found for each part of one character. *count: how many there are; fewer places in...
+### KilnVisualsWingsApi — 192 bytes
+- kiln_visuals.h `KilnVisualsWingsApi.wings` @184 `0.2.82`
+### KilnVisualsFigureApi — 200 bytes
+- kiln_visuals.h `KilnVisualsFigureApi.figure` @192 `0.2.82` — Replaces what the figure wears (NULL or KIND_NONE: nothing).
 
 ## services/kiln_wind.h — service `kiln.wind`
 ### KilnWindApi — 32 bytes

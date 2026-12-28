@@ -176,6 +176,10 @@ enum: None, Bool, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64, Enum, Bitmask8
 - `Item { get; init; } -> ItemId` — The item's type.
 - `static readonly None -> ItemInstanceRef` — No item.
 
+## ItemPickerAttribute `0.2.82` — The entry holds one of the game's items, or a list of them, and Kiln's settings form picks it from the game's items instead of having the player type a name: the...
+- `ItemPickerAttribute(params string[] categories)`
+- `Categories { get; } -> IReadOnlyList<string>` — The item categories the picker offers, as given; empty: every item.
+
 ## KilnEvent — Base class of every event on Kiln's event bus (`Events`).
 
 ## KilnHopBudget `0.2.46` — A mod's own budget for its tasks' hops each world step (`KilnTaskContext.ToTick`, `KilnTaskContext.OnTick`, `KilnTaskContext.PostToTick` and their `WorldKind`...
@@ -398,6 +402,3 @@ enum: Unavailable, Success, Rejected, Pending, UnauthorizedOrigin, EffectViolati
 - `Readiness { get; } -> LibraryReadiness` — AcceptedPending transfers ownership.
 - `Reason { get; } -> string` — Human-readable explanation of the registration status.
 - `Status { get; } -> LibraryStatus` — Current registration status or the original reason a request was refused.
-
-## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
-enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale

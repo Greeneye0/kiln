@@ -108,7 +108,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.hit_shapes_status` @568 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.make_noise` @576 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.last_noise` @584 `0.2.80`
-- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `0.2.80`
+- kiln_creatures.h `KilnCreaturesApi.circle_set` @592 `0.2.80` — since 0.2.0-dev.33.42: circle orders (check header.size >= 616; 0.2.0-dev.33.37 to 33.41 answer...
 - kiln_creatures.h `KilnCreaturesApi.circle_stop` @600 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.circle_get` @608 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.graph_time_get` @616 `0.2.80` — since mod API 0.2.80 (0.2.0-dev.33.37): where in its clip a creature is (appended; check header.size >=...

@@ -63,6 +63,12 @@ enum: Own, Loading, Chosen, Refused
 - `Colors { get; init; } -> ModelColors` — The colours that show.
 - `Mine { get; init; } -> bool` — True when they are the calling mod's; false when another mod's show, and always on a joined client.
 
+## SwingingLine `0.2.82` — A line of own bones the game swings (`BoneSetInfo.Lines`).
+- `SwingingLine(string RootBone, string TipBone, double Wind)`
+- `RootBone { get; init; } -> string` — The first bone that swings, as the glTF file has it.
+- `TipBone { get; init; } -> string` — The last bone of the line.
+- `Wind { get; init; } -> double` — How much of the breeze moves it: 0 for none, 1 as the game's cloth is meant to look beside it.
+
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
 - `VisualColors(Color Color0, Color Color1, Color Color2)`
@@ -115,6 +121,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `const HeldGlowCapability = "visuals.held_glow" -> string` `0.2.65` — Capability row for held-weapon mesh glows (`Visuals.SetHeldGlow`, `Visuals.SetLocalHeldGlowPreview`): active on...
 - `static HeldGlowChanged -> Action<EntityId, WeaponGlow?>?` `0.2.65` — Raised on the server tick thread when the winning server-authoritative held-weapon glow on an entity changes (from...
 - `static ItemColors(ItemInstanceRef item) -> VisualColors?` `0.2.54` — The tint colours kept on `item` (`Visuals.SetItemColors`), or null when it has none.
+- `const LineWindCapability = "visuals.line_wind" -> string` `0.2.82` — Capability row for the breeze on swinging lines (`wind` of a model's chains and of a bone set's lines).
 - `static ModelColorsAvailable { get; } -> bool` `0.2.74` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
 - `const ModelColorsCapability = "visuals.model_colors" -> string` `0.2.74` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
 - `static ModelColorsOf(EntityId entity) -> ShownModelColors?` `0.2.74` — The colours that show on `entity` now, and whether they are the calling mod's; null when nothing is set.

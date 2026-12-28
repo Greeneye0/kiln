@@ -595,6 +595,7 @@ enum: None, Bool, Int, Float, Time, Guid
 
 ## GameDataClone — A clone definition for `GameDataRegistry.Define`: the data-pack `"add"` entry as an object.
 - `AddComponents { get; init; } -> List<string>` `0.2.51` — Templates: components of the game's types the clone gets zeroed when its base lacks them.
+- `AddEvents { get; init; } -> List<GameDataEventCopy>` `0.2.82` — Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time (the...
 - `Base { get; init; } -> string` — The entry to copy: a name, GUID or `0x` id of the same section (a clone too).
 - `CopyComponents { get; init; } -> Dictionary<string, string>` `0.2.51` — Templates: component type name to donor template (name, GUID, `0x` id, or `item:<name>`) whose component is...
 - `Description { get; init; } -> string?` — Perks, buffs: the shown description in every language.
@@ -668,6 +669,14 @@ enum: None, Bool, Int, Float, Time, Guid
 - `Path { get; } -> string` — The event's path in the entry.
 - `SetJson(string field, string json) -> void` — Sets a field of the event from a JSON value, as `GameDataEntry.SetJson` does.
 - `Time { get; set; } -> TimeSpan` — The event's `time` field.
+
+## GameDataEventCopy `0.2.82` — One event a sequence clone gets (`GameDataClone.AddEvents`): a copy of an event of the game, or of another sequence clone, with everything hanging on it (its lists...
+- `Event { get; init; } -> string` — The event to copy: its type, and which of that type counted from 0 (`"SpawnImpact#1"`; `"SpawnImpact"` is the first).
+- `Extend { get; init; } -> bool` — Makes the sub-sequence longer when the event would end after it.
+- `Fields { get; init; } -> Dictionary<string, Json.Nodes.JsonNode?>` — Values inside the copied event, by path (`"duration"`, `"scaleMod.z"`), as a data pack writes them.
+- `From { get; init; } -> string?` — The sub-sequence to copy it from: a name, a sequence's GUID, `"<guid>#k"`, `"item:<name>"` (the sequence that item...
+- `SubSequence { get; init; } -> int` — The clone's sub-sequence it goes into, counted from 0.
+- `Time { get; init; } -> TimeSpan?` — When it happens, counted from the sub-sequence's start.
 
 ## GameDataField — One leaf below an entry (from the game's reflection).
 - `GameDataField(string Path, string Type, Json.Nodes.JsonNode? Value, bool Writable, Json.Nodes.JsonNode? Original)`

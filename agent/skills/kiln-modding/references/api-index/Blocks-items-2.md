@@ -208,7 +208,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 - `Like { get; init; } -> ItemRef?` — A game item, or an item of this mod, whose whole look this item takes: held or worn model, dropped model, collection...
 - `Model { get; init; } -> string?` — The model alone: `item:<name>`, or the GUID of a model your `assets/assets.json` serves (then `clients: mod`).
 - `Tint { get; init; } -> string?` — `#rrggbb`: the colour of the parts the game lets you tint.
-- `Vfx { get; init; } -> VfxRef?` — A VFX on the thing itself: in the hand while it is held (right hand by default, at the grip; `VfxRef.Offset` moves...
+- `Vfx { get; init; } -> VfxRef?` — A VFX on the held model or a placed prop or station.
 
 ## WandAttack — One of a wand's attacks: how it is cast and what it sends.
 - `Cast { get; init; } -> CastBlock` — The mana it costs and when it leaves the wand.
@@ -346,3 +346,4 @@ enum: Primary, Heavy, HeavyAir, DodgeAttack, JumpAttack, PlungeAttack, Block, Pa
 - `Model { get; init; } -> string?` — The model: a glTF in the mod's folder.
 - `PixelSizes { get; init; } -> IReadOnlyList<double>?` — When each level shows: one per level, 0 first.
 - `Variants { get; init; } -> IDictionary<Fit, string>` — Whole models for what the character wears or is: `[Fit.Shield] = "models/coat-shield.glb"`...
+- `Vfx { get; init; } -> VfxRef?` `0.2.82` — An effect on the wearer while this armor or vanity piece is visible.
