@@ -491,7 +491,7 @@ enum: None, Fish, Boot, Treasure, Other, All
 - `static operator !=(Gear left, Gear right) -> bool`
 - `static operator ==(Gear left, Gear right) -> bool`
 - `Rarity { get; init; } -> ItemRarity?` — The item's rarity; null for the game's default (the item's own rarity, or Common for an item with `generateRarity` set).
-- `Unlocked { get; init; } -> int?` — Upgrades (perks) unlocked at creation, as the workbench's upgrade does it: each raises the level by 1.
+- `Unlocked { get; init; } -> int?` — Upgrades (perks) unlocked at creation.
 
 ## GearChangedEvent `0.2.12` — An item's enhancement slots, unlocked enhancements, perk choices, level or repaired durability changed.
 - `Changed { get; } -> GearChanges` — What changed between `GearEvent.Before` and `GearEvent.After`.

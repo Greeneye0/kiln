@@ -4993,6 +4993,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: {mods} がありません。",
       "refusedNeeds": "{server}: お持ちでないモッドが必要です。",
+      "refusedOff": "ゲーム実行中のエラーで無効になったモッド: {mods}。ゲームを再起動してから、もう一度参加してください。エラーは kiln.log に記録されています。",
       "changeFailed": "{what} に失敗しました",
       "runtime": "ランタイム",
       "noReason": "理由なく停止しました。",

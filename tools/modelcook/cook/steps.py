@@ -288,10 +288,11 @@ def _chain_collider(chain, target, swinging, moves=None):
     return {"hasSkinning": True, "spheres": spheres, "capsules": []}, warns
 
 
-def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0), moves=None):
+def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None, offset=(0.0, 0.0, 0.0), moves=None, shapes=0):
     """The cloth of a model step: (rendermodel.cloth_block, warnings). doc: LOD 0's glTF, bound; lod0: its prepared primitives (game space).
     swinging: {skeleton joint: the chain that swings it} of the same model: a cloth vertex weighted to one warns (the cloth's simulation skin
-    follows the joint's animated pose, not the swing). moves: as _with_its_joint."""
+    follows the joint's animated pose, not the swing). moves: as _with_its_joint.
+    shapes: how many blend shapes the model's other primitives give it."""
     where = physics.where
     try:
         FT.require(PH.CLOTH, features, f"{where}.cloth")
@@ -333,7 +334,8 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
         try:
             mesh = PH.physical_mesh(c, prim["positions"], prim["indices"], prim.get("influences") if target is not None else None)
             result = FB.cook(mesh.positions, mesh.triangles, mesh.pin, c.mass_kg)
-            res = FB.mesh_resource(mesh, result, prim["positions"], lod0[pi]["uvs"], prim["indices"], skin=mesh.influences if target is not None else None)
+            res = FB.mesh_resource(mesh, result, prim["positions"], lod0[pi]["uvs"], prim["indices"], skin=mesh.influences if target is not None else None,
+                                   shapes=shapes)
         except PH.PhysicsError as e:
             raise StepError(str(e)) from e
         except FB.FabricError as e:
@@ -567,7 +569,7 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         if chains:
             warnings += [w for w in chains["warnings"] if w not in warnings]
         attach_offset = (-target.bind[joint][0][3], target.bind[joint][1][3], target.bind[joint][2][3]) if joint is not None else (0.0, 0.0, 0.0)  # as skin.attach
-        cloth, cloth_warnings = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset, moves) \
+        cloth, cloth_warnings = _cloth(t, docs[0], lods[0], physics, target, features, global_scale, chains["swinging"] if chains else None, attach_offset, moves, len(morphs)) \
             if physics is not None and physics.cloth else (None, [])
         warnings += [w for w in cloth_warnings if w not in warnings]
         exact_box = {"min": RM._vec(packed.lo), "max": RM._vec(packed.hi)} if packed else _exact_box(lods)

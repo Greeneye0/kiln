@@ -404,7 +404,8 @@ public static unsafe partial class Abilities
     public static class Impacts
     {
         /// <summary>The instance members work now: kiln.abilities has them, the build has the pool's and the end path's
-        /// signatures, and a server world is running (Kiln has read its pool once). Tick thread.</summary>
+        /// signatures, and a server world is running (Kiln has read its pool once). Callable from any thread, but it
+        /// answers false everywhere except on the tick thread.</summary>
         [AnyThread]
         public static bool Available
         {

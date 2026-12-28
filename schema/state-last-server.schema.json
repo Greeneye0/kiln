@@ -10,7 +10,7 @@
     "format": { "const": 1 },
     "written": { "$ref": "common.schema.json#/$defs/time" },
     "outcome": { "enum": ["rejected", "welcome", "vanilla"], "description": "vanilla: the server sent no Kiln properties (not a Kiln server, or an old one)." },
-    "reason": { "type": ["string", "null"], "description": "REJECT reason text." },
+    "reason": { "type": ["string", "null"], "description": "REJECT reason, with local restart advice or the version difference for a named mod disabled after errors." },
     "server": {
       "type": "object",
       "properties": {
@@ -20,10 +20,11 @@
         "kiln": { "type": ["string", "null"], "description": "Server's Kiln version." }
       }
     },
-    "modpack": { "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/modpackRef" }] },
+    "modpack": { "description": "Null when the refusal only calls for restarting the game.", "oneOf": [{ "type": "null" }, { "$ref": "common.schema.json#/$defs/modpackRef" }] },
     "required": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/requiredMod" }, "default": [] },
     "truncated": { "type": "boolean", "default": false, "description": "required[] was cut to keep the frame <= 7 KB." },
-    "missing": { "type": "array", "items": { "type": "string" }, "default": [], "description": "On a refusal: the mods the REJECT names (what the server refused for). From the hosted world (hosted): none. Otherwise: required ids this game lacks, has switched off or has with another hash (Kiln and native mods, and other engines' mods in the game's engine folders, compared by the hash the server advertises; a mod switched off there is missing)." },
+    "missing": { "type": "array", "items": { "type": "string" }, "default": [], "description": "On a refusal: the mods the REJECT names except those in switchedOff. A different installed version counts as missing. From the hosted world (hosted): none. Otherwise: required ids this game lacks, has switched off or has with another hash (Kiln and native mods, and other engines' mods in the game's engine folders, compared by the hash the server advertises; a mod switched off there is missing)." },
+    "switchedOff": { "type": "array", "items": { "type": "string" }, "default": [], "description": "On a refusal: the mods the REJECT names that are installed here for both sides in the server's version (or the server did not name a version), but off since they threw errors in this run of the game (the fault policy). A restart of the game should bring them back. They are excluded from 'missing'. Written since 0.2.0-dev.33.41; absent in an older file." },
     "hosted": { "type": "boolean", "description": "The server is this game's own world (a player hosting it: the server runs in this game and advertised this game's server id). Nothing it advertises can be missing then; the launcher offers no modpack for it. Written by Kiln after 0.2.0-dev.31.17, true or false; absent in an older file, for which the launcher compares the server id with the game folder's own." },
     "history": { "type": "array", "maxItems": 20, "items": { "$ref": "#" } }
   },

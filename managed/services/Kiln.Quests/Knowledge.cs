@@ -445,7 +445,8 @@ public static unsafe partial class Knowledge
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public static bool Has(Player player, string name) => Has(player.Entity, name);
-    /// <summary>The name's state in the player's map (tick thread), as <see cref="KnowledgeScope.Get(string)"/>.</summary>
+    /// <summary>The name's state in the player's map (tick thread), as <see cref="KnowledgeScope.Get(string)"/>. Null when
+    /// the id is not one a player's map holds.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.knowledge")]
     public static KnowledgeState? Get(Player player, string name) => For(player.Entity).Get(name);

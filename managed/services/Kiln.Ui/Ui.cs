@@ -1346,7 +1346,8 @@ public static unsafe partial class Ui
         return img;
     }
 
-    /// <summary>A PNG file (absolute, or relative to the calling mod's folder).</summary>
+    /// <summary>A PNG file (absolute, or relative to the calling mod's folder). Null when the file does not exist, and as for
+    /// <see cref="LoadImage(byte[])"/>.</summary>
     public static UiImage? LoadImage(string path)
     {
         if (!UiModCalls.TryCaller("Ui.LoadImage", out var mod)) return null;  // a late call reads and loads nothing
@@ -1365,15 +1366,17 @@ public static unsafe partial class Ui
     /// <returns>Null on a dedicated server and where the overlay cannot draw (an older kiln.ui, drawing off). An unknown id
     /// still gets an image: it draws the neutral placeholder.</returns>
     /// <remarks>Any thread. The icon is loaded off the render thread the first time it is drawn: the first frames show a
-    /// placeholder of the same size. Kiln keeps at most 512 icons (24 MiB); icons not drawn for a second are dropped first
-    /// past that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
+    /// placeholder of the same size. By default Kiln keeps at most 512 icons and 48 MiB of them (kiln.json
+    /// <c>"ui": {"item_icons": {"max_icons": n, "max_mib": m}}</c>); icons not drawn for a second are dropped first past
+    /// that, and loaded again when drawn. See also <see cref="UiDraw.ItemIconTrimmed"/> (only the art).</remarks>
     [AnyThread]
     public static UiImage? ItemImage(ItemId item) => ItemIcons.View(item);
 
     /// <summary>
     /// <see cref="ItemImage"/> of the item the game shows for <paramref name="item"/> (<see cref="Items.ShownAs"/>; since
     /// 0.2.0-dev.32.1): for an item as a slot holds it, whose icon the game draws as its building tool when it is a tool's
-    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image).
+    /// shape or brush. Works with every image draw (Image, ImageTrimmed, ImageButton, RenderDraw.Image). Null where
+    /// <see cref="ItemImage"/> is.
     /// </summary>
     [AnyThread]
     public static UiImage? ItemImageAsShown(ItemId item) => ItemIcons.View(Items.ShownAs(item));

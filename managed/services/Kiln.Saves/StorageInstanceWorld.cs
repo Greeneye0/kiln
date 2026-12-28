@@ -18,6 +18,8 @@ internal sealed class StorageInstanceWorld : IInstanceWorld
     }
     public void Require() => _inner.Require();
     public ulong Step => _inner.Step;
+    public int? HighestLevel => _inner.HighestLevel;
+    public void ResetLevelCap() => _inner.ResetLevelCap();
     private InstanceItem? Map(InstanceItem? item) => item is { } i ? i with { Place = _normalize(i.Place) } : null;
     public InstanceItem? Read(ItemInstanceRef item) => Map(_inner.Read(item));
     public IReadOnlyList<InstanceItem?> Read(IReadOnlyList<ItemInstanceRef> items) => _inner.Read(items).Select(Map).ToArray();

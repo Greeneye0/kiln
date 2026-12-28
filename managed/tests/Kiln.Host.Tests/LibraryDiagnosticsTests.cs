@@ -60,6 +60,25 @@ public sealed partial class LibraryIntegrationTests
     }
 
     [Fact]
+    public void A_server_that_stops_says_nothing_about_the_libraries_it_unloads()
+    {
+        foreach (var project in new[] { "Market", "Guild", "Shop" }) Sample(project, true);
+        var host = new FakeHost();
+        var file = Path.Combine(LogsDir, "mods.json");
+        using var manager = NewManager(host, new() { Libraries = LibraryTarget.Fixture, ModsJsonFile = file });
+        manager.LoadAll();
+        manager.LibraryWorldChanged(LibraryRole.Authority, 8, "stop-test");
+        manager.Pre(Tick(1), []);
+        Assert.Equal("Ready", Report(file, "market", "market:api.quote").GetProperty("status").GetString());
+
+        manager.UnloadAll("server stopping");
+
+        // the last report still tells the truth, only the log has no advice for something that is right
+        Assert.Equal("Inactive", Report(file, "market", "market:api.quote").GetProperty("status").GetString());
+        Assert.False(host.Has("Check the selected side"), host.Dump());
+    }
+
+    [Fact]
     public void SnapshotExplainsTheActualOrderAndSeparatesCallerFromExecutionOwner()
     {
         foreach (var project in new[] { "Market", "Guild", "Shop", "Loyalty" }) Sample(project, true);

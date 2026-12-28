@@ -363,6 +363,7 @@ PRIVATE = {  # every value it may hold: (type, what it is). tools/release/privat
     "site.repo": (str, "a local clone of the private site"),
     "site.remote": (str, "its remote"),
     "site.main": (str, "its main branch"),
+    "site.folder": (str, "the folder of site.repo that holds the site, when it is not the whole repository"),
     "site.pages": (str, "address of the site's Kiln pages"),
     "site.live": (str, "command on the web server that prints the commit that is live"),
     "site.staged": (str, "command on the web server that ends well when the commit $1 is staged"),
@@ -422,6 +423,8 @@ class Private:
                 bad.append(f"{k} must be one line of text")
             elif PRIVATE[k][0] is list and not TEXTS[0](v):
                 bad.append(f"{k} must be a list of texts")
+        if not re.fullmatch(r"[\w-][\w.-]*(/[\w-][\w.-]*)*", str(self.values.get("site.folder", "x"))):
+            bad.append("site.folder must be a folder inside site.repo, like \"web\"; leave the line out when the site is the whole repository")
         if self.values.get("standing_go", "patches") != "patches":
             bad.append("standing_go can only be \"patches\"; leave the line out to ask for every release")
         for k in ("words.attribution", "words.banned", "words.unpublished", "site.files", "site.may_differ", "public.files", "public.unlisted"):

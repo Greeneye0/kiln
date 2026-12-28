@@ -268,6 +268,11 @@ public static unsafe class Capabilities
     /// <summary>Whether <paramref name="name"/> works here: its row is <see cref="CapabilityState.Available"/>. A name
     /// with no row is false. Any thread; a dictionary lookup, no native call.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
+    /// <example><code>
+    /// // Ask before you use a part that not every game build has, and say why when it is off.
+    /// if (!Capabilities.Is("combat.damage_calc"))
+    ///     Log.Warn(Capabilities.Why("combat.damage_calc"));
+    /// </code></example>
     [AnyThread]
     public static bool Is(string name)
     {

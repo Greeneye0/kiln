@@ -8,7 +8,7 @@ it comes off when the mod unloads or reloads, and it is applied again at the nex
 
 | Layer | Where |
 |---|---|
-| Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
+| Symbols | `sigdb/symbols/server.d/content.json` (features `content.reflection`, `content.items`, `content.recipes`, `content.loot`, `content.drops`, `content.stack_guard`, `content.new`); client overlay `client.d/content.json` (`content.loca`, `content.ui_texture`, `content.recipe_ui`, `content.recipe_ui_refresh`, `content.workshop_list`, `content.shown_self`, `content.shown_self_tooltip`, `content.shown_self_presentation`) |
 | C table | `native/core/abi/services/kiln_content.h` (`kiln.content` v4: v2 `export_changes`, v3 `define` / `definitions`, v4 `set_ref` / `undefine_owner` / `info`; appended to v4: `icon_alias`, `txn_begin` / `txn_end` (0.2.0-dev.28), `text` / `text_info` (0.2.0-dev.29.18, [the game's own texts](#the-games-own-texts)), `text_language` / `item_name` (0.2.0-dev.32.17, [languages and item names from any thread](#languages-and-item-names-from-any-thread-c-since-020-dev3217)), `item_definition_version` / `item_definitions` (1.0, [below](#c))) |
 | Native | `native/services/content/` → `kiln/services/kiln-content.dll` |
 | Managed | `managed/services/Kiln.Content/` → `kiln/host/Kiln.Content.dll` (namespace `Kiln`, class `Content`) |
@@ -790,7 +790,7 @@ public override void OnLoad()   // register early: the registries take them when
   a menu without that tab lists it where the rules below put it, with a warning on the definition), `TrackCrafted` (`"trackCrafted"`, since
   0.2.0-dev.30.5: keep the game's "crafted once" completion query, on the recipe's own id, instead of clearing it; the player knowledge object of
   that id comes from a Kiln.Blocks `KnowledgeBlock`, and since 0.2.0-dev.32.3 from Kiln itself for every registered recipe, see "New marks" below), `StationItem` (`"stationItem"`, with a `"workshop:<guid>"` only: the item that
-  places its station; a player's game names the workshop after it, as the title over the station's recipe list),
+  places the station and gives the workshop its title. Since 0.2.0-dev.33.41, verified clients should also show the item's picture under Requirements, using the first listed definition for a shared workshop id. This has not yet been seen in a real game),
   `Inputs` (1..32: item names, including new items, or
   `RecipeIngredient.OfCategory(id, n)`), `Outputs` (1..32 items), `Duration`, `DisplayName` (a recipe name; most
   recipes show their result's), `Fields` (other `RecipeInfo` paths), `Unlock`:
@@ -1853,6 +1853,16 @@ world file on disk (also after `kill -9`, Kiln.Saves' generations).
   does (kiln.log `gems: placeholders of a removed mod's gems name the trigger program on_kill (...): Kiln serves it, so
   they run it and do nothing`), and the reference retry (~2 s) points the placeholder at it ([gems-new.md](gems-new.md),
   "Unload").
+- **An item Kiln refuses** (since 0.2.0-dev.33.41). A mod that is loaded can still define an item this start does not
+  take, for example after an update with a value the item cannot have. Its stacks used to be left out of the world like
+  those of an unknown item. Now it gets the same placeholder, built from the last definition this world took, or from its
+  own if this world has none yet. The mod's definition stays registered beside it, and the first start that takes it
+  brings the real item back with the stacks and the data on them. kiln.log says it once per world load: `missing content:
+  1 item(s) of mods that are here were refused at this start: my-mod:lamp (0x...): <reason>. Their stacks stay, as
+  "[Missing: ...]", and are the items again at the first start that takes them. In this world's chests, stations and other
+  things there are 3 stack(s) of them`. In `definitions()` such an item has `"placeholder": true`, `"refused": true` and
+  the reason as `error`. If the item it is based on is gone from the game too, no placeholder can be made: Kiln copies the
+  world before its next save, as for placed things.
 - **The mod comes back**: at the next start its definition is there before the placeholders are made (none is
   made). Loaded while the world runs (`load <mod>`), its definition takes the GUID over: `state` `restored`, kiln.log
   `Kiln_PH_Sword ... is back (mod placeholder-items): it takes its id 0x3f56132f back from the placeholder`.

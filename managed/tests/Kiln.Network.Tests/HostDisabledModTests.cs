@@ -389,6 +389,168 @@ public sealed class HostDisabledModTests : IDisposable
         Assert.Contains("It needs a mod you don't have:", notice);
     }
 
+    /// <summary>The player's side of a join that a server refuses for a mod this game has, off after errors: the REJECT a
+    /// server with <see cref="ModId"/> sends to a client without it.</summary>
+    private static Wire.Reject RefusedFor(params string[] details) =>
+        new(NetEngine.RefusalReason(details, new Dictionary<string, (string Id, string Version, string Name, bool Personal)>(StringComparer.Ordinal)), details);
+
+    private static void SwitchOff(ModManager mods, string id = ModId)
+    {
+        var mod = mods.Find(id)!;
+        for (ulong s = 1; s <= ModManager.MaxFaults; s++)
+        {
+            mod.ModContext.Scheduler.Post(() => throw new InvalidOperationException("client fault"));
+            mods.Pre(Step(s), []);
+        }
+        Assert.Equal(ModState.Disabled, Mods.Get(id)!.State);
+    }
+
+    private static string[] Names(System.Text.Json.Nodes.JsonObject entry, string key) =>
+        entry[key] is System.Text.Json.Nodes.JsonArray a ? a.Select(n => n!.GetValue<string>()).ToArray() : [];
+
+    [Theory]
+    [InlineData("en", "It needs a mod that was switched off after errors since the game started:")]
+    [InlineData("de", null)]
+    [InlineData("es", null)]
+    [InlineData("fr", null)]
+    [InlineData("it", null)]
+    [InlineData("ja", null)]
+    [InlineData("ko", null)]
+    [InlineData("pl", null)]
+    [InlineData("pt-BR", null)]
+    [InlineData("ru", null)]
+    [InlineData("zh-CN", null)]
+    public void A_refusal_for_a_mod_that_is_off_after_errors_says_so_in_every_language(string language, string? english)
+    {
+        WriteMod();
+        using var mods = StartManager();
+        SwitchOff(mods);
+        KilnText.Directory = RepoLocalesDir();
+        KilnText.Configure(language);
+
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        foreach (var modpack in new[] { false, true })
+        {
+            var notice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack);
+            Assert.Contains($"\n  {ModId} {ModVersion}\n", notice);
+            Assert.Contains("kiln.log", notice);
+            Assert.DoesNotContain(KilnText.T("refusal.needs_one"), notice);  // never "a mod you don't have"
+            Assert.DoesNotContain(KilnText.T("refusal.add"), notice);        // never "add it in the launcher"
+            Assert.DoesNotContain(KilnText.T("refusal.modpack"), notice);
+            if (english is not null)
+            {
+                Assert.Contains(english, notice);
+                Assert.Contains("Restart the game and join again.", notice);
+            }
+            else
+            {
+                KilnText.Configure("en");
+                var en = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack).Split('\n');
+                KilnText.Configure(language);
+                var here = notice.Split('\n');
+                Assert.NotEqual(en[1], here[1]);
+                Assert.NotEqual(en[^1], here[^1]);
+            }
+        }
+    }
+
+    [Fact]
+    public void Last_server_json_keeps_a_mod_that_is_off_after_errors_apart_from_the_missing_ones()
+    {
+        WriteMod();
+        WriteMod(id: "other-mod", version: "2.0.0");
+        using var mods = StartManager();
+        SwitchOff(mods);
+        SwitchOff(mods, "other-mod");
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", Game.KilnVersion, null, [], 0, false, false);
+        // the third is not on this PC, and the server has another version of the second: those two the launcher can bring
+        string[] details = [$"{ModId} {ModVersion} (missing)", "other-mod 2.1.0 (missing)", "third-mod 1.0.0 (missing)"];
+        var entry = LastServer.Answer("rejected", "r", advert, null, details, hosted: false, [], _root, DateTime.UtcNow);
+        Assert.Equal([ModId], Names(entry, "switchedOff"));
+        Assert.Equal(["other-mod", "third-mod"], Names(entry, "missing"));
+        var line = LastServer.LogLine(entry);
+        Assert.Contains($"switched off after errors in this session: {ModId}", line);
+
+        var notice = NetRefusal.Notice("Ember Isles", "r", details, modpack: false);
+        Assert.Contains("other-mod 2.1.0 (you have 2.0.0)", notice);
+        Assert.Contains("third-mod 1.0.0", notice);
+        Assert.Contains(KilnText.T("refusal.add"), notice);  // both parts, each with its own way out
+        Assert.Contains("kiln.log", notice);
+
+        var welcome = LastServer.Answer("welcome", null, advert, null, null, hosted: false, [], _root, DateTime.UtcNow);
+        Assert.Empty(Names(welcome, "switchedOff"));
+    }
+
+    [Fact]
+    public void A_client_only_mod_cannot_satisfy_a_required_shared_mod_after_restart()
+    {
+        WriteMod(side: "client");
+        using var mods = StartManager();
+        SwitchOff(mods);
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        Assert.Equal([ModId], NetRefusal.Missing(reject.Details, []));
+        Assert.DoesNotContain("kiln.log", NetRefusal.Notice(null, reject.Reason, reject.Details, false));
+    }
+
+    [Fact]
+    public void A_single_snapshot_supplies_both_lists_and_the_reason_an_older_launcher_displays()
+    {
+        var mod = new ModEntry(ModId, "Sample", ModVersion, _root, ModSide.Both, ModState.Disabled, null, [], 0, null);
+        var backend = new SwitchingModsBackend([mod], []);
+        ModsBackend.Current = backend;
+        var pack = new NetModpack("https://example.org/mods.zip", new string('c', 64));
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", "0.2.0-dev.33.39", pack, [], 0, false, false);
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        var entry = LastServer.Answer("rejected", reject.Reason, advert, null, reject.Details, false, [], _root, DateTime.UtcNow);
+        Assert.Empty(Names(entry, "missing"));
+        Assert.Equal([ModId], Names(entry, "switchedOff"));
+        Assert.Contains("kiln.log", entry["reason"]!.GetValue<string>());
+        Assert.DoesNotContain("missing", entry["reason"]!.GetValue<string>());
+        Assert.Null(entry["modpack"]);  // before switchedOff, its presence alone offered Get modpack
+        Assert.Equal(1, backend.Reads);
+    }
+
+    [Fact]
+    public void A_different_version_is_actionable_in_an_older_launcher_too()
+    {
+        WriteMod();
+        using var mods = StartManager();
+        SwitchOff(mods);
+        var advert = new NetServerAdvert("srv-test", "Ember Isles", null, null, [], 0, false, false);
+        var reject = RefusedFor($"{ModId} 2.0.0 (missing)");
+        var entry = LastServer.Answer("rejected", reject.Reason, advert, null, reject.Details, false, [], _root, DateTime.UtcNow);
+        Assert.Equal([ModId], Names(entry, "missing"));
+        Assert.Empty(Names(entry, "switchedOff"));
+        Assert.Contains($"{ModId} 2.0.0 (you have {ModVersion})", entry["reason"]!.GetValue<string>());
+        Assert.DoesNotContain("Restart", entry["reason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void A_player_switch_after_the_fault_still_takes_precedence()
+    {
+        var dir = WriteMod();
+        using var mods = StartManager();
+        SwitchOff(mods);
+        File.WriteAllText(Path.Combine(dir, ".disabled"), "");
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        Assert.Equal([ModId], NetRefusal.Missing(reject.Details, []));
+        Assert.DoesNotContain("kiln.log", NetRefusal.Notice(null, reject.Reason, reject.Details, false));
+    }
+
+    [Fact]
+    public void A_mod_the_player_switched_off_is_still_one_to_get()
+    {
+        var dir = WriteMod();
+        File.WriteAllText(Path.Combine(dir, ".disabled"), "");
+        using var mods = StartManager();
+        Assert.Equal(ModState.Skipped, Mods.Get(ModId)!.State);
+        var reject = RefusedFor($"{ModId} {ModVersion} (missing)");
+        var notice = NetRefusal.Notice("Ember Isles", reject.Reason, reject.Details, modpack: false);
+        Assert.Contains(KilnText.T("refusal.needs_one"), notice);
+        Assert.Contains(KilnText.T("refusal.add"), notice);
+        Assert.DoesNotContain("kiln.log", notice);
+    }
+
     [Fact]
     public void Legacy_empty_mod_list_refusal_notice_uses_localized_fallback_instead_of_dangling_colon()
     {

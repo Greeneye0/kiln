@@ -3,7 +3,9 @@
 // WorldData (Kiln.Saves), with the definition needed to rebuild it. At world load, right after the registries are
 // ready (before the game reads the save), an item whose mod is gone gets an inert placeholder "[Missing: mod:item]"
 // under its own GUID: the same id, the same base and field values (max stack, gear), so saved stacks survive. When
-// the mod comes back, its definition takes the id back (kiln.content: state "restored"). A world hosted in the game client
+// the mod comes back, its definition takes the id back (kiln.content: state "restored"). An item whose mod is here but which
+// the world refused (a wrong value in its pack) is kept the same way; kiln.content keeps both, and every world tries the item
+// itself first. A world hosted in the game client
 // opens its record only after the game has read it, so a client also reads the records of all its local worlds ahead of
 // that (InMenu, AsHostedWorldComesUp). Usage and the lab test: docs/kiln/services/content.md "Missing content".
 using System.Diagnostics;
@@ -56,6 +58,12 @@ internal static unsafe class MissingContent
     private static readonly HashSet<Guid> _ahead = new();  // items with a stand-in from the local worlds' records
     private static readonly HashSet<Guid> _beforeLoad = new();  // items BeforeLoad already placed and logged for this load
     private static HashSet<Guid>? _needed;  // the items this world's record names; null: not read
+    private static readonly List<RefusedItem> _refused = new();  // of this world, not said yet
+    private static Queue<EntityId>? _toCount;  // the inventories still to look into for their stacks
+    private static int _stacks;
+    private static int _countTries;  // how often the count could not be made yet
+    private static bool _runs;  // the game has loaded the world
+    private static string _refusedSaid = "";
     private static EventSubscription? _saving, _loaded;
     private static readonly List<SavedItem> _atLastSave = new();
 
@@ -67,6 +75,10 @@ internal static unsafe class MissingContent
 
     /// <summary>The items of the world's last save, read when its record was opened (GameDataMissing.Placed.cs).</summary>
     internal static IReadOnlyList<SavedItem> AtLastSave => _atLastSave;
+
+    /// <summary>An item whose mod is here, but which this world refused.</summary>
+    /// <param name="Kept">Its stand-in was in the registry before the game read the save.</param>
+    private sealed record RefusedItem(Guid Guid, uint Id, string Label, string Why, bool Kept);
 
     /// <summary>A game client's pass in the menu is over (once a process).</summary>
     internal static bool MenuDone { get; private set; }
@@ -120,6 +132,8 @@ internal static unsafe class MissingContent
         _ahead.Clear();
         _beforeLoad.Clear();
         _needed = null;
+        ForgetRefused();
+        (_runs, _refusedSaid) = (false, "");
     }
 
     /// <summary>The save the game is about to read (MissingStandIns): a stand-in for every recorded item that nothing defines
@@ -127,12 +141,22 @@ internal static unsafe class MissingContent
     internal static void BeforeLoad(Record rec)
     {
         if (!NewContent.Available || !Ensure()) return;
-        var have = new HashSet<Guid>(NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State != "orphaned").Select(d => d.Guid));
+        var have = new HashSet<Guid>();
+        var refused = new Dictionary<Guid, ContentDefinition>();  // the mod is here, this world did not take its item
+        foreach (var d in NewContent.Definitions())
+            if (d.Kind != ContentKind.Items || d.State == "orphaned") continue;
+            else if (d.Refused && !d.IsPlaceholder) refused[d.Guid] = d;
+            else have.Add(d.Guid);
         var placed = new List<string>();
         var places = new List<string>();
         foreach (var (g, seen) in rec.Items)
         {
             if (!Guid.TryParse(g, out var guid) || have.Contains(guid)) continue;
+            if (refused.TryGetValue(guid, out var item))
+            {
+                StandsInFor(item, seen);  // its own line, with the reason, is OnReady's (SayRefused)
+                continue;
+            }
             var before = placed.Count;
             if (Place(guid, seen, placed) && placed.Count > before)
             {
@@ -148,7 +172,7 @@ internal static unsafe class MissingContent
 
     /// <summary>False: a stand-in that only other worlds of this client need. Joined players are not sent it (it would only
     /// take room in what a hosted world sends) and this world's warnings do not count it.</summary>
-    internal static bool ForThisWorld(ContentDefinition d) => !d.IsPlaceholder || _needed is null || !_ahead.Contains(d.Guid) || _needed.Contains(d.Guid);
+    internal static bool ForThisWorld(ContentDefinition d) => !d.IsPlaceholder || d.Refused || _needed is null || !_ahead.Contains(d.Guid) || _needed.Contains(d.Guid);
 
     /// <summary>The game has loaded the world: a hosted world's record can be read only now, so stand-ins placed here come
     /// after the game has read its chests (<see cref="SavedItem.Lost"/>).</summary>
@@ -178,8 +202,10 @@ internal static unsafe class MissingContent
             }
             if (!Saves.WorldDataReady) return;
             if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false, late: true);
+            else if (!_runs && _refused.Count != 0) Refused(NewContent.Definitions(), late: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"world load placeholder check failed: {e.Message}"); }
+        finally { _runs = true; }
     }
 
     private static void Snapshot()
@@ -219,6 +245,7 @@ internal static unsafe class MissingContent
             if (!NewContent.Available || !HasServerWorld || !Ensure()) return;
             // a hosted world, before the game reads it: what the files of the local worlds name (its own among them)
             if (!reload && !late && Kiln.Client.IsClient) AsHostedWorldComesUp();
+            if (!reload && !late) (_runs, _refusedSaid) = (false, "");
             var world = Saves.WorldId;
             var rec = AsKiln(() => WorldData.Get<Record>(Key));
             var defs = NewContent.Definitions();
@@ -236,7 +263,9 @@ internal static unsafe class MissingContent
                 {
                     if (i.LastSeen >= saved) _atLastSave.Add(new SavedItem(g, i.Name, i.Mod, i.Definition, i.DisplayName, lost));
                 }
-                var defined = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items && d.State != "orphaned" && !d.IsPlaceholder).Select(d => d.Guid));
+                ForgetRefused();
+                var refused = defs.Where(d => d.Refused).ToDictionary(d => d.Guid);  // the mod is here, this world did not take its item
+                var defined = new HashSet<Guid>(defs.Where(d => d.Kind == ContentKind.Items && d.State != "orphaned" && !d.IsPlaceholder && !d.Refused).Select(d => d.Guid));
                 var there = new Dictionary<Guid, ContentDefinition>();  // stand-ins registered before this look
                 foreach (var d in defs)
                     if (d.Kind == ContentKind.Items && d.IsPlaceholder && d.State != "orphaned") there[d.Guid] = d;
@@ -252,6 +281,11 @@ internal static unsafe class MissingContent
                 {
                     if (!Guid.TryParse(g, out var guid)) continue;
                     _needed?.Add(guid);
+                    if (refused.Remove(guid, out var item))
+                    {
+                        Keep(guid, seen, lost: !KeepRefused(item, seen, late));
+                        continue;
+                    }
                     if (defined.Contains(guid))
                     {
                         Keep(guid, seen, lost: false);
@@ -278,11 +312,21 @@ internal static unsafe class MissingContent
                         Places(places, seen);
                     }
                 }
+                // Refused, and this world has no record of them: they can still lie in the bag of a player who brings them.
+                foreach (var (guid, item) in refused)
+                {
+                    var own = new SeenItem
+                    {
+                        Id = $"0x{item.Id:x8}", Name = item.Name, Mod = item.Mod, Definition = item.DefinitionJson ?? "{}",
+                        DisplayName = DisplayOf(item.DefinitionJson ?? "{}"), FirstSeen = DateTime.UtcNow,
+                    };
+                    KeepRefused(item, own, late: false);  // Update records the version the registry actually took
+                }
                 _beforeLoad.Clear();
                 _placed.AddRange(placed);
                 if (ahead.Count > 0) Log(LogLevel.Warn, StandInText(ahead, aheadPlaces, late: false));
                 if (placed.Count > 0) Log(LogLevel.Warn, StandInText(placed, places, late));
-                if (_placed.Count == 0 && rec.Items.Count > 0)
+                if (_placed.Count == 0 && _refused.Count == 0 && rec.Items.Count > 0)
                     Log(LogLevel.Info, $"world {world}: {rec.Items.Count} new item(s) recorded, all defined");
                 defs = NewContent.Definitions();
                 Refused(defs, late);
@@ -295,12 +339,129 @@ internal static unsafe class MissingContent
         }
     }
 
+    /// <summary>A stand-in for an item whose mod is here and which this world refused: made from the record's definition, the last
+    /// one a world took. If the world refuses that too, from the item's own, then from its base alone.</summary>
+    /// <returns>False: it has none, or only since after the game read the save.</returns>
+    private static bool KeepRefused(ContentDefinition item, SeenItem seen, bool late)
+    {
+        var label = Label(seen);
+        var kept = item.IsPlaceholder;  // since before this look
+        if (!kept)
+        {
+            kept = StandsInFor(item, seen) && !late;
+            if (kept) _placed.Add($"{label} (0x{item.Id:x8})");
+        }
+        _refused.Add(new RefusedItem(item.Guid, item.Id, label, item.Problem ?? "no reason given", kept));
+        return kept;
+    }
+
+    private static bool StandsInFor(ContentDefinition item, SeenItem seen)
+    {
+        return Bodies().Any(In);
+
+        IEnumerable<JsonObject> Bodies()
+        {
+            var recorded = Body(seen.Definition);
+            var own = Body(item.DefinitionJson);
+            if (recorded is not null) yield return recorded;
+            if (own is not null && seen.Definition != item.DefinitionJson) yield return own;
+            foreach (var from in new[] { recorded, own })
+                if (from?["base"] is { } on)
+                    yield return new JsonObject { ["base"] = on.DeepClone(), ["registryId"] = from["registryId"]?.DeepClone() };
+        }
+
+        bool In(JsonObject body)
+        {
+            try { return NewContent.Define(ContentKind.Items, Placeholder(item.Guid, seen, body), _owner).Problem is null; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
+        }
+    }
+
+    private static JsonObject? Body(string? json)
+    {
+        try { return json is null ? null : JsonNode.Parse(json) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
+
+    private static void ForgetRefused()
+    {
+        _refused.Clear();
+        (_toCount, _stacks, _countTries) = (null, 0, 0);
+    }
+
+    /// <summary>Tests: the world's inventories and the items in one's slots, instead of kiln.items'.</summary>
+    internal static (Func<IReadOnlyList<EntityId>> Find, Func<EntityId, IEnumerable<uint>> Read)? InventoriesOverride;
+
+    /// <summary>One line for all items this world refused, once it runs: how many stacks of them it has is counted first, a few
+    /// milliseconds of it per step. kiln.items reads no inventory before its own first step in the world, which comes after the game
+    /// read the save: until then this asks again every ~4 s, for about half a minute.</summary>
+    private static void SayRefused(bool due)
+    {
+        if (_refused.Count == 0 || !_runs || Saves.WorldId != _world) return;
+        if (_countTries > 0 && _toCount is null && !due) return;
+        var all = string.Join(", ", _refused.Select(r => r.Label));
+        if (all != _refusedSaid)
+        {
+            string? stacks = null;
+            try
+            {
+                if (InventoriesOverride is not null || Items.Available)
+                {
+                    _toCount ??= new(InventoriesOverride?.Find() ??
+                                     Items.FindInventories(InventoryKinds.Containers | InventoryKinds.Npcs | InventoryKinds.NonEmpty));
+                    var start = Stopwatch.GetTimestamp();
+                    while (_toCount.TryDequeue(out var entity))
+                    {
+                        var items = InventoriesOverride?.Read(entity) ?? Items.Read(entity)?.Slots.Select(s => s.Item.Value) ?? [];
+                        _stacks += items.Count(i => _refused.Any(r => r.Id == i));
+                        if (_toCount.Count > 0 && Stopwatch.GetElapsedTime(start) >= MenuSlice) return;
+                    }
+                    stacks = $"{_stacks}";
+                }
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                (_toCount, _stacks) = (null, 0);
+                if (++_countTries < 8) return;  // else said without the number
+            }
+            Log(LogLevel.Warn, RefusedText(_refused, stacks));
+            _refusedSaid = all;
+        }
+        ForgetRefused();
+    }
+
+    private static string RefusedText(IReadOnlyList<RefusedItem> refused, string? stacks)
+    {
+        const int most = 12;
+        static string Some(IEnumerable<string> of, int n) => string.Join("; ", of.Take(most)) + (n > most ? $"; and {n - most} more" : "");
+        var text = $"{refused.Count} item(s) of mods that are here were refused at this start: " +
+                   Some(refused.Select(r => $"{r.Label} (0x{r.Id:x8}): {r.Why}"), refused.Count);
+        if (refused.Any(r => r.Kept))
+            text += ". Their stacks stay, as \"[Missing: ...]\", and are the items again at the first start that takes them" +
+                    (stacks is null ? "" : $". In this world's chests, stations and other things there are {stacks} stack(s) of them");
+        var not = refused.Where(r => !r.Kept).Select(r => r.Label).ToList();
+        return not.Count == 0 ? text : text + $". No stand-in was there in time for {Some(not, not.Count)}: the game leaves their stacks out of the world";
+    }
+
     /// <summary>A stand-in the world's registry did not take keeps nothing: its item counts as lost, so the world is copied
     /// before its next save (GameDataMissing.Placed.cs). After the game's load every stand-in has to be in the registry.</summary>
     private static void Refused(IReadOnlyList<ContentDefinition> defs, bool late)
     {
         var refused = defs.Where(d => d.Kind == ContentKind.Items && d.IsPlaceholder && (d.State == "error" || (late && !d.Worlds.Contains("server"))))
             .Select(d => d.Guid).ToHashSet();
+        if (late && _refused.Count != 0)
+        {
+            // Define can queue a stand-in while perk identities settle. Until it registers the listing still shows the mod's item.
+            var registered = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server")).Select(d => d.Guid).ToHashSet();
+            for (var i = 0; i < _refused.Count; i++)
+            {
+                var item = _refused[i];
+                if (!item.Kept || registered.Contains(item.Guid)) continue;
+                refused.Add(item.Guid);
+                _refused[i] = item with { Kept = false };
+                _placed.Remove($"{item.Label} (0x{item.Id:x8})");
+            }
+        }
         for (var i = 0; i < _atLastSave.Count; i++)
             if (!_atLastSave[i].Lost && refused.Contains(_atLastSave[i].Guid)) _atLastSave[i] = _atLastSave[i] with { Lost = true };
     }
@@ -330,7 +491,7 @@ internal static unsafe class MissingContent
     {
         foreach (var warning in local.Warnings) Log(LogLevel.Warn, warning + ": its items of mods that are not loaded get no stand-in before it is loaded");
         if (local.Items.Count == 0) return new();
-        var have = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State != "orphaned").Select(d => d.Guid).ToHashSet();
+        var have = NewContent.Definitions().Where(d => d.Kind == ContentKind.Items && d.State != "orphaned" && (!d.Refused || d.IsPlaceholder)).Select(d => d.Guid).ToHashSet();
         return new(local.Items.Where(i => !have.Contains(i.Key) && (i.Value.Mod is not { } mod || !coming.Contains(mod))).Select(i => (i.Key, i.Value)));
     }
 
@@ -401,6 +562,7 @@ internal static unsafe class MissingContent
         var due = step % 100 == 17;
         try
         {
+            SayRefused(due);
             if (!due && (_world != null || _stalled || !Saves.WorldDataReady)) return;
             if (!Content.Ready) return;
             if (Saves.WorldId != _world)
@@ -414,6 +576,7 @@ internal static unsafe class MissingContent
                 return;
             }
             if (_world == null || !due || !NewContent.DefinitionsMoved(_seen, out var now)) return;
+            ContentNames.Moved();
             var defs = NewContent.Definitions();
             var n = defs.Count(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder);
             if (n != _lastCount) Update(AsKiln(() => WorldData.Get<Record>(Key)), defs);
@@ -461,27 +624,32 @@ internal static unsafe class MissingContent
         var now = DateTime.UtcNow;
         if (saving) rec.Saved = now;
         var added = 0;
-        var items = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder && d.DefinitionJson != null).ToList();
-        foreach (var d in items)
+        var count = 0;
+        foreach (var d in defs)
         {
+            if (d.Kind != ContentKind.Items || !d.Worlds.Contains("server") || (d.IsPlaceholder && !d.Refused) || d.DefinitionJson == null) continue;
+            if (!d.IsPlaceholder) count++;
             var key = d.Guid.ToString("D");
             if (!rec.Items.TryGetValue(key, out var s))
             {
                 rec.Items[key] = s = new SeenItem { FirstSeen = now };
                 added++;
             }
+            s.LastSeen = now;
+            // a new version the world refused while it still has the one before: that one is what a stand-in can be made from
+            if ((d.Refused || d.Problem is not null) && s.Definition.Length > 2) continue;
             s.Id = $"0x{d.Id:x8}";
             s.Name = d.Name;
             s.Mod = d.Mod;
-            s.Definition = d.DefinitionJson!;
-            s.DisplayName = DisplayOf(d.DefinitionJson!);
-            s.LastSeen = now;
+            s.Definition = d.DefinitionJson;
+            // Without an earlier record (also on a host), keep the working stand-in, never the rejected fields.
+            s.DisplayName = d.IsPlaceholder ? (string?)Body(s.Definition)?["placeholder"]?["displayName"] : DisplayOf(s.Definition);
         }
         // a stand-in that was there before the game read the save kept its stacks: they are in this save too
         if (saving)
             foreach (var i in _atLastSave)
                 if (!i.Lost && rec.Items.TryGetValue(i.Guid.ToString("D"), out var kept)) kept.LastSeen = now;
-        _lastCount = items.Count;
+        _lastCount = count;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): their stacks get a stand-in if their mod goes away");
     }
 

@@ -394,6 +394,7 @@ struct GRegistry {
     const TType* type = nullptr;
     Root root = Root::Plain;
     bool available = false;
+    bool read = false;       // this world's list was read (available: what came of it); false: the world is not that far yet, or ended
     std::vector<GEntry> entries;
     std::unordered_map<uint32_t, uint32_t> by_id;
     std::unordered_map<std::string, uint32_t> by_name, by_lower;

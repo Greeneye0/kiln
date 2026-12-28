@@ -151,6 +151,14 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     dispatch_server_pre();
 }
 
+void lua_saves_left(uint32_t files, const char* when) {
+    if (files)
+        logf(KILN_LOG_WARN, "disk: %s, and %u file(s) of the Lua mods' saved data are not on the disk yet (it is slow, or refuses "
+                            "them); they are tried until the game has ended", when, files);
+    else
+        logf(KILN_LOG_DEBUG, "disk: %s; the Lua mods' saved data is on the disk", when);
+}
+
 void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
     if (!e || e->kind >= KILN_WORLD_KINDS) return;
     if (e->event == KILN_WORLD_STARTED || e->event == KILN_WORLD_STOPPING) reset_libraries(e->kind);
@@ -174,6 +182,10 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
         environment_hits_world_stopping();
         events_world_stopping();
         components_world_stopping();
+        // Close this world's Lua saves and give queued files time to finish. On native Windows a plugin's
+        // on_unload is off by default (kiln_api.h).
+        if (const auto* saves = lua_saves.load(std::memory_order_acquire))
+            lua_saves_left(saves->flush(saves->self, 5000), "the server world stops");
     }
     if (e->kind == KILN_WORLD_CLIENT) events_world_stopping(EMF_WORLD_CLIENT);  // the client world's relays (0.2.0-dev.29)
     commands_world_stopping(static_cast<uint8_t>(e->kind));  // Kiln.Chat's queued runs end refused
@@ -267,6 +279,10 @@ void KILN_CALL on_ready(void*) {
 }
 
 void KILN_CALL on_unload(void*) {
+    // First, before anything here can take up its time (3 s): the Lua mods' data is a player's. Normally there is nothing
+    // left to write since the server world stopped.
+    const uint64_t unload_start = now_ms();
+    if (const auto* saves = lua_saves.exchange(nullptr)) lua_saves_left(saves->stop(saves->self, 2000), "the game ends");
     terrain_shutdown();
     reset_libraries(KILN_WORLD_SERVER);
     reset_libraries(KILN_WORLD_CLIENT);
@@ -289,7 +305,8 @@ void KILN_CALL on_unload(void*) {
     canvas_shutdown();  // the kiln.map canvases of the canvases' MAP commands
     windows_shutdown();
     write_status();
-    io_stop(2000);  // the last emf.json (on_unload's own limit is 3 s)
+    // the last emf.json (on_unload's own limit is 3 s, and the Lua mods' data may have taken 2 s of it)
+    io_stop(now_ms() - unload_start < 500 ? 2000 : 500);
 }
 
 }  // namespace
@@ -298,6 +315,20 @@ void install_ticks() {
     KilnHandle h = 0;
     const bool world_ok = g_api->subscribe_world(g_owner, &on_world_event, nullptr, &h) == KILN_OK;
     if (!world_ok) logf(KILN_LOG_WARN, "EMF world cleanup subscription failed");
+    if (const auto* saves = lua_saves.load(std::memory_order_acquire)) {
+        // subscribe_world can succeed with STARTED alone. Without STOPPING there may be no flush at all.
+        KilnSessionInfo session{};
+        session.size = sizeof session;
+        if (!world_ok || !g_api->session || g_api->session(&session) != KILN_OK || !session.lifecycle) {
+            lua_saves.store(nullptr, std::memory_order_release);
+            logf(KILN_LOG_WARN, "disk: world stops are unavailable, so Lua mods' saved data is written on the world's step");
+        } else if (!saves->start(saves->self)) {
+            lua_saves.store(nullptr, std::memory_order_release);
+            logf(KILN_LOG_WARN, "disk: the thread for the Lua mods' saved data did not start; it is written on the world's step");
+        } else {
+            logf(KILN_LOG_DEBUG, "disk: the Lua mods' saved data is written on the Lua host's own thread");
+        }
+    }
     const KilnResult a = g_api->subscribe_tick(g_owner, KILN_TICK_POST, &on_post, nullptr, &h);
     const KilnResult b = g_api->subscribe_tick(g_owner, KILN_TICK_PRE, &on_pre, nullptr, &h);
     if (a != KILN_OK || b != KILN_OK) logf(KILN_LOG_WARN, "server-world ticks unavailable (%d/%d): mods get no on_tick there", a, b);

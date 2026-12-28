@@ -5263,6 +5263,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: brakuje {mods}.",
       "refusedNeeds": "{server}: wymaga modów, których nie masz.",
+      "refusedOff": "Wyłączone po błędach w trakcie gry: {mods}. Uruchom grę ponownie, potem dołącz jeszcze raz. Błędy są w kiln.log.",
       "changeFailed": "{what}: nie powiodło się",
       "runtime": "Środowisko",
       "noReason": "Zatrzymało się bez podania powodu.",

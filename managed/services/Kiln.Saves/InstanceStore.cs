@@ -193,6 +193,17 @@ internal sealed partial class SavedRecord
     /// <summary>A player's record: its slot (-1: not there) at every other state the client may bring back.</summary>
     public List<(uint Seen, int Slot)> Alt = [];
 
+    // A partial inventory has no saved list to compare again. Before 33.41 a slot or "nothing like it"
+    // could overlook a 57 beside a 55. At the cap, trust that exclusion only for a cap it covered.
+    public int BlindCap;
+
+    public IReadOnlyList<(uint Seen, int Slot)>? Alternatives(int highest, Dictionary<uint, Witness> witnesses)
+    {
+        if (Alt.Count == 0) return null;
+        if (Fields.Level < highest || (BlindCap > 0 && BlindCap <= highest) || Alt.All(a => witnesses.ContainsKey(a.Seen))) return Alt;
+        return Alt.Select(a => witnesses.ContainsKey(a.Seen) ? a : (a.Seen, InstanceMatcher.NotReadSlot)).ToArray();
+    }
+
     public readonly InstanceValues Values = new();
 }
 
@@ -209,10 +220,11 @@ internal sealed record InventoryState(uint Id, EntityId Entity, Dictionary<uint,
     /// <paramref name="kind"/>: what the item is now. A blind state gives a slot, or "nothing like it was there", only when
     /// no other item it read is of that kind (the one item of the kind at the next join could be that other one), and when
     /// the item was already of that kind or the inventory was read whole (a look-alike could have stood there unread).</summary>
-    public int SlotFor(uint item, StableFingerprint kind)
+    public int SlotFor(uint item, StableFingerprint kind, int highest = int.MaxValue)
     {
         if (SlotOf is not null) return SlotOf.GetValueOrDefault(item, -1);
-        if (Known is null || Known.Any(k => k.Key != item && k.Value.Kind == kind)) return InstanceMatcher.NotReadSlot;
+        var loaded = kind.AtMost(highest);
+        if (Known is null || Known.Any(k => k.Key != item && k.Value.Kind.AtMost(highest) == loaded)) return InstanceMatcher.NotReadSlot;
         if (Known.TryGetValue(item, out var read) && (OwnWhole || read.Kind == kind)) return read.Slot;
         return OwnWhole ? InstanceMatcher.NothingLikeItSlot : InstanceMatcher.NotReadSlot;
     }
@@ -469,6 +481,7 @@ internal sealed partial class InstanceStore
         _afterPass.Clear();
         _housekeepingEvents = false;
         _cleared++;
+        _world?.ResetLevelCap();
         var hadVisuals = HasAnyVisuals();
         foreach (var l in _live.Values) Unfollow(l);
         foreach (var p in _pending) Unfollow(p.Item);
@@ -1134,7 +1147,7 @@ internal sealed partial class InstanceStore
         if (entry is null) _holders.Add(entry = new HolderEntry { Key = key, Name = live.Holder.Name });
         if (entry.IsBound) Unbind(entry);
         ReopenAside(entry, $"item {live.Ref} that carries data left the game with it");
-        var (seen, slot, alt) = Observe(live, entry);
+        var (seen, slot, alt, _) = Observe(live, entry);
         var r = new SavedRecord
         {
             Id = live.RecordId,
@@ -1293,7 +1306,7 @@ internal sealed partial class InstanceStore
     private void ParkLeft(CharacterKey character, LiveItem item)
     {
         var entry = EntryOfCharacter(character, create: true)!;
-        var (seen, slot, alt) = Observe(item, entry);
+        var (seen, slot, alt, blindCap) = Observe(item, entry);
         var r = new SavedRecord
         {
             Id = item.RecordId,
@@ -1302,6 +1315,7 @@ internal sealed partial class InstanceStore
             Fields = item.Fields,
             Seen = seen,
             Alt = alt,
+            BlindCap = blindCap,
             Reason = seen == 0 && alt.All(a => a.Slot < 0)
                 ? "the player left with it before any save or join read it in the inventory: it cannot be told from a look-alike"
                 : "the player left with it",
@@ -1417,7 +1431,7 @@ internal sealed partial class InstanceStore
             var asMade = RunMatch(w, entry, items, storageHolders);
             // The join: the character file the client brought. A later file is this one or a later save's; earlier ones are
             // gone. Settled only when the items are as the loader made them (else the read may not be the file).
-            var id = NextJoinId(entry, items);
+            var id = NextJoinId(entry, items, w.HighestLevel ?? int.MaxValue);
             entry.Witness[id] = new Witness(items.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), asMade, ++entry.WitnessOrder);
             entry.States.RemoveAll(st => st.Id == id || st.PreInit ||
                 ((st.Entity != entity || st.Visit != visit) &&
@@ -1444,9 +1458,9 @@ internal sealed partial class InstanceStore
     }
 
     /// <summary>The witness id of a player's next join state: never one still kept (the counter in it has 16 bits).</summary>
-    private static uint NextJoinId(HolderEntry entry, IReadOnlyList<InstanceItem> items)
+    private static uint NextJoinId(HolderEntry entry, IReadOnlyList<InstanceItem> items, int highest)
     {
-        var ordered = LoadOrder.HasOrderedLookAlikes(items);
+        var ordered = LoadOrder.HasOrderedLookAlikes(items, highest);
         while (true)
         {
             var count = ++entry.Joins & InstanceMatcher.JoinCountMask;
@@ -1502,18 +1516,22 @@ internal sealed partial class InstanceStore
     /// neither the inventory nor the item there; a Kiln before 0.2.0-dev.32.18 wrote <see cref="InstanceMatcher.LegacyNotReadSlot"/>).
     /// A state whose list was not read but which read the item there, and no look-alike, gives its slot, with no witness; one
     /// that read the player's own inventory whole and nothing like the item in it, <see cref="InstanceMatcher.NothingLikeItSlot"/>.</summary>
-    private static (uint Seen, int Slot, List<(uint Seen, int Slot)> Alt) Observe(LiveItem live, HolderEntry e)
+    private (uint Seen, int Slot, List<(uint Seen, int Slot)> Alt, int BlindCap) Observe(LiveItem live, HolderEntry e)
     {
         var seen = ReferenceEquals(live.SeenEntry, e) ? live.Seen : 0;
         var slot = seen != 0 ? live.SeenSlot : live.Place.FlatSlot;
         var alt = new List<(uint, int)>();
+        var blindCap = 0;
         if (e.Key.Kind == HolderKind.Player)
             foreach (var st in e.States)
                 if (st.Entity == live.Place.Holder &&
                     st.Visit == live.Holder.Visit &&
                     st.Id != seen)
-                    alt.Add((st.Id, st.SlotFor(live.Ref.Entity.Id.Value, live.Fields.Stable)));
-        return (seen, slot, alt);
+                {
+                    if (st.SlotOf is null && blindCap == 0) blindCap = _world?.HighestLevel ?? int.MaxValue;
+                    alt.Add((st.Id, st.SlotFor(live.Ref.Entity.Id.Value, live.Fields.Stable, blindCap)));
+                }
+        return (seen, slot, alt, live.Fields.Level >= blindCap ? blindCap : 0);
     }
 
     private static bool CanRetryLegacyStatic(HolderEntry h) =>
@@ -1866,19 +1884,30 @@ internal sealed partial class InstanceStore
         }
     }
 
+    // A load sets every item to at most the game's highest item level, so a saved level above it is compared as that level (the
+    // same for an item that has not been through a load yet). On disk it stays as it was: a game update can raise the highest one.
+    private static InstanceFields AtMost(in InstanceFields f, int highest) => f.Level > highest ? f with { Level = highest } : f;
+
+    private static Dictionary<uint, Witness> AtMost(Dictionary<uint, Witness> seen, int highest) =>
+        !seen.Values.Any(x => x.Entries.Any(e => e.Fields.Level > highest)) ? seen
+            : seen.ToDictionary(x => x.Key, x => x.Value with { Entries = x.Value.Entries.Select(e => e with { Fields = AtMost(e.Fields, highest) }).ToList() });
+
     private bool RunMatchPass(IInstanceWorld w, HolderEntry h, IReadOnlyList<InstanceItem> items, Dictionary<int, EntityId>? storageHolders,
         bool reEvaluated)
     {
         h.Matched = true;
         var recs = h.Records.ToArray();
+        var cap = w.HighestLevel;
+        var highest = cap ?? int.MaxValue;
+        var saved = AtMost(h.Witness, highest);
         foreach (var r in recs) r.SatOut |= r.WaitedVisit != 0 && r.WaitedVisit != h.BoundVisit;
         // A player's record set aside before 0.2.0-dev.32.18 only for a state that was not read, or a static world
         // holder's record set aside before 0.2.0-dev.33.11 only for the 0.5 m radius, is checked once more by rule 2.
-        var input = recs.Select(r => new MatchRecord(r.Slot, r.Fields.Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alt.Count > 0 ? r.Alt : null,
+        var input = recs.Select(r => new MatchRecord(r.Slot, AtMost(r.Fields, highest).Stable, r.Seen, r.Aside, r.OnlyTrusted, r.Alternatives(cap ?? 1, saved),
             Retry: r.Aside && ((h.Key.Kind == HolderKind.Player && r.Reason == InstanceMatcher.LegacyUnreadReason) ||
                                (h.Key.Kind == HolderKind.World && !h.Key.Mobile && InstanceMatcher.IsLegacyStaticRecordReason(r.Reason))),
             SatOut: r.SatOut)).ToArray();
-        var now = items.Select(i => new MatchItem(i.Place.FlatSlot, i.Fields, LiveOf(i.Ref) is not null)).ToArray();
+        var now = items.Select(i => new MatchItem(i.Place.FlatSlot, AtMost(i.Fields, highest), LiveOf(i.Ref) is not null)).ToArray();
         uint? trusted = h.Key.Kind == HolderKind.World && _loadedMatch is DataMatch.Exact or DataMatch.Staged ? _loadedGeneration : null;
         // Rule 1 also needs the holder's items as the loader made them in this session (nothing swapped or brought in
         // between their load and now): the entity ids tell.
@@ -1897,21 +1926,39 @@ internal sealed partial class InstanceStore
         string order;
         IReadOnlySet<StableFingerprint>? crossGroupLookAlikes = null;
         var asMade = h.Key.Kind == HolderKind.Player
-            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, i.Fields)).ToList(), out order, out crossGroupLookAlikes, storageHolders,
-                h.Witness.Values.Select(x => x.Entries), byPart: recs.Any(r => r.PartOnly))
+            ? LoadOrder.AsMadeByLinks(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value, AtMost(i.Fields, highest))).ToList(), out order, out crossGroupLookAlikes, storageHolders,
+                saved.Values.Select(x => x.Entries), byPart: recs.Any(r => r.PartOnly))
             : LoadOrder.AsMade(h.Bound, h.Key.Kind == HolderKind.World, items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)).ToList(),
                 made, loadSlots, out order);
         // A client's character file can be newer than a restored world, including an invisible swap of twins.
         // Only the newest loaded data can vouch for all the states the client may bring.
         var slotMatch = asMade && (h.Key.Kind == HolderKind.World || _playerGenerationTrusted);
-        var outcomes = InstanceMatcher.Match(input, h.Witness, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World,
+        var outcomes = InstanceMatcher.Match(input, saved, now, trusted, slotMatch, world: h.Key.Kind == HolderKind.World,
             activeStorageGroups: activeStorageGroups, crossGroupLookAlikes: crossGroupLookAlikes);
         if (h.Key.Kind == HolderKind.Player && recs.Any(r => r.PartOnly))
-            MatchRetainedPart(recs, input, h.Witness, now, slotMatch, outcomes, activeStorageGroups, crossGroupLookAlikes);
+            MatchRetainedPart(recs, input, saved, now, slotMatch, outcomes, activeStorageGroups, crossGroupLookAlikes);
+        // With no table, an exact level alone cannot rule out a taller twin which the game lowered to it.
+        // Include untagged items in every saved list. A partial list above must cover even the lowest possible cap.
+        var tallest = cap is null ? input.Select(r => r.Stable)
+            .Concat(saved.Values.SelectMany(witness => witness.Entries.Select(e => e.Fields.Stable)))
+            .GroupBy(f => f with { Level = 0 }).ToDictionary(g => g.Key, g => g.Max(f => f.Level)) : null;
         int attached = 0, aside = 0, parked = 0, retried = 0;
-        foreach (var o in outcomes)
+        foreach (var proposal in outcomes)
         {
+            var o = proposal;
             var r = recs[o.Record];
+            if (o.Attached)
+            {
+                var item = items[o.Item];
+                // A newly arrived 57 cannot be a saved 55 lowered on load. Check the actual level, since
+                // normalising a low base plus perks can itself take the fingerprint above the cap.
+                var reason = item.RawLevel > highest && item.Fields.Level != r.Fields.Level
+                    ? "the item is still above the level cap at a different level"
+                    : tallest is not null && r.Fields.Level > 0 && tallest[r.Fields.Stable with { Level = 0 }] > r.Fields.Level
+                        ? "the game may have lowered a look-alike to this level while the cap was unknown" : null;
+                if (reason is not null)
+                    o = new MatchOutcome(o.Record, input[o.Record].Retry ? MatchKind.AlreadyAside : MatchKind.SetAside, -1, reason);
+            }
             switch (o.Kind)
             {
                 case MatchKind.AlreadyAside when input[o.Record].Retry:
@@ -2286,8 +2333,12 @@ internal sealed partial class InstanceStore
                 r.PartOnly |= ro["partOnly"]?.GetValue<bool>() ?? false;
             }
             if (r.Alt.Count == 0 && ro["alt"] is JsonArray alts)
+            {
+                if (ro["blindCap"] is JsonValue value && value.TryGetValue<int>(out var cap) && cap is > 0 and <= Items.MaxGearLevel)
+                    r.BlindCap = cap;
                 r.Alt = alts.Select(a => a as JsonArray ?? throw new FormatException("alt entry"))
                     .Select(a => (a[0]!.GetValue<uint>(), a[1]!.GetValue<int>())).ToList();
+            }
             if (ro["keys"] is JsonObject ks)
             {
                 if (!r.Values.ByMod.TryGetValue(mod, out var keys))
@@ -2353,7 +2404,7 @@ internal sealed partial class InstanceStore
     // ----------------------------------------------------------------------------------------------- stage ----
 
     private sealed record WriteRec(string Id, int Slot, InstanceFields Fields, uint Seen, string State, string Reason, int Missed, uint Since,
-        bool OnlyTrusted, InstanceValues Values, IReadOnlyList<(uint Seen, int Slot)> Alt, int? LastSlot = null, bool PartOnly = false);
+        bool OnlyTrusted, InstanceValues Values, IReadOnlyList<(uint Seen, int Slot)> Alt, int? LastSlot = null, bool PartOnly = false, int BlindCap = 0);
 
     /// <summary>Both stagings of generation <paramref name="gen"/>: the place and fingerprint of every item with data are
     /// read fresh, and every holder's records are written with the witness of this save (PLAN D6 rule 6, D7).</summary>
@@ -2732,9 +2783,9 @@ internal sealed partial class InstanceStore
                 live.Seen = 0;
         foreach (var (live, entry, _) in liveWrites)
         {
-            var (seen, slot, alt) = Observe(live, entry);
+            var (seen, slot, alt, blindCap) = Observe(live, entry);
             Of(entry).Add(new WriteRec(live.RecordId, slot, live.Fields, seen, "live",
-                seen == 0 ? "no save has read it in this holder yet" : "", 0, 0, false, live.Values, alt, live.Place.FlatSlot));
+                seen == 0 ? "no save has read it in this holder yet" : "", 0, 0, false, live.Values, alt, live.Place.FlatSlot, BlindCap: blindCap));
         }
 
         // 3. Items gone from a player's inventory in a way that may be the leave: the generation keeps them, waiting, but
@@ -2743,9 +2794,9 @@ internal sealed partial class InstanceStore
         {
             if (!p.Item.Values.HasPersistent) continue;
             var entry = EntryOfCharacter(p.Character, create: true)!;
-            var (seen, slot, alt) = Observe(p.Item, entry);
+            var (seen, slot, alt, blindCap) = Observe(p.Item, entry);
             Of(entry).Add(new WriteRec(p.Item.RecordId, slot, p.Item.Fields, seen, "waiting",
-                "gone from the player's inventory at the save (the player leaving, or destroyed)", 0, gen, true, p.Item.Values, alt, p.Item.Place.FlatSlot));
+                "gone from the player's inventory at the save (the player leaving, or destroyed)", 0, gen, true, p.Item.Values, alt, p.Item.Place.FlatSlot, BlindCap: blindCap));
         }
 
         // 4. Waiting and set-aside records, wherever their holder is.
@@ -2754,7 +2805,7 @@ internal sealed partial class InstanceStore
             ApplyCap(h, written.GetValueOrDefault(h));
             foreach (var r in h.Records)
                 Of(h).Add(new WriteRec(r.Id, r.Slot, r.Fields, r.Seen, r.Aside ? "aside" : "waiting", r.Reason, r.Missed, r.Since,
-                    r.OnlyTrusted, r.Values, r.Alt, r.LastSlot, r.PartOnly));
+                    r.OnlyTrusted, r.Values, r.Alt, r.LastSlot, r.PartOnly, r.BlindCap));
         }
 
         // 5. Witnesses no record needs any more go.
@@ -2938,6 +2989,7 @@ internal sealed partial class InstanceStore
             if (r.OnlyTrusted) ro["gone"] = true;
             if (server && r.LastSlot is { } last && last != r.Slot) ro["lastSlot"] = last;
             if (r.PartOnly) ro["partOnly"] = true;
+            if (r.BlindCap > 0) ro["blindCap"] = r.BlindCap;
             if (r.Alt.Count > 0)
                 ro["alt"] = new JsonArray(r.Alt.Select(a => (JsonNode?)new JsonArray(JsonValue.Create(a.Seen), JsonValue.Create(a.Slot))).ToArray());
             ro["keys"] = ko;

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 #include "emf/keys.hpp"
 #include "lua_host/lua_json.h"
@@ -29,6 +30,7 @@ constexpr size_t kBusMaxPayload = 64 * 1024;
 constexpr size_t kBusMaxPending = 4096;
 constexpr size_t kBusMaxPerMod = 256;
 constexpr const char* kScriptKey = "emf.script";
+constexpr uint64_t kLongCallMs = 25;  // an emf call from here on is remembered for the "slow:" line
 
 std::wstring wide(const std::string& s) {
     if (s.empty()) return L"";
@@ -103,7 +105,9 @@ struct ScriptStepTimer {
     int kind;
     double start;
     ScriptStepTimer(Host::Impl& host, const Script& script, int k)
-        : h(host), s(script), kind(k), start(perf_now(host)) {}
+        : h(host), s(script), kind(k), start(perf_now(host)) {
+        const_cast<Script&>(s).long_call_ms = 0;
+    }
     ScriptStepTimer(const ScriptStepTimer&) = delete;
     ScriptStepTimer& operator=(const ScriptStepTimer&) = delete;
     ~ScriptStepTimer() {
@@ -126,11 +130,45 @@ struct ScriptStepTimer {
             say = it == h.slow_said.end() || now - it->second >= 60000;
             if (say) h.slow_said[s.id] = now;
         }
+        std::string most;  // one emf call was most of it: that one is named
+        if (s.long_call_ms && static_cast<double>(s.long_call_ms) * 2 >= ms)
+            most = std::string(", most of it in one call of emf.") + s.long_call;
         if (say && h.api && h.api->log)
-            h.api->log("lua", "slow: %s took %.0f ms in one world step (said at most once a minute; lua.perf in the "
-                              "console has the numbers)", s.id.c_str(), ms);
+            h.api->log("lua", "slow: %s took %.0f ms in one world step%s (said at most once a minute; lua.perf in the "
+                              "console has the numbers)", s.id.c_str(), ms, most.c_str());
     }
 };
+
+// Every function of the emf table is called through this one (upvalues: the function, its name), so that the "slow:"
+// line can name a call that took most of a step. GetTickCount64 only reads memory (a few nanoseconds); its steps of
+// about 16 ms are fine enough for this.
+int l_timed(lua_State* L) {
+    const uint64_t start = GetTickCount64();
+    const int results = lua_tocfunction(L, lua_upvalueindex(1))(L);
+    const uint64_t ms = GetTickCount64() - start;
+    if (ms >= kLongCallMs) {
+        Script* s = script_of(L);
+        if (s && ms > s->long_call_ms) {
+            s->long_call_ms = ms;
+            std::snprintf(s->long_call, sizeof s->long_call, "%s", lua_tostring(L, lua_upvalueindex(2)));
+        }
+    }
+    return results;
+}
+
+void time_calls(lua_State* L) {  // the emf table is on top of the stack
+    lua_pushnil(L);
+    while (lua_next(L, -2)) {
+        if (lua_type(L, -2) == LUA_TSTRING && lua_iscfunction(L, -1)) {  // none of them has upvalues of its own
+            lua_pushvalue(L, -2);
+            lua_pushvalue(L, -2);
+            lua_pushvalue(L, -2);  // key, function; key, function, key
+            lua_pushcclosure(L, l_timed, 2);
+            lua_rawset(L, -5);  // a field that is there may be set while lua_next runs
+        }
+        lua_pop(L, 1);
+    }
+}
 
 // Every kHookEvery instructions (in coroutines too, they inherit the hook): adds the time since the last look to the
 // call's, at most kStretchMs of it. A disk write or a slow game call is one long stretch; a loop keeps making stretches.
@@ -666,13 +704,15 @@ int l_on_world_data(lua_State* L) {
     return 0;
 }
 
-// emf.save_world_data(text): true when written (or unchanged); false before this load of the script got the running
-// world's data (a reloaded script would otherwise save its fresh defaults over it) or while no hosted world runs.
+// emf.save_world_data(text): true when the save thread took it over (written, without that thread) or it is unchanged;
+// false before this load of the script got the running world's data (a reloaded script would otherwise save its fresh
+// defaults over it), while no hosted world runs, and while the file's last write failed.
 int l_save_world_data(lua_State* L) {
     Script* s = script_of(L);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
-    const bool saved = s->file && s->world_delivered == s->loads && s->file->save(std::string(text, n));
+    const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
+                       s->file->save_with(&s->host->saves_later, std::string(text, n));
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -701,7 +741,7 @@ int l_player_data(lua_State* L) {
     Script* s = script_of(L);
     const uint64_t account = account_arg(L, 1);
     const auto text =
-        s->file && account && s->world_delivered == s->loads ? s->file->player(account) : std::nullopt;
+        s->file && account && s->world_delivered == s->loads && !s->host->saves.closed() ? s->file->player(account) : std::nullopt;
     if (text) lua_pushlstring(L, text->data(), text->size());
     else lua_pushnil(L);
     return 1;
@@ -714,8 +754,8 @@ int l_save_player_data(lua_State* L) {
     const uint64_t account = account_arg(L, 1);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 2, &n);
-    const bool saved =
-        s->file && s->world_delivered == s->loads && s->file->save_player(account, std::string(text, n));
+    const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
+                       s->file->save_player_with(&s->host->saves_later, account, std::string(text, n));
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -1016,6 +1056,7 @@ bool Host::Impl::load(Script& s) {
     lua_pushstring(L, folder.c_str());
     lua_setfield(L, -2, "dir");
     open_bindings(L, s);
+    time_calls(L);
     lua_setglobal(L, "emf");
     lua_pushcfunction(L, l_log);
     lua_setglobal(L, "print");
@@ -1197,7 +1238,10 @@ void Host::tick_body(EmfWorld* world) {
     if (!h.rechecked.exchange(true)) h.recheck();
     const uint64_t now = GetTickCount64();
     const bool server = kind == EMF_WORLD_SERVER;
-    if (server) h.server_seen = now;
+    if (server) {
+        h.saves.server_step();
+        h.server_seen = now;
+    }
     const uint64_t server_at = h.server_seen.load();
     // a server step this second (one stored after this step read its clock counts too)
     const bool hosting_now = server_at != 0 && (now < server_at || now - server_at < 1000);
@@ -1205,10 +1249,13 @@ void Host::tick_body(EmfWorld* world) {
     // The worlds tick on their own threads: only the one that moves the clock on checks. The check takes every
     // script's lock, so while this process hosts a server world only that world checks: a client step (the game's
     // frame waits for it) must not wait for a script busy in the server world's step.
-    if ((server || !hosting_now) && now > last && now - last >= 1000 &&
-        h.last_check.compare_exchange_strong(last, now)) {
+    const bool checks = server || !hosting_now;
+    const bool due = checks && now > last && now - last >= 1000 && h.last_check.compare_exchange_strong(last, now);
+    if (due || (checks && h.look_ready.load(std::memory_order_acquire))) {
         const double start = perf_now(h);
-        check_reload_now();
+        h.take_look();
+        if (due && h.saves.running()) h.ask_look();
+        else if (due) check_reload_now();
         static const std::string kReload = "reload check (once a second)";
         h.perf.add(kReload, perf_now(h) - start);
     }
@@ -1256,7 +1303,7 @@ void Host::tick_body(EmfWorld* world) {
         const ScriptStepTimer step_timer(h, *s, kind);
         if (server && s->file) {  // the world's data: once per session after its save loaded, again after a reload
             std::string text;
-            bool hand = s->file->poll([&](const std::string& t) { text = t; });
+            bool hand = s->file->poll_with(&h.saves_later, [&](const std::string& t) { text = t; });
             if (!hand && s->file->ready() && (s->world_delivered != s->loads || s->world_pending)) {
                 text = s->file->text();  // after a reload, or to an on_world_data registered after the text came
                 hand = true;
@@ -1361,14 +1408,69 @@ void Host::check_reload_now() {
     h.recheck();
     for (auto& s : h.scripts) {
         std::map<std::wstring, uint64_t> now;
-        scan(s->folder, now);
+        h.look(s->folder, now);
         std::lock_guard<std::recursive_mutex> l(s->m);
-        if (now == s->mtimes || !s->not_run.empty()) continue;
-        h.unload(*s);
-        if (h.load(*s)) {
-            h.api->log(s->id.c_str(), "reloaded (its files changed)");
-            if (h.api->notify) h.api->notify("Lua mod %s reloaded", s->id.c_str());
+        h.reload_if_changed(*s, now);
+    }
+}
+
+void Host::Impl::look(const std::wstring& folder, std::map<std::wstring, uint64_t>& files) {
+    if (before_look) before_look();
+    scan(folder, files);
+}
+
+void Host::Impl::reload_if_changed(Script& s, const std::map<std::wstring, uint64_t>& files) {
+    if (files == s.mtimes || !s.not_run.empty()) return;
+    unload(s);
+    if (load(s)) {
+        api->log(s.id.c_str(), "reloaded (its files changed)");
+        if (api->notify) api->notify("Lua mod %s reloaded", s.id.c_str());
+    }
+}
+
+void Host::Impl::ask_look() {
+    recheck();
+    {
+        std::lock_guard<std::mutex> l(look_m);
+        if (looking || look_ready) return;  // the disk is slow: asked again a second later
+        looking = true;
+    }
+    const auto done = [this](std::vector<FileLook> seen) {
+        std::lock_guard<std::mutex> l(look_m);
+        looks = std::move(seen);
+        looking = false;
+        look_ready.store(!looks.empty(), std::memory_order_release);
+    };
+    bool asked = false;
+    try {
+        const auto next = std::make_shared<std::vector<FileLook>>();
+        for (auto& s : scripts) {
+            std::lock_guard<std::recursive_mutex> l(s->m);
+            next->push_back({s->folder, s->loads, {}});
         }
+        asked = saves.ask([this, next, done] {
+            try {
+                for (auto& l : *next) look(l.folder, l.files);
+            } catch (...) {  // out of memory: no look this time
+                next->clear();
+            }
+            done(std::move(*next));
+        });
+    } catch (...) {
+    }
+    if (!asked) done({});
+}
+
+void Host::Impl::take_look() {
+    if (!look_ready.exchange(false, std::memory_order_acq_rel)) return;
+    std::vector<FileLook> seen;
+    {
+        std::lock_guard<std::mutex> l(look_m);
+        seen.swap(looks);
+    }
+    for (size_t i = 0; i < seen.size() && i < scripts.size(); ++i) {
+        std::lock_guard<std::recursive_mutex> l(scripts[i]->m);
+        if (seen[i].load == scripts[i]->loads) reload_if_changed(*scripts[i], seen[i].files);
     }
 }
 
@@ -1383,6 +1485,44 @@ void Host::set_file_clock(uint64_t (*now_ms)()) {
     for (auto& s : impl_->scripts)
         if (s->file) s->file->set_clock(now_ms ? now_ms : &GetTickCount64);
 }
+
+void Host::set_before_look(void (*before)()) { impl_->before_look = before; }
+
+void Host::set_file_write(bool (*write)(const std::wstring&, const std::string&)) {
+    impl_->saves_later.write = write ? write : &emf::WorldFile::write_file;
+}
+
+bool Host::start_saves(const SaveHooks* tests) {
+    Impl& h = *impl_;
+    SaveHooks hooks = tests ? *tests : SaveHooks{};
+    if (!hooks.write) hooks.write = h.saves_later.write;
+    hooks.failed = [&h](const std::string& mod, const std::wstring& file) {
+        h.api->log(mod.c_str(), "could not write %s: its newest data is kept and tried again. Check free space and write access "
+                                "to the folder (further failures for this file are not logged)",
+                   utf8(file).c_str());
+    };
+    hooks.slow = [&h](const std::string& mod, const std::wstring& file, double ms, bool waited) {
+        const uint64_t now = GetTickCount64();
+        uint64_t skipped = 0;
+        {
+            std::lock_guard<std::mutex> l(h.disk_m);
+            if (h.disk_said && now - h.disk_said < 60000) {
+                ++h.disk_skipped;
+                return;
+            }
+            h.disk_said = now;
+            skipped = std::exchange(h.disk_skipped, 0);
+        }
+        const std::string more = skipped ? "; " + std::to_string(skipped) + " more since the last line" : "";
+        h.api->log("lua", "disk: writing %s's %s took %.0f ms on the Lua host's own thread (the disk is slow%s)%s", mod.c_str(),
+                   utf8(file.substr(file.find_last_of(L"\\/") + 1)).c_str(), ms, waited ? "" : "; the game did not wait", more.c_str());
+    };
+    return h.saves.start(std::move(hooks));
+}
+
+size_t Host::flush_saves(uint32_t timeout_ms, bool closing) { return impl_->saves.flush(timeout_ms, closing); }
+
+size_t Host::stop_saves(uint32_t timeout_ms) { return impl_->saves.stop(timeout_ms); }
 
 size_t Host::script_count() const { return impl_->scripts.size(); }
 

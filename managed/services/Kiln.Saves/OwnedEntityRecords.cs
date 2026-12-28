@@ -62,8 +62,9 @@ public static partial class OwnedEntityRecords
     public static IReadOnlyList<OwnedEntityRecord> For(CharacterKey owner) =>
         Access("OwnedEntityRecords.For") is (var store, var mod, _) ? store.For(owner, mod) : [];
 
-    /// <summary>Finds one of this mod's active records for the character by its stable ID. Null for a late call
-    /// (the calling mod has unloaded: its thread, timer or await; since 1.0).</summary>
+    /// <summary>Finds one of this mod's active records for the character by its stable ID. Null when there is none: an
+    /// unknown or empty id, a deleted record, or a record of another mod. Null too for a late call (the calling mod has
+    /// unloaded: its thread, timer or await; since 1.0).</summary>
     [RequiresCapability("kiln.saves")]
     [ServerOnly, TickThreadOnly]
     public static OwnedEntityRecord? Find(CharacterKey owner, Guid id) =>

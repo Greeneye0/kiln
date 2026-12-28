@@ -554,6 +554,31 @@ test("a refusal shows on Play, with or without a modpack, until dismissed", asyn
   await expect(refused.getByText("Kiln lab mylab: missing npcsample.")).toBeVisible();
 });
 
+test("a refusal for a mod that was off after errors says to restart the game, not to get the mod", async ({ page }) => {
+  await open(page, "/");
+  const refused = page.locator(".k-hero-banner .k-banner").filter({ has: page.locator(".k-banner-title", { hasText: /^Refused$/ }) });
+  const answer = (written: string, more: object) => page.evaluate((l) =>
+    (window as unknown as { __kilnMock: { setLastServer: (l: unknown) => void } }).__kilnMock.setLastServer(l), {
+    format: 1, written, outcome: "rejected",
+    reason: "This server requires mods you do not have: npcsample 0.1.0 (missing)",
+    server: { id: "srv-d09b032bfe63", name: "Kiln lab mylab", address: null, kiln: "0.2.0-dev" },
+    modpack: { url: "https://example.org/lab.zip", sha256: "c".repeat(64), name: "Lab", version: "1", size: 1024 },
+    required: [], truncated: false, missing: [], switchedOff: ["npcsample"], history: [], ...more,
+  });
+  const off = "Switched off after errors while the game ran: npcsample. Restart the game and join again. The errors are in kiln.log.";
+  await answer("2026-12-27T20:44:57Z", {});
+  await expect(refused.getByText(`Kiln lab mylab: ${off}`)).toBeVisible();
+  await expect(refused.getByText("you do not have")).toHaveCount(0);
+  await expect(refused.getByRole("button", { name: "Get modpack" })).toHaveCount(0);
+  // Dismissing restart advice must not dismiss the next offer with this very same pack.
+  await refused.getByRole("button", { name: "Dismiss" }).click();
+  await expect(refused).toHaveCount(0);
+  // with one that is really missing: both, and the modpack
+  await answer("2026-12-27T20:50:00Z", { missing: ["quests-sample"] });
+  await expect(refused.getByText(`Kiln lab mylab: missing quests-sample. ${off}`)).toBeVisible();
+  await expect(refused.getByRole("button", { name: "Get modpack" })).toBeVisible();
+});
+
 test("a mod built for a newer Kiln than the game has says Update Kiln on Play", async ({ page }) => {
   await open(page, "/");
   const banner = page.locator(".k-hero-banner .k-banner").filter({ has: page.locator(".k-banner-title", { hasText: /^Update Kiln$/ }) });

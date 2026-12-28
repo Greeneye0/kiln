@@ -1830,6 +1830,9 @@
     "more": "e altre {count}",
     "modpack": "Il Kiln Launcher offre il modpack di questo server.",
     "add": "Aggiungile nel Kiln Launcher, poi entra di nuovo.",
+    "off_one": "Richiede una mod che è stata disattivata dopo degli errori dall'avvio del gioco:",
+    "off_many": "Richiede mod che sono state disattivate dopo degli errori dall'avvio del gioco:",
+    "off_restart": "Riavvia il gioco, poi entra di nuovo. Gli errori sono in kiln.log.",
     "no_reason": "Rifiutato dal server."
   },
   "creative": {

@@ -263,6 +263,13 @@ public static class Events
     /// is off here (the cancelable decisions of 0.2.0-dev.29, such as a death that can be refused): the exception names
     /// it, and nothing was subscribed. Check <see cref="Capabilities.Is"/> first. A handler for a base class
     /// (<see cref="KilnEvent"/>, <see cref="CancelableEvent"/>) never throws this: it receives what is produced here.</exception>
+    /// <example><code>
+    /// // In OnLoad. Kiln removes the subscription when the mod unloads.
+    /// Events.On&lt;EntityDamagedEvent&gt;(e =&gt;
+    /// {
+    ///     if (e.Attacker.IsPlayer) Log.Info($"{e.Attacker} hit {e.Target} for {e.Amount}");
+    /// });
+    /// </code></example>
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the code that subscribes
     public static EventSubscription On<T>(Action<T> handler, EventPriority priority = EventPriority.Normal,
         bool receiveCanceled = false) where T : KilnEvent

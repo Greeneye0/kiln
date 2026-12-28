@@ -285,6 +285,9 @@
       "static void install_loca_hooks",
       "s.loca_record = gf::"
     ],
+    "native/services/content/newcontent.cpp#install_workshop_list": [
+      "static void install_workshop_list"
+    ],
     "native/services/content/newcontent.cpp#item_names_step": [
       "// or of another client"
     ],
@@ -359,6 +362,12 @@
     ],
     "native/services/content/newcontent.cpp#on_uitex_override": [
       "void on_uitex_override"
+    ],
+    "native/services/content/newcontent.cpp#on_workshops_after": [
+      "void on_workshops_after"
+    ],
+    "native/services/content/newcontent.cpp#own_workshops_sync": [
+      "void own_workshops_sync"
     ],
     "native/services/content/newcontent.cpp#read_pool": [
       "textnames::PoolRead read_pool"

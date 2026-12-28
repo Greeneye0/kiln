@@ -66,6 +66,35 @@ pub fn slug(heading: &str) -> String {
 
 const STOP: &[&str] = &["the", "a", "an", "of", "to", "in", "is", "and", "or", "for", "on", "it", "how", "do", "does", "what", "with", "by", "be", "as", "at", "can", "my", "i", "me", "from", "this", "that"];
 
+/// The words of a query that are searched for: no [`STOP`] words, each once.
+pub fn terms(q: &str) -> Vec<String> {
+    let mut t: Vec<String> = words(q).into_iter().filter(|w| !STOP.contains(&w.as_str())).collect();
+    t.sort();
+    t.dedup();
+    t
+}
+
+/// The word's other number: "buffs" also finds "buff", "entry" also "entries". Short words stay as they are.
+pub fn other_forms(w: &str) -> Vec<String> {
+    if w.len() <= 3 {
+        return vec![];
+    }
+    if let Some(s) = w.strip_suffix("ies") {
+        return vec![format!("{s}y")];
+    }
+    if w.ends_with("ss") {
+        return vec![format!("{w}es")];
+    }
+    if let Some(s) = w.strip_suffix('s') {
+        return vec![s.to_string()];
+    }
+    let mut v = vec![format!("{w}s")];
+    if let Some(s) = w.strip_suffix('y') {
+        v.push(format!("{s}ies"));
+    }
+    v
+}
+
 /// A BM25 index over (heading, body) items; the heading's words count double.
 #[derive(Debug, Clone, Default)]
 pub struct Index {
@@ -73,6 +102,8 @@ pub struct Index {
     lens: Vec<u32>,
     boost: Vec<f64>,
     avg: f64,
+    /// A word also finds its [`other_forms`], a little weaker (for short items, where one word decides).
+    pub plural: bool,
 }
 
 impl Index {
@@ -104,18 +135,26 @@ impl Index {
     pub fn query(&self, q: &str, limit: usize, keep: &dyn Fn(usize) -> bool) -> Vec<(usize, f64)> {
         let (k1, b) = (1.2, 0.75);
         let n = self.lens.len() as f64;
-        let mut terms: Vec<String> = words(q).into_iter().filter(|w| !STOP.contains(&w.as_str())).collect();
-        terms.sort();
-        terms.dedup();
+        let terms = terms(q);
         let mut scores: HashMap<u32, f64> = HashMap::new();
         let mut hits: HashMap<u32, usize> = HashMap::new();
         for t in &terms {
-            let Some(p) = self.postings.get(t) else { continue };
-            let idf = ((n - p.len() as f64 + 0.5) / (p.len() as f64 + 0.5) + 1.0).ln();
-            for &(d, f) in p {
-                let f = f as f64;
-                let len = self.lens[d as usize] as f64;
-                *scores.entry(d).or_default() += idf * f * (k1 + 1.0) / (f + k1 * (1.0 - b + b * len / self.avg));
+            // the best form of the word in each item
+            let mut best: HashMap<u32, f64> = HashMap::new();
+            let others = if self.plural { other_forms(t) } else { vec![] };
+            for (form, weight) in std::iter::once((t, 1.0)).chain(others.iter().map(|o| (o, 0.8))) {
+                let Some(p) = self.postings.get(form) else { continue };
+                let idf = ((n - p.len() as f64 + 0.5) / (p.len() as f64 + 0.5) + 1.0).ln();
+                for &(d, f) in p {
+                    let f = f as f64;
+                    let len = self.lens[d as usize] as f64;
+                    let s = weight * idf * f * (k1 + 1.0) / (f + k1 * (1.0 - b + b * len / self.avg));
+                    let e = best.entry(d).or_default();
+                    *e = e.max(s);
+                }
+            }
+            for (d, s) in best {
+                *scores.entry(d).or_default() += s;
                 *hits.entry(d).or_default() += 1;
             }
         }
@@ -137,7 +176,7 @@ impl Index {
 /// About `max` characters of `text` around the first line that holds most of the query's words, on whole lines,
 /// with Markdown tables and fences kept short.
 pub fn snippet(text: &str, q: &str, max: usize) -> String {
-    let terms: Vec<String> = words(q).into_iter().filter(|w| !STOP.contains(&w.as_str())).collect();
+    let terms = terms(q);
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with("```")).collect();
     if lines.is_empty() {
         return String::new();
@@ -182,6 +221,18 @@ mod tests {
             assert!(w.contains(&x.to_string()), "{x} in {w:?}");
         }
         assert!(words("KILN120 warns").contains(&"kiln120".to_string()));
+    }
+
+    #[test]
+    fn a_word_finds_its_other_number_only_where_asked() {
+        let items = [("", "one buff at a time", 1.0), ("", "nothing", 1.0)];
+        let mut ix = Index::build(items.iter().map(|(a, b, c)| (*a, *b, *c)));
+        assert!(ix.query("buffs", 3, &|_| true).is_empty());
+        ix.plural = true;
+        assert_eq!(ix.query("buffs", 3, &|_| true)[0].0, 0);
+        assert_eq!(other_forms("entry"), ["entrys", "entries"]);
+        assert_eq!(other_forms("entries"), ["entry"]);
+        assert!(other_forms("add").is_empty() && other_forms("class") == ["classes"]);
     }
 
     #[test]

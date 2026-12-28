@@ -295,6 +295,20 @@ public sealed unsafe class GearTests
         Assert.Equal(item, run.Kiln.Run(() => Items.Read(run.Ada.Entity)!.Slots.Single(s => s.Item == run.Sword).Ref));
     }
 
+    // what Kiln.Saves asks while a world starts and the item list is not there yet (InstanceGame.FieldsOf)
+    [Fact]
+    public void ATypesLevelRangeIsReadThroughTheItem()
+    {
+        using var run = new Run();
+        var item = run.GiveSword(ItemRarity.Rare);
+        Assert.Equal((5, 5), run.Kiln.Run(() => Items.LevelRangeNow(item)));
+        // unknown is never a range: no item, an entity number used again, an item of another type, a ref of another source
+        Assert.Null(run.Kiln.Run(() => Items.LevelRangeNow(ItemInstanceRef.None)));
+        Assert.Null(run.Kiln.Run(() => Items.LevelRangeNow(item with { Entity = new EntityRef(item.Entity.Id, item.Entity.Serial + 1) })));
+        Assert.Null(run.Kiln.Run(() => Items.LevelRangeNow(item with { Item = new ItemId(run.Sword.Value + 1) })));
+        Assert.Null(run.Kiln.Run(() => Items.LevelRangeNow(item with { Entity = new EntityRef(item.Entity.Id, 1) })));
+    }
+
     [Fact]
     public void SetRarityRaisesInPlaceAndTheGameShowsItAStepLater()
     {

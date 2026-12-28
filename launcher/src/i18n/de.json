@@ -5067,6 +5067,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: {mods} fehlt.",
       "refusedNeeds": "{server}: Er braucht Mods, die du nicht hast.",
+      "refusedOff": "Nach Fehlern im laufenden Spiel abgeschaltet: {mods}. Starte das Spiel neu und tritt dann erneut bei. Die Fehler stehen in kiln.log.",
       "changeFailed": "{what} fehlgeschlagen",
       "runtime": "Runtime",
       "noReason": "Es wurde ohne Grund beendet.",

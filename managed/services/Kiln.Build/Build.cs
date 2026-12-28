@@ -678,8 +678,9 @@ public static partial class Build
             throw new ArgumentException($"cell box {box} is empty or too big (at most 4096 per axis, 4194304 cells)", nameof(box));
     }
 
+    // the guard needs both: Game.IsHost is false on a dedicated server, Mods.Side is Client in a hosting player's game
     internal static string NotOnServerWorld(string api) =>
-        $"{api} requires a local server world (dedicated server or hosted world); it cannot run on a joined client or in the main menu. Check Game.IsHost or Mods.Side == ModSide.Server first.";
+        $"{api} requires a local server world (dedicated server or hosted world); it cannot run on a joined client or in the main menu. Code that runs there too starts with: if (Mods.Side != ModSide.Server && !Game.IsHost) return;";
 
     internal static void Check(int rc, string what)
     {
@@ -914,7 +915,8 @@ public static partial class Build
 
     /// <summary>Player bases (the game's base build zones, rebuilt every step). Requires a local server world
     /// (dedicated server or hosted world; throws <see cref="InvalidOperationException"/> on a joined client or in the
-    /// main menu).</summary>
+    /// main menu). Code of a mod that players have too starts with
+    /// <c>if (Mods.Side != ModSide.Server &amp;&amp; !Game.IsHost) return;</c>.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe IReadOnlyList<PlayerBase> Bases

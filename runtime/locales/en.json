@@ -1889,6 +1889,9 @@
     "more": "and {count} more",
     "modpack": "The Kiln launcher offers this server's modpack.",
     "add": "Add them in the Kiln launcher, then join again.",
+    "off_one": "It needs a mod that was switched off after errors since the game started:",
+    "off_many": "It needs mods that were switched off after errors since the game started:",
+    "off_restart": "Restart the game and join again. The errors are in kiln.log.",
     "no_reason": "Refused by the server."
   },
   "creative": {

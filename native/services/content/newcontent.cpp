@@ -131,6 +131,7 @@ struct NcSubs {
     gf::Subscription loca_record_after;
     gf::Subscription ui_tex;
     gf::Subscription recipe_all;
+    gf::Subscription workshop_all;
     gf::Subscription item_shown;
     gf::Subscription shown_tooltip;
     gf::Subscription shown_presentation;
@@ -1095,6 +1096,10 @@ struct Def {
     json body = json::object();             // the normalized definition (sync to Kiln clients, placeholder records)
     bool pack = false, seen = true, orphan = false;
     bool placeholder = false;  // "[Missing: mod:item]": keeps saved stacks of an item whose mod is gone (A4)
+    // The stand-in of an item a world refuses (missing content): a placeholder of its own, in that world's registry under the
+    // same id for as long as the item is not. The definition stays the item's: every world and every new version tries it first.
+    std::shared_ptr<Def> kept;
+    bool shows_kept = false;   // the texts of its tags are the stand-in's now
     uint8_t identity_waits = 0;  // a stand-in's passes of the active world that waited for its registry fields' ids (sync_world_pass)
     bool internal = false;     // Kiln's own null item ("Missing mod item", kNullItemId): in every world's registry, in no list a mod, the sync or a selector sees
     std::string lab_refuse;    // labs only (kiln.json boot.testFault): every world refuses it at registration, with this reason
@@ -1165,10 +1170,14 @@ defrows::Guid row_guid(const uint8_t g[16]) {
     return a;
 }
 
-// store_mutex held: `d` was added or changed. text: what row_text shows of it may have changed.
-void row_put(const Def& d, bool text) {
-    if (d.kind != KILN_CONTENT_ITEMS) return g_rows.other();
-    if (d.internal) return;
+const Def& row_of(const Def& own);  // the one whose texts the item's tags have (show_kept_texts, below)
+
+// store_mutex held: `own` was added or changed, or its stand-in took its place or gave it back. text: what row_text shows of it
+// may have changed. The row stays the definition's (its key), whichever of the two it shows.
+void row_put(const Def& own, bool text) {
+    if (own.kind != KILN_CONTENT_ITEMS) return g_rows.other();
+    if (own.internal) return;
+    const Def& d = row_of(own);
     std::shared_ptr<const std::string> t;
     if (text) {
         // as in definitions() (nc_definitions_json), the parts an item's names and icon need
@@ -1184,7 +1193,7 @@ void row_put(const Def& d, bool text) {
         s.pop_back();
         t = std::make_shared<const std::string>(std::move(s));
     }
-    g_rows.put(&d, d.id, std::move(t), d.base, row_guid(d.base_guid), row_guid(d.icon_guid));
+    g_rows.put(&own, own.id, std::move(t), d.base, row_guid(d.base_guid), row_guid(d.icon_guid));
 }
 void row_gone(const Def& d) {
     if (d.kind == KILN_CONTENT_ITEMS) g_rows.remove(&d, d.id);
@@ -1261,6 +1270,8 @@ struct WorldState {
     std::set<std::string> game_text_refused;  // item IDs refused only for this client and plan
     uint64_t done = 0;  // the definition version fully handled in this world
     uintptr_t ireg = 0, rreg = 0;
+    std::unordered_map<uint32_t, DefPtr> stand_ins;  // the stand-in actually in this registry, even if its owner goes away
+    std::unordered_map<std::string, std::pair<uint64_t, std::string>> item_errors;  // GUID -> version and reason in this world
     bool names_built = false;
     std::unordered_map<std::string, NameRec> names;   // lower-case debug name -> item
     uint64_t names_gen = 0;                           // +1 per change of names
@@ -1279,6 +1290,7 @@ struct WorldState {
         uint32_t item_id = 0;
     };
     std::unordered_map<uint32_t, WrSlot> wr_slots;    // workshops of mods' own put into this world's workshop registry
+    bool wr_any = false;                              // one is there, or was there already when this state began (own_workshops_sync)
     uint64_t steps = 0;
     bool early = false;          // bound while the game set the world up; session = the one its first step will start
     uint64_t bound_ms = 0;       // when (GetTickCount64)
@@ -1288,6 +1300,15 @@ struct WorldState {
     size_t find_items = 0;       // items mods defined when that line went out
     rl::Sizes list;              // the workshop lists' numbers in this world (list_sizes; {} until first asked)
 };
+
+// store_mutex held. A hosted game's two registries can disagree. Neither one's success clears the other's refusal.
+const std::string& world_error(const WorldState& ws, const Def& d) {
+    if (!ws.world || d.kind != KILN_CONTENT_ITEMS || d.placeholder) return d.error;
+    static const std::string none;
+    auto it = ws.item_errors.find(d.guid_s);
+    return it != ws.item_errors.end() && it->second.first == d.version ? it->second.second : none;
+}
+
 bool registry_dependencies_ready(const Def& definition, const WorldState& world, std::string* why) {
     std::lock_guard lock(store_mutex());
     for (const auto& dependency : definition.registry_dependencies) {
@@ -1300,8 +1321,9 @@ bool registry_dependencies_ready(const Def& definition, const WorldState& world,
         if (found == g_defs.end()) return *why = "dependency " + dependency + " is not defined", false;
         const auto& parent = **found;
         const bool registered = kind == KILN_CONTENT_ITEMS ? world.items.count(parent.id) != 0 : world.recipes.count(parent.id) != 0;
-        if (!registered || !parent.error.empty()) {
-            const auto reason = parent.error.empty() ? "not registered in this world" : parent.error;
+        const auto& error = world_error(world, parent);
+        if (!registered || !error.empty()) {
+            const auto reason = error.empty() ? "not registered in this world" : error;
             *why = "dependency " + dependency + " refused: " + reason.substr(0, 700);
             return false;
         }
@@ -1309,6 +1331,7 @@ bool registry_dependencies_ready(const Def& definition, const WorldState& world,
     return true;
 }
 WorldState g_ws[KILN_WORLD_KINDS];
+const WorldState& listing_world() { return g_ws[g_ws[KILN_WORLD_SERVER].world ? KILN_WORLD_SERVER : KILN_WORLD_CLIENT]; }
 std::mutex g_ui_mu;  // the recipe-UI hook reads the client / server state from the UI thread
 
 const char* wname(uint32_t k) { return k == KILN_WORLD_CLIENT ? "client" : k == KILN_WORLD_SERVER ? "server" : "prediction"; }
@@ -1325,6 +1348,7 @@ std::map<std::string, missing::Texts> g_missing_langs;
 // The client world's copies and lacking set (the "ids this game does not know" section below): states other code reads.
 std::atomic<bool> g_prepare_wanted{false};  // the lacking set or a copy may have changed: the client world's Pre does missing_prepare_step
 
+void own_workshops_clear();
 void game_labels_applied(const WorldState& ws);
 void sync_client_text_atomics(const WorldState& ws);
 void forget_remote_texts(uint32_t keep_session);
@@ -1344,7 +1368,7 @@ void abandon_game_texts(WorldState& ws) {
 void reset_ws(uint32_t kind, uintptr_t world, uint32_t session) {
     std::lock_guard store_lock(store_mutex());  // nc_export_fingerprint / nc_definitions_json may read membership on any thread
     abandon_game_texts(g_ws[kind]);
-    if (kind == KILN_WORLD_CLIENT) forget_remote_texts(session);
+    if (kind == KILN_WORLD_CLIENT) forget_remote_texts(session), own_workshops_clear();
     std::lock_guard lock(g_ui_mu);
     if (!g_ws[kind].items.empty() || !g_ws[kind].recipes.empty()) ++g_export_changes;
     g_ws[kind] = WorldState{};
@@ -1423,8 +1447,9 @@ std::vector<DefPtr> items_bases_first(const std::vector<DefPtr>& defs) {
 }
 
 // Whether only stand-ins have that item id.
-bool is_stand_in(uint32_t id) {
+bool is_stand_in(const WorldState& ws, uint32_t id) {
     std::lock_guard lock(store_mutex());
+    if (ws.stand_ins.count(id)) return true;
     const auto* v = g_index.with_id(KILN_CONTENT_ITEMS, id);
     return v && std::all_of(v->begin(), v->end(), [](const DefPtr& d) { return d->placeholder; });
 }
@@ -1443,7 +1468,15 @@ bool resolve_item(WorldState& ws, const std::string& sel, NameRec* out) {
     DefPtr stand_in;
     {
         std::lock_guard lock(store_mutex());
-        if (const DefPtr d = item_def(lower(sel), &stand_in)) return defined(*d);
+        const auto low = lower(sel);
+        if (const DefPtr d = item_def(low, &stand_in)) {
+            // Like an ordinary placeholder, a refused definition answers to its GUID but cannot hide a game
+            // item of the same name. This matters even before its stand-in arrives: recipes cache their outputs.
+            if ((ws.stand_ins.empty() && ws.item_errors.empty()) || low == d->guid_s ||
+                (!ws.stand_ins.count(d->id) && (ws.items.count(d->id) || world_error(ws, *d).empty())))
+                return defined(*d);
+            stand_in = d;
+        }
     }
     build_names(ws);
     if (auto it = ws.names.find(lower(sel)); it != ws.names.end()) {
@@ -2357,13 +2390,58 @@ void add_kc_entry(uint32_t kind, const Def& d, uintptr_t addr) {
     r.add(std::move(e));
 }
 
-void fail_once(WorldState& ws, uint32_t kind, const Def& d, const std::string& why) {
+void fail_once(WorldState& ws, uint32_t kind, Def& d, const std::string& why) {
+    std::lock_guard lock(store_mutex());
+    if (d.kind == KILN_CONTENT_ITEMS && !d.placeholder) ws.item_errors[d.guid_s] = {d.version, why};
+    d.error = why;
     const std::string key = std::to_string(d.version) + ":" + d.guid_s + ":" + why;
     if (!ws.logged.insert(key).second) return;
     LOGW("new content: %s %s (%s) not registered in the %s world: %s", d.kind == KILN_CONTENT_ITEMS ? "item" : "recipe",
          d.name.c_str(), d.guid_s.c_str(), wname(kind), why.c_str());
+}
+
+bool has_own_item(const WorldState& ws, uint32_t id) {
     std::lock_guard lock(store_mutex());
-    const_cast<Def&>(d).error = why;
+    return ws.items.count(id) && !ws.stand_ins.count(id);
+}
+
+// store_mutex held.
+const Def& row_of(const Def& own) {
+    if (!own.shows_kept) return own;
+    if (own.kept) return *own.kept;
+    const auto& in = listing_world().stand_ins;  // its owner let go of it (nc_undefine_owner): still the one in the registry
+    const auto it = in.find(own.id);
+    return it != in.end() && it->second->guid_s == own.guid_s ? *it->second : own;
+}
+
+// The tags are shared by both worlds, and so is the item's row (item_definitions). The world whose definitions we export decides
+// which texts they have.
+void show_kept_texts(const WorldState& ws, Def& own, bool kept) {
+    std::vector<std::pair<uint32_t, TextSet>> texts;
+    {
+        std::lock_guard lock(store_mutex());
+        if (&ws != &listing_world() || own.shows_kept == kept || (kept && !own.kept)) return;
+        own.shows_kept = kept;
+        const Def& from = kept ? *own.kept : own;
+        for (int s = 0; s < kTextSlots; ++s) texts.emplace_back(own.tags[s], from.texts[s]);
+        row_put(own, true);
+    }
+    for (const auto& [tag, set] : texts) set_texts(tag, set);
+}
+
+// A recipe that makes an item this world refused is off its station: the stand-in is there for the stacks a save has, nobody
+// pays for one.
+bool makes_stand_in(WorldState& ws, uint32_t kind, const Def& recipe) {
+    std::lock_guard lock(store_mutex());
+    if (ws.stand_ins.empty()) return false;
+    for (const StackSpec& s : recipe.outputs) {
+        NameRec made{};
+        if (s.item.empty() || !resolve_item(ws, s.item, &made) || !ws.stand_ins.count(made.id)) continue;
+        if (ws.logged.insert("no stand-in from " + recipe.guid_s).second)
+            LOGI("new content: recipe %s is not offered in the %s world while its item %s is refused there", recipe.name.c_str(), wname(kind), s.item.c_str());
+        return true;
+    }
+    return false;
 }
 
 uint32_t loot_sync(WorldState& ws, uintptr_t world);  // distribution (below)
@@ -2433,6 +2511,71 @@ bool wr_write(uintptr_t map, const MapView& m, int64_t slot, uint32_t key, const
     }
 }
 
+// The map gives a workshop its name; its picture (a recipe's requirements, a base's stations in the journal) is the item of the record the
+// UI finds in the game data's own list (content/WorkshopAll: the resource's records, scanned by workshopId), which no map write reaches.
+// So the client world's workshops of mods' own are kept here and on_workshops_after answers the game's list with them behind the game's
+// records: a scan that takes the first match keeps the game's. Any thread.
+struct OwnWorkshopList {
+    std::mutex mu;
+    uintptr_t reg = 0;                         // the registry the records were put into
+    std::vector<std::vector<uint8_t>> records;  // WR.size bytes each
+    uintptr_t src = 0;                         // what `view` was made of
+    uint64_t src_count = 0;
+    // A job can keep a span across the entire recipe walk. Share identical copies across reloads and rejoins, never move a published one.
+    std::set<std::vector<uint8_t>> views;
+    const std::vector<uint8_t>* view = nullptr;
+    bool said = false;
+};
+OwnWorkshopList& own_workshops() {
+    static auto* l = new OwnWorkshopList;
+    return *l;
+}
+std::atomic<uintptr_t> g_own_workshops_reg{0};  // OwnWorkshopList::reg, for the calls that have nothing to add
+
+void own_workshops_clear() {
+    if (!g_own_workshops_reg.load(std::memory_order_acquire)) return;
+    OwnWorkshopList& l = own_workshops();
+    std::lock_guard lock(l.mu);
+    g_own_workshops_reg.store(0, std::memory_order_release);
+    l.reg = 0, l.records.clear(), l.src = 0, l.src_count = 0, l.view = nullptr;
+}
+
+// Once per change of the client world's listings. Map entries stay for saved stations even after unload, so use the first
+// still-listed recipe of each workshop, in definition order. Its station item can change without another map insertion.
+void own_workshops_sync(WorldState& ws, const std::vector<DefPtr>& defs) {
+    if (!nc_subs().workshop_all.ok()) return;
+    std::lock_guard store_lock(store_mutex());  // through publication, in reset_ws's lock order
+    if (!ws.wr_any || !WR.ok) return;
+    const uintptr_t reg = g_api->singleton(ws.world, KilnStr{"workshop::WorkshopRegistry", 26});
+    MapView m;
+    if (!wr_view(reg, &m)) return own_workshops_clear();
+    std::vector<std::vector<uint8_t>> records;
+    std::set<uint32_t> seen;
+    for (const auto& d : defs) {
+        if (d->kind != KILN_CONTENT_RECIPES || d->orphan || !d->menu_workshop || !d->station.starts_with("workshop:") ||
+            !ws.listed.count(d->id)) continue;
+        const auto it = ws.recipe_ws.find(d->id);
+        if (it == ws.recipe_ws.end() || !seen.insert(it->second).second) continue;
+        bool found = false;
+        const int64_t slot = map_slot(m, it->second, &found);
+        if (!found) continue;
+        std::vector<uint8_t> rec(WR.size);
+        if (!rd(reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(slot) * WR.size, rec.data(), rec.size())) continue;
+        NameRec item{};
+        if (!d->station_item.empty() && resolve_item(ws, d->station_item, &item) && item.info) {
+            std::memcpy(rec.data() + WR.item, &item.id, 4);
+            std::memcpy(rec.data() + WR.item_ref, item.guid, 16);
+        }
+        records.push_back(std::move(rec));
+    }
+    if (records.empty()) return own_workshops_clear();
+    OwnWorkshopList& l = own_workshops();
+    std::lock_guard lock(l.mu);
+    if (l.reg == reg && l.records == records) return;
+    l.reg = reg, l.records = std::move(records), l.src = 0, l.view = nullptr;
+    g_own_workshops_reg.store(reg, std::memory_order_release);
+}
+
 bool wr_update(const MapView& m, int64_t slot, const uint8_t* rec, uint32_t size) {
     __try {
         std::memcpy(m.values + slot * size, rec, size);
@@ -2498,6 +2641,7 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
     const uintptr_t reg = g_api->singleton(world, KilnStr{"workshop::WorkshopRegistry", 26});
     MapView m;
     if (!reg || !map_count(reg + kWrMap)) return;  // not loaded yet: the next listing tries again
+    ws.wr_any = true;
     if (!wr_view(reg, &m)) {
         if (ws.logged.insert("workshop registry").second)
             LOGW("new content: the %s world's workshop registry (%p) is not as expected: workshops of mods' own get no title", wname(kind),
@@ -2629,7 +2773,19 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
     // construction takes the store lock; a recursive caller defers to the next ordinary world-thread sync pass.
     // A stand-in's own can stay unresolved (they are its gone mod's): it waits by itself, no other definition waits for it.
     std::unordered_set<const Def*> unprepared;
-    for (const DefPtr& dp : defs) {
+    // The items, then the stand-ins of refused ones, whatever this pass finds: one goes in only where its item did not.
+    std::vector<DefPtr> items = items_bases_first(defs);
+    const size_t own_items = items.size();
+    std::vector<DefPtr> stands_for;
+    {
+        std::lock_guard lock(store_mutex());
+        for (size_t i = 0; i < own_items; ++i)
+            if (items[i]->kept) stands_for.push_back(items[i]);
+        for (const DefPtr& own : stands_for) items.push_back(own->kept);
+    }
+    const size_t first_pass = items.size();
+    for (size_t i = 0; i < defs.size() + stands_for.size(); ++i) {
+        const DefPtr& dp = i < defs.size() ? defs[i] : items[own_items + (i - defs.size())];
         std::string why;
         if (dp->placeholder && !unprepared.empty() && dp->registry_fields.contains("perks")) unprepared.insert(dp.get());
         else if (registry_live_prepare_entry_identities(dp->registry_fields, &why)) continue;
@@ -2641,8 +2797,11 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
     uint32_t added_items = 0, added_recipes = 0, listed = 0, unlisted = 0;
     // ---- items ----
     std::optional<PhaseTimer> items_timer(std::in_place, PH_SYNC_ITEMS);
-    for (const DefPtr& dp : items_bases_first(defs)) {  // an internal definition (the null item) goes into every world's registry
-        Def& d = *dp;
+    for (size_t at = 0; at < items.size(); ++at) {  // an internal definition (the null item) goes into every world's registry
+        Def& d = *items[at];
+        Def* const own = at < own_items ? nullptr : stands_for[at - own_items].get();  // d is the stand-in of this item
+        // in as itself, or as an older version of itself: no stand-in takes that away
+        if (own && has_own_item(ws, d.id)) continue;
         if (!d.lab_refuse.empty()) {
             fail_once(ws, kind, d, d.lab_refuse);
             continue;
@@ -2655,6 +2814,13 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             std::lock_guard lock(store_mutex());
             NameRec base{};
             if (!resolve_item(ws, d.base, &base) || !base.info || base.id == d.id) {
+                // Its base may itself be a stand-in in the second part of this pass. Give only the unresolved
+                // items one turn behind those, still before recipes and the save.
+                if (at < first_pass && first_pass > own_items && !base.info && base.id != d.id) {
+                    items.push_back(items[at]);
+                    stands_for.push_back(own ? stands_for[at - own_items] : nullptr);
+                    continue;
+                }
                 fail_once(ws, kind, d, "base item " + d.base + " not found");
                 continue;
             }
@@ -2671,7 +2837,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::string why;
                 CloneRec c;
                 c.at = build_clone(d, base.info, ws, &c.retry, &c.shown_root, &why);
-                g_rows.built(&d, d.id, row_guid(d.base_guid), row_guid(d.icon_guid));
+                if (!d.shows_kept) g_rows.built(&d, d.id, row_guid(d.base_guid), row_guid(d.icon_guid));
                 if (!c.at) {
                     fail_once(ws, kind, d, why);
                     continue;
@@ -2694,13 +2860,16 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             if (d.kitbash_retry) g_any_kitbash_retry.store(true, std::memory_order_release);
         }
         auto had = ws.items.find(d.id);
-        if (had != ws.items.end() && had->second == clone) continue;
+        if (had != ws.items.end() && had->second == clone) {
+            if (own) show_kept_texts(ws, *own, true);
+            continue;
+        }
         build_names(ws);
         // Two items cannot answer to one name. A stand-in keeps saved stacks, which know it by its id: it goes in all the
         // same and leaves the name where it is, and it gives the name up to any other item that comes after it.
         const auto holder = ws.names.find(lower(d.name));
         const bool taken = holder != ws.names.end() && holder->second.id != d.id;
-        if (taken && !d.placeholder && !is_stand_in(holder->second.id)) {
+        if (taken && !d.placeholder && !is_stand_in(ws, holder->second.id)) {
             fail_once(ws, kind, d, "the name " + d.name + " is a game item's");
             continue;
         }
@@ -2729,15 +2898,25 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         {
             std::lock_guard store_lock(store_mutex());
             ws.items[d.id] = clone;
+            if (auto old = ws.stand_ins.find(d.id); old != ws.stand_ins.end()) {
+                // The returning item can have a different name. Retire only the name this stand-in still holds.
+                auto name = ws.names.find(lower(old->second->name));
+                if (name != ws.names.end() && name->second.id == d.id) ws.names.erase(name);
+                ws.all_gen = ~0ull;
+            }
+            if (own) ws.stand_ins[d.id] = items[at];
+            else ws.stand_ins.erase(d.id);
+            if (!d.placeholder) ws.item_errors.erase(d.guid_s);
+            d.error.clear();
             ++g_export_changes;
         }
+        show_kept_texts(ws, own ? *own : d, own != nullptr);
         // Publish only after the registry accepts the clone (a collision must not affect the foreign item). The root belongs
         // to this clone, so republishing a saved clone after pack rollback restores its root as well as its ItemInfo.
         if (g_shown_roots.root_of(d.id) != shown_root) {
             g_shown_roots.set(d.id, shown_root);
             g_rows.restamp(d.id);
         }
-        d.error.clear();
         build_names(ws);
         if (!d.internal) {  // the null item is in no name map and no item list (resolve_item, world_items)
             if (!(d.placeholder && taken)) {
@@ -2823,7 +3002,8 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             }
             // the workshop list: listed while the definition's owner is there
             auto lit = ws.listed.find(d.id);
-            const bool want = !d.orphan; // registry visibility owns list layers; never mutate its compacted view here
+            // registry visibility owns list layers; never mutate its compacted view here
+            const bool want = !d.orphan && !makes_stand_in(ws, kind, d);
             if (lit != ws.listed.end() && (!want || lit->second != info || ws.recipe_ws[d.id] != wid)) {
                 const uint32_t at = ws.recipe_ws[d.id];
                 const rl::Sizes& sizes = list_sizes(ws);
@@ -2892,6 +3072,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         drops_sync();          // drop tables seen so far
     }
     if (kind == KILN_WORLD_CLIENT) {
+        if (ws.wr_any && (listed || unlisted || added_items)) own_workshops_sync(ws, defs);
         // new hair styles and beards in the barber's lists (barber.cpp): each new item that starts from a listed style
         std::vector<BarberItem> barber;
         for (const DefPtr& dp : defs)
@@ -2980,7 +3161,8 @@ uint32_t loot_sync(WorldState& ws, uintptr_t world) {
     {
         std::lock_guard lock(store_mutex());
         for (const DefPtr& d : g_defs)
-            if (d->kind == KILN_CONTENT_ITEMS && d->distribution.contains("loot") && !d->placeholder && ws.items.count(d->id))
+            if (d->kind == KILN_CONTENT_ITEMS && d->distribution.contains("loot") && !d->placeholder && ws.items.count(d->id) &&
+                !ws.stand_ins.count(d->id))
                 defs.push_back(d);
     }
     std::vector<uintptr_t> extra;
@@ -3151,7 +3333,7 @@ std::vector<DropAdd> drop_adds() {
     std::lock_guard lock(store_mutex());
     for (const DefPtr& d : g_defs) {
         if (d->kind != KILN_CONTENT_ITEMS || d->orphan || d->placeholder || !d->distribution.contains("drops")) continue;
-        if (!g_ws[KILN_WORLD_SERVER].items.count(d->id)) continue;
+        if (!g_ws[KILN_WORLD_SERVER].items.count(d->id) || g_ws[KILN_WORLD_SERVER].stand_ins.count(d->id)) continue;
         for (const json& x : d->distribution["drops"]) {
             if (!x.is_object() || !x.contains("table") || !x["table"].is_string()) continue;
             DropAdd a{};
@@ -3558,8 +3740,8 @@ void retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool 
             if (refill) list.defs.clear(), list.next = 0;
             const uint64_t now = GetTickCount64();
             bool any = false;
-            for (const DefPtr& d : g_defs) {
-                if (d->kind != KILN_CONTENT_ITEMS || !d->kitbash_retry) continue;
+            const auto list_one = [&](const DefPtr& d) {
+                if (d->kind != KILN_CONTENT_ITEMS || !d->kitbash_retry) return;
                 any = true;
                 const bool waits = known && d->placeholder;
                 bool moved = false, again = false;
@@ -3571,6 +3753,10 @@ void retry_kitbash(uint32_t kind, WorldState& ws, uint64_t step, bool due, bool 
                 // a loaded mod's models come as soon as they can: all of them in this step
                 if (moved && !waits) todo.push_back(d);
                 if (refill && (moved || again)) list.defs.push_back(d);
+            };
+            for (const DefPtr& d : g_defs) {
+                list_one(d);
+                if (d->kept) list_one(d->kept);
             }
             if (refill) {
                 // Each keeps its place or moves forward, so none waits more than kRetrySteps from one try to the next: loaded
@@ -6631,6 +6817,46 @@ void on_all_after(gf::content::recipeAll::AfterEvent& ev) {
     r->count = c.ext_count;
 }
 
+// WorkshopRegistry -> {the game data's workshop records, count}. With workshops of mods' own in that registry: a copy with theirs behind
+// the game's (own_workshops), kept until something changes. The records hold no self-relative fields, so they copy as they are.
+void on_workshops_after(gf::content::workshopAll::AfterEvent& ev) {
+    if (ev.cancelled() || ev.unwinding() || ev.result() != ev.out) return;
+    const uintptr_t reg = reinterpret_cast<uintptr_t>(ev.workshopRegistry);
+    if (!reg || g_own_workshops_reg.load(std::memory_order_acquire) != reg) return;
+    auto* r = static_cast<Span*>(ev.result());
+    if (!r || !r->data || !r->count) return;
+    OwnWorkshopList& l = own_workshops();
+    std::lock_guard lock(l.mu);
+    if (l.reg != reg) return;
+    if (l.src != r->data || l.src_count != r->count) {
+        constexpr uint64_t kMost = 4096;  // the game has 51
+        std::vector<uint8_t> all(r->count <= kMost ? r->count * WR.size : 0);
+        if (all.empty() || !rd(r->data, all.data(), all.size())) {
+            if (!l.said) LOGW("new content: the game's list of workshops (%llu) can't be read: mods' own have no picture in a recipe's requirements",
+                              static_cast<unsigned long long>(r->count));
+            l.said = true;
+            return;
+        }
+        const auto id_at = [](const uint8_t* rec) {
+            uint32_t id = 0;
+            std::memcpy(&id, rec + WR.id, 4);
+            return id;
+        };
+        std::set<uint32_t> ids;
+        for (size_t at = 0; at < all.size(); at += WR.size) ids.insert(id_at(all.data() + at));
+        all.reserve(all.size() + l.records.size() * WR.size);
+        for (const auto& rec : l.records)
+            if (ids.insert(id_at(rec.data())).second) all.insert(all.end(), rec.begin(), rec.end());
+        l.view = all.size() == r->count * WR.size ? nullptr : &*l.views.insert(std::move(all)).first;
+        l.src = r->data, l.src_count = r->count;
+        if (l.view) LOGI("new content: the client workshop list has %llu game and %zu added workshop(s)",
+                         static_cast<unsigned long long>(r->count), l.view->size() / WR.size - static_cast<size_t>(r->count));
+    }
+    if (!l.view) return;  // every id was already in the game's list: keep its exact pointer
+    r->data = reinterpret_cast<uintptr_t>(l.view->data());
+    r->count = l.view->size() / WR.size;
+}
+
 // ============================================================================================= definitions =====
 bool parse_stack(const json& j, StackSpec* s, std::string* err) {
     if (j.is_string()) {
@@ -6703,8 +6929,9 @@ bool nc_registry_registered(uint32_t kind, const std::string& id, std::string* w
     for (const auto& definition : g_defs) {
         if (definition->kind != kind || definition->registry_id != id) continue;
         const auto& registered = kind == KILN_CONTENT_ITEMS ? g_ws[world].items : g_ws[world].recipes;
-        if (definition->error.empty() && registered.count(definition->id)) return true;
-        return *why = definition->error.empty() ? "entry did not register in this world" : definition->error, false;
+        const auto& error = world_error(g_ws[world], *definition);
+        if (error.empty() && registered.count(definition->id)) return true;
+        return *why = error.empty() ? "entry did not register in this world" : error, false;
     }
     return *why = "entry has no queued content definition", false;
 }
@@ -6757,8 +6984,9 @@ bool nc_registered_guid(uint32_t kind, const std::string& guid, std::string* why
     for (const auto& definition : g_defs) {
         if (definition->kind != kind || definition->guid_s != guid) continue;
         const auto& registered = kind == KILN_CONTENT_ITEMS ? g_ws[world].items : g_ws[world].recipes;
-        if (definition->error.empty() && registered.count(definition->id)) return true;
-        return *why = definition->error.empty() ? "entry did not register in this world" : definition->error, false;
+        const auto& error = world_error(g_ws[world], *definition);
+        if (error.empty() && registered.count(definition->id)) return true;
+        return *why = error.empty() ? "entry did not register in this world" : error, false;
     }
     return *why = "kiln.content has no definition of it", false;
 }
@@ -8187,6 +8415,7 @@ struct PackTouch {
     DefPtr def;
     bool added = false;                // the packs added it
     std::shared_ptr<const Def> was;    // its definition as at the mark, copied at the first change of its text; null: none
+    uint32_t kept_worlds = 0;          // worlds where the pack could temporarily replace a stand-in
     KilnOwner owner = 0;               // what a redefinition changes besides the text, as at the mark
     std::string owner_label, source, mod;
     bool pack = false, seen = false, orphan = false;
@@ -8217,6 +8446,9 @@ void journal_change(const DefPtr& d, KilnOwner owner, bool pack, bool text = tru
     PackTouch& t = journal_touch(d, false);
     if (text && !t.added && !t.was) {
         t.was = std::make_shared<const Def>(*d);
+        if (d->kept)
+            for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k)
+                if (g_ws[k].stand_ins.count(d->id)) t.kept_worlds |= 1u << k;
         ++g_journal.copies;
     }
 }
@@ -8334,6 +8566,12 @@ uint32_t nc_pack_rollback(KilnOwner owner) {
                 back.loot_version = was->loot_entry && was->loot_version == was->version ? back.version : ~0ull;
                 back.listed.clear();
                 back.listed_as = 0;
+                // The provisional clone is not an older working version. Let the original stand-in reclaim its slot.
+                for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k) {
+                    if (it->kept_worlds & (1u << k)) g_ws[k].stand_ins[d->id] = back.kept;
+                    else if (back.placeholder) g_ws[k].stand_ins.erase(d->id);
+                }
+                back.shows_kept = false;  // its own texts are given again below
                 *d = std::move(back);
                 g_index.rename(d, now_name);
                 rebuilt.push_back(d);
@@ -8366,6 +8604,12 @@ uint32_t nc_pack_rollback(KilnOwner owner) {
         if (aw && g_api->on_world_thread(active_kind())) sync_world(active_kind(), aw);
     }
     return n;
+}
+
+// store_mutex held: whether the world that keeps the saves (a joined game: its client world) refused this item's own definition.
+bool refused_now(const Def& d) {
+    const WorldState& ws = listing_world();
+    return d.kind == KILN_CONTENT_ITEMS && ws.world && !world_error(ws, d).empty() && !has_own_item(ws, d.id);
 }
 
 KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bool pack, const std::string& source,
@@ -8565,7 +8809,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     std::snprintf(idb, sizeof idb, "0x%08x", d->id);
     out["id"] = idb;
     out["name"] = d->name;
-    bool changed = false;
+    bool changed = false, stands_in = false;
     {
         PhaseTimer lt(PH_DEFINE_LOCKED);
         std::lock_guard lock(store_mutex());
@@ -8576,15 +8820,27 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             for (const DefPtr& x : *same_name)
                 if (x != cur && !(x->placeholder || d->placeholder))
                     return fail("the name " + d->name + " is already used by " + x->guid_s + " (" + x->owner_label + ")");
-        if (cur && d->placeholder && !cur->placeholder && !cur->orphan) {
+        if (cur && d->placeholder && !cur->placeholder && !cur->orphan && refused_now(*cur)) {
+            // Its mod is here and this world refused its item: the stand-in goes beside the definition (Def::kept), into every
+            // world that refuses it. The definition stays, and takes the id back where it is accepted.
+            const bool same = cur->kept && cur->kept->text == d->text;
+            if (!same) {
+                d->version = cur->kept ? cur->kept->version + 1 : 1;
+                cur->kept = d;
+                cur->shows_kept = false;
+                ++g_export_changes;
+            }
+            out["state"] = same ? "unchanged" : "placeholder";
+            d = cur->kept;
+            changed = !same, stands_in = true;
+        } else if (cur && d->placeholder && !cur->placeholder && !cur->orphan) {
             // the item is defined (its mod is back): no placeholder needed
             out["ok"] = true;
             out["state"] = "unchanged";
             out["warning"] = "defined by " + cur->owner_label + ": no placeholder needed";
             *report = out.dump();
             return KILN_OK;
-        }
-        if (cur) {
+        } else if (cur) {
             // the same mod again (a reload: the old instance's owner may not be probed yet), a gone owner, a pack, or a
             // placeholder (missing content: the returning mod takes its item back, same GUID, same id)
             const bool same_mod = !cur->owner_label.empty() && cur->owner_label == d->owner_label;
@@ -8595,6 +8851,14 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             const bool same = cur->text == d->text;
             const bool adopt = cur->orphan || cur->owner != owner;
             const bool takeover = cur->placeholder && !d->placeholder;
+            // what stood in for it still does where the item itself is refused
+            if (takeover && !same) {
+                d->kept = std::make_shared<Def>(*cur);
+                for (WorldState& ws : g_ws)
+                    if (ws.world && ws.items.count(cur->id)) ws.stand_ins[cur->id] = d->kept;
+            } else if (!d->placeholder) {
+                d->kept = cur->kept;
+            }
             journal_change(cur, owner, pack, !same);  // a pack of a marked owner: as it was, for its rollback (a copy only for a new text)
             if (cur->owner != owner) ++g_export_changes;  // a hot reload can change managed mod eligibility
             const bool relabeled = cur->owner_label != d->owner_label || cur->source != source;  // the listing shows both
@@ -8634,8 +8898,10 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             changed = true;
             out["state"] = d->placeholder ? "placeholder" : "defined";
         }
+        stands_in = stands_in || d->shows_kept;
     }
-    for (int i = 0; i < (kind == KILN_CONTENT_ITEMS ? kTextSlots : 0); ++i)
+    // Not while a stand-in shows in the item's place: which of the two has its tags, a world's pass says (show_kept_texts).
+    for (int i = 0; i < (kind == KILN_CONTENT_ITEMS && !stands_in ? kTextSlots : 0); ++i)
         set_texts(d->tags[i], d->texts[i], t_boot_text_owner == owner ? owner : 0);
     if (kind == KILN_CONTENT_ITEMS && !d->icon_file.empty()) register_icon(d);
     if (kind == KILN_CONTENT_RECIPES && !d->display.empty())
@@ -8660,7 +8926,7 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
     out["ok"] = true;
     {
         std::lock_guard lock(store_mutex());
-        if (!d->error.empty()) out["warning"] = d->error;
+        if (const auto& error = world_error(listing_world(), *d); !error.empty()) out["warning"] = error;
         if (!d->warnings.empty()) out["warnings"] = d->warnings;
     }
     *report = out.dump();
@@ -8734,6 +9000,15 @@ void nc_world_stopping(uintptr_t world) {
 }
 
 namespace {
+// store_mutex held: what the listings show of a definition. Where its item was refused and a stand-in is in the registry under its
+// id, that is the stand-in's.
+Def& listed_def(Def& d) {
+    const auto& kept = listing_world().stand_ins;
+    if (d.kind == KILN_CONTENT_ITEMS && !kept.empty())
+        if (auto it = kept.find(d.id); it != kept.end() && it->second->guid_s == d.guid_s) return *it->second;
+    return d;
+}
+
 // FNV-1a over what a listing entry shows (nc_definitions_json).
 struct Fingerprint {
     uint64_t h = 1469598103934665603ull;
@@ -8757,7 +9032,8 @@ uint64_t nc_export_fingerprint() {
     std::lock_guard lock(store_mutex());
     Fingerprint f;
     f.add(g_defs.size());
-    for (const DefPtr& d : g_defs) {
+    for (const DefPtr& own : g_defs) {
+        Def* const d = &listed_def(*own);
         if (d->export_body == 0 || d->export_version != d->version) {
             Fingerprint body;
             body.add(d->text);  // the normalized body, not its version (a pack undo may restore the exact same content)
@@ -8825,7 +9101,8 @@ std::string nc_definitions_json() {
     // every second, and making all of it costs a fraction of a millisecond per definition, under the store lock.
     const KilnAssetsApi* icons = assets_api();
     std::string out = "[";
-    for (const DefPtr& d : g_defs) {
+    for (const DefPtr& own : g_defs) {
+        const Def* const d = &listed_def(*own);  // `own` keeps the entry, and says why its item is not there itself
         if (d->internal) continue;
         uint8_t in_world[KILN_WORLD_KINDS] = {};
         bool listed = false;
@@ -8837,10 +9114,12 @@ std::string nc_definitions_json() {
         const int32_t icon = !d->icon_file.empty() && icons && icons->icon_state ? icons->icon_state(d->guid) : -2;
         Fingerprint f;
         f.add(in_world), f.add(listed), f.add(icon), f.add(d->version), f.add(d->orphan), f.add(d->placeholder);
-        f.add(d->error), f.add(d->warnings), f.add(d->gear_notes), f.add(d->icon_problem), f.add(d->owner_label), f.add(d->source), f.add(d->mod);
+        const bool refused = !own->placeholder && !own->orphan && refused_now(*own);
+        const auto& error = world_error(listing_world(), *own);
+        f.add(error), f.add(refused), f.add(d->warnings), f.add(d->gear_notes), f.add(d->icon_problem), f.add(d->owner_label), f.add(d->source), f.add(d->mod);
         const uint32_t root = d->kind == KILN_CONTENT_ITEMS ? g_shown_roots.root_of(d->id) : 0;
         f.add(d->icon_guid), f.add(d->base_guid), f.add(root);
-        if (f.h != d->listed_as || d->listed.empty()) {
+        if (f.h != own->listed_as || own->listed.empty()) {
             char idb[16];
             std::snprintf(idb, sizeof idb, "0x%08x", d->id);
             json w = json::array();
@@ -8848,10 +9127,11 @@ std::string nc_definitions_json() {
                 if (in_world[k]) w.push_back(wname(k));
             json e = {{"kind", d->kind == KILN_CONTENT_ITEMS ? "item" : "recipe"}, {"guid", d->guid_s}, {"id", idb},
                       {"name", d->name}, {"base", d->base}, {"owner", d->owner_label}, {"source", d->source},
-                      {"state", d->orphan ? "orphaned" : (w.empty() ? (d->error.empty() ? "pending" : "error") : "registered")},
+                      {"state", d->orphan ? "orphaned" : (w.empty() ? (error.empty() ? "pending" : "error") : "registered")},
                       {"worlds", w}, {"version", d->version}, {"mod", d->mod}};
             if (d->placeholder) e["placeholder"] = true;
-            if (!d->error.empty()) e["error"] = d->error;
+            if (!error.empty()) e["error"] = error;
+            if (refused) e["refused"] = true;  // its mod is here, the world with the saves did not take it (a stand-in is there or not)
             if (!d->display.empty()) e["displayName"] = d->display;
             json warn = json::array();
             for (const std::string& x : d->warnings) warn.push_back(x);
@@ -8884,11 +9164,11 @@ std::string nc_definitions_json() {
             }
             e["definition"] = d->body;
             if (d->kind == KILN_CONTENT_RECIPES) e["listed"] = listed;
-            d->listed = e.dump();
-            d->listed_as = f.h;
+            own->listed = e.dump();
+            own->listed_as = f.h;
         }
         if (out.size() > 1) out += ',';
-        out += d->listed;
+        out += own->listed;
     }
     out += ']';
     return out;
@@ -8910,8 +9190,8 @@ std::string nc_info_json(const std::string& refs_json) {
     json ph = json::array();
     {
         std::lock_guard lock(store_mutex());
-        for (const DefPtr& d : g_defs)
-            if (d->placeholder && !d->orphan) {
+        for (const DefPtr& own : g_defs)
+            if (const Def* const d = &listed_def(*own); d->placeholder && !d->orphan) {
                 char idb[16];
                 std::snprintf(idb, sizeof idb, "0x%08x", d->id);
                 ph.push_back({{"guid", d->guid_s}, {"id", idb}, {"name", d->name}, {"mod", d->mod}});
@@ -9142,8 +9422,10 @@ uint32_t nc_undefine_owner(KilnOwner owner) {
     uint32_t n = 0;
     {
         std::lock_guard lock(store_mutex());
-        for (const DefPtr& d : g_defs)
+        for (const DefPtr& d : g_defs) {
+            if (d->kept && d->kept->owner == owner) d->kept.reset(), ++g_export_changes;  // (it stays where it is registered)
             if (d->owner == owner && !d->orphan) d->orphan = true, row_put(*d, false), ++g_export_changes, ++n;
+        }
     }
     if (n) {
         g_version.fetch_add(1);
@@ -9311,6 +9593,18 @@ static void install_loca_hooks(NcSubs& s) {
     ra.reset();
 }
 
+static void install_workshop_list(NcSubs& s) {
+    if (g_api->side() != KILN_SIDE_CLIENT) return;
+    KilnBuildInfo build{};
+    build.size = sizeof build;
+    constexpr char feature[] = "content.workshop_list";
+    if (g_api->build_info && g_api->build_info(&build) == KILN_OK && build.verified && build.hooks_enabled &&
+        g_api->feature(KilnStr{feature, sizeof feature - 1}) && gf::content::workshopAll::is_resolved())
+        s.workshop_all = gf::content::workshopAll::after<&on_workshops_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/WorkshopAll");
+    if (!s.workshop_all.ok())
+        LOGW("new content: a workshop of a mod's own has no picture in a recipe's requirements on this build (content.workshop_list)");
+}
+
 void nc_boot() {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     auto cst = [](const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; };
@@ -9415,6 +9709,8 @@ void nc_boot() {
         s.recipe_all = gf::content::recipeAll::after<&on_all_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/RecipeAll");
         N.recipe_ui = s.recipe_all.ok();
     }
+    // the picture of a mod's own workshop (own_workshops)
+    install_workshop_list(s);
     // random loot of new items: the candidate getter (server world; on a client it serves a hosted world)
     N.loot = E.loot && feat("content.loot_new") && gf::content::lootItems::is_resolved() &&
              cst("content/lootreg.data", &N.lootreg_data) && cst("content/loot.items", &N.loot_items) &&

@@ -68,6 +68,7 @@ add_executable(emf-lua-host-test
     tests/test_lua_offers.cpp
     tests/test_lua_path.cpp
     tests/test_lua_remove.cpp
+    tests/test_lua_saves.cpp
     tests/test_lua_take_back.cpp
     tests/test_lua_template.cpp
     tests/test_lua_wheel_group.cpp

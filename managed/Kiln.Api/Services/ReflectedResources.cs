@@ -44,7 +44,8 @@ public static class ReflectedResources
     public static ReflectedResource? Get(Guid guid, string type, uint part = 0) =>
         Available ? Get(guid, TypeNamed(type), part) : null;
 
-    /// <summary><see cref="Get(Guid, string, uint)"/> with the type as a <see cref="GameType"/>.</summary>
+    /// <summary><see cref="Get(Guid, string, uint)"/> with the type as a <see cref="GameType"/>. Null when resources cannot be
+    /// read here (<see cref="Available"/>) or there is none with this GUID, type and part.</summary>
     public static ReflectedResource? Get(Guid guid, GameType type, uint part = 0)
     {
         ArgumentNullException.ThrowIfNull(type);

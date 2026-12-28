@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 #include "internal.h"
 #include "../movement_fields.h"
@@ -79,6 +80,48 @@ bool location(kiln::movement::Fields& f, KilnEntity entity, const char* componen
     if (!p || offset > n || bytes > n-offset) { f.why=std::string(component_name)+"."+path+": component unavailable"; return false; }
     out = reinterpret_cast<uintptr_t>(p) + offset; return true;
 }
+// One attributed synchronous Gate RAW write (NOW + SESSION, removal KEEP). applied: Gate wrote it; maybe: the bytes may
+// have changed (applied, or accepted with its receipt lost). There is no raw memcpy fallback.
+struct Written { bool applied = false, maybe = false; };
+Written gate_raw(KilnOwner owner, const Edit& e, const char* source) {
+    char ref[80]; std::snprintf(ref,sizeof ref,"raw[addr:0x%llx:%u]",static_cast<unsigned long long>(e.address),e.bytes);
+    KilnGateWrite write{}; write.size=sizeof write; write.kind=KILN_GATE_RAW_WRITE; write.ref=kstr(ref);
+    write.value.type=KILN_CV_INT; write.value.i=static_cast<int64_t>(e.value); write.flags=KILN_GATE_NOW | KILN_GATE_SESSION;
+    write.removal=KILN_GATE_REMOVAL_KEEP; write.source=kstr(source);
+    KilnGateResult r{}; r.size=sizeof r;
+    uint64_t ticket=0;
+    const auto rc=gate()->write(owner,&write,&ticket);
+    const auto receipt=rc == KILN_OK ? gate()->result(ticket,&r) : rc;
+    Written w;
+    w.applied=rc == KILN_OK && receipt == KILN_OK && (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED);
+    w.maybe=w.applied || (rc == KILN_OK && receipt != KILN_OK);
+    return w;
+}
+// rouse's rest states (#500), read by name as calm reads Combat and Idle. A creature in one of them does not start a fight
+// from a threat alone (EMF's list, from the game: src/core/enemy_orders.cpp). Attacks, hits, falls, death are not on it.
+constexpr const char* kRestStates[] = {"Idle","Investigate","ReturnHome","FleeHome","WaitAtHome","ReactToNoise","Patrol",
+    "TurnAfterPatrol","WaitAfterPatrol","Roaming","Flee","WaitAfterFlee","Guard","Sleep","MoveToMarker"};
+struct RouseLayout { int64_t combat = -1, idle = -1; std::vector<int64_t> rest; std::string missing, why; };
+// why: what keeps rouse from writing on this build; missing: the rest states it has no name for (left out).
+RouseLayout rouse_layout(kiln::movement::Fields& f) {
+    RouseLayout r; uint64_t offset=0; uint32_t size=0;
+    struct Field { const char* component; const char* path; uint32_t bytes; };
+    const Field fields[] = {{"DynamicEnemy01BehaviorState","state",1},{"SelectedTargets","targets[0].targetEntityId.id",4}};
+    for (const auto& [component,path,bytes] : fields) {
+        if (!f.layout(component,path,offset,size)) { r.why=f.why.empty()?"Rouse field layout unavailable":f.why; return r; }
+        if (size != bytes) { r.why=std::string(component)+"."+path+": field size differs"; return r; }
+    }
+    r.combat=f.number("keen::enemy01::State","Combat"); r.idle=f.number("keen::enemy01::State","Idle");
+    if (r.combat < 0 || r.idle < 0) { r.why="keen::enemy01::State: Combat or Idle is not on this build"; return r; }
+    for (const char* name : kRestStates) {
+        const int64_t v=f.number("keen::enemy01::State",name);
+        if (v >= 0) r.rest.push_back(v); else r.missing+=(r.missing.empty() ? "" : ", ")+std::string(name);
+    }
+    return r;
+}
+// The last good layout. kiln-emf asks at every step for every creature that is out of its fight, and the names are the
+// build's: they are looked up once, and again by rouse_ready. A failed look is not kept. Tick thread only.
+std::optional<RouseLayout> rouse_known;
 }
 
 KilnResult KILN_CALL npc_motion_api(KilnEntity entity, KilnNpcMotionSnapshot* out) {
@@ -260,24 +303,72 @@ KilnResult KILN_CALL calm_api(KilnOwner owner, KilnEntity entity, uint32_t scope
     // Preflight every layout before the first write. NOW receipts make synchronous refusal explicit; never fallback to raw memcpy.
     uint32_t marks=0;
     for (const auto& e : edits) {
-        char ref[80]; std::snprintf(ref,sizeof ref,"raw[addr:0x%llx:%u]",static_cast<unsigned long long>(e.address),e.bytes);
-        KilnGateWrite write{}; write.size=sizeof write; write.kind=KILN_GATE_RAW_WRITE; write.ref=kstr(ref);
-        write.value.type=KILN_CV_INT; write.value.i=static_cast<int64_t>(e.value); write.flags=KILN_GATE_NOW | KILN_GATE_SESSION;
-        write.removal=KILN_GATE_REMOVAL_KEEP; write.source=kstr("Creature.Calm");
-        KilnGateResult r{}; r.size=sizeof r;
-        uint64_t ticket=0;
-        const auto rc=gate()->write(owner,&write,&ticket);
-        const auto receipt=rc == KILN_OK ? gate()->result(ticket,&r) : rc;
-        const bool applied=rc == KILN_OK && receipt == KILN_OK &&
-            (r.outcome == KILN_GATE_APPLIED || r.outcome == KILN_GATE_CLAMPED);
-        // If Gate accepted the write but its receipt was lost, the bytes may already have changed.
-        if (applied || (rc == KILN_OK && receipt != KILN_OK)) marks |= e.mark;
-        if (!applied) {
+        const auto written=gate_raw(owner,e,"Creature.Calm");
+        if (written.maybe) marks |= e.mark;  // a lost receipt: the bytes may already have changed
+        if (!written.applied) {
             if (marks) mark_request(entity,marks);
             return no(marks ? "Synchronous calm refused; some writes may have applied" : "Synchronous calm refused by Gate");
         }
     }
     if (marks) mark_request(entity,marks);
     out->reason=stable(""); report("creatures.calm",true,""); return KILN_OK;
+}
+
+KilnResult KILN_CALL rouse_ready_api(KilnStr* reason) {
+    if (!reason) return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick()) { *reason=stable("Call on the server tick thread"); return KILN_ERR_WRONG_THREAD; }
+    std::string why = !gate() ? "Synchronous Gate data writes unavailable" : !movement_world() ? "kiln.world unavailable" : "", missing;
+    if (why.empty()) {
+        kiln::movement::Fields f(g_api,movement_world(),&seh_read);
+        const auto layout=rouse_layout(f); why=layout.why; missing=layout.missing;
+        if (why.empty()) rouse_known=layout; else rouse_known.reset();
+    }
+    report("creatures.rouse",why.empty(),why);
+    if (!why.empty()) { *reason=stable(why); return KILN_ERR_UNAVAILABLE; }
+    *reason=stable(missing.empty() ? "" : "Rest states not on this build, left out: "+missing); return KILN_OK;
+}
+KilnResult KILN_CALL rouse_api(KilnOwner owner, KilnEntity entity, uint32_t mode, KilnCreatureRouseResult* out) {
+    if (!owner || !entity || mode > KILN_CREATURE_ROUSE_SETTLE || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    const auto* w=movement_world();
+    if (w && w->in_program && w->in_program()) return KILN_ERR_WRONG_THREAD;
+    const uint32_t size=out->size; *out={}; out->size=size;
+    auto no=[&](const std::string& why) { out->reason=stable(why); report("creatures.rouse",false,why); return KILN_ERR_UNAVAILABLE; };
+    auto left=[&](const std::string& why) { out->reason=stable(why); report("creatures.rouse",true,""); return KILN_OK; };
+    if (!w || !world()) { out->reason=stable("No server world"); return KILN_ERR_UNAVAILABLE; }  // between worlds: not the build's lack
+    if (!gate()) return no("Synchronous Gate data writes unavailable");
+    if (!entity_exists(entity)) return KILN_ERR_NOT_FOUND;
+    kiln::movement::Fields f(g_api,w,&seh_read);
+    if (!rouse_known) {
+        auto found=rouse_layout(f);
+        if (!found.why.empty()) return no(found.why);
+        rouse_known=std::move(found);
+    }
+    const auto& layout=*rouse_known;
+    // one creature's lack, not the build's: no capability report
+    if (!f.has(entity,"DynamicEnemy01BehaviorState")) { out->reason=stable("No enemy AI (DynamicEnemy01BehaviorState)"); return KILN_ERR_UNAVAILABLE; }
+    uint8_t state=0; uint32_t pick=0;
+    if (!f.read(entity,"DynamicEnemy01BehaviorState","state",state)) return no(f.why);
+    if (f.has(entity,"SelectedTargets") && !f.read(entity,"SelectedTargets","targets[0].targetEntityId.id",pick)) return no(f.why);
+    out->before=out->after=state;
+    const bool target=pick && entity_exists(pick);
+    int64_t to=-1;
+    if (mode == KILN_CREATURE_ROUSE_FIGHT) {
+        if (std::find(layout.rest.begin(),layout.rest.end(),int64_t{state}) == layout.rest.end())
+            return left("Not at rest (state "+std::to_string(state)+"): left as it is");
+        if (!target) return left("No target to fight: left as it is");
+        to=layout.combat;
+    } else {
+        if (state != layout.combat) return left("Not in Combat (state "+std::to_string(state)+"): left as it is");
+        if (target) return left("It still has a target: the game ends that fight");
+        to=layout.idle;
+    }
+    uintptr_t address=0;
+    if (!location(f,entity,"DynamicEnemy01BehaviorState","state",1,address)) return no(f.why);
+    const auto written=gate_raw(owner,{address,1,static_cast<uint64_t>(to),MK_AI},"Creature.Rouse");
+    if (written.maybe) mark_request(entity,MK_AI);
+    if (!written.applied) return no("Synchronous rouse refused by Gate");
+    out->changed=1; out->after=static_cast<uint32_t>(to);
+    report("creatures.rouse",true,""); return KILN_OK;
 }
 } // namespace kcr

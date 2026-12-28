@@ -229,6 +229,10 @@ public static unsafe class Sound
     /// <summary>A positional sound at <paramref name="at"/> (Game scene). Server: relayed to Kiln clients within
     /// <paramref name="radius"/> metres (0 = the cue's max distance, else 60 m).</summary>
     /// <seealso cref="VolumeOf"/>
+    /// <example><code>
+    /// var boom = SoundId.Named(Context, "boom");   // a sound your mod ships
+    /// Sound.PlayAt(boom, position, radius: 40);    // from the server: sent to players within 40 m
+    /// </code></example>
     public static SoundHandle PlayAt(SoundId cue, WorldPosition at, float volume = 1f, float radius = 0)
     {
         if (AudioCore.ServerSide)

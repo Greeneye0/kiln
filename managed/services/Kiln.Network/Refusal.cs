@@ -32,32 +32,63 @@ internal static partial class NetRefusal
         return list;
     }
 
+    /// <summary>The named mods as this PC has them. A server calls each mod the HELLO does not carry missing, and the HELLO
+    /// carries running ones only. <c>Off</c>: it is here in the server's version, off since the fault policy switched it off
+    /// in this process (a restart brings it back). Off in another version: <c>ClientHas</c> says which. A mod the player
+    /// switched off, or one that failed to load, stays one to get, as before.</summary>
+    internal readonly record struct LocalMod(string Id, string Version, string? ClientHas, bool Off, bool DisabledHere);
+
+    internal static List<LocalMod> NamedHere(IReadOnlyList<string> details, IReadOnlyList<ModEntry> snapshot)
+    {
+        var list = new List<LocalMod>();
+        foreach (var (id, version, clientHas) in NamedMods(details))
+        {
+            // A disabled record can outlive its files or a change to the player's .disabled switch.
+            var here = clientHas is null && snapshot.FirstOrDefault(m => m.Id == id) is
+                { Side: ModSide.Both, State: ModState.Disabled } m && NetAdvertise.Counts(m.State, m.Error, m.Directory) &&
+                (Directory.Exists(m.Directory) || File.Exists(m.Directory)) ? Wire.WireField(m.Version) : null;
+            var off = here is not null && (version.Length == 0 || version == here);
+            list.Add(new(id, version, off ? null : clientHas ?? here, off, here is not null));
+        }
+        return list;
+    }
+
     /// <summary>last-server.json's <c>missing</c> for a refusal: the mods the server refused this client for. Under the
     /// default policy those are only mods that state <c>clients: "mod"</c>, under <c>refuse</c> every shared mod the
     /// client lacks; a required mod the server didn't name (say one whose <c>clients</c> only defaults from
     /// <c>side</c>) is not why it was refused. A REJECT without details (a client refused before its handshake was
-    /// read, or one that didn't decode) names nothing: then every required id this client lacks.</summary>
-    public static IReadOnlyList<string> Missing(IReadOnlyList<string> details, IReadOnlyList<string> lacking) =>
-        details.Count == 0 ? lacking : NamedMods(details).Select(m => m.Id).ToList();
+    /// read, or one that didn't decode) names nothing: then every required id this client lacks. Without the mods that are
+    /// here but off after errors (<c>switchedOff</c>): the launcher has nothing to add for those.</summary>
+    public static IReadOnlyList<string> Missing(IReadOnlyList<string> details, IReadOnlyList<string> lacking,
+        List<LocalMod>? named = null) =>
+        details.Count == 0 ? lacking : (named ?? NamedHere(details, Mods.All)).Where(m => !m.Off).Select(m => m.Id).ToList();
 
     /// <summary>The notice Kiln.Ui shows (a few short lines): who refused, the mods it named (else its reason), and
-    /// where to get them.</summary>
+    /// where to get them; for those that are only off after errors, that a restart brings them back.</summary>
     public static string Notice(string? serverName, string reason, IReadOnlyList<string> details, bool modpack)
     {
+        var header = string.IsNullOrWhiteSpace(serverName) ? KilnText.T("refusal.server") : KilnText.T("refusal.named", ("server", Clip(serverName.Trim(), 64)));
+        return header + "\n" + Body(reason, NamedHere(details, Mods.All), modpack);
+    }
+
+    internal static string Body(string? reason, List<LocalMod> named, bool modpack)
+    {
         var sb = new StringBuilder();
-        sb.Append(string.IsNullOrWhiteSpace(serverName) ? KilnText.T("refusal.server") : KilnText.T("refusal.named", ("server", Clip(serverName.Trim(), 64))));
-        var mods = NamedMods(details);
+        var mods = named.Where(m => !m.Off).ToList();
+        var off = named.Where(m => m.Off).ToList();
         if (mods.Count > 0)
         {
             sb.Append('\n').Append(mods.Count == 1 ? KilnText.T("refusal.needs_one") : KilnText.T("refusal.needs_many"));
-            var shown = mods.Take(8).Select(m =>
-                m.ClientHas is { } has ? KilnText.T("refusal.you_have", ("mod", m.Id), ("version", m.Version), ("have", has))
-                : m.Version.Length > 0 ? $"{m.Id} {m.Version}" : m.Id).ToList();
-            if (mods.Count > shown.Count) shown.Add(KilnText.T("refusal.more", ("count", mods.Count - shown.Count)));
-            foreach (var line in Lines(shown, 80)) sb.Append("\n  ").Append(line);
+            List(mods);
             sb.Append('\n').Append(modpack ? KilnText.T("refusal.modpack") : KilnText.T("refusal.add"));
         }
-        else
+        if (off.Count > 0)
+        {
+            sb.Append('\n').Append(off.Count == 1 ? KilnText.T("refusal.off_one") : KilnText.T("refusal.off_many"));
+            List(off);
+            sb.Append('\n').Append(KilnText.T("refusal.off_restart"));
+        }
+        if (named.Count == 0)
         {
             var trimmed = reason?.Trim() ?? "";
             var emptyModList = string.Equals(trimmed, NetEngine.MissingModsPrefix.TrimEnd(), StringComparison.Ordinal);
@@ -67,7 +98,16 @@ internal static partial class NetRefusal
             foreach (var line in Wrap(fallback ? KilnText.T("refusal.no_reason") : trimmed, 80)) sb.Append('\n').Append(line);
             if (emptyModList && modpack) sb.Append('\n').Append(KilnText.T("refusal.modpack"));
         }
-        return sb.ToString();
+        return sb.ToString().TrimStart('\n');
+
+        void List(List<LocalMod> list)
+        {
+            var shown = list.Take(8).Select(m =>
+                m.ClientHas is { } has ? KilnText.T("refusal.you_have", ("mod", m.Id), ("version", m.Version), ("have", has))
+                : m.Version.Length > 0 ? $"{m.Id} {m.Version}" : m.Id).ToList();
+            if (list.Count > shown.Count) shown.Add(KilnText.T("refusal.more", ("count", list.Count - shown.Count)));
+            foreach (var line in Lines(shown, 80)) sb.Append("\n  ").Append(line);
+        }
     }
 
     /// <summary>Items joined with ", ", a new line before one would pass <paramref name="width"/>.</summary>

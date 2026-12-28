@@ -247,7 +247,8 @@ public sealed record ItemInfo(
 /// with <c>generateRarity</c> set).</param>
 public readonly record struct Gear(int? Level = null, ItemRarity? Rarity = null)
 {
-    /// <summary>Upgrades (perks) unlocked at creation, as the workbench's upgrade does it: each raises the level by 1.
+    /// <summary>Upgrades (perks) unlocked at creation. Each raises the level by 1 up to the game's item level cap.
+    /// Since 0.2.0-dev.33.41 this can go past the type's maximum, including for gear with one base level.
     /// 1-4, or 5 or 255 for all the item has (the rarity decides how many: Common 1 .. Legendary 5). Null or 0: none, the
     /// game's default. Needs <see cref="Items.GearOptionsAvailable"/> (else the give is Unavailable).</summary>
     [RequiresCapability(Items.Caps.GearOptions)]

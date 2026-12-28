@@ -201,7 +201,8 @@ public enum PlayerStorageState
     /// <summary>The player has no such storage (no registration, nothing parked; or no such player).</summary>
     None = 0,
     /// <summary>Registered; the player's storages are not restored yet (the join is in progress, or the server cannot save
-    /// storages here, so none is built).</summary>
+    /// storages here, so none is built). A character that was never saved stays in this state until the first world save
+    /// after it joins: treat it as "try again shortly", not as an empty storage.</summary>
     Waiting = 1,
     /// <summary>Restored: the storage's inventory exists and takes items.</summary>
     Ready = 2,

@@ -8,7 +8,7 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>A rectangle: <see cref="X"/>, <see cref="Y"/> its top-left corner. Since mod API 0.2.29 (dev.32).</summary>
+/// <summary>A rectangle: <see cref="X"/>, <see cref="Y"/> its top-left corner. Since mod API 0.2.33 (dev.32).</summary>
 /// <param name="X">The left edge.</param>
 /// <param name="Y">The top edge.</param>
 /// <param name="Width">The width.</param>
@@ -33,7 +33,7 @@ public readonly record struct MapRect(float X, float Y, float Width, float Heigh
 
 /// <summary>The game's world map as one frame showed it on this client: where the world is on the screen, the part of it
 /// that shows, the zoom, and conversions between the game window's client pixels and world positions. Read it with
-/// <see cref="Map.View"/>. A value: it does not follow the map after it was read. Since mod API 0.2.29 (dev.32).</summary>
+/// <see cref="Map.View"/>. A value: it does not follow the map after it was read. Since mod API 0.2.33 (dev.32).</summary>
 /// <remarks>Positions on the map have no height: a world position from the map has <see cref="WorldPosition.Y"/> 0 (the
 /// map is a view from above; see <see cref="MapClick.Height"/>). Pixels are the game window's client pixels, the space of
 /// <see cref="KeyPress.Position"/> and of Kiln's overlay (Ui windows).</remarks>

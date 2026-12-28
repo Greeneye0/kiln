@@ -555,6 +555,16 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
   var host = Game.IsHostPlayer(ctx.Player) || Players.Find(ctx.Player) is { IsAdmin: true };
   if (!host) return;
   ```
+
+  **Does a server world run here?** Code of a mod with side `both` that needs one (`Build.Bases`, for example) starts with
+  the line below, wherever it also runs on players' PCs. It takes both halves: `Game.IsHost` alone is false on a dedicated
+  server, and `Mods.Side == ModSide.Server` alone is false in single player and on a hosting player's PC. Without the line
+  such a call throws on every joined client, and [five errors within a minute](modding/faults.md#fault-policy) switch the
+  mod off there.
+
+  ```csharp
+  if (Mods.Side != ModSide.Server && !Game.IsHost) return;   // a joined client, or the main menu
+  ```
 - `ClientWorldSession`, `ServerWorldSession` and `ClientWorldSteps` count worlds and steps. `IsClientThread` tells
   whether the caller is on the main thread.
 - `NextTick()`: `await Client.NextTick()` continues on the main thread. An `await` inside a `Client.Tick` handler also

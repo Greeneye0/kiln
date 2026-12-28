@@ -1936,6 +1936,11 @@ inline constexpr KilnSigArg kParams_Content_RecipeAll[] = {
     {{"recipeRegistry", 14}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Content_WorkshopAll[] = {
+    {{"out", 3}, KILN_SIG_PTR, 8u},
+    {{"workshopRegistry", 16}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr KilnSigArg kParams_Content_CraftMenuCategories[] = {
     {{"lists", 5}, KILN_SIG_PTR, 8u},
     {{"arg2", 4}, KILN_SIG_PTR, 8u},
@@ -6056,6 +6061,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"content.locaSlotFind", "Loca Slot Find", "content/LocaSlotFind", "content.loca_tables", 0x0036010du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"content.uiTextureGet", "UI Texture Get", "content/UiTextureGet", "content.ui_texture", 0x0036010eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"content.recipeAll", "Recipe All", "content/RecipeAll", "content.recipe_ui", 0x0036010fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"content.workshopAll", "Workshop All", "content/WorkshopAll", "content.workshop_list", 0x003604b1u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"content.craftMenuCategories", "Craft Menu Categories", "content/CraftMenuCategories", "content.recipe_menu", 0x00360110u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_U64, 8u, false, nullptr, 0u},
     {"content.itemShown", "Item Shown Identity", "content/ItemShown", "content.shown_self", 0x00360111u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER | KILN_GF_MODE_CANCEL | KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gamedata.registerTemplateInfo", "Register Template Info", "gamedata/RegisterTemplateInfo", "gamedata.template_clones", 0x00360112u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -7023,6 +7029,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 3u, kParams_Content_LocaSlotFind, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Content_UiTextureGet, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Content_RecipeAll, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Content_WorkshopAll, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Content_CraftMenuCategories, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Content_ItemShown, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Gamedata_RegisterTemplateInfo, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},

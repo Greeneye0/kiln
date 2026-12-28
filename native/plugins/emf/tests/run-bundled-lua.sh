@@ -151,6 +151,7 @@ fixture() { # name mode expected [script API min] [host range] [script side]
 
 fixture unused legacy ignored
 fixture drop-in legacy runs
+fixture no-stop no-stop runs
 fixture profile profile runs
 fixture dedicated dedicated runs
 fixture no-mods no-mods ignored

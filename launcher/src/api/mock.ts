@@ -1267,7 +1267,8 @@ export function mockStopGame(gameId = "client-steam") {
 // game has no server id of its own, so only `hosted` says its own world).
 let lastServer: LastServer | null = FRESH || READY ? null : clone(lastServerExample as unknown as LastServer);
 const dismissedOffers: Record<string, string> = {};
-const dismissKey = (l: LastServer) => (l.modpack ? l.modpack.sha256 : `refused ${l.written}`);
+const dismissKey = (l: LastServer) =>
+  l.modpack && (!l.switchedOff?.length || l.missing.length > 0) ? l.modpack.sha256 : `refused ${l.written}`;
 function pendingLastServer(): LastServer | null {
   const l = lastServer;
   if (!l || dismissedOffers[l.server.id ?? ""] === dismissKey(l)) return null;

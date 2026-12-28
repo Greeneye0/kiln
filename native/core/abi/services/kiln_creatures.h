@@ -409,6 +409,18 @@ typedef struct KilnCreatureCalmResult {
     KilnStr reason; /* process-lifetime text, empty on success */
 } KilnCreatureCalmResult;
 
+/* rouse (since 0.2.0-dev.33.41): FIGHT puts a creature at rest that holds a target in its fight state (Combat); SETTLE puts
+ * one in Combat with no target left back to Idle. */
+#define KILN_CREATURE_ROUSE_FIGHT 0u
+#define KILN_CREATURE_ROUSE_SETTLE 1u
+typedef struct KilnCreatureRouseResult {
+    uint32_t size;    /* in: sizeof(KilnCreatureRouseResult) */
+    uint32_t changed; /* 1: this call wrote the state */
+    uint32_t before;  /* its keen::enemy01::State when called: this build's number, as KilnCreatureInfo.state */
+    uint32_t after;   /* its state after the call */
+    KilnStr reason;   /* process-lifetime text: why the state was left as it was, or why the call failed; empty when changed */
+} KilnCreatureRouseResult;
+
 /* What one screen's graph of a creature has (graph_screen_get, since 0.2.0-dev.33.28). */
 #define KILN_SCREEN_NUMBER_NONE 0u  /* nothing gives the graph that number here (it reads 0) */
 #define KILN_SCREEN_NUMBER_GAME 1u  /* the game's, or what the server holds */
@@ -970,6 +982,25 @@ typedef struct KilnCreaturesApi {
      * is KILN_CLIP_TIME_INSIDE_STEP instead). */
     KilnResult(KILN_CALL* graph_time_get)(KilnEntity entity, KilnCreatureClipTime* out);
     KilnResult(KILN_CALL* graph_screen_time_get)(KilnEntity entity, KilnCreatureClipTime* out);
+
+    /* ---- since 0.2.0-dev.33.41: an enemy at rest into its fight, and back again (appended; check header.size >= 648) ----
+     * rouse: server tick thread, between steps (KILN_ERR_WRONG_THREAD elsewhere, also inside a program). Writes
+     * DynamicEnemy01BehaviorState.state through an attributed synchronous Gate write under `owner` (NOW, removal KEEP), as
+     * calm does. Nothing is held: the game's own logic goes on from the state written, so a caller that wants it kept
+     * repeats the call.
+     *   KILN_CREATURE_ROUSE_FIGHT: from a rest state (Idle, Investigate, ReturnHome, FleeHome, WaitAtHome, ReactToNoise,
+     *     Patrol, TurnAfterPatrol, WaitAfterPatrol, Roaming, Flee, WaitAfterFlee, Guard, Sleep, MoveToMarker) to Combat,
+     *     while its pick (SelectedTargets slot 0) names an entity that exists. Any other state (an attack, a hit, a fall,
+     *     its death, ...) is left as it is. A rest state this build has no name for is left out.
+     *   KILN_CREATURE_ROUSE_SETTLE: from Combat to Idle, while its pick is empty or names an entity that is gone.
+     * KILN_OK: out->changed says whether the state was written, out->reason why not. KILN_ERR_UNAVAILABLE, with a reason:
+     * no enemy AI (DynamicEnemy01BehaviorState), a field or the Combat/Idle names missing on this build, Gate refused.
+     * KILN_ERR_NOT_FOUND: no such entity. KILN_ERR_INVALID_ARGUMENT: owner or entity 0, an unknown mode, out NULL or
+     * out->size too small.
+     * rouse_ready: tick thread, no writes. KILN_OK when rouse can write; *reason then names the rest states this build
+     * has no name for (empty when it has them all). */
+    KilnResult(KILN_CALL* rouse)(KilnOwner owner, KilnEntity entity, uint32_t mode, KilnCreatureRouseResult* out);
+    KilnResult(KILN_CALL* rouse_ready)(KilnStr* reason);
 } KilnCreaturesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -985,11 +1016,20 @@ static_assert(offsetof(KilnCreaturesApi, graph_input_hold) == 456, "KilnCreature
 static_assert(offsetof(KilnCreaturesApi, graph_input_show) == 512, "KilnCreaturesApi.graph_input_show (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(sizeof(KilnCreatureScreenGraph) == 24, "KilnCreatureScreenGraph (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Screen)");
 static_assert(offsetof(KilnCreaturesApi, hit_shapes_bind) == 536, "KilnCreaturesApi.hit_shapes_bind (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_unbind) == 544, "KilnCreaturesApi.hit_shapes_unbind (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_set_enabled) == 552, "KilnCreaturesApi.hit_shapes_set_enabled (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_get) == 560, "KilnCreaturesApi.hit_shapes_get (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, hit_shapes_status) == 568, "KilnCreaturesApi.hit_shapes_status (managed mirror: Kiln.Blocks/Bodies/HitShapesNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, make_noise) == 576, "KilnCreaturesApi.make_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, last_noise) == 584, "KilnCreaturesApi.last_noise (managed mirror: Kiln.Creatures/Noise.cs, NoiseNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, circle_set) == 592, "KilnCreaturesApi.circle_set (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, circle_stop) == 600, "KilnCreaturesApi.circle_stop (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.circle_get (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
-static_assert(sizeof(KilnCreaturesApi) == 632, "KilnCreaturesApi ends after graph_screen_time_get (append rows after it)");
+static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
+static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (no managed mirror in this release)");
+static_assert(sizeof(KilnCreaturesApi) == 648, "KilnCreaturesApi ends after rouse_ready (append rows after it)");
+static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (no managed mirror in this release)");
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
 static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
               "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");

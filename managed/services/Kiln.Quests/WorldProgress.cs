@@ -227,7 +227,8 @@ public static unsafe class WorldProgress
     /// <summary>An Ancient Obelisk by id; null when there is none.</summary>
     public static Obelisk? Obelisk(string id) => Find(Obelisks, id, o => o.Id, _ => null);
 
-    /// <summary>A boss by id (<c>enemy_boss_fog_dragon</c>), or the first of a template's placements by template name.</summary>
+    /// <summary>A boss by id (<c>enemy_boss_fog_dragon</c>), or the first of a template's placements by template name; null
+    /// when there is none.</summary>
     public static Boss? Boss(string id) => Find(Bosses, id, b => b.Id, b => b.Template);
 
     /// <summary>The bosses within <paramref name="radius"/> metres of a point, nearest first.</summary>

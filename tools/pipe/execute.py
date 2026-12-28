@@ -483,6 +483,7 @@ class Engine:
         self.packs = None        # what other machines have in their object caches (packs.Packs), or None
         self.saved = None        # the build image as another machine saved it (saved.Saved), or None
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
+        self.lists = {}          # {step: file}: what it took in when the release was made (cold.lists, --same-bytes)
         self.grows = grows       # a build still makes the input folders (stages.Growing), or None
         self.preflight = preflight  # order only: the gate and its fetch run first, without changing the keys of shared builds
         self.all_cores = cores
@@ -1054,6 +1055,8 @@ class Engine:
             env.update(PATH=f"{HERE}/shims:{env['PATH']}", PIPE_DOCKER_SLICE=self._docker_slice())
         if s.out:
             env["PIPE_OUT_PATTERNS"] = "\n".join(s.out)
+        if s.name in self.lists:
+            env["PIPE_AGAIN"] = self.lists[s.name]
         if s.stamp:
             env.update(PIPE_VERSION=self.tree.version(), PIPE_COMMIT=self.tree.commit, PIPE_DATE=str(self.tree.commit_time()))
         subs = self.tree.submodules(s.src)

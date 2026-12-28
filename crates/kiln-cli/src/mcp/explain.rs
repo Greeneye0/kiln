@@ -17,12 +17,96 @@ const MAX_FINDINGS: usize = 25;
 /// A quoted line, at most.
 const QUOTE: usize = 160;
 
+/// The same id at most this many times from [`LINES`] (a fault that repeats says the same thing again).
+const PER_ID: usize = 3;
+/// A quoted line of [`LINES`], at most: what to do often stands at its end.
+const LONG_QUOTE: usize = 300;
+
+/// A line Kiln writes when something went wrong, and the next step: `needles` are pieces of the line that hold no
+/// values, all of them present.
+struct Line {
+    needles: &'static [&'static str],
+    id: &'static str,
+    level: &'static str,
+    what: &'static str,
+    fix: &'static str,
+}
+
+const fn line(needles: &'static [&'static str], id: &'static str, level: &'static str, what: &'static str, fix: &'static str) -> Line {
+    Line { needles, id, level, what, fix }
+}
+
+const FEATURE_OFF_FIX: &str = "Kiln leaves the feature off because the game ended while it was tried. The line or its capability row names the file in kiln/state to delete to try again (kiln_capabilities); report it if it happens again";
+const BUFF_CLONE_FIX: &str = "the mod's copy of that buff is not made: kiln_capabilities gamedata.expanded_buff_room says why; make fewer copies or update Kiln";
+
+const LINES: &[Line] = &[
+    // .NET under Wine and Proton (0.2.0-dev.33.40)
+    line(&["clr: .NET did not start (0x8007013d). Wine or Proton loaded "], "foreign-dbghelp", "problem", "another tool's dbghelp.dll is loaded from the game folder and .NET did not start",
+        "send the log's `clr:` lines to the Kiln team (kiln_request_api or Discord). The file belongs to another tool: without it in the game folder Wine loads its own, and that tool then does not run"),
+    line(&["clr: Wine: could not supply "], "foreign-dll-import", "warning", "Kiln could not give another tool's DLL a function .NET needs",
+        "if the C# mods did not load, move that tool's DLL out of the game folder; report the line"),
+    line(&["clr: loaded from the game folder: "], "foreign-dll", "info", "DLLs of another tool in the game folder stand in for system ones",
+        "nothing to do while the C# mods load"),
+    // a mod's long loop under an old Wine (0.2.0-dev.33.27)
+    line(&["this Wine is too old to interrupt a computing thread"], "wine-long-loop", "warning", "under this Wine a mod's long calculation can freeze the game or server",
+        "run it with Wine 10 or newer (GE-Proton 11 can too); until then a mod's long loop needs a Thread.Yield() (docs: modding/tasks.md)"),
+    line(&[".NET did not start the way Kiln prepares it"], "wine-long-loop", "warning", "Kiln could not set up .NET for Wine; a mod's long calculation can freeze the game or server",
+        "report the line to the Kiln team; until then a mod's long loop needs a Thread.Yield() (docs: modding/tasks.md)"),
+    // the effect program list (0.2.0-dev.33.40)
+    line(&["program(s) of mods left out"], "effect-programs-full", "problem", "effects of mods are left out of this world",
+        "what the mods named do with those effects does nothing in this world. The end of the line says why Kiln could not make the list longer (an unverified game build or `\"expandedRoom\": false` in kiln/config/content.json: update Kiln or remove the switch); otherwise use fewer of those mods. The next world tries again"),
+    // a player's effect slots (0.2.0-dev.33.38)
+    line(&["buff slots full "], "buff-slots-full", "warning", "a player has no room for another effect",
+        "an admin's `/kiln.buffs <player>` shows what holds the room: gear, food, potions and mods share it. A player holds 128 (16 on an unverified build or with `\"expandedRoom\": false` in kiln/config/content.json)"),
+    line(&["buff window full "], "buff-window-full", "warning", "all 16 effects a player's own game sees are protected",
+        "the server still has room, but that game can refuse a potion or a scroll; `/kiln.buffs <player>` shows which effects hold the 16"),
+    line(&["saved buffs over 16 "], "saved-buffs-over", "warning", "more saved effects than a character can take along",
+        "the game carries at most 16 of them over; the others end when the player leaves. Nothing is broken"),
+    // the world save's 64 MiB (0.2.0-dev.33.35)
+    line(&["saves: this world does not fit the "], "save-too-big", "problem", "the world is not being saved",
+        "back the world up now, then use fewer enlarged Flame Altars or smaller altar areas (blocks outside the areas that are left are not saved any more)"),
+    line(&["saves: this world save takes "], "save-size", "info", "how full the world save is",
+        "a world that no longer fits can't be saved: fewer enlarged Flame Altars or smaller altar areas make it smaller (back the world up first)"),
+    // things of mods a start does not have (0.2.0-dev.33.23)
+    line(&["was saved with things from mods that this start does not have"], "mods-missing-world", "problem", "the world holds things of mods that did not load",
+        "stop before anyone plays on: install those mods again or repair the block the log refuses. The next lines say where Kiln copied the world"),
+    line(&["the copy of world ", " from before that is "], "world-copy", "info", "Kiln copied the world before the mods' things were lost",
+        "to get them back: stop the game or the server, install the mod again, restore that copy in the Kiln Launcher (Backups), then start"),
+    line(&["world ", " is NOT copied ("], "world-not-copied", "problem", "Kiln could not copy the world before its next save",
+        "copy the save folder yourself now; its \"backup\" folder has the game's own older saves"),
+    // blocks (0.2.0-dev.33.31)
+    line(&["blocks: ", "is left out", "the mod goes on"], "block-left-out", "problem", "a block of a mod was refused; the rest of the mod loads",
+        "fix the block the line names (kiln_validate checks a blocks file, kiln_schema shows its fields)"),
+    // a task that holds the world (0.2.0-dev.33.27)
+    line(&["tick: no server step for "], "server-stalled", "warning", "the server made no step while a mod's task ran",
+        "the line names the task: its mod's author checks that it does not block (`.Result` or `Wait()` on an AsTask() task) and looks at ctx.Cancellation in long loops (docs: modding/tasks.md)"),
+    line(&["player-storage: slot ", "storage is not ready"], "storage-not-ready", "warning", "a player's mod storage did not get ready",
+        "the end of the line names the cause; a mod sees `Waiting` and tries again shortly, it does not treat the storage as empty"),
+    // a hosted world's own player (0.2.0-dev.33.28)
+    line(&["prediction: the local player seems to be out of the game's prediction"], "prediction-lost", "warning", "the host's own player fell out of the game's movement prediction",
+        "if movement jitters, leave the world and join it again, or restart the game"),
+    line(&["prediction: ", " m in "], "prediction-corrections", "info", "the server moved the host's own player back",
+        "the line names the longest server step just before and, when known, what took it: a slow handler of a mod is worth telling its author"),
+    line(&["could not be read at start, so it is not written over"], "keybinds-unreadable", "warning", "the key settings could not be read",
+        "fix or delete that file and restart; key changes are not saved until then"),
+    line(&["the saved look of character ", "can't be read"], "saved-look-unreadable", "info", "a character's saved look can't be read, so it is not shown",
+        "it stays saved as it is; the player can choose the look again"),
+    line(&["buff clones are not available"], "buff-clones", "warning", "mods' copies of buffs are off", BUFF_CLONE_FIX),
+    line(&["near memory had no room for ", "buff clones"], "buff-clones", "warning", "less room for mods' buff copies than usual", BUFF_CLONE_FIX),
+    line(&["Kiln's buff collection is full"], "buff-clones", "warning", "no room for another copy of a buff", BUFF_CLONE_FIX),
+    line(&["type order differs from name order"], "type-order", "problem", "a mod's ECS program was refused for the order of its components",
+        "a C# mod: update Kiln to 0.2.0-dev.33.25 or newer (an EMF mod: 33.24). A `\"world\": \"both\"` program refused in one world: declare it once for \"server\" and once for \"client\""),
+    line(&["the game ended while"], "feature-off", "warning", "a feature is off since an earlier start", FEATURE_OFF_FIX),
+    line(&["it ended the game before with this Kiln"], "feature-off", "info", "a feature stays off for this Kiln and game build", FEATURE_OFF_FIX),
+];
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
     /// Stable id: boot, clr-failed, optiscaler-dbghelp-wine, optiscaler-menu-key, safe-idle, overlay-off, not-booted,
     /// mod-refused, missing-member, api-version, kiln-range, capability-off, non-ntfs-filesystem, stale-mods-state,
     /// mod-faulted, mod-disabled, mod-errors, hook-refused, hook-overlap, native-unsupported, unverified-build,
-    /// vk-suboptimal, world-writes-off, world-programs-full, mods-loaded, mod-skipped, errors.
+    /// vk-suboptimal, world-writes-off, world-programs-full, late-dll-ended-game, mods-loaded, mod-skipped, errors,
+    /// not-kiln-log, and the ids of [`LINES`].
     pub id: &'static str,
     /// problem, warning, info
     pub level: &'static str,
@@ -94,6 +178,14 @@ pub fn redactor_for(text: &str) -> Redactor {
         }
     }
     r.add_players_from(text);
+    // the buff lines name a player as `player <name> (entity N)`, a shape the shared redactor does not know
+    for l in text.lines().filter(|l| l.contains("buff slots full ") || l.contains("buff window full ") || l.contains("saved buffs over 16 ")) {
+        if let Some(rest) = after(l, ", player ")
+            && let Some(end) = rest.find(" (entity ")
+        {
+            r.add_word(&rest[..end], "<player>");
+        }
+    }
     r
 }
 
@@ -222,6 +314,18 @@ pub fn explain(text: &str) -> Explained {
         if m.starts_with("clr: OptiScaler is loaded as dbghelp.dll") || m.starts_with("ui: OptiScaler is installed as dbghelp.dll") {
             continue;
         }
+        // "late: loading x (if the log ends here, the game ended while ...)" is no fault of its own: see below
+        if !m.starts_with("late: loading ")
+            && let Some(rule) = LINES.iter().find(|x| x.needles.iter().all(|n| m.contains(n)))
+        {
+            if f.iter().filter(|x| x.id == rule.id).count() < PER_ID {
+                // the save's size is news below 90 % and a warning above it, as the line's own level says
+                let level = if rule.id == "save-size" && p.level == 'W' { "warning" } else { rule.level };
+                let quoted = super::text::cut(&redact(m.trim(), &r), LONG_QUOTE);
+                add(&mut f, rule.id, level, format!("{}: {quoted}", rule.what), Some(rule.fix));
+            }
+            continue;
+        }
         if m.contains("both default to Insert (VK_INSERT)") {
             if !f.iter().any(|x| x.id == "optiscaler-menu-key") {
                 add(&mut f, "optiscaler-menu-key", "warning",
@@ -338,6 +442,14 @@ pub fn explain(text: &str) -> Explained {
                 other_errors.push(format!("[{}] {}", p.source, quote(m, &r)));
             }
         }
+    }
+    // Kiln names a late DLL before it loads it: a log that stops right there is a game that ended in that DLL's start
+    if let Some(p) = lines.iter().rev().find_map(|l| parse_line(l))
+        && let Some(rest) = p.message.strip_prefix("late: loading ")
+        && let Some((path, _)) = rest.split_once(" (if the log ends here")
+    {
+        add(&mut f, "late-dll-ended-game", "problem", format!("the log ends while the late DLL {} was starting: the game ended there", quote(path, &r)),
+            Some("take that DLL out of kiln/chain.ini's [late] list (or remove the mod that brought it) and start again; tell its author"));
     }
     for (id, (n, first)) in errors_by_mod {
         add(&mut f, "mod-errors", "warning", format!("mod {id} logged {n} error line(s); the first: {first}"), Some("`kiln logs --mod <id> --level E` (kiln_logs) shows them all"));

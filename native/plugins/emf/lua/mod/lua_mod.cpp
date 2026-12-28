@@ -8,6 +8,7 @@
 
 #include "emf/emf.hpp"
 #include "lua_host/host.h"
+#include "lua_host/saves_api.h"
 #include "lua_host/start_mark.h"
 #include "lua_host/wheel_api.h"
 #include "lua_host/window_api.h"
@@ -72,4 +73,35 @@ extern "C" __declspec(dllexport) void kiln_emf_start_mark_v1(const emf::lua::Sta
 
 extern "C" __declspec(dllexport) void kiln_emf_wheel_v1(const emf::lua::WheelTreeApi* api) {
     emf::lua::g_wheel_tree.store(api, std::memory_order_release);
+}
+
+// Kiln only too (saves_api.h): the thread for the Lua mods' saved data, and its flushes. Nothing may escape a C call; a
+// flush that could not run counts as one file that is not on the disk.
+extern "C" __declspec(dllexport) const emf::lua::SavesApi* kiln_emf_saves_v1() {
+    using emf::lua::Host;
+    if (!g_host) return nullptr;
+    static const emf::lua::SavesApi table{
+        sizeof(emf::lua::SavesApi), 1, g_host,
+        [](void* host) -> int32_t {
+            try {
+                return static_cast<Host*>(host)->start_saves() ? 1 : 0;
+            } catch (...) {
+                return 0;
+            }
+        },
+        [](void* host, uint32_t timeout_ms) -> uint32_t {
+            try {
+                return static_cast<uint32_t>(static_cast<Host*>(host)->flush_saves(timeout_ms, true));
+            } catch (...) {
+                return 1;
+            }
+        },
+        [](void* host, uint32_t timeout_ms) -> uint32_t {
+            try {
+                return static_cast<uint32_t>(static_cast<Host*>(host)->stop_saves(timeout_ms));
+            } catch (...) {
+                return 1;
+            }
+        }};
+    return &table;
 }

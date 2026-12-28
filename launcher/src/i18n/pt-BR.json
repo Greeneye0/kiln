@@ -5067,6 +5067,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: falta {mods}.",
       "refusedNeeds": "{server}: ele precisa de mods que você não tem.",
+      "refusedOff": "Mods desativados após erros durante o jogo: {mods}. Reinicie o jogo e entre de novo. Os erros estão no kiln.log.",
       "changeFailed": "{what} falhou",
       "runtime": "Runtime",
       "noReason": "Parou sem dar motivo.",

@@ -1,0 +1,185 @@
+schema  = 1
+id      = "items.refused"
+about   = "Items of a mod that a start of the server refuses stay where they lie, and are the mod's again once it accepts them"
+level   = "server"
+touches = ["native/services/content/**", "managed/services/Kiln.Content/**"]
+limit_s = 1200
+
+# Up to 0.2.0-dev.33.40 a wrong value in a mod's pack cost the world every stack of the item: the server refused the item, the game left its stacks
+# out as it read the save, and the next save made that final.
+[server]
+new    = true
+mods   = ["lab-agent", "relic-pack", "relic-probe"]
+rows   = ["kiln.labbot", "labbot.join", "content.items", "items.read", "items.transaction", "items.equip", "build.write", "spawn.create", "saves.request",
+          "saves.instance_data", "saves.player_storage"]
+config = { "kiln/config/labbot.json" = { keepCharacters = true } }
+
+[[player]]
+name  = "Ada"
+kind  = "bot"
+ready = "intro_over"
+
+# 1: the pack as it should be
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic fill"
+mod      = "relic-probe"
+within_s = 180
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic save"
+mod      = "relic-probe"
+within_s = 60
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# 2 and 3: a value in the pack that two of the items cannot take; each start saves the world
+[[step]]
+do = "restart"
+config = { "kiln/mods/relic-pack/content/registry.json" = '''{"format": 1, "registry": {"add": [{"registry": "items", "entry": "add", "id": "relic-pack:warm_chest", "like": "game:armor_t4_ranger_adventurer_chest_loot", "name": "Warm Chest", "fields": {"debuff": "game:buff_5f425faf"}}, {"registry": "items", "entry": "add", "id": "relic-pack:dark_gem", "like": "game:t1_gem_gemofbleeding", "name": "Dark Gem", "fields": {"debuff": "game:buff_5f425faf", "bonus.health": 5}}, {"registry": "items", "entry": "add", "id": "relic-pack:plain_gem", "like": "game:t1_gem_gemofbleeding", "name": "Plain Gem"}]}}''' }
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic save"
+mod      = "relic-probe"
+within_s = 60
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[step]]
+do = "restart"
+config = { "kiln/mods/relic-pack/content/registry.json" = '''{"format": 1, "registry": {"add": [{"registry": "items", "entry": "add", "id": "relic-pack:warm_chest", "like": "game:armor_t4_ranger_adventurer_chest_loot", "name": "Warm Chest", "fields": {"debuff": "game:buff_5f425faf"}}, {"registry": "items", "entry": "add", "id": "relic-pack:dark_gem", "like": "game:t1_gem_gemofbleeding", "name": "Dark Gem", "fields": {"debuff": "game:buff_5f425faf", "bonus.health": 5}}, {"registry": "items", "entry": "add", "id": "relic-pack:plain_gem", "like": "game:t1_gem_gemofbleeding", "name": "Plain Gem"}]}}''' }
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic save"
+mod      = "relic-probe"
+within_s = 60
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+# 4: the pack is repaired
+[[step]]
+do = "restart"
+
+[[step]]
+who = "Ada"
+do  = "join"
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic save"
+mod      = "relic-probe"
+within_s = 60
+
+[[step]]
+who      = "Ada"
+do       = "command"
+line     = "relic look"
+mod      = "relic-probe"
+within_s = 90
+
+[[step]]
+who = "Ada"
+do  = "leave"
+
+[[fact]]
+id     = "a refused item is there as a missing one before the save is read"
+expect = 'before(2) == ["chest as missing", "gem as missing", "plain"] and before(3) == before(2)'
+
+[[fact]]
+id     = "every place holds what it held, with gear and values, in both starts that refuse it"
+expect = "same_as_first(2) and same_as_first(3)"
+
+[[fact]]
+id     = "the same once the pack is repaired"
+expect = "same_as_first(4)"
+
+[[fact]]
+id     = "the refused ones are called missing, and by their own names again after"
+expect = 'shown(2) == ["[Missing: relic-pack:dark_gem]", "[Missing: relic-pack:warm_chest]"] and shown(4) == ["Dark Gem", "Warm Chest"]'
+
+[[fact]]
+id     = "one line says it, with the reason and the number of stacks"
+expect = 'told(2) == "names both and counts right" and told(3) == "names both and counts right" and told(4) == "0 lines"'
+
+[[fact]]
+id     = "nothing a pack adds under its own id is said to be refused by the pack reader"
+expect = 'said("edit(s) refused") == 0'
+
+[[control]]
+id     = "the first start had all three items, in the chests, the station, the extra storage and the bag, one worn"
+expect = 'before(1) == ["chest", "gem", "plain"] and full() == ["bag", "box", "extra", "magic", "station"]'
+
+[[control]]
+id     = "two items were refused in starts 2 and 3 and none in 1 and 4"
+expect = "refusals(1) == 0 and refusals(2) == 2 and refusals(3) == 2 and refusals(4) == 0"

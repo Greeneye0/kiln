@@ -42,6 +42,7 @@ tidy_left = "kiln-tidy --list"
 repo       = "~/src/site"
 remote     = "origin"
 main       = "main"
+folder     = "web"                      # leave it out when the site is the whole repository. public.files count from it, all other patterns and commands from the root
 pages      = "https://web.example.invalid/kiln-pages"
 live       = "readlink /srv/site/current | xargs basename"
 staged     = "test -e /srv/site/releases/$1/.complete"

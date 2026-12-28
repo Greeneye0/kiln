@@ -205,6 +205,16 @@ class Pages(Step):
         self.write("out/site/src/content/kiln-wiki/b.md", "# Another\n")
         self.step("site-pages.py", "--verify", says="b.md is no file of the site", code=1)
 
+    def test_a_site_that_is_a_folder_of_its_repository(self):
+        self.git("rm", "-q", "-r", "src/content")
+        self.site({"web/src/content/kiln-wiki/c.md": "# Third\n", "web/public/kiln/known-issues.json": "[]\n", "web/src/secret.ts": "nothing for a build\n"})
+        self.private(state=f"{self.t}/state", site__repo=f"{self.t}/clone", site__remote="origin", site__main="main", site__folder="web")
+        self.step("site-pages.py", says="2 files")
+        self.step("site-pages.py", "--verify", says="2 files")
+        self.assertEqual("# Third\n", self.read("out/site/src/content/kiln-wiki/c.md"))
+        self.assertEqual(["public", "src"], sorted(os.listdir(f"{self.t}/out/site")))
+        self.assertFalse(os.path.exists(f"{self.t}/out/site/src/secret.ts"))
+
     def test_a_site_without_them(self):
         self.git("rm", "-q", "-r", "src/content")
         self.site({"x": "y"})

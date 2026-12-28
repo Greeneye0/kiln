@@ -44,6 +44,14 @@
         }
       ]
     },
+    "content/WorkshopAll": {
+      "comment": "The workshop registry's list of the game data's records (27410447 0xec0da0): {data, count} of keen::WorkshopRegistryResource.workshops, from the registry's resource pointer (+0x38) and the resource's second BlobArray (+0x8). Two other accessors have the same code with another resource pointer or array (RecipeAll +0x20 / +0x8; one +0x38 / +0x14), so both offsets are part of the pattern: one match on each client build from 26404966. Its callers scan 0x38-byte records for workshopId (+0x14) and take item (+0x1c); the title comes from the registry's hash map instead (docs/re/content.md section 7).",
+      "find": [
+        {
+          "pattern": "48 8B 52 38 48 85 D2 75 0D 33 C0 48 89 41 08 48 89 01 48 8B C1 C3 48 63 42 08 48 83 C2 08 44 8B 42 04"
+        }
+      ]
+    },
     "@content/RecipeUi.fields": {
       "find": [
         {
@@ -236,6 +244,11 @@
       "constants": [
         "content/recipes.all_array",
         "content/recipes.resource"
+      ]
+    },
+    "content.workshop_list": {
+      "symbols": [
+        "content/WorkshopAll"
       ]
     },
     "content.recipe_ui_refresh": {

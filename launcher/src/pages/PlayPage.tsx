@@ -858,14 +858,20 @@ function Banners({ game, ctl, pending, onOffer, boot, state, nameOf }: { game: G
     out.push(<Banner key="start-problem" tone="err" title={t("gameStart.cannotStart")}>{setup.data.problem}</Banner>);
   }
   if (pending?.outcome === "rejected") {
+    // (0.2.0-dev.33.41) mods that are installed, but were off after errors: the server's own words call them missing, and
+    // neither the launcher nor a modpack has anything to add for them
+    const server = pending.server.name ?? t("play.banner.aServer");
+    const off = pending.switchedOff?.length ? t("play.banner.refusedOff", { mods: pending.switchedOff.join(", ") }) : null;
     out.push(
       <Banner key="refused" tone="err" title={t("play.banner.refused")} actions={<>
-        {pending.modpack && <Button size="s" onClick={onOffer}>{t("play.banner.getModpack")}</Button>}
+        {pending.modpack && (!off || pending.missing.length > 0) && <Button size="s" onClick={onOffer}>{t("play.banner.getModpack")}</Button>}
         <button type="button" className="k-link" onClick={() => api.modpackDismiss(game.id, pending.server.id ?? "").then(() => qc.invalidateQueries({ queryKey: qk.pending(game.id) })).catch((e) => toast.error(e))}>{t("common.dismiss")}</button>
       </>}>
-        {pending.reason != null ? t("play.banner.refusedReason", { server: pending.server.name ?? t("play.banner.aServer"), reason: pending.reason })
-          : pending.missing.length ? rich("play.banner.refusedMissing", { server: pending.server.name ?? t("play.banner.aServer"), mods: <span className="k-mono">{pending.missing.join(", ")}</span> })
-          : t("play.banner.refusedNeeds", { server: pending.server.name ?? t("play.banner.aServer") })}
+        {off && !pending.missing.length ? t("play.banner.refusedReason", { server, reason: off })
+          : pending.reason != null && !off ? t("play.banner.refusedReason", { server, reason: pending.reason })
+          : pending.missing.length ? rich("play.banner.refusedMissing", { server, mods: <span className="k-mono">{pending.missing.join(", ")}</span> })
+          : t("play.banner.refusedNeeds", { server })}
+        {off && pending.missing.length > 0 && <> {off}</>}
       </Banner>,
     );
   }

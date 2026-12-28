@@ -1554,6 +1554,9 @@ export interface LastServer {
   required: RequiredMod[];
   truncated: boolean;
   missing: string[];
+  /** On a refusal: the mods the server refused for that are installed in its version, but off after errors since that
+   *  game started. A restart brings them back; there is nothing to install. Not in `missing`. Absent in an older file. */
+  switchedOff?: string[];
   /** The server was this game's own hosted world (nothing it advertises is missing; modpack_pending never offers it).
    *  Absent in a file an older Kiln wrote: then the backend compares the server id with the game's own. */
   hosted?: boolean;

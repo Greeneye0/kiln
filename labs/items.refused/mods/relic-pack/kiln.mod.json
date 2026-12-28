@@ -1,0 +1,11 @@
+{
+  "id": "relic-pack",
+  "name": "relic pack (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "RelicPack.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: three items added through the items registry from a data file. The scenario gives two of them a value the server refuses."
+}

@@ -204,6 +204,10 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   `KilnItemsRequest.unlock` (1..5, 255 = all), `KILN_ITEMS_GEM_SLOT`. Lab: "all upgrades: perks 4/4, level 34 (asked 30 +
   4)", "the weapon has a gem slot". A save and a restart keep all of it (lab, three weapons in a chest, autosaved,
   restarted, read back): "level 6, perks 4/4, gem slot True", "level 4, perks 2/4", "level 2, perks 0/4".
+  Since 0.2.0-dev.33.41 each newly unlocked perk can raise the level past the type's maximum, even on a type with a
+  range. Earlier versions cut the increase off there. For example, gear with a single level of 11 and three unlocked
+  perks now starts at 14. A give leaves existing gear alone. The game still limits every new or loaded item to its
+  balancing table's item level cap (currently 55). Seen on a dedicated server, not yet seen in a real game with players.
 - `GiveRecipeResult(target, recipeId, count = 1, GiveOptions)` → `Task<ItemsResult>`: the game's recipe function (feature
   `items.recipe`, C flag `KILN_ITEMS_RECIPE`). Inputs are not taken and a station's requirements count as met. For tests and
   for mods that hand out what a recipe makes. `Notify`, `NoMerge`, `DryRun`. All outputs fit or nothing changes (`NoRoom`).
@@ -2040,7 +2044,9 @@ await Items.SetDurabilityMax(sword, null);                    // the game's own 
   by item data's rules ([../modding/inventory.md](../modding/inventory.md)). After a load the game sets the level back into the
   range and computes max durability again, and kiln.items' multipliers start empty; a pass of Kiln.Blocks about once a second
   writes every kept value again wherever the item differs (also after a rarity change that made the game compute max
-  durability again). Item data recognises the item by the level as a load gives it back, so the record still finds it. The
+  durability again). Item data recognises the item by a form of its level that a load does not change, so the record still
+  finds it (for a level below the range in a chest, and for a weapon above level 55, only since 0.2.0-dev.33.41: [saves.md](saves.md)
+  "How the matching decides"). The
   pass starts only once a value was kept on this install (`<kiln>/data/kiln-gear/used`), so a server that never uses this
   does not start item data for it. `Kept` false: item data is off, and the value lasts until the server world closes.
 - **What players see.** Every value acts on the server for everyone. The game's tooltip computes damage and armour from the

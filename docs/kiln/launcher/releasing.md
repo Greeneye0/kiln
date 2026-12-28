@@ -978,7 +978,11 @@ A mod with a cook recipe is cooked on each machine from that machine's game file
   an older one uses the system's libzstd through ctypes, or the `zstandard` package. `cooktools::locate` asks a
   candidate for both before it uses it, and its error says in one sentence what to install.
 - `kiln` on Windows (the SDK's `kiln.exe`, for modders and server operators) has no Python of its own: it takes
-  `KILN_PYTHON`, a `python\python.exe` beside itself, then `python3` or `python` on `PATH`.
+  `KILN_PYTHON`, a `python\python.exe` beside itself, then `python3` or `python` on `PATH`. The Microsoft Store's
+  placeholders in `WindowsApps` (App Installer's `python.exe` / `python3.exe` on a PC without Python, which answer
+  with a pointer to the Store) are passed over without a word; a Python installed from the Store answers and is used.
+  When none is usable, the error ends with the easiest way: python.org's embeddable 3.14 unpacked into that
+  `python` folder, or `KILN_PYTHON`.
 
 **To raise the pinned Python:** take the new version and the SHA-256 of "Windows embeddable package (64-bit)" from that
 release's page on python.org, put both into `tools/package/fetch-python.sh` (`VERSION`, `SHA256`), run the script once

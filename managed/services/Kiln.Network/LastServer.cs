@@ -22,13 +22,17 @@ internal static class LastServer
     /// (<see cref="NetRefusal.Missing"/>), not every required mod this client lacks.</summary>
     public static void Record(string outcome, string? reason, NetServerAdvert advert, string? serverKiln, IReadOnlyList<string>? refusedFor = null)
     {
-        var kiln = KilnMods();  // Mods.All here, on the answer's thread; state/native.json is read on the pool (review 32.37)
+        // A menu reload can change the live list before the pool writes the answer.
+        IReadOnlyList<ModEntry> snapshot;
+        try { snapshot = Mods.All; }
+        catch (Exception) { snapshot = []; }
+        var kiln = KilnMods(snapshot);
         Task.Run(() =>
         {
             try
             {
                 var local = WithNative(kiln);
-                var entry = Answer(outcome, reason, advert, serverKiln, refusedFor, IsHosted(advert), local, KilnPaths.Server, DateTime.UtcNow);
+                var entry = Answer(outcome, reason, advert, serverKiln, refusedFor, IsHosted(advert), local, KilnPaths.Server, DateTime.UtcNow, snapshot);
                 Write(FilePath, entry);
                 NetEngine.Log(LogLevel.Info, LogLine(entry));
             }
@@ -52,15 +56,23 @@ internal static class LastServer
 
     /// <summary>The entry for an answer. <c>missing</c>: on a refusal the mods the server named (a refusal without
     /// details: the required mods this game lacks); from the hosted world none; else the required mods this game lacks
-    /// (<see cref="Lacking"/>, which hashes them: only when its answer is used).</summary>
+    /// (<see cref="Lacking"/>, which hashes them: only when its answer is used). <c>switchedOff</c>: on a refusal the mods the
+    /// server named that are here, off after errors; they are not in <c>missing</c>.</summary>
     internal static JsonObject Answer(string outcome, string? reason, NetServerAdvert advert, string? serverKiln,
-        IReadOnlyList<string>? refusedFor, bool hosted, List<Local> local, string game, DateTime now)
+        IReadOnlyList<string>? refusedFor, bool hosted, List<Local> local, string game, DateTime now,
+        IReadOnlyList<ModEntry>? snapshot = null)
     {
+        var named = refusedFor is { Count: > 0 } ? NetRefusal.NamedHere(refusedFor, snapshot ?? Mods.All) : [];
         IReadOnlyList<string> missing = refusedFor is not null
-            ? NetRefusal.Missing(refusedFor, refusedFor.Count == 0 ? Lacking(advert.Required, local, game) : [])
+            ? NetRefusal.Missing(refusedFor, refusedFor.Count == 0 ? Lacking(advert.Required, local, game) : [], named)
             : hosted ? [] : Lacking(advert.Required, local, game);
+        var off = named.Where(m => m.Off).Select(m => (JsonNode)m.Id).ToArray();
+        // Older launchers show reason verbatim and offer every advertised pack on rejection.
+        if (named.Any(m => m.DisabledHere)) reason = NetRefusal.Body(reason, named, advert.Modpack is not null);
         var entry = Build(outcome, reason, advert, serverKiln, missing, now);
         entry["hosted"] = hosted;
+        entry["switchedOff"] = new JsonArray(off);
+        if (off.Length > 0 && missing.Count == 0) entry["modpack"] = null;
         return entry;
     }
 
@@ -79,6 +91,8 @@ internal static class LastServer
         var missing = entry["missing"] is JsonArray m ? m.Select(x => x?.GetValue<string>()).ToList() : [];
         if (missing.Count > 0) line += $", missing {string.Join(", ", missing)}" + (hosted ? "" : " (this game lacks them, has them switched off or has another version)");
         else if (outcome == "welcome") line += ", nothing missing";
+        if (entry["switchedOff"] is JsonArray { Count: > 0 } off)
+            line += $", switched off after errors in this session: {string.Join(", ", off.Select(x => x?.GetValue<string>()))} (on this PC in the server's version: a restart of the game brings them back)";
         if (entry["modpack"]?["url"]?.GetValue<string>() is { } url) line += $", modpack {url}";
         return line;
     }
@@ -141,18 +155,12 @@ internal static class LastServer
 
     /// <summary>This client's Kiln and native mods (managed mods from Kiln.Host, native mods from state/native.json). Other
     /// engines' mods are read from the game folder by <see cref="Lacking"/>.</summary>
-    private static List<Local> KilnMods()
+    private static List<Local> KilnMods(IReadOnlyList<ModEntry> snapshot)
     {
         var list = new List<Local>();
-        try
-        {
-            foreach (var m in Mods.All)
-                if (!string.IsNullOrEmpty(m.Directory) && m.State is ModState.Loaded or ModState.Disabled)
-                    list.Add(new Local("kiln", m.Id, m.Directory));
-        }
-        catch (Exception)
-        {
-        }
+        foreach (var m in snapshot)
+            if (!string.IsNullOrEmpty(m.Directory) && m.State is ModState.Loaded or ModState.Disabled)
+                list.Add(new Local("kiln", m.Id, m.Directory));
         return list;
     }
 

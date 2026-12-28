@@ -1,0 +1,126 @@
+schema  = 1
+id      = "saves.unlocked-gear"
+about   = "What mods and Kiln keep with gear in a chest comes back, whatever its level, although the chest is matched before the game's item list is read"
+level   = "server"
+touches = ["managed/services/Kiln.Saves/**", "managed/services/Kiln.Items/**", "native/services/items/**", "managed/services/Kiln.Blocks/Items/**", "labs/mods/unlocked-gear-probe/**"]
+limit_s = 900
+
+# Up to 0.2.0-dev.33.40 the values of d1, d2, d3, single, moved and below stayed behind at each start: the item list is ready about three seconds
+# after the chests are matched, and without it a type's level range was "none", so gear below its type's lowest level plus its unlocked perks was
+# looked for at another level. Those of raised and top stayed behind because a load sets every item to at most level 55. Twelve values: d1, d2, d3
+# (three of a kind, all perks unlocked at the give) and plain in chest a; single, moved (from chest a), above and below (levels 40 and 5 of types
+# with 10), raised (level 60, two perks unlocked, of a type with 1 to 55), upgraded (two perks unlocked later), loot and top (found at 55, two perks
+# unlocked later: 57) in chest b
+[server]
+new    = true
+kiln   = "last"
+mods   = ["unlocked-gear-probe"]
+rows   = ["kiln.items", "kiln.saves", "items.read", "items.transaction", "items.gear.read", "items.gear.write", "saves.instance_data", "build.write", "spawn.create", "saves.request"]
+config = { "kiln/data/unlocked-gear-probe/task.txt" = "place\n" }
+
+# 1: the last release fills the chests
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 180
+
+# 2: the last release once more. With the fault its records wait now, some a whole session long
+[[step]]
+do = "restart"
+config = { "kiln/data/unlocked-gear-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 90
+
+# 3: this Kiln takes over that world. What is the only one of its kind comes back. It also gives a dagger of level 36 with its three perks unlocked
+[[step]]
+do = "restart"
+kiln = "this"
+config = { "kiln/data/unlocked-gear-probe/task.txt" = "give\n" }
+
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 90
+
+# 4 and 5: back to the last release, and forward again
+[[step]]
+do = "restart"
+kiln = "last"
+config = { "kiln/data/unlocked-gear-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 90
+
+[[step]]
+do = "restart"
+kiln = "this"
+
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 90
+
+# 6: an ordinary update: this Kiln on the world as the last release first left it. 7: a plain restart, with a mod that asks from the first step on
+[[step]]
+do = "restart"
+back_to = 1
+config = { "kiln/data/unlocked-gear-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 90
+
+[[step]]
+do = "restart"
+config = { "kiln/data/unlocked-gear-probe/task.txt" = "touch\n" }
+
+[[step]]
+do = "probe"
+mod = "unlocked-gear-probe"
+within_s = 90
+
+[[fact]]
+id = "an update from the last release: all twelve values are back on their items"
+expect = 'kept(6) == ["above", "below", "d1", "d2", "d3", "loot", "moved", "plain", "raised", "single", "top", "upgraded"]'
+
+[[fact]]
+id = "a plain restart: all twelve values are back on their items"
+expect = 'kept(7) == ["above", "below", "d1", "d2", "d3", "loot", "moved", "plain", "raised", "single", "top", "upgraded"]'
+
+[[fact]]
+id = "nothing waits then, and nothing is lost"
+expect = 'parked(6) == [] and parked(7) == [] and told(6, "lost") == 0 and told(7, "lost") == 0'
+
+[[fact]]
+id = "each value of the mod comes back once"
+expect = 'told(6, "restored unlocked-gear-probe") == 12 and told(7, "restored unlocked-gear-probe") == 12'
+
+[[fact]]
+id = "values that waited since an earlier start come back where only one item fits"
+expect = '"below" in kept(3) and "moved" in kept(3) and "raised" in kept(3) and "single" in kept(3) and "top" in kept(3) and len(kept(3)) >= 9'
+
+[[fact]]
+id = "they are there again after a visit to the last release"
+expect = '"below" in kept(5) and "moved" in kept(5) and "raised" in kept(5) and "single" in kept(5) and "top" in kept(5) and len(kept(5)) >= 9'
+
+[[fact]]
+id = "no value is ever on another item"
+expect = "astray(2) == [] and astray(3) == [] and astray(4) == [] and astray(5) == [] and astray(6) == [] and astray(7) == []"
+
+[[fact]]
+id = "a value that did not come back still waits"
+expect = "all_there(3) and all_there(4) and all_there(5)"
+
+[[fact]]
+id = "perks unlocked at a give raise the level of gear whose type has one level, and it stays, also in the last release"
+expect = '"fresh 39 with 3" in levels(3) and "fresh 39 with 3" in levels(4) and "fresh 39 with 3" in levels(5)'
+
+[[control]]
+id = "all twelve values were on their items at the first start"
+expect = "len(kept(1)) == 12"

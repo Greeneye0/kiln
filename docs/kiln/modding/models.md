@@ -663,7 +663,8 @@ own joints.
 - **Cloth:** every triangle has an area and three particles (after welding), a face once (no back faces), an edge in at most two triangles, every
   particle in a triangle, and every connected piece holds a particle with pin 1. At most 65,535 particles and render vertices per cloth mesh, 255
   cloth meshes per model, 255 colliders per model (u8/u16 field widths). A model with cloth has **one LOD** and **no morph target on a cloth
-  primitive** in this version. A non-unit `globalScale` or tuning numbers outside the known-to-work ranges warn and cook as asked.
+  primitive** in this version. Shapes on the model's other parts are fine, but the cloth doesn't follow them, so a small gap at the seam is possible
+  (measured on the game's armor: 6 to 23 mm at the median). A non-unit `globalScale` or tuning numbers outside the known-to-work ranges warn and cook as asked.
 - **Chains** need a **skeleton of the mod's own** (a skeleton step or a body's model): the game's skeletons, the player's too, are moved by the
   game's animations, so none of their joints can swing; bones of your own on the player's skeleton can ([Own bones](#own-bones)). The root's parent stays animated (the anchor, joint index < 256), a chain is 2 to 8 joints
   (more would overrun the game's fixed storage), no joint swings in two chains, bones are rigid and unit scale in this version, links have a

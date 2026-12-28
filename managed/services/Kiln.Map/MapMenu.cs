@@ -10,7 +10,7 @@ using System.Reflection;
 namespace Kiln;
 
 /// <summary>Where a map menu entry applies: empty ground, any marker, the registering mod's own markers, another mod's
-/// markers, markers with an icon, or anywhere. Since mod API 0.2.29 (dev.32).</summary>
+/// markers, markers with an icon, or anywhere. Since mod API 0.2.33 (dev.32).</summary>
 public sealed record MapScope
 {
     private enum K { Anywhere, Ground, AnyMarker, Own, Mod, Icon }
@@ -105,7 +105,7 @@ public sealed record MapScope
     };
 }
 
-/// <summary>Whether an entry shows, and whether it can be chosen. Since mod API 0.2.29 (dev.32).</summary>
+/// <summary>Whether an entry shows, and whether it can be chosen. Since mod API 0.2.33 (dev.32).</summary>
 /// <param name="Visible">It shows in the menu.</param>
 /// <param name="Enabled">It can be chosen (a disabled entry shows greyed, with <paramref name="Reason"/> as its
 /// tooltip).</param>
@@ -122,7 +122,7 @@ public readonly record struct MapEntryState(bool Visible, bool Enabled, string? 
     public static MapEntryState Disabled(string reason) => new(true, false, reason);
 }
 
-/// <summary>One entry of Kiln's map menu. Since mod API 0.2.29 (dev.32).</summary>
+/// <summary>One entry of Kiln's map menu. Since mod API 0.2.33 (dev.32).</summary>
 /// <param name="Label">The text shown, any length (not empty unless <see cref="LabelKey"/> is set); <see cref="LabelKey"/>
 /// takes its place when set.</param>
 /// <param name="OnSelect">Runs when the player chooses it, with the click (main thread). Null for an entry that only runs
@@ -167,7 +167,7 @@ public sealed record MapMenuEntry(string Label, System.Action<MapClick>? OnSelec
 }
 
 /// <summary>A registration in Kiln's map menu (<see cref="MapMenu.Add"/>, <see cref="MapMenu.AddProvider"/>). Dispose it to
-/// remove it; a mod's registrations also go when it unloads. Since mod API 0.2.29 (dev.32).</summary>
+/// remove it; a mod's registrations also go when it unloads. Since mod API 0.2.33 (dev.32).</summary>
 public sealed class MapMenuRegistration : IDisposable, IKilnResult
 {
     internal MapMenuRegistration(bool ok, string? reason) => (Ok, Reason) = (ok, reason);
@@ -191,7 +191,7 @@ public sealed class MapMenuRegistration : IDisposable, IKilnResult
 /// <summary>Kiln's menu at a right-click on the world map. Any mod adds entries for any purpose ("Teleport here", "Remove
 /// base", "Set waypoint"): static ones (<see cref="Add"/>) or a provider called per click with its context
 /// (<see cref="AddProvider"/>). Kiln shows the entries that apply to the spot, grouped by mod, in a popup at the cursor; a
-/// failing mod never breaks the menu or the others' entries. Game client only. Since mod API 0.2.29 (dev.32).</summary>
+/// failing mod never breaks the menu or the others' entries. Game client only. Since mod API 0.2.33 (dev.32).</summary>
 /// <remarks>
 /// <para>The right-click: a plain right-click on the map is the game's (its "(Waypoint)" menu on empty map, its menu on a
 /// marker) unless a mod opted in: it cancelled the game's menu for that press (<see cref="MapGameMenu.Opening"/>) or moved

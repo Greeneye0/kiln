@@ -151,7 +151,8 @@ def _check_cloth(d, checks, problems, report):
         nr = len(q["renderPositions"])
         tri = [x for t in q["simulationTriangles"] for x in (t["x"], t["y"], t["z"])]
         ok = (len(q["simulationPositions"]) == np_ and len(q["simulationInvMasses"]) == np_ and len(q["simulationVertexWeights"]) == np_
-              and len(q["simulationSkinningData"]) in (0, np_) and len(q["simulationStiffnesses"]) in (0, np_) and not q["simulationBlendshapeDeltas"]
+              and len(q["simulationSkinningData"]) in (0, np_) and len(q["simulationStiffnesses"]) in (0, np_)
+              and len(q["simulationBlendshapeDeltas"]) == 3 * np_ * len(d["blendShapes"])
               and len(q["renderUvs"]) == nr and len(q["renderSimulationVertexIndices"]) == nr and all(x < np_ for x in q["renderSimulationVertexIndices"])
               and all(t[k] < nr for t in q["renderTriangles"] for k in "xyz")
               and len(f["indices"]) == 2 * len(f["restValues"]) and bool(f["sets"]) and f["sets"][-1] == len(f["restValues"]) and f["sets"] == sorted(f["sets"])

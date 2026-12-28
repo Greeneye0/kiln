@@ -712,8 +712,7 @@ public static class Network
     /// applies it. On when <c>network.json</c> sets <c>replaySync</c> or a mod sets this to true; a mod setting false takes back only its
     /// own request, and a mod's request goes when it unloads. A late set (code of a mod that already unloaded, from its own
     /// thread, a timer or an await that resumes after the unload) changes nothing (since 1.0; before, with no mod on the
-    /// thread, it was kept as Kiln's own request). The sync wins over a joining player's own opt-out of such a package
-    /// (owner decision).
+    /// thread, it was kept as Kiln's own request). The sync wins over a joining player's own opt-out of such a package.
     /// Default: off (mechanism, not policy: each game keeps its player's own opt-ins). Read it for the state that is in force.</summary>
     public static bool ReplaySync { get => NetEngine.ReplaySyncOn; set => NetEngine.RequestReplaySync(value); }
 

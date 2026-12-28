@@ -63,6 +63,7 @@ extern "C" __declspec(dllexport) const char* marker() { return "Forwarding expor
 #else
 #include <aclapi.h>
 #include <tlhelp32.h>
+#include "../src/console_file.h"
 
 #include <atomic>
 #include <thread>
@@ -111,6 +112,26 @@ bool inspection_survives_unload() {
 }  // namespace
 
 int main() {
+    {
+        wchar_t dir[MAX_PATH];
+        GetTempPathW(MAX_PATH, dir);
+        const auto path = std::filesystem::path(dir) / L"set-command.lua";
+        std::string text;
+        std::atomic<bool> running{true};
+        HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS, 0, nullptr);
+        check(f != INVALID_HANDLE_VALUE, "console: created a command");
+        DWORD n = 0;
+        WriteFile(f, "print(", 6, &n, nullptr);
+        check(!kset::take_command(path, text, running) && text.empty(), "console: a writer still holds the file");
+        WriteFile(f, "1)\n", 3, &n, nullptr);
+        CloseHandle(f);
+        running = false;
+        check(!kset::take_command(path, text, running) && std::filesystem::exists(path), "console: a late read leaves the command");
+        running = true;
+        check(kset::take_command(path, text, running) && text == "print(1)\n" && !std::filesystem::exists(path),
+              "console: the whole command was taken and removed");
+        check(!kset::take_command(path, text, running), "console: taken only once");
+    }
     kset::ModuleWatch watch;
     check(watch.arm() && watch.notifying(), "LdrRegisterDllNotification is available and registered");
     check(watch.fingerprinting(), "the PEB loader-list fingerprint works (LdrLockLoaderLock try-only)");

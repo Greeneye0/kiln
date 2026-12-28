@@ -4993,6 +4993,7 @@
       "refusedReason": "{server}: {reason}",
       "refusedMissing": "{server}: {mods} 없음.",
       "refusedNeeds": "{server}: 가지고 있지 않은 모드가 필요합니다.",
+      "refusedOff": "게임 실행 중 오류로 꺼짐: {mods}. 게임을 다시 시작한 뒤 다시 접속하세요. 오류는 kiln.log에 있습니다.",
       "changeFailed": "{what} 실패",
       "runtime": "런타임",
       "noReason": "이유 없이 중단되었습니다.",

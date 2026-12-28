@@ -51,6 +51,8 @@ void pump_if_unthreaded() {
 
 }  // namespace
 
+bool io_threaded() { return g_threaded.load(); }
+
 void io_start() {
     if (g_threaded) return;
     g_threaded = worker().start();

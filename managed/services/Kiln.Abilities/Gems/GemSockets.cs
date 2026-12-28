@@ -174,7 +174,10 @@ public static partial class Gems
     /// Gives an existing piece of gear without a socket an empty one: the game cannot add a component to an item
     /// entity, so Kiln re-creates the item in the same slot, in one inventory transaction (the old item entity is taken,
     /// the new one created; both or neither). Kept: the item, its level, rarity, unlocked upgrades, durability (as a
-    /// fraction of its max) and dye. Not kept: the item entity itself (anything keyed to the old entity is not moved:
+    /// fraction of its max) and dye. Since 0.2.0-dev.33.41 a level that would be cut on re-creation gives
+    /// <see cref="GemSocketStatus.Refused"/> before the take. For an item with a level, an unreadable type range or
+    /// game level cap gives <see cref="GemSocketStatus.Unavailable"/>. Gear missing the levels for its unlocked upgrades can
+    /// gain them up to the game's cap. Not kept: the item entity itself (anything keyed to the old entity is not moved:
     /// Kiln.Saves' instance data on it counts as destroyed, so a mod that keeps data on gear reads it first and sets it on
     /// <see cref="GemSocketResult.After"/>), water in a can. The item must sit in an inventory (a backpack, an action bar,
     /// a chest), not worn nor held in the hand; kiln.items checks that again on the step it runs (put on or taken in hand
@@ -199,6 +202,17 @@ public static partial class Gems
         var info = Items.Get(item.Item);
         var decision = DecideAddSocket(g, info?.Category, info?.EquipSlot ?? 0, ItemSockets.AllowedKinds);
         if (decision is { } refused) return Done(refused.Status, item, refused.Reason);
+        var level = g.Level;
+        if (level > 0)
+        {
+            var (min, max) = Items.LevelRangeNow(item) ?? (info!.LevelMin, info.LevelMax);
+            var cap = Items.ReadItemLevelCap();
+            if (cap is not (> 0 and <= Items.MaxGearLevel) || min <= 0 || max < min)
+                return Done(GemSocketStatus.Unavailable, item, "cannot check the level range or itemLevelCap before replacing the item");
+            if (RecreatedLevel(g, min, max, cap.Value) is not { } expected)
+                return Done(GemSocketStatus.Refused, item, $"the game cannot keep level {level} when re-creating this item");
+            level = expected;
+        }
         var rarity = ItemSockets.RarityAt(g.Holder, g.Slot, item.Entity.Id);
         var rx = ItemSockets.RecreateRequest(g.Holder, g, rarity, socket: true);
         var done = new TaskCompletionSource<GemSocketResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -208,10 +222,18 @@ public static partial class Gems
                     ? ResultOf(item, t.Result)
                     : new GemSocketResult(GemSocketStatus.Unavailable, item, item, t.Exception?.GetBaseException().Message ?? "canceled");
                 if (r.Status != GemSocketStatus.Done) done.TrySetResult(r);
-                else AfterWorldStep(() => done.TrySetResult(ReadBack(r, g, rarity)));  // the read needs the tick thread
+                else AfterWorldStep(() => done.TrySetResult(ReadBack(r, g with { Level = level }, rarity)));  // the read needs the tick thread
             },
             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return done.Task;
+    }
+
+    // createPide clamps the base, then the give adds the unlocked perks once, then item_level_check applies the cap.
+    // Older gives could leave part of that increase out. Never take an item that would lose levels in the transaction.
+    internal static int? RecreatedLevel(ItemSockets.GearState gear, int min, int max, int cap)
+    {
+        if (gear.Level > cap || gear.Level < min || gear.Level - gear.PerksUnlocked > max) return null;
+        return Math.Max(gear.Level, Math.Min(cap, min + gear.PerksUnlocked));
     }
 
     // The re-created item as kiln.items reads it now, checked against what it was (tick thread).

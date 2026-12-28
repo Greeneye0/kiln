@@ -1,0 +1,11 @@
+{
+  "id": "wardrobe-pack",
+  "name": "wardrobe pack (lab only)",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WardrobePack.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only: two items added through the items registry from a data file, a chest piece and a gem with a debuff of its own."
+}

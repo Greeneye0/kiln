@@ -267,6 +267,17 @@ docs/kiln/services/content.md "New items and recipes".
   with `isNpc = 1` for NPC workshops, `ignoreInJournalUi = 1`, `item`/`itemRef` from `stationItem`, and `name` from
   `workshopNameTag` or `stationItem`'s name) and an entry of its own in the menu configuration's workshops and trees, and
   the template points `CraftingInteraction.workshopId` (and `Crafting.workshopId`) at it.
+- **The picture of a workshop** **[dis client 27410447]** is not read from that map. The UI asks for the list of the game data's own records
+  (`content/WorkshopAll` `0xec0da0`: `{data, count}` of `WorkshopRegistryResource.workshops`, from the registry's resource pointer at
+  `+0x38`), scans it for `workshopId` and draws the item in `item` (`+0x1c`); a miss is item 0, an empty box. So does the "Requirements"
+  row of a recipe (`0xc8cc10`), beside a name that does come from the map (`0xd62c50`, lookup `0xeaabd0`). The other readers: a base's
+  stations on the journal's Player Bases page (`0xdbd7f0`), two scans for a fixed workshop id of the game's (`0xc8b590`, `0xd62bd0`), two for the workshop an upgrade item
+  belongs to (`0xc5a5b0`, `0xd52e30`: the first match) and `unlocked_recipes_ui`, which counts the workshops the journal shows
+  (`ignoreInJournalUi` 0). Player Bases reserves room for the base's factories, looks up the item once per factory and skips a missing
+  item. It sorts its own 0xd0-byte rows (`0xda8a00`), each an ItemInfo pointer and 0xc8 bytes of factory data. The icon uses the item's
+  id (`0xc72a9b`). No reader keeps a workshop pointer past its call, but `0x31f630` holds the span across the recipe walk. On verified
+  clients Kiln therefore appends the listed stations to an immutable copy and reuses identical copies (`on_workshops_after`).
+  The crafting screen (`0xd02680`), the picker's title and the menus' titles read the map's record and had both all along.
 - "Special item acquired!" (`hudStrings.messages.specialLootAcquired`, FbUiBundle `+0x4380`): the pickup notice
   (`0xc22c80`) shows it for an item with item tag `dbb7fc02-04c8-43ad-acc3-0fa22233d71d` (`0xd53370` walks
   `ItemInfo.tags`, `+0x5e0`) when the stack's flag at `+0x39` is set, and for a Legendary weapon or gem. 151 game items

@@ -288,7 +288,8 @@ public static partial class Blocks
     }
 
     /// <summary>What a block became, as JSON: the items, recipes, templates, buffs and programs, with the values given to them.
-    /// The same document whichever way the block was written.</summary>
+    /// The same document whichever way the block was written. Null when the mod (<paramref name="mod"/>, else the calling
+    /// one) has no block of this name.</summary>
     public static string? Lowered(string name, string? mod = null)
     {
         var id = mod ?? BlocksBridge.CallerModId;

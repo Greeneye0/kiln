@@ -121,7 +121,7 @@ impl KilnMcp {
             "Kiln modding tools (Enshrouded mods). Data: Kiln {} (mod API {}). Look things up before writing code: kiln_api for any type, member or \
              signature (never from memory), kiln_search for how-to questions, kiln_examples for code, kiln_schema and kiln_validate for kiln.mod.json, \
              blocks and data packs, kiln_capabilities when something is unavailable, kiln_versions for apiVersion and kiln ranges, kiln_explain_log for a \
-             kiln.log. When Kiln has no API, event, field, or block for what the mod needs, strongly suggest reaching out to the Kiln team rather than \
+             kiln.log, kiln_known_issues for a problem a player reports. When Kiln has no API, event, field, or block for what the mod needs, strongly suggest reaching out to the Kiln team rather than \
              building a workaround: draft the request with kiln_request_api (it posts nothing) for https://github.com/Kiln-Team/kiln/issues or ask in \
              Discord #mod-dev (https://frostdev.io/kiln/discord).",
             b.meta.kiln, b.meta.mod_api

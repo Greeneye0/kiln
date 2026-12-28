@@ -47,6 +47,31 @@ class Ground(Prepared):
         self.assertRegex(said, r'publish-site-commit .*left out: what the site\'s clone has on main and origin does not: 1 commit\(s\), the newest "A page for later"')
         self.assertNotIn("src/later.md", run("git", "-C", f"{w.base}/remote/site.git", "ls-tree", "-r", "--name-only", "main"))
 
+    def test_the_site_is_a_folder_of_its_repository(self):
+        """site.folder: the release writes into the folder, and the public site gets the same files under the same names as without one."""
+        w = self.world(self.fresh)
+        site, public = f"{w.base}/site", f"{w.base}/remote/public.git"
+        before = run("git", "-C", public, "ls-tree", "-r", "--name-only", "main").split()
+        os.makedirs(f"{site}/web")
+        for words in (("mv", "src", "content", "web/"), ("commit", "-qm", "The site moves into a folder"), ("push", "-q", "origin", "main")):
+            run("git", "-C", site, *words)
+        rev = run("git", "-C", site, "rev-parse", "HEAD")
+        put(f"{w.base}/live/releases/{rev}/.ok")
+        run("ln", "-sfn", f"releases/{rev}", f"{w.base}/live/current")
+        w.private(site__folder="web", site__update=['cp "$NOTES" "web/content/notes/$VERSION.md"', "mkdir -p web/content/skill && cp -r \"$KILN\"/agent/skills/. web/content/skill/"],
+                  site__build="cp -a web/content web/src \"$DIST/\"", site__files=["^web/src/data/", "^web/content/"], site__may_differ=["^web/src/data/"])
+        w.prepare()
+        w.go()
+        def files(repo, at):
+            return dict(reversed(line.split("\t")) for line in run("git", "-C", repo, "ls-tree", "-r", at).splitlines())
+        whole, inside, out = files(f"{w.base}/remote/site.git", "main"), files(f"{w.base}/remote/site.git", "main:web"), files(public, "main")
+        self.assertEqual([], [p for p in whole if p.startswith(("src/", "content/"))])
+        self.assertIn(f"content/notes/{V}.md", inside)
+        self.assertNotEqual("{}", run("git", "-C", f"{w.base}/remote/site.git", "show", "main:web/src/data/kilnRoadmap.json"))
+        self.assertEqual([], [p for p in before if p not in out])
+        listed = {p: v for p, v in inside.items() if p.startswith(("src/data/", "content/"))}
+        self.assertEqual(listed, {p: v for p, v in out.items() if p.startswith(("src/data/", "content/"))})
+
     def test_the_nexus_page_was_edited(self):
         w = self.world(self.ready)
         w.nexus.description += "\nA line that somebody wrote by hand."

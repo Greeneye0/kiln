@@ -225,7 +225,8 @@ gives a player. The EML / kfc-parser project (Brabb3l) is a data patcher and exp
   thread-local options scope around `InventoryCommit` checks the `UsedItem` override against the give's item id and
   ends even when the commit faults; ordinary loot and crafting have no scope. For a Give with
   `Unlocked`: find the `PerkContainerNew` and `Level` entries in the list and set `unlocked = available`,
-  `current += available`. With `GemSlot`, on a Weapon whose list has no `WeaponGemSlot` and `count < capacity`: append
+  `current += available`, and the maximum to at least that (since 0.2.0-dev.33.41: Level's formula cuts current to it, and
+  createPide fills it with the type's maxLevel, so gear of a type with one level kept its level **[rt]**). With `GemSlot`, on a Weapon whose list has no `WeaponGemSlot` and `count < capacity`: append
   `{0x84ba9b52, &zero12, 12}` (a static zeroed buffer, alive until the spawn copies it). Everything else spawns as the
   game made it. `rebalance_perks_and_level` later re-clamps `Level − unlocked` into the item's range, which our base
   level already is. Lab-testable: give, then read `PerkContainerNew`, `Level`, `WeaponGemSlot` back with kiln.world.

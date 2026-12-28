@@ -699,6 +699,13 @@ inline GdConfigDeclaredFn& gd_config_declared_hook() {
 // element entry such as a skill node or a buff record) with this 32-bit id, as kiln.content's Entry (id, name, address, GUID; an
 // ability: its sequence resource, found through its first part; a clone never: the registry names the game's entries);
 bool gd_section_entry(uint32_t section, const std::string& guid, uint32_t num, Entry* out);
+// whether this world's list of a section was read: an item is put into a world before (its first values may name a buff). Set by
+// kiln.gamedata (gamedata_res.cpp) at load, called under store_mutex; null where it is not linked (host tests): taken as read.
+using GdSectionReadFn = bool (*)(uint32_t section);
+inline GdSectionReadFn& gd_section_read_hook() {
+    static GdSectionReadFn fn = nullptr;
+    return fn;
+}
 // one value below its root (a template's path starts at a component: "Level.dataStorage[0]"; an ability's at its sequence
 // resource: "subSequences[0]...") as a store slot of the section,
 // with its tooltip row when the path names a config's value; false + *why (out->absent: this entry has none of it);

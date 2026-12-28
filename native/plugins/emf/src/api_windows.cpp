@@ -13,8 +13,12 @@
 //  - Windows keep Kiln's movable, appearing-only placement. With UI size constraints they follow content height
 //    up to 85% of the frame; older UI tables keep appearing-only sizing.
 //  - window_open is refused while a wheel is open (api_wheel.cpp), as EMF documents.
-//  - Pictures: PNG files (or a folder of PNG frames) decoded by kiln.ui's image_load; EMF's limits (512 x 512, 64
-//    frames, 128 pictures, 64 MB) and path rules (the mod's folder, absolute, "portrait:<key>").
+//  - Pictures: PNG files (or a folder of PNG frames) decoded by kiln-emf (png_decode.h) and handed to kiln.ui's
+//    image_load_rgba; EMF's limits (512 x 512, 64 frames, 128 pictures, 64 MB) and path rules (the mod's folder,
+//    absolute, "portrait:<key>"). A picture that does not fit in the 64 MB, or finds no room in kiln.ui (960 pictures for
+//    every mod), lets go of the pictures used longest ago instead of being refused (kiln#498): never one on the screen
+//    (drawn in the last 2 s or 30 frames) or lent to a map marker or canvas. One let go keeps its handle, draws nothing
+//    for a moment and loads again on kiln-emf's disk thread when it is drawn. Refused as before only when nothing may go.
 //  - kiln.log (support reports): under the mod, each window open, each real change of what it shows (title, widget
 //    count, clickable widgets' keys and texts, other texts; v26::window_log_summary), each click delivered to the mod and
 //    the close. Bounded: an update with the same content logs nothing, 20 change lines per open window, 300 window
@@ -36,6 +40,7 @@
 
 #include "emf_internal.h"
 #include "mod_keys.h"
+#include "png_decode.h"
 #include "v26_model.h"
 #include "window_service.h"
 #include "../lua/src/lua_host/window_api.h"
@@ -89,14 +94,36 @@ bool g_input_logged = false;                // the open window's "text box not s
 struct Image {
     std::vector<KilnHandle> frames;
     uint32_t w = 0, h = 0;
-    bool resolving = false;  // claimed by the worker; still pending for marker retries
+    bool resolving = false;  // claimed for upload; still pending for marker retries
+    bool shared = false;     // a second caller already received the handle during its first upload
     std::string pending;  // a portrait key still being drawn: no frames yet, loaded when the drawing finishes
+    // kiln#498: a picture that does not fit lets go of those used longest ago; one let go loads again when it is drawn
+    std::string name;            // as the mod asked for it (log lines)
+    std::filesystem::path file;  // its PNG file or folder, read again to load it again
+    uint64_t bytes = 0;          // the RGBA bytes its frames hold now
+    uint64_t want_bytes = 0;     // the RGBA bytes it needs when loaded (0: not known yet)
+    uint64_t used = 0;           // g_image_use when it was last drawn, lent or loaded
+    bool drawn = false;          // drawn by a window at least once
+    uint64_t drawn_ms = 0, drawn_frame = 0;  // when it was last drawn
+    bool lent = false;           // a canvas snapshot may keep its first frame until shutdown
+    std::weak_ptr<MarkerLoan> markers;  // a marker being set or stored keeps the picture, even while loading
+    bool released = false;       // no frames, but wants them: let go to make room, or kiln.ui had no room for it yet
+    bool loading = false;        // queued on kiln-emf's disk thread to load again, or loading there
+    bool gave_up = false;        // kiln.ui had no room for kImageGiveUpMs: no more tries until image_load asks again
+    bool said = false;           // why it does not load again is logged (once)
+    uint64_t retry_at = 0, last_try = 0, room_since = 0;
 };
 std::mutex g_img_mutex;
 std::vector<Image> g_images;           // handle = index + 1
 std::map<std::string, uint32_t> g_image_keys;
 std::set<std::string> g_image_refused;  // logged once per path
-uint64_t g_image_bytes = 0;
+uint64_t g_image_bytes = 0;             // the RGBA bytes of every loaded picture, and of those being handed to kiln.ui
+uint64_t g_image_use = 0;               // counts every use: which picture was used longest ago
+std::atomic<uint64_t> g_overlay_frame{0};  // the overlay frame on_frame drew last
+uint32_t g_room_freed = 0;              // frames let go for kiln.ui's room recently (their places come back a little later)
+uint64_t g_room_freed_ms = 0;
+std::atomic<bool> g_reload_pending{false};
+std::vector<uint32_t> g_reload_wanted;  // pictures to load again, posted to the disk thread once g_img_mutex is unlocked
 
 // window log lines (see the top of the file)
 constexpr int kChangeLines = 20;            // per open window
@@ -242,16 +269,54 @@ const Image* image_of(uint32_t handle) {
     return handle && handle <= g_images.size() ? &g_images[handle - 1] : nullptr;
 }
 
-void draw_picture(uint32_t icon, uint32_t fps, float w, float h, uint64_t frame_no) {
-    std::lock_guard lock(g_img_mutex);
-    const Image* im = image_of(icon);
-    if (!im || im->frames.empty()) {
-        S.ui->dummy(w, h);
-        return;
+// A let-go picture is loaded again on kiln-emf's disk thread (post_reloads), never while a frame is drawn, and not more
+// often than its retry time allows. g_img_mutex held.
+void want_reload_locked(uint32_t handle, uint64_t now) {
+    Image& im = g_images[handle - 1];
+    if (g_shutdown || !im.released || im.loading || im.gave_up || im.file.empty() || now < im.retry_at) return;
+    if (im.last_try && now - im.last_try > v26::kImageIdleMs) im.room_since = 0;  // not asked for a while: a new round of tries
+    g_reload_wanted.push_back(handle);
+    im.loading = true;
+    g_reload_pending = true;
+}
+
+void reload_image(uint32_t handle);
+
+// Skip the lock on ordinary frames. Without a disk thread we keep the old limits and never queue a reload.
+void post_reloads() {
+    if (!g_reload_pending.load()) return;
+    std::vector<uint32_t> todo;
+    {
+        std::lock_guard lock(g_img_mutex);
+        todo.swap(g_reload_wanted);
+        g_reload_pending = false;
+    }
+    for (uint32_t h : todo) io_post("loading an EMF picture again", [h] { reload_image(h); });
+}
+
+// The frame of `icon` to draw in overlay frame `frame_no`, or 0 while it has none. It counts as used; a picture that was
+// let go is wanted again. g_img_mutex held (kiln.ui draws the frame before any other thread can let go of it).
+KilnHandle frame_to_draw_locked(uint32_t icon, uint32_t fps, uint64_t frame_no) {
+    if (!icon || icon > g_images.size()) return 0;
+    Image& im = g_images[icon - 1];
+    const uint64_t now = now_ms();
+    im.used = ++g_image_use;
+    im.drawn = true;
+    im.drawn_ms = now;
+    im.drawn_frame = frame_no;
+    if (im.frames.empty()) {
+        want_reload_locked(icon, now);
+        return 0;
     }
     size_t f = 0;
-    if (fps && im->frames.size() > 1) f = static_cast<size_t>(frame_no * fps / 60) % im->frames.size();
-    S.ui->image(im->frames[f], w, h);
+    if (fps && im.frames.size() > 1) f = static_cast<size_t>(frame_no * fps / 60) % im.frames.size();
+    return im.frames[f];
+}
+
+void draw_picture(uint32_t icon, uint32_t fps, float w, float h, uint64_t frame_no) {
+    std::lock_guard lock(g_img_mutex);
+    if (const KilnHandle frame = frame_to_draw_locked(icon, fps, frame_no)) S.ui->image(frame, w, h);
+    else S.ui->dummy(w, h);
 }
 
 uint32_t selected_button_color() {
@@ -267,6 +332,7 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
     std::vector<Pending> now;
     std::string input_line;  // logged after the lock
     Mod* input_mod = nullptr;
+    g_overlay_frame = fr->frame;
     std::unique_lock lock(g_win_mutex);
     if (!g_win) return;
     if (sync_consumer_locked()) return;  // Kiln.Ui draws it
@@ -361,13 +427,10 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
                     if (wd.count) s += " x" + std::to_string(wd.count);
                     const float side = line * 3.2f;
                     std::lock_guard il(g_img_mutex);
-                    const Image* im = image_of(wd.icon);
-                    if (im && !im->frames.empty()) {
-                        const size_t f = wd.fps && im->frames.size() > 1 ? static_cast<size_t>(fr->frame * wd.fps / 60) % im->frames.size() : 0;
-                        clicked = S.ui->image_button(kstr("slot"), im->frames[f], side, side);
-                    } else {
+                    if (const KilnHandle pic = frame_to_draw_locked(wd.icon, wd.fps, fr->frame))
+                        clicked = S.ui->image_button(kstr("slot"), pic, side, side);
+                    else
                         clicked = S.ui->button(kstr(s.empty() ? " " : s), side, side);
-                    }
                     break;
                 }
                 case EMF_UI_BAR:
@@ -388,13 +451,10 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
                         draw_picture(wd.icon, wd.fps, w, h, fr->frame);
                     } else {
                         std::lock_guard il(g_img_mutex);
-                        const Image* im = image_of(wd.icon);
-                        if (im && !im->frames.empty()) {
-                            const size_t f = wd.fps && im->frames.size() > 1 ? static_cast<size_t>(fr->frame * wd.fps / 60) % im->frames.size() : 0;
-                            clicked = S.ui->image_button(kstr("pic"), im->frames[f], w, h);
-                        } else {
+                        if (const KilnHandle pic = frame_to_draw_locked(wd.icon, wd.fps, fr->frame))
+                            clicked = S.ui->image_button(kstr("pic"), pic, w, h);
+                        else
                             S.ui->dummy(w, h);
-                        }
                     }
                     break;
                 }
@@ -417,6 +477,7 @@ void KILN_CALL on_frame(const KilnUiFrame* fr, void*) {
     }
     lock.unlock();
     if (!input_line.empty()) win_log(input_mod, input_line);
+    post_reloads();
     run_now(now);
 }
 
@@ -680,9 +741,17 @@ std::filesystem::path mod_folder(const void* return_address) {
     return P.emf / L"mods";
 }
 
-// Decodes a PNG file, or a folder of PNG frames, into `im` (empty on failure; `why` says why). `budget` is how many
-// bytes of decoded pixels are left. Touches no shared state but kiln.ui, so it can run without g_img_mutex.
-bool decode_image(const std::filesystem::path& file, uint64_t budget, Image* out, uint64_t* out_bytes, std::string* why) {
+// A picture's frames, decoded by kiln-emf (png_decode.h, kiln#498): kiln.ui gets their pixels, so a broken file is named
+// before any other picture is let go for it, and a 0 from kiln.ui only means that it has no room.
+struct Decoded {
+    std::vector<std::vector<uint8_t>> frames;  // RGBA
+    uint32_t w = 0, h = 0;
+    uint64_t bytes = 0;
+};
+
+// Decode one file at a time, without g_img_mutex. Keep the pixels but never 64 encoded files of up to 64 MB each.
+// Nothing is evicted or charged until every frame has decoded.
+bool decode_image(const std::filesystem::path& file, Decoded* out, std::string* why) try {
     auto refused = [&](const std::string& w) { *why = w; return false; };
     std::vector<std::filesystem::path> files;
     std::error_code ec;
@@ -702,51 +771,240 @@ bool decode_image(const std::filesystem::path& file, uint64_t budget, Image* out
     } else {
         return refused("no such file or folder");
     }
-    Image im;
-    // Roll back every decoded frame if a later frame is refused (including allocation/I/O exceptions).
-    struct Rollback {
-        Image& im;
-        ~Rollback() { for (auto h : im.frames) S.ui->image_free(h); }
-    } rollback{im};
-    im.frames.reserve(files.size());
-    uint64_t bytes = 0;
-    for (const auto& f : files) {
+    Decoded d;
+    d.frames.resize(files.size());
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (g_shutdown) return false;
         std::string data;
         uint32_t w = 0, h = 0;
-        std::ifstream input(f, std::ios::binary);
+        std::ifstream input(files[i], std::ios::binary);
         char chunk[8192];
-        while (input && data.size() <= v26::kMaxImageBytes) {
+        while (input) {
             input.read(chunk, sizeof chunk);
+            if (data.size() + static_cast<size_t>(input.gcount()) > v26::kMaxImageBytes) return refused("PNG file exceeds 64 MB");
             data.append(chunk, static_cast<size_t>(input.gcount()));
         }
-        if (data.size() > v26::kMaxImageBytes) return refused("PNG file exceeds 64 MB");
         if (!input.eof() || !v26::png_size(reinterpret_cast<const uint8_t*>(data.data()), data.size(), &w, &h))
-            return refused(path_utf8(f.filename()) + " is not a PNG");
+            return refused(path_utf8(files[i].filename()) + " is not a PNG");
         if (w > v26::kMaxImageSide || h > v26::kMaxImageSide) return refused("larger than 512 x 512 pixels");
-        if (im.w && (w != im.w || h != im.h)) return refused("its frames are not all the same size");
-        im.w = w;
-        im.h = h;
-        bytes += uint64_t{w} * h * 4;
-        if (bytes > budget) return refused("the 64 MB for pictures are used up");
-        const KilnHandle hnd = S.ui->image_load(g_owner, data.data(), data.size());
-        if (!hnd) return refused("it could not be decoded");
-        im.frames.push_back(hnd);
+        if (d.w && (w != d.w || h != d.h)) return refused("its frames are not all the same size");
+        d.w = w;
+        d.h = h;
+        d.bytes += uint64_t{w} * h * 4;
+        if (d.bytes > v26::kMaxImageBytes) return refused("the 64 MB for pictures are used up");
+        if (!png_rgba(reinterpret_cast<const uint8_t*>(data.data()), data.size(), v26::kMaxImageSide, &d.frames[i], &w, &h) ||
+            w != d.w || h != d.h)
+            return refused(path_utf8(files[i].filename()) + " could not be decoded");
     }
-    out->frames = std::move(im.frames);
-    out->w = im.w;
-    out->h = im.h;
-    im.frames.clear();
-    *out_bytes = bytes;
+    *out = std::move(d);
     return true;
+} catch (const std::bad_alloc&) {
+    *why = "out of memory";
+    return false;
+}
+
+bool can_load_pixels() {
+    return S.ui && S.ui->header.size >= offsetof(KilnUiApi, image_load_rgba) + sizeof(S.ui->image_load_rgba) &&
+           S.ui->image_load_rgba;
+}
+
+// Hands the frames to kiln.ui, which copies the pixels (no lock held). False when kiln.ui had no room for one: the frames
+// handed over before it are freed again, and *placed says how many there were.
+bool upload(Decoded& d, std::vector<KilnHandle>* out, size_t* placed) {
+    out->clear();
+    *placed = 0;
+    try {
+        out->reserve(d.frames.size());  // no allocation between receiving a handle and recording it
+        for (auto& px : d.frames) {
+            if (g_shutdown) break;
+            const KilnHandle h = S.ui->image_load_rgba(g_owner, px.data(), d.w, d.h);
+            if (!h) break;
+            out->push_back(h);
+            std::vector<uint8_t>().swap(px);  // kiln.ui now holds its own copy
+        }
+        if (out->size() == d.frames.size()) return true;
+    } catch (const std::bad_alloc&) {
+        // Same rollback as kiln.ui reporting no memory.
+    }
+    *placed = out->size();
+    for (auto x : *out) S.ui->image_free(x);
+    out->clear();
+    return false;
+}
+
+// Lets go of a picture: its frames are freed, its handle stays, and it loads again when drawn. g_img_mutex held.
+void release_locked(uint32_t handle) {
+    Image& im = g_images[handle - 1];
+    for (auto h : im.frames) S.ui->image_free(h);
+    im.frames.clear();
+    g_image_bytes -= std::min(g_image_bytes, im.bytes);
+    im.bytes = 0;
+    im.released = true;
+    im.gave_up = false;
+    im.retry_at = im.room_since = 0;
+}
+
+// What images_to_release needs to know of every picture. `self` is the one being loaded. g_img_mutex held.
+std::vector<v26::ImageUse> uses_locked(uint32_t self) {
+    const uint64_t now = now_ms(), frame = g_overlay_frame.load();
+    const bool open = g_open.load();  // frames are only counted while a window is open: otherwise none of ours is drawn
+    std::vector<v26::ImageUse> out;
+    out.reserve(g_images.size());
+    for (size_t i = 0; i < g_images.size(); ++i) {
+        const Image& im = g_images[i];
+        v26::ImageUse u;
+        u.handle = static_cast<uint32_t>(i + 1);
+        u.used = im.used;
+        u.bytes = im.bytes;
+        u.frames = static_cast<uint32_t>(im.frames.size());
+        u.shown = im.drawn && (now - im.drawn_ms < v26::kImageIdleMs || (open && frame - im.drawn_frame < v26::kImageIdleFrames));
+        u.lent = im.lent || !im.markers.expired();
+        u.busy = u.handle == self || im.loading || im.resolving || !im.pending.empty();
+        u.reloadable = !im.file.empty();
+        out.push_back(u);
+    }
+    return out;
+}
+
+// Lets go of the pictures used longest ago until `bytes` more fit in the 64 MB and kiln.ui has places for `frames` more.
+// False, and nothing let go, when those that may go are not enough. g_img_mutex held.
+bool make_room_locked(uint64_t bytes, uint32_t frames, uint32_t self) {
+    if (!io_threaded()) return false;  // io_post would read and decode on the render or tick thread
+    const auto victims = v26::images_to_release(uses_locked(self), bytes, frames);
+    if (victims.empty()) return false;
+    // Even a picture freed for bytes can still occupy its slots until the last GPU draw finishes.
+    const uint64_t now = now_ms();
+    if (now - g_room_freed_ms >= v26::kImageIdleMs) g_room_freed = 0;
+    g_room_freed_ms = now;
+    for (uint32_t h : victims) {
+        g_room_freed += static_cast<uint32_t>(g_images[h - 1].frames.size());
+        release_locked(h);
+    }
+    return true;
+}
+
+// Makes room for `bytes` in the 64 MB and reserves them. False: the pictures that may go are not enough. g_img_mutex held.
+bool reserve_locked(uint64_t bytes, uint32_t self) {
+    const uint64_t left = v26::kMaxImageBytes - std::min(g_image_bytes, v26::kMaxImageBytes);
+    if (bytes > left && !make_room_locked(bytes - left, 0, self)) return false;
+    g_image_bytes += bytes;
+    return true;
+}
+
+// Whether `bytes` could be made to fit now, without letting go of anything yet. g_img_mutex held.
+bool could_fit_locked(uint64_t bytes, uint32_t self) {
+    const uint64_t left = v26::kMaxImageBytes - std::min(g_image_bytes, v26::kMaxImageBytes);
+    return bytes <= left || !v26::images_to_release(uses_locked(self), bytes - left, 0).empty();
+}
+
+// kiln.ui had no room for `need` more frames: lets go of pictures for them, unless those let go for a try a moment ago
+// cover them (their places come back after the frames still drawing them). g_img_mutex held.
+void no_room_locked(uint32_t need, uint32_t self) {
+    const uint64_t now = now_ms();
+    const uint32_t recent = now - g_room_freed_ms < v26::kImageIdleMs ? g_room_freed : 0;
+    if (recent < need) make_room_locked(0, need - recent, self);
+}
+
+// The picture's frames are in kiln.ui. g_img_mutex held.
+void loaded_locked(Image& im, std::vector<KilnHandle>&& frames, uint64_t bytes) {
+    g_room_freed -= std::min<uint32_t>(g_room_freed, static_cast<uint32_t>(frames.size()));
+    im.frames = std::move(frames);
+    im.bytes = im.want_bytes = bytes;
+    im.used = ++g_image_use;
+    im.released = im.gave_up = false;
+    im.retry_at = im.room_since = 0;
+}
+
+// kiln.ui had no room (a moment after other pictures were let go, other mods' pictures, or no memory): the picture keeps
+// its handle and tries again when drawn, for a few seconds, then says so once. g_img_mutex held.
+void wait_for_room_locked(Image& im) {
+    const uint64_t now = now_ms();
+    im.released = true;
+    im.last_try = now;
+    if (!im.room_since) im.room_since = now;
+    if (now - im.room_since < v26::kImageGiveUpMs) {
+        im.retry_at = now + v26::kImageRetryMs;
+        return;
+    }
+    im.gave_up = true;
+    if (!std::exchange(im.said, true))
+        logf(KILN_LOG_WARN, "EMF: image_load('%s'): kiln.ui has no room for it (other pictures fill it, or memory ran out); it draws "
+             "nothing until image_load asks for it again", im.name.c_str());
+}
+
+// Why a let-go picture does not load again, logged once. g_img_mutex held.
+void cannot_reload_locked(Image& im, const std::string& why) {
+    if (!std::exchange(im.said, true))
+        logf(KILN_LOG_WARN, "EMF: image_load('%s') could not be loaded again: %s", im.name.c_str(), why.c_str());
+}
+
+// Loads a let-go picture again, on kiln-emf's disk thread (post_reloads).
+void reload_image(uint32_t handle) {
+    std::filesystem::path file;
+    {
+        std::lock_guard lock(g_img_mutex);
+        if (g_shutdown || !handle || handle > g_images.size()) return;
+        Image& im = g_images[handle - 1];
+        if (!im.loading) return;
+        if (!im.released || !im.frames.empty()) {
+            im.loading = false;
+            return;
+        }
+        im.last_try = now_ms();
+        if (im.want_bytes && !could_fit_locked(im.want_bytes, handle)) {
+            // the pictures on the screen or lent hold the 64 MB: not read again until they may have changed
+            im.loading = false;
+            im.retry_at = im.last_try + v26::kImageIdleMs;
+            cannot_reload_locked(im, "the 64 MB for pictures are used up (by pictures on the screen or lent to markers)");
+            return;
+        }
+        file = im.file;
+    }
+    Decoded d;
+    std::string why;
+    const bool decoded = decode_image(file, &d, &why);
+    {
+        std::lock_guard lock(g_img_mutex);
+        if (g_shutdown) return;
+        Image& im = g_images[handle - 1];
+        if (!decoded || !reserve_locked(d.bytes, handle)) {
+            im.loading = false;
+            if (decoded) {
+                // the pictures on the screen or lent hold the 64 MB: tried again when drawn once they may have changed
+                why = "the 64 MB for pictures are used up (by pictures on the screen or lent to markers)";
+                im.retry_at = now_ms() + v26::kImageIdleMs;
+            } else {
+                im.gave_up = true;  // its file changed or went away: until image_load asks again
+            }
+            cannot_reload_locked(im, why);
+            return;
+        }
+    }
+    std::vector<KilnHandle> frames;
+    size_t placed = 0;
+    const bool ok = upload(d, &frames, &placed);
+    std::lock_guard lock(g_img_mutex);
+    if (g_shutdown) {
+        for (auto h : frames) S.ui->image_free(h);
+        return;
+    }
+    Image& im = g_images[handle - 1];
+    im.loading = false;
+    if (ok) {
+        loaded_locked(im, std::move(frames), d.bytes);
+        return;
+    }
+    g_image_bytes -= std::min(g_image_bytes, d.bytes);
+    no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), handle);
+    wait_for_room_locked(im);
 }
 
 std::filesystem::path portrait_folder(const std::string& key) { return P.emf / L"cache" / L"portraits" / to_wide(key); }
 
 // Loads the frames of every handle handed out while its portrait was being drawn. Runs on the portrait worker when the
-// drawing finishes (and on a loading thread that lost the race with it). Each pending handle is claimed once.
+// drawing finishes (or the disk thread if registration lost the race). Each pending handle is claimed once.
 void resolve_portraits() {
     std::vector<std::pair<uint32_t, std::string>> todo;
-    uint64_t budget = 0;
     {
         std::lock_guard lock(g_img_mutex);
         if (g_shutdown) return;
@@ -755,28 +1013,56 @@ void resolve_portraits() {
                 todo.emplace_back(static_cast<uint32_t>(i + 1), std::exchange(g_images[i].pending, {}));
                 g_images[i].resolving = true;
             }
-        budget = v26::kMaxImageBytes - std::min<uint64_t>(g_image_bytes, v26::kMaxImageBytes);
     }
     for (const auto& [handle, key] : todo) {
-        Image im;
-        uint64_t bytes = 0;
+        Decoded d;
         std::string why;
-        const bool ok = decode_image(portrait_folder(key), budget, &im, &bytes, &why);
+        const bool ok = decode_image(portrait_folder(key), &d, &why);
+        bool reserved = false, uploaded = false;
+        std::vector<KilnHandle> frames;
+        size_t placed = 0;
+        if (ok) {
+            std::lock_guard lock(g_img_mutex);
+            if (g_shutdown) return;
+            reserved = reserve_locked(d.bytes, handle);
+        }
+        if (reserved) uploaded = upload(d, &frames, &placed);
         std::lock_guard lock(g_img_mutex);
-        if (handle <= g_images.size()) g_images[handle - 1].resolving = false;
-        if (ok && !g_shutdown && handle <= g_images.size() && g_image_bytes + bytes <= v26::kMaxImageBytes) {
-            g_image_bytes += bytes;
-            budget -= std::min(budget, bytes);
-            g_images[handle - 1].frames = std::move(im.frames);
-            g_images[handle - 1].w = im.w;
-            g_images[handle - 1].h = im.h;
+        if (g_shutdown) {
+            for (auto h : frames) S.ui->image_free(h);
+            return;
+        }
+        Image& im = g_images[handle - 1];
+        im.resolving = false;
+        if (ok) {
+            im.w = d.w;
+            im.h = d.h;
+        }
+        if (uploaded) {
+            loaded_locked(im, std::move(frames), d.bytes);
             continue;
         }
-        for (auto h : im.frames) S.ui->image_free(h);
-        if (g_shutdown) return;
-        if (ok) why = "the 64 MB for pictures are used up";
-        // The handle stays valid and draws nothing. A later image_load of the key tries again with a new handle.
-        g_image_keys.erase("portrait:" + key);
+        if (ok) im.want_bytes = d.bytes;
+        if (reserved) {  // kiln.ui had no room: the handle stays and loads a little later, when drawn
+            g_image_bytes -= std::min(g_image_bytes, d.bytes);
+            if (io_threaded()) {
+                no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), handle);
+                wait_for_room_locked(im);
+                continue;
+            }
+            why = "kiln.ui has no room and the disk thread did not start";
+        }
+        if (ok && io_threaded()) {
+            // the pictures on the screen or lent hold the 64 MB: the handle stays and tries again when drawn, so the mod
+            // does not get a new handle (one of the 128) on every image_load
+            im.released = true;
+            im.retry_at = now_ms() + v26::kImageIdleMs;
+            why = "the 64 MB for pictures are used up";
+        } else {
+            if (ok && !reserved) why = "the 64 MB for pictures are used up";
+            // The handle stays valid and draws nothing. A later image_load of the key tries again with a new handle.
+            g_image_keys.erase("portrait:" + key);
+        }
         if (g_image_refused.insert("portrait:" + key).second)
             logf(KILN_LOG_WARN, "EMF: image_load('portrait:%s') refused after drawing: %s", key.c_str(), why.c_str());
     }
@@ -807,50 +1093,178 @@ uint32_t api_image_load(const char* path) {
     }
     std::unique_lock lock(g_img_mutex);
     if (g_shutdown) return 0;
-    if (auto it = g_image_keys.find(key); it != g_image_keys.end()) return it->second;
+    // asked again: the same handle; one that gave up waiting for room in kiln.ui tries again when drawn
+    auto known = [&]() -> uint32_t {
+        const auto it = g_image_keys.find(key);
+        if (it == g_image_keys.end()) return 0;
+        Image& im = g_images[it->second - 1];
+        if (im.resolving) im.shared = true;
+        if (im.gave_up) {
+            im.gave_up = false;
+            im.retry_at = im.room_since = 0;
+        }
+        return it->second;
+    };
+    if (const uint32_t h = known()) return h;
     auto refused = [&](const std::string& why) -> uint32_t {
         if (g_image_refused.insert(key).second) mod_logf(m, KILN_LOG_WARN, "image_load('%s') refused: %s", p.c_str(), why.c_str());
         return 0;
     };
     if (g_side == KILN_SIDE_SERVER || !S.ui) return refused(no_overlay());
+    if (!can_load_pixels()) return refused("this kiln.ui cannot take pictures (it has no image_load_rgba; update Kiln)");
     if (g_images.size() >= v26::kMaxImages) return refused("128 pictures are loaded already");
+    if (!drawing.empty()) {
+        // The worker drops its own lock before calling us. It cannot miss a pending handle added under g_img_mutex
+        // after registration. With no disk thread, a portrait already finished follows the normal first-load path.
+        portraits_when_drawn(&resolve_portraits);
+        if (!io_threaded() && !portraits_drawing(drawing)) drawing.clear();
+    }
     if (!drawing.empty()) {
         Image im;
         im.pending = drawing;
+        im.name = p;
+        im.file = file;
         g_images.push_back(std::move(im));
         const uint32_t handle = static_cast<uint32_t>(g_images.size());
         g_image_keys[key] = handle;
         lock.unlock();
-        portraits_when_drawn(&resolve_portraits);
-        if (!portraits_drawing(drawing)) resolve_portraits();  // the worker finished before it saw this handle
+        if (io_threaded() && !portraits_drawing(drawing))
+            io_post("loading a finished EMF portrait", &resolve_portraits);
         return handle;
     }
-    Image im;
-    uint64_t bytes = 0;
+    // decoded and handed to kiln.ui without the lock (a window drawing on the render thread does not wait for it)
+    lock.unlock();
+    Decoded d;
     std::string why;
-    if (!decode_image(file, v26::kMaxImageBytes - std::min<uint64_t>(g_image_bytes, v26::kMaxImageBytes), &im, &bytes, &why))
-        return refused(why);
-    g_image_bytes += bytes;
-    g_images.push_back(std::move(im));
-    const uint32_t handle = static_cast<uint32_t>(g_images.size());
-    g_image_keys[key] = handle;
+    const bool decoded = decode_image(file, &d, &why);
+    lock.lock();
+    if (g_shutdown) return 0;
+    if (const uint32_t h = known()) return h;  // loaded by another thread meanwhile
+    if (!decoded) return refused(why);
+    if (g_images.size() >= v26::kMaxImages) return refused("128 pictures are loaded already");
+    // Publish a pending handle before releasing the lock. A second caller must not reserve and upload the same
+    // frames again (or be refused because the first caller has just reserved the last bytes).
+    Image initial;
+    initial.name = p;
+    initial.file = file;
+    initial.w = d.w;
+    initial.h = d.h;
+    initial.want_bytes = d.bytes;
+    initial.resolving = true;
+    const auto handle = static_cast<uint32_t>(g_images.size() + 1);
+    g_images.push_back(std::move(initial));
+    bool reserved = false;
+    try {
+        g_image_keys.emplace(key, handle);
+        reserved = reserve_locked(d.bytes, handle);
+    } catch (const std::bad_alloc&) {
+        // No frames have been handed out. All bookkeeping allocations precede the charge.
+    }
+    if (!reserved) {
+        g_image_keys.erase(key);
+        g_images.pop_back();
+        return refused("the 64 MB for pictures are used up");
+    }
+    lock.unlock();
+    std::vector<KilnHandle> frames;
+    size_t placed = 0;
+    const bool ok = upload(d, &frames, &placed);
+    lock.lock();
+    if (g_shutdown) {
+        for (auto h : frames) S.ui->image_free(h);
+        return 0;
+    }
+    Image& im = g_images[handle - 1];
+    im.resolving = false;
+    if (ok) {
+        loaded_locked(im, std::move(frames), d.bytes);
+    } else {
+        g_image_bytes -= std::min(g_image_bytes, d.bytes);
+        if (!io_threaded()) {
+            g_image_keys.erase(key);
+            if (!im.shared && handle == g_images.size()) g_images.pop_back();
+            return refused("kiln.ui has no room and the disk thread did not start");
+        }
+        no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), handle);
+        im.used = ++g_image_use;
+        wait_for_room_locked(im);
+    }
     return handle;
 }
 
 }  // namespace
 
-// Borrowed until plugin shutdown. Marker icons use the first decoded frame, as EMF does (no fps on a marker).
-bool image_native(uint32_t icon, KilnHandle* out) {
+// True with 0: ask again later. Keep a marker's picture from this request through its next successful edit, including
+// the gap between the worker loading the frames and the marker retrying. Canvas snapshots have no corresponding return.
+static bool borrow_image(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerLoan>* loan) {
     *out = 0;
+    auto lend_locked = [&](Image& im) {
+        if (im.frames.empty()) return !im.pending.empty() || im.resolving || (im.released && !im.gave_up);
+        if (!loan) im.lent = true;
+        im.used = ++g_image_use;
+        *out = im.frames.front();
+        return true;
+    };
+    bool again = false;
+    {
+        std::lock_guard lock(g_img_mutex);
+        if (g_shutdown || !icon || icon > g_images.size()) return false;
+        Image& im = g_images[icon - 1];
+        if (loan) {
+            *loan = im.markers.lock();
+            if (!*loan) im.markers = *loan = std::make_shared<MarkerLoan>();
+        }
+        if (im.frames.empty()) {
+            want_reload_locked(icon, now_ms());
+            again = !g_reload_wanted.empty();
+        }
+        if (!again) return lend_locked(im);
+    }
+    post_reloads();
     std::lock_guard lock(g_img_mutex);
-    const Image* im = image_of(icon);
-    if (g_shutdown || !im) return false;
-    if (!im->frames.empty()) *out = im->frames.front();
-    return !im->frames.empty() || !im->pending.empty() || im->resolving;
+    if (g_shutdown || icon > g_images.size()) return false;
+    return lend_locked(g_images[icon - 1]);
 }
 
 const KilnEmfWindowApi* window_service() { return &g_window_service; }
 const void* window_look_api() { return &g_look_api; }
+
+bool image_native(uint32_t icon, KilnHandle* out) { return borrow_image(icon, out, nullptr); }
+
+bool image_native(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerLoan>& loan) {
+    return borrow_image(icon, out, &loan);
+}
+
+#ifdef KEMF_WINDOWS_TEST
+// the conformance cases' hooks (tests/conformance/test_api_windows.cpp): no picture at all, and how many frames one holds
+bool windows_test_ui_available() {
+    return std::unique_lock(g_ui_mutex, std::try_to_lock).owns_lock();
+}
+uint64_t windows_test_bytes() {
+    std::lock_guard lock(g_img_mutex);
+    return g_image_bytes;
+}
+void windows_test_forget_images() {
+    g_shutdown = false;
+    std::lock_guard lock(g_img_mutex);
+    if (S.ui)
+        for (const auto& im : g_images)
+            for (auto h : im.frames) S.ui->image_free(h);
+    g_images.clear();
+    g_image_keys.clear();
+    g_image_refused.clear();
+    g_image_bytes = 0;
+    g_image_use = 0;
+    g_room_freed = 0;
+    g_room_freed_ms = 0;
+    g_reload_wanted.clear();
+}
+size_t windows_test_frames(uint32_t handle) {
+    std::lock_guard lock(g_img_mutex);
+    const Image* im = image_of(handle);
+    return im ? im->frames.size() : 0;
+}
+#endif
 
 bool windows_want_frame() { return g_open.load(); }
 
@@ -917,16 +1331,22 @@ void windows_shutdown() {
     // Close callbacks have now run. Remove marker records borrowing our images before freeing any frame.
     markers_shutdown();
     if (S.ui) {
-        std::lock_guard ui_lock(g_ui_mutex);
-        if (g_frame) S.ui->unsubscribe(g_frame);
-        if (g_key) S.ui->unsubscribe(g_key);
-        g_frame = g_key = 0;
+        KilnHandle frame, key;
+        {
+            std::lock_guard ui_lock(g_ui_mutex);
+            frame = std::exchange(g_frame, 0);
+            key = std::exchange(g_key, 0);
+        }
+        // Unsubscribe drains callbacks. A close callback may reenter ensure_ui, which takes g_ui_mutex.
+        if (frame) S.ui->unsubscribe(frame);
+        if (key) S.ui->unsubscribe(key);
         std::lock_guard image_lock(g_img_mutex);
         for (const auto& im : g_images) for (auto h : im.frames) S.ui->image_free(h);
         g_images.clear();
         g_image_keys.clear();
         g_image_refused.clear();
         g_image_bytes = 0;
+        g_reload_wanted.clear();  // a load again already queued on the disk thread sees g_shutdown and does nothing
     }
 }
 

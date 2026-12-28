@@ -518,6 +518,10 @@ pub struct LastServer {
     pub truncated: bool,
     #[serde(default)]
     pub missing: Vec<String>,
+    /// On a refusal: the mods the server refused for that are installed in its version, but off after errors since that game
+    /// started (a restart brings them back). They are not in `missing`. Written by Kiln from 0.2.0-dev.33.41 on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switched_off: Vec<String>,
     /// The server was this game's own world (the player hosting it): nothing it advertises can be missing. Written by
     /// Kiln after 0.2.0-dev.31.17, which checks that the world runs in this game; None in an older file
     /// ([`LastServer::from_own_world`] looks at the server id then).
@@ -856,6 +860,20 @@ mod last_server_tests {
         assert_eq!(welcome(None).hosted, None);
         let v = serde_json::to_value(welcome(None)).unwrap();
         assert!(v.get("hosted").is_none(), "an older file stays without the field when written back");
+    }
+
+    #[test]
+    fn switched_off_mods_are_read_and_absent_in_an_older_file() {
+        let g = game("switched-off");
+        let path = g.0.join("kiln/state/last-server.json");
+        let mut v = serde_json::to_value(welcome(Some(false))).unwrap();
+        assert!(v.get("switchedOff").is_none(), "an older file stays without the field when written back");
+        v["outcome"] = serde_json::json!("rejected");
+        v["missing"] = serde_json::json!([]);
+        v["switchedOff"] = serde_json::json!(["npcsample"]);
+        std::fs::write(&path, v.to_string()).unwrap();
+        let last = read_last_server(&g.0).unwrap().unwrap();
+        assert_eq!((last.switched_off, last.missing.len()), (vec!["npcsample".to_string()], 0));
     }
 
     // Kiln.Network says hosted: false after checking that no world ran in the game: a dedicated server with the game's

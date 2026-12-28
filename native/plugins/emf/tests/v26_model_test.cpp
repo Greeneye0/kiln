@@ -260,6 +260,52 @@ static void test_images() {
     CHECK(!png_size(png, 10, &w, &h));
 }
 
+// #498: which loaded pictures EMF lets go of when a new one does not fit (the 64 MB, or the overlay's pictures).
+static void test_image_release() {
+    auto pic = [](uint32_t handle, uint64_t used, uint64_t bytes = 1000, uint32_t frames = 1) {
+        ImageUse u;
+        u.handle = handle;
+        u.used = used;
+        u.bytes = bytes;
+        u.frames = frames;
+        return u;
+    };
+    std::vector<ImageUse> list = {pic(1, 10), pic(2, 5), pic(3, 20)};
+    CHECK(images_to_release(list, 0, 0).empty());                                    // nothing needed: nothing let go
+    CHECK((images_to_release(list, 1000, 0) == std::vector<uint32_t>{2}));            // the least recently used
+    CHECK((images_to_release(list, 1001, 0) == std::vector<uint32_t>{2, 1}));         // as many as needed, oldest first
+    CHECK((images_to_release(list, 3000, 0) == std::vector<uint32_t>{2, 1, 3}));
+    CHECK(images_to_release(list, 3001, 0).empty());  // all of them would not be enough: none is let go for nothing
+    // the overlay's pictures: one per frame of a picture
+    list = {pic(1, 10, 1000, 24), pic(2, 5, 1000, 4), pic(3, 20, 1000, 24)};
+    CHECK((images_to_release(list, 0, 4) == std::vector<uint32_t>{2}));
+    CHECK((images_to_release(list, 0, 5) == std::vector<uint32_t>{2, 1}));
+    CHECK((images_to_release(list, 2000, 4) == std::vector<uint32_t>{2, 1}));  // both counts must be met
+    // never let go of: a picture lent to a marker or canvas, one shown right now (an open window draws it), one being drawn
+    // or loaded, one that cannot be loaded again, one that holds nothing
+    ImageUse lent = pic(4, 1);
+    lent.lent = true;
+    ImageUse busy = pic(5, 1);
+    busy.busy = true;
+    ImageUse fixed = pic(6, 1);
+    fixed.reloadable = false;
+    ImageUse shown = pic(7, 1);
+    shown.shown = true;
+    const ImageUse empty = pic(8, 1, 0, 0);
+    list = {lent, busy, fixed, shown, empty, pic(9, 50)};
+    CHECK((images_to_release(list, 1000, 0) == std::vector<uint32_t>{9}));
+    CHECK(images_to_release(list, 1001, 0).empty());
+    // the same last use: the one loaded first (lower handle) goes first
+    CHECK((images_to_release({pic(3, 7), pic(2, 7), pic(1, 9)}, 1000, 0) == std::vector<uint32_t>{2}));
+    // Animated portraits: 24 frames of 192 x 192, 18 fill the 64 MB; the 19th lets go of the oldest one only
+    const uint64_t portrait = 24ull * 192 * 192 * 4;
+    list.clear();
+    for (uint32_t i = 1; i <= 18; ++i) list.push_back(pic(i, 10 + i, portrait, 24));
+    const uint64_t left = kMaxImageBytes - 18 * portrait;
+    CHECK(left < portrait);
+    CHECK((images_to_release(list, portrait - left, 0) == std::vector<uint32_t>{1}));
+}
+
 // A fake server world for the component queue.
 struct FakeWorld {
     std::set<uint32_t> entities;
@@ -834,6 +880,7 @@ int main() {
     test_window_log();
     test_window_look();
     test_images();
+    test_image_release();
     test_components();
     test_offers();
     std::printf("v26_model_test: %d passed, %d failed\n", g_pass, g_fail);

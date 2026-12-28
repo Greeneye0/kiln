@@ -1071,7 +1071,9 @@ void stage_pack(ParsedPack& p, const registry::Schema* live_schema, std::vector<
         std::vector<registry::Batch> batches;
         std::vector<registry::Refusal> refused;
         std::string err;
-        if (!registry::lower_section(section, "pack", "", section_source(p.file.rel), registry_schema(), &batches, &refused, &err))
+        // as the mod whose file it is: it adds entries under its own id only
+        if (!registry::lower_section(section, p.file.mod, p.file.version, section_source(p.file.rel), live_schema ? *live_schema : registry_schema(),
+                                     &batches, &refused, &err))
             p.registry_report.errors.push_back("registry: " + err);
         else if (!refused.empty())
             p.registry_report.warnings.push_back("registry: " + std::to_string(refused.size()) + " edit(s) refused (state/registry.json says why)");

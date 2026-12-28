@@ -30,7 +30,7 @@ import rigged_figure  # noqa: E402
 from heldrows import held  # noqa: E402
 from anicook import skeleton as K  # noqa: E402
 from anicook.gltfdoc import Doc  # noqa: E402
-from cook import fabric as FB, gltf, physics as PH, recipe, rendermodel as RM, skin as S, steps  # noqa: E402
+from cook import cache, fabric as FB, gltf, physics as PH, recipe, rendermodel as RM, skin as S, steps  # noqa: E402
 from cook.validate import validate  # noqa: E402
 from kfc.blob import Decoder, DecodeError  # noqa: E402
 from kfc.refl import TypeDb  # noqa: E402
@@ -286,9 +286,10 @@ class Shapes(Game, unittest.TestCase):
             self.cook(path, phys)
 
 
-def skinned_cape(path, morphs=None, seam=False, copies=1):
+def skinned_cape(path, morphs=None, seam=False, copies=1, body=None):
     """A 2 x 2 cape on a three-joint chain (root, upper at y 1.5, lower at y 1.0): its top row on `upper`, the middle shared half and half,
-    the bottom on `lower`. With seam, the middle column again for a UV cut, welded back. copies: primitives of the same data in its mesh."""
+    the bottom on `lower`. With seam, the middle column again for a UV cut, welded back. copies: primitives of the same data in its mesh.
+    body: a last primitive of three vertices on `upper` with these morph targets ({} for none)."""
     pos, idx, uvs = grid(2, 2, x0=-1, y0=0.5, z=0.1, size=0.5)
     joints = [(1, 2, 0, 0)] * 9
     weights = [(1.0, 0, 0, 0)] * 3 + [(0.5, 0.5, 0, 0)] * 3 + [(0, 1.0, 0, 0)] * 3
@@ -304,7 +305,11 @@ def skinned_cape(path, morphs=None, seam=False, copies=1):
     nodes = [{"name": "root", "children": [1]}, {"name": "upper", "translation": [0, 1.5, 0], "children": [2]}, {"name": "lower", "translation": [0, -0.5, 0]},
              {"name": "cape", "mesh": 0, "skin": 0}]
     ibm = [translate(0, 0, 0), translate(0, -1.5, 0), translate(0, -1.0, 0)]
-    write_gltf(path, [[{"positions": pos, "indices": idx, "uvs": uvs, "joints": joints, "weights": weights, "morphs": morphs}] * copies], nodes,
+    prims = [{"positions": pos, "indices": idx, "uvs": uvs, "joints": joints, "weights": weights, "morphs": morphs}] * copies
+    if body is not None:
+        prims.append({"positions": [(-1.0, 1.5, 0.1), (0.0, 1.5, 0.1), (0.0, 1.8, 0.1)], "indices": [0, 1, 2], "joints": [(1, 0, 0, 0)] * 3,
+                      "weights": [(1.0, 0, 0, 0)] * 3, "morphs": {n: [(0.0, 0.0, 0.01 * (i + 1))] * 3 for i, n in enumerate(body)}})
+    write_gltf(path, [prims], nodes,
                skins=[{"joints": [0, 1, 2], "ibm": ibm}])
     return ids
 
@@ -435,6 +440,51 @@ class Skinned(Game, unittest.TestCase):
         phys = physics("morph.gltf", [{"mesh": 0, "primitive": 0, "pin": [1, 1, 1, 0, 0, 0, 0, 0, 0]}])
         with self.assertRaisesRegex(steps.StepError, r"cloth\[0\]: the primitive has morph targets \(Female\)"):
             self.cook_skinned(path, phys)
+
+
+class ShapesBesideCloth(Game, unittest.TestCase):
+    """Cloth on one primitive, morph targets on another. For every raised shape the client reads three half floats at (shape index * particles +
+    particle) of the cloth's simulationBlendshapeDeltas, and does not look whether they are there."""
+
+    def cape(self, name, shapes, capes=1):
+        path = self.dir / f"{name}.gltf"
+        skinned_cape(path, copies=capes, body=shapes)
+        phys = physics(path.name, [{"mesh": 0, "primitive": i, "pin": [1, 1, 1, 0, 0, 0, 0, 0, 0]} for i in range(capes)])
+        target = S.Target.from_skeleton(K.from_gltf(Doc(path)), SKELETON)
+        return self.cook(path, phys, target=target)
+
+    def test_every_shape_has_its_rows(self):
+        for name, shapes, capes in (("one", ["Female"], 1), ("several", ["LegsFeetTight", "Female", "Tight"], 1), ("two-capes", ["Female", "Tight"], 2)):
+            with self.subTest(name):
+                d, _, _, r = self.cape(name, shapes, capes)
+                self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+                self.assertEqual(len(d["blendShapes"]), len(shapes))
+                self.assertEqual([m["data"]["simulationBlendshapeDeltas"] for m in d["cloth"]["meshes"]], [[0] * (len(shapes) * 9 * 3)] * capes)
+
+    def test_a_shape_the_game_does_not_know_needs_no_rows(self):
+        d, _, _, r = self.cape("unknown", ["Waving"])
+        self.assertTrue(r["ok"])
+        self.assertEqual((d["blendShapes"], d["cloth"]["meshes"][0]["data"]["simulationBlendshapeDeltas"]), ([], []))
+
+    def test_without_shapes_the_same_bytes(self):
+        h = lambda b: hashlib.sha256(b).hexdigest()  # noqa: E731
+        got = {}
+        for name, (_, data, blob, _) in (("banner", self.cook(BANNER / "banner.gltf", PH.load(BANNER / "physics.json").get("banner.gltf"))),
+                                         ("cape", self.cape("plain", {})), ("two-capes", self.cape("plain2", {}, 2))):
+            got[name] = [h(data), h(blob)]
+        self.assertEqual(got, CLOTH_WITHOUT_SHAPES)
+
+    def test_the_validator_wants_exactly_these_rows(self):
+        d, data, blob, _ = self.cape("one", ["Female"])
+        self.assertIs(validate(self.k, self.types, data, blob)["checks"]["cloth_arrays_agree"], True)
+        plain, _, plain_blob, _ = self.cape("plain", {})
+        for desc, b, rows in ((d, blob, 0), (d, blob, 26), (d, blob, 54), (plain, plain_blob, 27)):
+            with self.subTest(shapes=len(desc["blendShapes"]), values=rows):
+                bad = copy.deepcopy(desc)
+                bad["cloth"]["meshes"][0]["data"]["simulationBlendshapeDeltas"] = [0] * rows
+                r = validate(self.k, self.types, RM.encode(self.types, bad), b)
+                self.assertIs(r["checks"]["cloth_arrays_agree"], False)
+                self.assertFalse(r["ok"])
 
 
 class Refusals(Game, unittest.TestCase):
@@ -568,6 +618,14 @@ NONPHYSICS = {
 }
 
 
+# Cloth in a model without shapes, cooked before its rows for shapes were written: [.bin, .blob]
+CLOTH_WITHOUT_SHAPES = {
+    "banner": ["2779c8f7893fc2da26cc8c1418b43c4f86fb16a1483b64c8c85d780255aaf4e7", "463e8eb3e57b5828b2ac14bf912341debbef1256c14162138ee975c23d4a1228"],
+    "cape": ["b0f0f8c1b93603fa0bf018a5f10beb9d3d826950e90c35a9540fbbc39c0fd51f", "6ac61143dd78e85b6525c27e6cad0be303942513127a1a3f396743f9822093d0"],
+    "two-capes": ["9ff563a5d0f9dbc2fe0b9530c814e3dd9e01039c20f9581422bca9e08000ca81", "baa0d408709420a679e9aa8751316323e688f89a4567cc4fa2d09ffa5f4442b6"],
+}
+
+
 def nonphysics_hashes(d):
     """sha256 of rigid, skinned, morphed and recipe-cooked models (no physics), made in folder d."""
     import test_worn as TW
@@ -689,6 +747,47 @@ class Recipes(unittest.TestCase):
         r = recipe.run(rp, self.client, self.types, update_manifest=True)
         self.assertTrue(r["ok"], json.dumps(r["steps"])[:2000])
         self.assertEqual(r["steps"][0]["cloth"]["meshes"][0]["particles"], 4)
+
+    def test_the_cache_makes_cloth_without_rows_again(self):
+        """An entry the tools of before the rows for shapes stored is not used by these; what these stored is, for every model."""
+        rp = self.mod("cached", None, steps_=[
+            {"tool": "animcook", "op": "skeleton", "name": "body", "gltf": "src/cape.gltf"},
+            {"op": "model", "gltf": "src/cape.gltf", "skeleton": "body", "material": fakegame.MATERIAL, "name": "cape", "stem": "cape"},
+            {"op": "model", "gltf": "src/banner.gltf", "material": fakegame.MATERIAL, "guid": NEW, "mode": "new", "stem": "banner"}])
+        skinned_cape(rp.parent / "src" / "cape.gltf", body=["Female"])
+        (rp.parent / "physics.json").write_text(json.dumps({"format": 1, "models": dict(
+            self.BANNER_PHYSICS["models"], **{"assets/src/cape.gltf": {"cloth": [{"mesh": 0, "primitive": 0, "pin": [1, 1, 1, 0, 0, 0, 0, 0, 0]}]}})}))
+        write, check, model = FB.mesh_resource, steps.validate, steps.model
+        cooked = []
+
+        def old_write(*a, **kw):
+            return write(*a, **dict(kw, shapes=0))
+
+        def old_check(*a, **kw):
+            r = check(*a, **kw)
+            r["checks"]["cloth_arrays_agree"] = r["ok"] = True
+            return r
+
+        def spy(*a, **kw):
+            cooked.append(kw["stem"])
+            return model(*a, **kw)
+
+        def cook():
+            cooked.clear()
+            with mock.patch.object(steps, "model", spy):
+                r = recipe.run(rp, self.client, self.types, update_manifest=True, jobs=1, cache=self.dir / "model-cache")
+            self.assertTrue(r["ok"], json.dumps(r["steps"])[:2000])
+            d = Decoder(self.types).decode("keen::RenderModel", (rp.parent / "cooked" / "cape.bin").read_bytes())
+            return sorted(cooked), d["cloth"]["meshes"][0]["data"]["simulationBlendshapeDeltas"]
+
+        with mock.patch.object(FB, "mesh_resource", old_write), mock.patch.object(steps, "validate", old_check), \
+                mock.patch.object(cache, "tool_fingerprint", lambda: "0" * 64):
+            self.assertEqual(cook(), (["banner", "cape"], []))
+            self.assertEqual(cook(), ([], []))
+        self.assertEqual(cook(), (["banner", "cape"], [0] * 27))
+        self.assertEqual(cook(), ([], [0] * 27))
+        side = json.loads((rp.parent / "cooked" / "cape.model.json").read_text())  # what the launcher finds such a mod by (kiln-manage, cook.rs)
+        self.assertEqual((side["physics"]["cloth"], side["morphs"]), (1, ["Female"]))
 
     @held("modelcook.cloth")
     def test_a_held_row_without_the_key_refuses_the_build_on_both_sides(self):

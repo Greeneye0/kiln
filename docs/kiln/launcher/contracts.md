@@ -1021,9 +1021,11 @@ All written atomically; a file whose `pid` is not a live process is stale.
   or "", folder}`). Example: `{"format":1,"plugin":"kiln-set","pid":388,"status":"running","mods":[{"id":"sprint",
   "name":"Sprint Forever","version":"1.0.0","status":"loaded","reason":"","folder":"…\\shrouded_engine_tweaks\\mods\\sprint"}]}`.
 - `last-server.json` (Kiln.Network on a client): `written`, `outcome` (`rejected|welcome|vanilla`), `reason`,
-  `server{id, name, address, kiln}`, `modpack`, `required[]`, `truncated`, `missing[]`, `hosted` (the game's own hosted
+  `server{id, name, address, kiln}`, `modpack`, `required[]`, `truncated`, `missing[]`, `switchedOff[]` (on a refusal: installed, but off after errors in that
+  run of the game; not in `missing[]`; absent in an older file), `hosted` (the game's own hosted
   world: nothing missing, never offered; absent in an older file: the launcher compares the server id), `history[]` (<= 20 earlier
-  entries, newest first, without their own history).
+  entries, newest first, without their own history). When a disabled shared mod is named, `reason` explains the
+  restart or version difference. For a refusal only about `switchedOff[]`, `modpack` is null even for a server with a pack.
 
 ### 5.10 Admin endpoint
 `<server>/kiln/data/kiln-admin/endpoint.json`: `{format, protocol: "kap/1", host: "127.0.0.1", port, pid, started,

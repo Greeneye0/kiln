@@ -2,11 +2,12 @@
 //! The knowledge and checking tools (hosted and local): pure functions of the data bundle and the arguments. They
 //! never read a file, never run what they are given, and quote pasted input only in short, redacted excerpts.
 
-use super::bundle::{ApiMember, ApiType, Bundle, CapRow, REPO, SITE, page_url};
+use super::bundle::{ApiMember, ApiType, Bundle, CapRow, Note, REPO, SITE, page_url};
 use super::explain;
 use super::text::{self, cut};
 use kiln_manage::semver::{self, ApiRequirement, SemVersion, VersionRange};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 /// A tool's answer: Ok(text) or Err(text the agent reads, with what to do).
@@ -62,16 +63,28 @@ pub fn search(b: &Bundle, a: &Value) -> Out {
     let q = need(a, "query")?;
     let limit = n(a, "limit", 6, 15);
     let source = opt(a, "source")?.unwrap_or("all");
-    if !matches!(source, "all" | "wiki" | "docs" | "skill") {
-        return Err("`source` is all, wiki, docs or skill".into());
+    if !matches!(source, "all" | "wiki" | "docs" | "skill" | "releases") {
+        return Err("`source` is all, wiki, docs, skill or releases".into());
+    }
+    if source == "releases" {
+        let notes = notes_about(b, q, limit, true);
+        if notes.is_empty() {
+            return Ok(format!("No point of the newest releases' notes matches \"{q}\".{}", footer(b)));
+        }
+        let mut out = format!("Release notes about \"{q}\" (what a release changed holds from that release on):\n");
+        write_notes(&mut out, &notes, 600);
+        finish(&mut out, b);
+        return Ok(out);
     }
     let keep = |i: usize| source == "all" || b.docs[b.sections[i].doc].source == source;
     let hits = b.search.query(q, limit * 3, &keep);
-    if hits.is_empty() {
+    // what a release changed is often said nowhere else
+    let notes = if source == "all" { notes_about(b, q, 2, false) } else { vec![] };
+    if hits.is_empty() && notes.is_empty() {
         return Ok(format!("Nothing in the wiki, docs or skill matches \"{q}\". Try other words or kiln_api for an API name. If Kiln lacks an API or feature for what the mod needs, strongly suggest reaching out to the Kiln team rather than building a workaround: draft a request with kiln_request_api for {REPO}/issues or ask in #mod-dev ({DISCORD_PAGE}, {DISCORD}).{}", footer(b)));
     }
     let mut out = format!("Results for \"{q}\":\n");
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut k = 0;
     for (i, _) in hits {
         let sec = &b.sections[i];
@@ -89,8 +102,78 @@ pub fn search(b: &Bundle, a: &Value) -> Out {
             break;
         }
     }
+    if !notes.is_empty() {
+        out.push_str("\nFrom the release notes (a later release overrules an earlier one; `source: releases` gives more):\n");
+        write_notes(&mut out, &notes, 300);
+    }
     finish(&mut out, b);
     Ok(out)
+}
+
+// ------------------------------------------------------------------------------------------- release notes ----
+
+/// Words that say nothing about a point of a release note: nearly every one has them.
+const NOTE_NOISE: &[&str] = &["much", "many", "have", "has", "once", "when", "which", "why", "any", "some", "mod", "mods", "kiln", "not", "no", "does", "did", "game", "without", "off"];
+
+/// What the API calls a buff, the release notes often call an effect.
+const SAME_IN_NOTES: &[(&str, &str)] = &[("buff", "effect"), ("buffs", "effects")];
+
+fn telling_terms(q: &str) -> Vec<String> {
+    text::terms(q).into_iter().filter(|t| !NOTE_NOISE.contains(&t.as_str())).collect()
+}
+
+/// The points of the newest releases' notes that hold at least two of the query's words, best first. With one word
+/// left in the query it must be a name (a digit, a dot or a capital inside it), unless `lone_word`.
+fn notes_about<'a>(b: &'a Bundle, q: &str, limit: usize, lone_word: bool) -> Vec<&'a Note> {
+    let terms = telling_terms(q);
+    let name = q.split_whitespace().map(|w| w.trim_end_matches(['.', '?', '!', ',']))
+        .any(|w| w.contains(|c: char| c.is_ascii_digit() || c == '.') || w.chars().skip(1).any(char::is_uppercase));
+    if terms.is_empty() || (terms.len() == 1 && !lone_word && !name) {
+        return vec![];
+    }
+    let need = terms.len().min(2);
+    // each word of the query with the word the notes may use for it
+    let groups: Vec<Vec<&str>> = terms.iter().map(|t| {
+        std::iter::once(t.as_str()).chain(SAME_IN_NOTES.iter().filter_map(|(a, b)| if t == a { Some(*b) } else { (t == b).then_some(*a) })).collect()
+    }).collect();
+    b.note_index.query(&groups.concat().join(" "), usize::MAX, &|_| true).into_iter()
+        .map(|(i, _)| &b.note_list[i])
+        .filter(|n| {
+            let have: HashSet<String> = text::words(&n.text).into_iter().collect();
+            let has = |w: &str| have.contains(w) || text::other_forms(w).iter().any(|o| have.contains(o));
+            groups.iter().filter(|g| g.iter().any(|w| has(w))).count() >= need
+        })
+        .take(limit)
+        .collect()
+}
+
+/// A point of a note as plain text: no bold marks, a link as its words.
+fn plain(s: &str) -> String {
+    let s = s.replace("**", "");
+    let mut out = String::new();
+    let mut rest = s.as_str();
+    while let Some(i) = rest.find("](") {
+        let (head, tail) = (&rest[..i], &rest[i + 2..]);
+        match (head.rfind('['), tail.find(')')) {
+            (Some(open), Some(close)) => {
+                out.push_str(&head[..open]);
+                out.push_str(&head[open + 1..]);
+                rest = &tail[close + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..i + 2]);
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn write_notes(out: &mut String, notes: &[&Note], max: usize) {
+    for n in notes {
+        let _ = writeln!(out, "- {}: {}", n.version, cut(&plain(&n.text), max));
+    }
 }
 
 // --------------------------------------------------------------------------------------------------- api ----
@@ -229,6 +312,26 @@ pub fn api(b: &Bundle, a: &Value) -> Out {
                 }
                 describe_member(b, t, m, &mut out);
                 found += 1;
+            }
+        }
+        // `Content.Buffs.GetSlotBudget`: Buffs is a member, and its type holds GetSlotBudget
+        if found == 0 {
+            let mut done: Vec<&str> = vec![];
+            for holder in &b.types {
+                for p in holder.members.iter().filter(|p| p.name == tn) {
+                    let Some(result) = p.signature.split("-> ").nth(1).and_then(|r| r.split(|c: char| !c.is_alphanumeric() && c != '_').next()) else { continue };
+                    if done.contains(&result) {
+                        continue;
+                    }
+                    done.push(result);
+                    for t in b.types.iter().filter(|t| t.name == result) {
+                        for m in t.members.iter().filter(|m| m.name == mname).take(6) {
+                            let _ = writeln!(out, "`{}.{}` is a `{}`; its member:", holder.name, p.name, t.name);
+                            describe_member(b, t, m, &mut out);
+                            found += 1;
+                        }
+                    }
+                }
             }
         }
     } else {
@@ -419,9 +522,18 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
             return Ok(out);
         }
         let close: Vec<&str> = b.caps.iter().filter(|r| r.name.contains(nm) || nm.contains(r.name.as_str())).map(|r| r.name.as_str()).take(12).collect();
-        return Err(format!("No capability row \"{nm}\" is documented{}. `Capabilities.Get` answers Unavailable with reason `unknown` for a name with no row.{}",
-            if close.is_empty() { String::new() } else { format!(" (close: {})", close.join(", ")) },
-            " kiln_capabilities with a query lists rows by word or prefix."));
+        let mut msg = format!("No capability row \"{nm}\" is listed in docs/services/caps.md{}.", if close.is_empty() { String::new() } else { format!(" (close: {})", close.join(", ")) });
+        // the list can lag behind the code: say where the docs name it
+        if nm.contains('.') {
+            let mut named: Vec<String> = b.sections.iter().filter(|s| s.text.contains(&format!("`{nm}`"))).map(|s| b.link(s.doc, &s.anchor)).collect();
+            named.dedup();
+            named.truncate(3);
+            if !named.is_empty() {
+                let _ = write!(msg, " The docs name it: {}.", named.join(" "));
+            }
+        }
+        msg.push_str(" A name that nothing registers answers Unavailable with reason `unknown` (`Capabilities.Why` says what the game has). kiln_capabilities with a query lists rows by word or prefix.");
+        return Err(msg);
     }
     if let Some(q) = query {
         let ql = q.to_ascii_lowercase();
@@ -429,13 +541,7 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
         let rows: Vec<&CapRow> = if !prefix.is_empty() {
             prefix
         } else {
-            let ws = text::words(q);
-            let mut scored: Vec<(usize, &CapRow)> = b.caps.iter().map(|r| {
-                let hay = text::words(&format!("{} {} {}", r.name, r.says, r.kind));
-                (ws.iter().filter(|w| hay.contains(w)).count(), r)
-            }).filter(|(k, _)| *k > 0).collect();
-            scored.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.name.cmp(&y.1.name)));
-            scored.into_iter().map(|(_, r)| r).collect()
+            rows_about(&b.caps, q)
         };
         if rows.is_empty() {
             return Err(format!("No capability row matches \"{q}\". Try a prefix (`combat.`, `crafting.`, `kiln.`, `ui.`, `visuals.`) or a word of what it does."));
@@ -466,7 +572,55 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
     Ok(out)
 }
 
+/// The rows that say something of the query's words, best first: a rare word counts more, a word of the row's name
+/// three times as much, and rows with far less than the best one are left out.
+fn rows_about<'a>(caps: &'a [CapRow], q: &str) -> Vec<&'a CapRow> {
+    let set = |t: &str| -> HashSet<String> { text::words(t).into_iter().collect() };
+    let rows: Vec<(HashSet<String>, HashSet<String>)> = caps.iter().map(|r| (set(&r.name), set(&format!("{} {}", r.says, r.kind)))).collect();
+    let mut score = vec![0.0f64; caps.len()];
+    for w in text::terms(q) {
+        let forms: Vec<String> = std::iter::once(w.clone()).chain(text::other_forms(&w)).collect();
+        let has = |s: &HashSet<String>| forms.iter().any(|f| s.contains(f));
+        let found: Vec<(usize, f64)> = rows.iter().enumerate().filter_map(|(i, (name, says))| {
+            if has(name) { Some((i, 3.0)) } else { has(says).then_some((i, 1.0)) }
+        }).collect();
+        let rare = ((caps.len() as f64 + 1.0) / (found.len() as f64 + 0.5)).ln();
+        for (i, k) in found {
+            score[i] += k * rare;
+        }
+    }
+    let best = score.iter().copied().fold(0.0, f64::max);
+    let mut out: Vec<(f64, &CapRow)> = score.into_iter().zip(caps).filter(|(s, _)| *s > 0.0 && *s >= best * 0.4).collect();
+    out.sort_by(|x, y| y.0.partial_cmp(&x.0).unwrap_or(std::cmp::Ordering::Equal).then(x.1.name.cmp(&y.1.name)));
+    out.into_iter().map(|(_, r)| r).collect()
+}
+
 // ------------------------------------------------------------------------------------------------ schemas ----
+
+/// What there is where a pointer stops: the names at its last part that exists, those like the missing one first.
+fn nothing_at(file: &str, v: &Value, p: &str) -> String {
+    let (mut at, mut missing) = (p, "");
+    let found = loop {
+        let Some((up, last)) = at.rsplit_once('/') else { break None };
+        (at, missing) = (up, last);
+        if let Some(x) = v.pointer(at) {
+            break Some(x);
+        }
+    };
+    let m = missing.to_ascii_lowercase();
+    let (like, rest): (Vec<&str>, Vec<&str>) = found.and_then(Value::as_object).into_iter().flat_map(|o| o.keys().map(String::as_str)).partition(|k| {
+        let k = k.to_ascii_lowercase();
+        !m.is_empty() && (k.contains(&m) || (k.len() >= 3 && m.contains(&k)))
+    });
+    let mut msg = format!("{file} has nothing at {p} (a JSON pointer: /properties/side, /$defs/<name>).");
+    if !like.is_empty() {
+        let _ = write!(msg, " Like it there: {}.", like.join(", "));
+    }
+    if !rest.is_empty() {
+        let _ = write!(msg, " At {}: {}", if at.is_empty() { "the top" } else { at }, cut(&rest.join(", "), 2500));
+    }
+    msg
+}
 
 fn schema_row<'a>(b: &'a Bundle, q: &str) -> Option<(String, Option<&'a Value>)> {
     let ql = q.to_ascii_lowercase();
@@ -558,7 +712,7 @@ pub fn schema(b: &Bundle, a: &Value) -> Out {
     let v = &b.schemas[&file];
     let full = a.get("full").and_then(Value::as_bool).unwrap_or(false);
     if let Some(p) = opt(a, "pointer")? {
-        let part = v.pointer(p).ok_or_else(|| format!("{file} has nothing at {p} (a JSON pointer: /properties/side, /$defs/<name>)"))?;
+        let part = v.pointer(p).ok_or_else(|| nothing_at(&file, v, p))?;
         let text = serde_json::to_string_pretty(part).unwrap_or_default();
         let _ = writeln!(out, "{file}{p}:\n```json\n{}\n```", cut(&text, 24_000));
         finish(&mut out, b);
@@ -885,7 +1039,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
             return Err(format!("No release \"{v}\" (examples: 0.2.0-dev.31.30, dev.31.30, 31.30, latest). The newest: {current}."));
         };
         let r = b.released.iter().find(|r| r.version == full);
-        let _ = writeln!(out, "Kiln {full}: {} channel{}", channel_of(full), r.map(|r| format!(", released {}", r.date)).unwrap_or_default());
+        let _ = writeln!(out, "Kiln {full}: {} channel{}", channel_of(full), r.filter(|r| !r.date.is_empty()).map(|r| format!(", released {}", r.date)).unwrap_or_default());
         if let Some(r) = r {
             let _ = writeln!(out, "{}: {}", r.title, cut(&r.summary, 600));
         }
@@ -905,7 +1059,8 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
     let limit = n(a, "limit", 12, 100);
     let _ = writeln!(out, "Releases (newest first):");
     for r in b.released.iter().take(limit) {
-        let _ = writeln!(out, "- {} ({}) mod API {} — {}", r.version, r.date, mod_api_of(b, &r.version).unwrap_or_else(|| "?".into()), cut(&r.title, 90));
+        let date = if r.date.is_empty() { String::new() } else { format!(" ({})", r.date) };
+        let _ = writeln!(out, "- {}{date} mod API {} — {}", r.version, mod_api_of(b, &r.version).unwrap_or_else(|| "?".into()), cut(&r.title, 90));
     }
     if !b.upcoming.is_empty() {
         let _ = writeln!(out, "Coming:");
@@ -938,7 +1093,7 @@ pub fn known_issues(b: &Bundle, a: &Value) -> Out {
     let os = opt(a, "os")?;
     let mut out = String::new();
     let mut k = 0;
-    let ws = q.map(text::words).unwrap_or_default();
+    let ws = q.map(telling_terms).unwrap_or_default();
     for i in &b.known_issues {
         let hay = text::words(&format!("{} {} {} {}", i["id"], i["title"], i["fix"], i["match"]));
         if !ws.is_empty() && !ws.iter().any(|w| hay.contains(w)) {
@@ -962,7 +1117,12 @@ pub fn known_issues(b: &Bundle, a: &Value) -> Out {
         }
     }
     if k == 0 {
-        let _ = writeln!(out, "No known problem{} in this data.", q.map(|x| format!(" matches \"{x}\"")).unwrap_or_default());
+        let _ = writeln!(out, "No problem in the launcher's known-problems list{}.", q.map(|x| format!(" matches \"{x}\"")).unwrap_or_default());
+    }
+    let notes = q.map(|q| notes_about(b, q, 5, true)).unwrap_or_default();
+    if !notes.is_empty() {
+        out.push_str("\nRelease notes about it (where the reporter's Kiln is older than the release, update first):\n");
+        write_notes(&mut out, &notes, 400);
     }
     let _ = write!(out, "\nWhat has no API yet and hard limits: {}. Common mod mistakes: {SITE}/kiln/agents/kiln-modding/references/pitfalls.md. A player's problem: the launcher's support report.", page_url("docs/modding/limits.md", ""));
     finish(&mut out, b);
@@ -1000,7 +1160,7 @@ pub fn examples(b: &Bundle, a: &Value) -> Out {
             let _ = writeln!(out, "{}", cut(&e.lead, 300));
         }
         let lines: Vec<&str> = e.code.lines().collect();
-        let shown = lines.len().min(60);
+        let shown = lines.len().min(45);
         let fence = if e.lang == "cs" { "csharp" } else { e.lang.as_str() };
         let _ = writeln!(out, "```{fence}\n{}\n```{}", lines[..shown].join("\n"), if lines.len() > shown { format!("\n({} more lines at the link)", lines.len() - shown) } else { String::new() });
     }

@@ -119,7 +119,7 @@ public sealed class Place
 /// (<see cref="AllAt"/>), the nearest (<see cref="Nearest"/>), and <see cref="PlaceChangedEvent"/> when a player walks into
 /// another. Read from the game's own world data (the places whose name a player discovers when walking in, and the big
 /// dungeons), the same on a dedicated server, a game that hosts and a joined client. A biome is not a place:
-/// <see cref="Biomes.At"/> answers that. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+/// <c>Biomes.At</c> (Kiln.Terrain) answers that. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
 /// <remarks>The game's places are read off the tick thread from the world's start and published whole (since
 /// 0.2.0-dev.32.3): on the tick thread a call before they are ready throws <see cref="KilnUnavailableException"/> for
 /// <see cref="Capability"/> saying they are still being read, and never waits; check <see cref="Ready"/> or await

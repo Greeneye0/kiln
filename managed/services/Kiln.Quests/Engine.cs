@@ -272,7 +272,8 @@ public static partial class Quests
         }
     }
 
-    /// <summary>A quest by full id, or by its own id when only one mod has it.</summary>
+    /// <summary>A quest by full id, or by its own id when only one mod has it (or in <paramref name="modId"/>). Null when
+    /// there is none, or when a bare id is in more than one mod and no mod is named.</summary>
     public static QuestDefinition? Find(string id, string? modId = null)
     {
         lock (Gate)

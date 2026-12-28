@@ -1923,7 +1923,7 @@ out). See [shared lines and saved layouts](#shared-lines-and-saved-layouts) for 
 Details: [modding/game-look-ui.md](modding/game-look-ui.md#toasts-server-notices-and-hud-lines).
 
 Kiln's own toast: when a server refuses this client (Kiln.Network's REJECT), Kiln.Ui shows who refused and the mods it
-named (else its reason) for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is
+named (else its reason; a mod that is installed but off after errors under its own line, with "restart the game") for 20 s, over the game's login error dialog that follows, and again for 30 s when the game is
 back at its main menu (`ui: refusal shown` in kiln.log). Mods don't need to handle `Network.Rejected` for that.
 
 ## Key bindings

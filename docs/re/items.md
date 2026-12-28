@@ -258,6 +258,21 @@ of the exes only; listings in `dev32/out/fix-save-levels/re/` (`srv_rebalance.as
   (`0x1acee8`) and Level's second slot (`0x638a979a`) = availablePerks + the unclamped base (`0x1acf6b`): that is why the lab
   above saw the second slot stay. Then it adds `PideRebalanced` (`0xD0E95C4A`, a 1-byte tag, `0x1acfb4`). A level below
   the upgrades wraps (unsigned) and ends at maxLevel + upgrades.
+- **First every new item is set to at most `itemLevelCap`** (server 27410843; 2026-12-27) **[dis] [data] [rt]**: the system
+  `item_level_check` (`0x14a5f0`, over `Level` and `ItemState`) reads `BalancingTable.itemLevelCap` (+0x14, 55; through
+  `0x94cf60`, which nothing else calls), writes it to `Level_Max` of the item entity and runs the attribute's formulas (`0xad380`), and Level's cuts the
+  level to `Level_Max` (docs/re/creatures.md section 11, progression.md 2a). What a loader or a give wrote there does not
+  last: an item of an 11..11 type reads "at most 55" too. It runs for a new entity only (60 of at most 60, written in play,
+  stays; how its query says so was not read), and nothing in it asks for the holder. So a weapon found at 55 and upgraded
+  twice at the workbench is 57 of at most 57 in play and **55 after a load**: the game itself drops the two levels.
+- **Then the rule, whose level goes up by at most the perks still locked** (`0x1afe5c`) **[dis] [rt]**: both its writes run the
+  same formulas, so the new level is cut to 55 and then to the second write, availablePerks + the unclamped base. With
+  l = min(saved level, 55) and to = unlocked + clamp(l - unlocked), a load gives **l if to = l, else min(to, 55, l + available
+  - unlocked)**: a level above the range comes all the way down, one below it can stay short. Read on a server after a load:
+  40 on a 10..10 piece 10 (of at most 43); 5 on a 10..10 piece with three perks locked 8, saved so and loaded again 10; 11
+  with three of three unlocked on an 11..11 type 11 every time, where the rule alone says 14; 28 with two unlocked on 26..26
+  28; 57 and 60 with two unlocked on 1..55 55. The saved level and whatever loads make of it have the same
+  `min(unlocked + clamp(base), 55)`, which is why Kiln.Saves compares that (`InstanceGame.LevelAsLoaded`, `HighestLevel`).
 - **The upgrades count only for a type with perks** (review of this section, 2026-11-30): `unlocked` (`sil`) is zeroed at
   `0x1accbf` [`0x40b9bf`] and only set from the perk containers after `cmp dword [ItemInfo+0x658], 0; je 0x1acdfc`
   (`perkIds[0]`, `0x1acccb`..`0x1accdb` [`0x40b9cb`..`0x40b9db`]); with `perkIds[0]` empty it stays 0, so **level =
@@ -853,8 +868,8 @@ function's twin in the other exe and checks a pattern's uniqueness).
   until the next load (or a refresh). Durability current and max are saved (the item's save record keeps them as values).
 - **Levels outside the type's range.** A load re-clamps `Level - unlocked` into `itemLevelRange` (section 10 **[rt]**); within a
   session nothing sets it back (`rebalance_perks_and_level` runs once per item entity). So such a level must be written again
-  after every load; item data's fingerprint uses the level as a load gives it back (Kiln.Saves, `StableFingerprint`), so the
-  record still finds its item.
+  after every load; item data's fingerprint uses `min(unlocked + clamp(base), 55)` (Kiln.Saves, `StableFingerprint`), which the
+  saved level and the loaded one share, so the record still finds its item.
 - **Lab** (2026-11-19, server 26430253, lab `dev29-eq-p7` on a read-only copy of a real world, no player;
   `mods/tests/gear-values-test`, logs `dev29/out/eq-p7/lab-boot*-kiln.log`): boot 1, 11 PASS 0 FAIL: an armour piece
   (`Armor_T2_Warrior_Tank_Chest`, levels 10..10) to level 40 with `ANY_LEVEL` (`itemLevelUi` 40 a step later; refused

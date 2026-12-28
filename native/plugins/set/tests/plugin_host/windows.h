@@ -32,6 +32,13 @@ using ULONG = uint32_t; using ULONG_PTR = uintptr_t; using LONG = int32_t; using
 #define FILE_SHARE_DELETE 4
 #define OPEN_EXISTING 3
 #define FILE_ATTRIBUTE_NORMAL 128
+#define FILE_FLAG_OPEN_REPARSE_POINT 0x00200000
+#define FILE_NOTIFY_CHANGE_DIR_NAME 2
+#define WAIT_TIMEOUT 258
+#define GENERIC_READ 0x80000000
+#define DELETE 0x10000
+struct FILE_DISPOSITION_INFO { int DeleteFile; };
+constexpr int FileDispositionInfo = 4;
 struct FILETIME { DWORD dwLowDateTime, dwHighDateTime; };
 struct BY_HANDLE_FILE_INFORMATION {
     DWORD dwFileAttributes;
@@ -41,6 +48,8 @@ struct BY_HANDLE_FILE_INFORMATION {
 struct IMAGE_DOS_HEADER { uint16_t e_magic; int32_t e_lfanew; };
 struct IMAGE_NT_HEADERS64 { uint32_t Signature; struct { uint32_t TimeDateStamp; } FileHeader; };
 namespace loader_test {
+inline bool folder_changed = false;
+inline std::string writing;  // a command file still open for writing
 inline std::wstring system;
 inline std::wstring windows;  // GetWindowsDirectoryW (empty: the call fails)
 inline std::wstring exe;  // GetModuleFileNameW(nullptr): the game's exe (empty: unknown)
@@ -157,9 +166,23 @@ inline DWORD GetModuleFileNameW(HMODULE h, wchar_t* out, DWORD n) {
 }
 inline DWORD GetCurrentProcessId() { return 1; }
 inline HANDLE GetCurrentProcess() { return nullptr; }
-inline HANDLE CreateFileW(const char* file, DWORD, DWORD, void*, DWORD, DWORD, HANDLE) {
+inline HANDLE FindFirstChangeNotificationW(const char*, int, DWORD) { return &loader_test::folder_changed; }
+inline DWORD WaitForSingleObject(HANDLE, DWORD) { return loader_test::folder_changed ? 0 : WAIT_TIMEOUT; }
+inline bool FindCloseChangeNotification(HANDLE) { return true; }
+inline thread_local std::string command_file;
+inline HANDLE CreateFileW(const char* file, DWORD access, DWORD share, void*, DWORD, DWORD, HANDLE) {
+    if (!(share & FILE_SHARE_WRITE) && loader_test::writing == file) return INVALID_HANDLE_VALUE;
+    if (access & DELETE) command_file = file;
     const auto f = std::fopen(file, "rb");
     return f ? static_cast<HANDLE>(f) : INVALID_HANDLE_VALUE;
+}
+inline bool ReadFile(HANDLE h, void* bytes, DWORD size, DWORD* n, void*) {
+    auto* f = static_cast<FILE*>(h);
+    *n = static_cast<DWORD>(std::fread(bytes, 1, size, f));
+    return !std::ferror(f);
+}
+inline bool SetFileInformationByHandle(HANDLE, int, FILE_DISPOSITION_INFO* info, DWORD) {
+    return info->DeleteFile && std::remove(command_file.c_str()) == 0;
 }
 inline bool GetFileInformationByHandle(HANDLE h, BY_HANDLE_FILE_INFORMATION* i) {
     struct stat s{};
