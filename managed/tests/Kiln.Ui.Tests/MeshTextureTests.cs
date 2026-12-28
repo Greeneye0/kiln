@@ -203,7 +203,12 @@ public sealed unsafe class MeshTextureTests : IDisposable
         ((RenderNative.Table*)_table)->Header.Size = (uint)sizeof(RenderNative.TablePictures);
         RenderNative.ResetForTests();
         Assert.True(RenderNative.HasPictures);
+        _work = new() { State = 1, Frame = 100 };
         _mod.Retire();
+        var late = Render.ReadFrameCost();
+        Assert.False(late.Ready);
+        Assert.Equal("the mod has unloaded", late.Detail);
+        Assert.Equal("the mod has unloaded", pane.SetTexture(null!));
         Assert.Equal("the mod has unloaded", pane.SetTexture(view));
         Assert.Equal("the mod has unloaded", pane.ClearTexture());
         Assert.Equal(MeshTextureState.None, pane.ReadTexture().State);

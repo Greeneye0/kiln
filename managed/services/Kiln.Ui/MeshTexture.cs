@@ -65,6 +65,7 @@ public sealed class MeshTextureReading
 
 public sealed unsafe partial class SceneMesh
 {
+    private readonly object _textureLock = new();
     private RenderTexture? _texture;  // keeps the texture alive while this handle does
 
     /// <summary>Shows a texture's picture of the world on this model in place of its own picture. Use
@@ -77,7 +78,6 @@ public sealed unsafe partial class SceneMesh
     [AnyThread]
     public string? SetTexture(RenderTexture texture)
     {
-        ArgumentNullException.ThrowIfNull(texture);
         return ApplyTexture(nameof(SetTexture), texture);
     }
 
@@ -97,8 +97,11 @@ public sealed unsafe partial class SceneMesh
         var table = RenderNative.Pictures;
         if (table == null) return new(NoTextures);
         RenderNative.MeshTexture r = new() { Size = (uint)sizeof(RenderNative.MeshTexture) };
-        if (table->MeshTextureRead(_owner, _handle, &r) != 0) return new("The draw has ended.");
-        return new(r, r.Texture == 0 ? null : Volatile.Read(ref _texture));
+        lock (_textureLock)
+        {
+            if (table->MeshTextureRead(_owner, _handle, &r) != 0) return new("The draw has ended.");
+            return new(r, r.Texture == 0 ? null : _texture);
+        }
     }
 
     private const string NoTextures = "This client cannot show a render texture on a mesh (kiln.render is older than 1.0).";
@@ -108,18 +111,22 @@ public sealed unsafe partial class SceneMesh
         if (_handle == 0) return _detail;
         if (!UiModCalls.TryOwner("SceneMesh." + method, out var mod) || UiModCalls.OwnerId(mod) != _owner)
             return UiModCalls.Unloaded;
+        if (method == nameof(SetTexture)) ArgumentNullException.ThrowIfNull(texture);
         var table = RenderNative.Pictures;
         if (table == null) return NoTextures;
         var handle = texture?.NativeHandle ?? 0;
         if (texture != null && handle == 0) return "This render texture was disposed or never made.";
         RenderNative.MeshTexture r = new() { Size = (uint)sizeof(RenderNative.MeshTexture) };
-        int rc = table->MeshTexture(_owner, _handle, handle, &r);
-        if (rc == 0)
+        lock (_textureLock)
         {
-            Volatile.Write(ref _texture, texture);
-            return null;
+            int rc = table->MeshTexture(_owner, _handle, handle, &r);
+            if (rc == 0)
+            {
+                _texture = texture;
+                return null;
+            }
+            return r.Detail[0] != 0 ? RenderNative.Text(r.Detail, 128) : $"This model could not take the texture (result {rc}).";
         }
-        return r.Detail[0] != 0 ? RenderNative.Text(r.Detail, 128) : $"This model could not take the texture (result {rc}).";
     }
 }
 

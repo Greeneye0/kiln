@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What a frame costs (kiln.render work_read, 1.0; docs/kiln/render.md "What a frame costs").
+using System.Reflection;
+using System.Runtime.CompilerServices;
+
 namespace Kiln;
 
 /// <summary>What one finished frame of the game cost (<see cref="Render.ReadFrameCost"/>). All numbers are of the same
@@ -8,7 +11,8 @@ namespace Kiln;
 /// measuring has just begun.</param>
 /// <param name="Frame">The game's number of that frame, the count of <see cref="Render.GpuFrames"/>. The same number means
 /// the same measurement.</param>
-/// <param name="Graphics">The whole frame's work on the graphics card, by the game's own time stamps. Null when it is not
+/// <param name="Graphics">The sum of the frame's timed graphics queue lists. It excludes separate compute queue work.
+/// Null when it is not
 /// known, for example in a frame with more command lists than the game has stamps for.</param>
 /// <param name="Pictures">Processor time in Kiln, handing over pictures of the world (<see cref="RenderTexture.CaptureWorld"/>).</param>
 /// <param name="Copies">Processor time in Kiln, recording the copies of those pictures.</param>
@@ -33,9 +37,11 @@ public static partial class Render
     /// part. The first call starts the measuring and answers not <see cref="FrameCost.Ready"/>; ask again in the next frames.
     /// Measuring ends about two seconds after the last call, and costs nothing while nobody asks. Never waits for the
     /// graphics card. Client only. Since 1.0.</summary>
-    [AnyThread]
+    [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static FrameCost ReadFrameCost()
     {
+        if (!ModContext.TryReader("Render.ReadFrameCost", Assembly.GetCallingAssembly(), out _))
+            return new(false, 0, null, default, default, default, default, UiModCalls.Unloaded);
         RenderNative.Work w = default;
         if (!RenderNative.HasPictures)
             return new(false, 0, null, default, default, default, default,
