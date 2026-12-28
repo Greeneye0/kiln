@@ -2819,6 +2819,7 @@ fn file_kinds_group_the_zip_and_only_other_mods_files_can_be_left_out() {
         ("summary.txt", FileGroup::Kiln, "summary"),
         ("report.json", FileGroup::Kiln, "findings"),
         ("game/kiln/logs/kiln.log", FileGroup::Kiln, "kiln-log"),
+        ("game/kiln/logs/kiln.prev.log", FileGroup::Kiln, "kiln-prev-log"),
         ("game/kiln/logs/proxy.log", FileGroup::Kiln, "proxy-log"),
         ("game/kiln/logs/eml.log", FileGroup::Kiln, "eml-log"),
         ("game/kiln/logs/tick-stats.jsonl", FileGroup::Kiln, "tick-stats"),
@@ -3914,6 +3915,148 @@ fn budget_a_game_log_that_meets_the_end_of_the_budget_keeps_its_first_and_last_l
         assert!(head <= room / 4 && head > room / 4 - 1024, "{size}: the first quarter: {head}");
         assert!(cx.errors.iter().any(|e| e.starts_with("game/enshrouded.log") && e.contains("size limit")), "{size}: {:?}", cx.errors);
     }
+}
+
+// ---------------------------------------------------------------- the session before (kiln.prev.log)
+
+const PREV: &str = "game/kiln/logs/kiln.prev.log";
+
+/// The one line of summary.txt about the session before.
+fn prev_line(r: &Report) -> Option<&str> {
+    let mut lines = r.summary.lines().filter(|l| l.starts_with("kiln.prev.log:"));
+    let line = lines.next();
+    assert!(lines.next().is_none(), "one line only: {}", r.summary);
+    line
+}
+
+/// A player whose game crashed starts it again and then sends the report: Kiln has renamed the crash's log to
+/// kiln.prev.log by then. It is in the zip, cleaned as every other log, with the names only it knows.
+#[test]
+fn the_log_of_the_session_before_is_in_the_report_and_redacted() {
+    let f = Fx::healthy("prev-log");
+    f.w("kiln/logs/kiln.prev.log", "[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.21 starting (pid 300)\r\n\
+        [I 09:00:01.000] [kiln] path Z:\\var\\home\\frostling\\Enshrouded on frost-desk\r\n\
+        [I 09:00:02.000] [kiln] net: Wintermoth (0x81) joined with Kiln 0.2.0-dev.21: 6 mod(s), 13 shared channel(s)\r\n\
+        [I 09:00:03.000] [mod:chat-plus] hello Wintermoth from 203.0.113.7:15636, steam 76561198000000002, token=s3cr3tvalue\r\n\
+        [E 09:41:07.250] [mod:chat-plus] the last words\r\n");
+    let r = build(&f.input());
+    let text = file(&r, PREV).expect("the log of the session before is in the zip");
+    for secret in ["frostling", "frost-desk", "Wintermoth", "203.0.113.7", "76561198000000002", "s3cr3tvalue"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
+        assert!(!r.summary.contains(secret), "{secret}: {}", r.summary);
+    }
+    assert!(text.contains("<home>") && text.contains("hello <player> from <ip>") && text.ends_with("the last words\n"), "{text}");
+    let c = contents(&r);
+    let row = c.files.iter().find(|x| x.path == PREV).unwrap();
+    assert_eq!((row.group, row.about.as_str(), row.excludable, row.excluded), (FileGroup::Kiln, "kiln-prev-log", false, false));
+    assert_eq!((row.size, row.replaced.get("player")), (text.len() as u64, Some(&2)), "{:?}", row.replaced);
+    // no such file (the first start): no entry, no line, nothing unread
+    f.rm("kiln/logs/kiln.prev.log");
+    let r = build(&f.input());
+    assert!(file(&r, PREV).is_none() && prev_line(&r).is_none());
+    assert!(!r.errors.iter().any(|e| e.contains("kiln.prev.log")), "{:?}", r.errors);
+}
+
+/// The last 512 KiB in whole lines; the summary still knows the version and the start, which are at the file's head.
+#[test]
+fn a_long_log_of_the_session_before_keeps_its_last_whole_lines() {
+    let f = Fx::healthy("prev-log-long");
+    f.w("kiln/logs/kiln.prev.log", format!("[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.21 starting (pid 300)\n{}[I 13:14:15.160] [mod:x] the end\n",
+        log_lines("kiln", 3 << 19)));
+    let r = build(&f.input());
+    let text = file(&r, PREV).unwrap();
+    assert!(text.len() <= (512 << 10) + 100 && text.len() > 500 << 10, "{}", text.len());
+    let (note, rest) = text.split_once('\n').unwrap();
+    assert!(note.starts_with("... (older lines left out: the last 512"), "{note}");
+    assert!(rest.lines().all(|l| l.starts_with("[I 1")), "whole lines: {}", &rest[..200]);
+    assert!(rest.ends_with("[mod:x] the end\n"));
+    let line = prev_line(&r).unwrap();
+    assert!(line.contains("Kiln 0.2.0-dev.21, 09:00:00.000 to 13:14:15.160"), "{line}");
+}
+
+#[test]
+fn the_summary_says_how_the_session_before_ended() {
+    let f = Fx::healthy("prev-log-end");
+    let head = "[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.21 starting (pid 300)\n[I 09:00:01.000] [kiln] boot complete; handing control to the game\n";
+    let line = |tail: &str| {
+        f.w("kiln/logs/kiln.prev.log", format!("{head}{tail}"));
+        prev_line(&build(&f.input())).expect("a line").to_string()
+    };
+    let crashed = line("[E 09:41:07.250] [mod:x] broke\n");
+    assert!(crashed.starts_with("kiln.prev.log: the session before: Kiln 0.2.0-dev.21, 09:00:00.000 to 09:41:07.250 (file written 20"), "{crashed}");
+    assert!(crashed.ends_with("), no line about a normal stop (a crash, a forced close or an exit Kiln did not see)"), "{crashed}");
+    for stop in [
+        "unload: done in 12 ms (0 faulted, 0 given up, 0 not called); the process exits",
+        "unload: the process exits from under the loader lock (ExitProcess, thread 8: a DllMain called it): no on_unload handler is called",
+    ] {
+        let stopped = line(&format!("[I 09:41:07.250] [kiln] {stop}\n"));
+        assert!(stopped.ends_with("), stopped normally"), "{stopped}");
+    }
+    // no boot line in it: said, not guessed
+    f.w("kiln/logs/kiln.prev.log", "nothing Kiln wrote\n");
+    let r = build(&f.input());
+    assert!(prev_line(&r).unwrap().starts_with("kiln.prev.log: the session before: no Kiln start in it"), "{:?}", prev_line(&r));
+}
+
+/// Findings speak about the last start: whatever the log of the session before holds, they stay as they are, also when
+/// it names a player like a mod or more players than the redactor takes.
+#[test]
+fn the_log_of_the_session_before_changes_no_finding() {
+    let f = Fx::healthy("prev-log-findings");
+    f.w("kiln/state/mods.json", br#"{"format":1,"pid":412,"written":"2026-11-10T11:00:01Z","generation":3,"mods":[{"id":"chat-plus","version":"1.0.0","state":"failed","reason":"broke"}]}"#);
+    let without = build(&f.input());
+    assert!(!without.findings.is_empty());
+    let mut bad = String::from("[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.21 starting (pid 300)\n\
+        [W 09:00:00.100] [kiln] safe idle: build ab is not verified (x) and policy is verified-only; the game runs vanilla\n\
+        [E 09:00:00.200] [kiln] clr: hostfxr failed to start\n\
+        [I 09:00:00.300] [service:kiln-ui.dll] ui: swapchain 1280x800\n\
+        [E 09:00:00.400] [service:kiln-world.dll] tracked writes: no slot; World.Write is off\n\
+        [W 09:00:00.500] [service:kiln-world.dll] program 'a/b' refused: kiln.world holds 64 programs\n\
+        [I 09:00:00.600] [kiln] net: chat-plus (0x81) joined with Kiln 0.2.0-dev.21: 6 mod(s), 13 shared channel(s)\n");
+    for i in 0..60 {
+        bad.push_str(&format!("[E 09:00:01.000] [mod:chat-plus] error {i}\n"));
+    }
+    let many: String = (0..=PLAYER_NAMES_MAX).map(|i| format!("[I 09:00:02.000] [kiln] net: Guest{i}x (0x81) joined with Kiln 0.2.0-dev.21\n")).collect();
+    for log in [bad.clone(), format!("{bad}{many}")] {
+        f.w("kiln/logs/kiln.prev.log", &log);
+        let with = build(&f.input());
+        assert!(file(&with, PREV).is_some());
+        assert_eq!(with.findings, without.findings);
+        assert_eq!(with.short, without.short);
+        assert_eq!(file(&with, "game/kiln/logs/kiln.log"), file(&without, "game/kiln/logs/kiln.log"));
+    }
+    assert!(!file(&build(&f.input()), PREV).unwrap().contains("Guest"), "more names than the redactor takes: withheld");
+}
+
+#[test]
+fn a_link_at_the_log_of_the_session_before_is_not_followed() {
+    let f = Fx::healthy("prev-log-link");
+    let target = f.root.join("elsewhere/private.txt");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, "[I 09:00:00.000] [kiln] Kiln 9.9.9 starting (pid 1)\nprivate text\n").unwrap();
+    let link = f.game.join("kiln/logs/kiln.prev.log");
+    #[cfg(unix)] std::os::unix::fs::symlink(&target, &link).unwrap();
+    #[cfg(windows)] crate::util::test_junction(&link, target.parent().unwrap());
+    let r = build(&f.input());
+    assert!(file(&r, PREV).is_none() && prev_line(&r).is_none());
+    assert!(!r.files.iter().any(|(_, b)| { let t = String::from_utf8_lossy(b); t.contains("private text") || t.contains("9.9.9") }));
+    assert!(r.errors.iter().any(|e| e.starts_with(PREV) && e.contains("a link, not followed")), "{:?}", r.errors);
+}
+
+/// The budget: kiln.log and everything else of Kiln's own goes in first, so where it ends early kiln.prev.log is cut
+/// before them; the small Kiln files of a full report stay whole beside it.
+#[test]
+fn budget_the_log_of_the_session_before_goes_after_kilns_other_logs() {
+    let f = htr_sized("budget-prev-log", 900 << 10);
+    f.w("kiln/logs/kiln.prev.log", format!("[I 09:00:00.000] [kiln] Kiln 0.2.0-dev.21 starting (pid 300)\n{}", log_lines("kiln", 3 << 19)));
+    let r = build(&f.input());
+    let prev = at(&r, PREV);
+    for before in ["game/kiln/logs/kiln.log", "game/kiln/state/mods.json", "game/enshrouded.log", "launcher/launcher.log"] {
+        assert!(at(&r, before) < prev, "{before} goes in first");
+        assert!(!r.errors.iter().any(|e| e.starts_with(before)), "{before}: {:?}", r.errors);
+    }
+    let files: usize = r.files.iter().filter(|(n, _)| n != "summary.txt" && n != "report.json").map(|(_, b)| b.len()).sum();
+    assert!(files <= TOTAL_MAX, "{files}");
 }
 
 /// A dedicated server's log is `logs/enshrouded_server.log`; its player lines are the game's own.

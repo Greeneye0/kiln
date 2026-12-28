@@ -12,7 +12,7 @@
 //! - [`write_zip`] (feature `zip`) writes the zip.
 //!
 //! Layout of the zip: `summary.txt` (for a forum post), `report.json` (findings and failed sections), `game/<path>`
-//! (tails of kiln.log, proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, the game's own enshrouded.log or
+//! (tails of kiln.log, kiln.prev.log (the session before), proxy.log, eml.log, tick-stats.jsonl, shroudlink_client.log, the game's own enshrouded.log or
 //! logs/enshrouded_server.log ([`GAME_LOGS`], included whole up to [`GAME_LOG_MAX`], else head + tail) and the graphics
 //! lines at the start of the client's log ([`STARTUP_GRAPHICS_FILE`]), XHL-Core's XHL-Native-Plugin-Host.log,
 //! other mods' logs in the game folder (BuildingTools.log, shroudlink.log, auto-loot-plus.log: OTHER_MOD_LOGS; Advanced Terrain
@@ -39,6 +39,11 @@ use std::time::SystemTime;
 
 /// Tail of kiln.log in the zip.
 pub const KILN_LOG_MAX: u64 = 1 << 20;
+/// Tail of kiln.prev.log (the log of the session before: Kiln renames kiln.log at every start) in the zip.
+pub const KILN_PREV_LOG_MAX: u64 = 512 * 1024;
+/// How much of kiln.prev.log's start is read for its boot line when the tail does not reach it.
+const KILN_PREV_LOG_HEAD: u64 = 64 * 1024;
+const KILN_PREV_LOG: &str = "kiln/logs/kiln.prev.log";
 /// Tail of proxy.log, eml.log, shroudlink_client.log, launcher.log.
 pub const SMALL_LOG_MAX: u64 = 192 * 1024;
 /// Tail of tick-stats.jsonl (one line a minute per world, about 2 KiB each since 0.2.0-dev.29: about 3 hours of a hosted
@@ -1474,6 +1479,7 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
         "launcher/launcher.log" => return (Kiln, "launcher-log"),
         "launcher/game-start.log" => return (Kiln, "game-start"),
         "game/kiln/logs/kiln.log" => return (Kiln, "kiln-log"),
+        "game/kiln/logs/kiln.prev.log" => return (Kiln, "kiln-prev-log"),
         "game/kiln/logs/proxy.log" => return (Kiln, "proxy-log"),
         "game/kiln/logs/eml.log" => return (Kiln, "eml-log"),
         "game/kiln/logs/tick-stats.jsonl" => return (Kiln, "tick-stats"),
@@ -1884,6 +1890,29 @@ fn tail(path: &Path, max: u64) -> std::result::Result<Option<(String, bool)>, St
         Ok(_) => {}
     }
     crate::logs::read_path(path, None, Some(max)).map(|c| Some((c.text, c.truncated))).map_err(|e| e.message)
+}
+
+/// kiln.prev.log in a few words for summary.txt: which Kiln, from when to when (the log's own clock; the file's time has
+/// the date) and whether it says that the game stopped normally. `text`: its tail, `cut` when lines before it are left out.
+fn session_before(game: &Path, text: &str, cut: bool) -> String {
+    let path = rel(game, KILN_PREV_LOG);
+    let mut st = crate::logs::boot_state(text);
+    if !st.started && cut
+        && let Ok(Some((bytes, _))) = head(&path, KILN_PREV_LOG_HEAD)
+    {
+        let first = crate::logs::boot_state(&String::from_utf8_lossy(&bytes));
+        (st.started, st.kiln, st.start_time) = (first.started, first.kiln, first.start_time);
+    }
+    let written = regular_mtime(&path).map(|t| format!(" (file written {})", rfc(t))).unwrap_or_default();
+    if !st.started {
+        return format!("no Kiln start in it{written}");
+    }
+    let lines = || text.lines().rev().filter_map(crate::logs::parse_line);
+    let end = lines().next().map(|l| l.time).unwrap_or_else(|| "?".into());
+    // boot_state does not count this exit (code 0 as well) as a normal one; findings are built on that, so it stays there
+    let stopped = st.normal_exit || lines().any(|l| l.source == "kiln" && l.message.starts_with("unload: the process exits from under the loader lock"));
+    format!("Kiln {}, {} to {end}{written}, {}", st.kiln.as_deref().unwrap_or("?"), st.start_time.as_deref().unwrap_or("?"),
+        if stopped { "stopped normally" } else { "no line about a normal stop (a crash, a forced close or an exit Kiln did not see)" })
 }
 
 struct GameLog {
@@ -3435,6 +3464,7 @@ pub fn build(input: &ReportInput) -> Report {
     // Read once: names, attachments and findings must describe the same bytes even while the game appends or rotates.
     let game_logs = game_dir.as_deref().map(|g| GAME_LOGS.map(|name| GameLog { name, content: read_game_log(g, name) }));
     let kiln_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "kiln/logs/kiln.log"), KILN_LOG_MAX));
+    let kiln_prev_log_read = game_dir.as_deref().map(|g| tail(&rel(g, KILN_PREV_LOG), KILN_PREV_LOG_MAX));
     let shroudlink_log_read = game_dir.as_deref().map(|g| tail(&rel(g, "shroudlink.log"), SMALL_LOG_MAX));
     let sf_log_excluded = input.exclude.iter().any(|e| e == SF_CLIENT_LOG_FILE || e == EXCLUDE_OTHER_MODS);
     let sf_client_log_read = game_dir
@@ -3474,6 +3504,12 @@ pub fn build(input: &ReportInput) -> Report {
     }).unwrap_or_default();
     for (_, text, _, _) in &mod_logs.files {
         red.add_players_from(text);
+    }
+    // The session before has players of its own. Their names are taken out of its log only: findings and every other file
+    // stay what they are without it, also when it names more players than the redactor takes.
+    let mut prev_red = red.clone();
+    if let Some(Ok(Some((t, _)))) = &kiln_prev_log_read {
+        prev_red.add_players_from(t);
     }
     let mut cx = Ctx { game: game_dir.as_deref(), red: &red, exclude: &input.exclude, files: Vec::new(), left_out: Vec::new(), total: 0, errors: Vec::new(),
         findings: Vec::new() };
@@ -4502,6 +4538,9 @@ pub fn build(input: &ReportInput) -> Report {
     } else {
         let _ = writeln!(ls, "kiln.log:      none");
     }
+    if let Some(Ok(Some((text, cut)))) = &kiln_prev_log_read {
+        let _ = writeln!(ls, "kiln.prev.log: the session before: {}", redact(&session_before(game, text, *cut), cx.red));
+    }
     {
         let voxel_log = kiln_text
             .as_deref()
@@ -4715,6 +4754,15 @@ pub fn build(input: &ReportInput) -> Report {
     }
     // launcher.log belongs with Kiln's own logs, before other mods' logs and large state JSONs can fill TOTAL_MAX
     add_launcher_log(&mut cx, input, dirs.as_ref(), &facts);
+    // the session before, after everything of the last start: where the budget ends early, this is cut before kiln.log
+    match &kiln_prev_log_read {
+        Some(Ok(Some((text, cut)))) => {
+            let note = cut.then(|| format!("... (older lines left out: the last {} only)", crate::util::human_size(KILN_PREV_LOG_MAX)));
+            cx.add_redacted(&format!("game/{KILN_PREV_LOG}"), redact(text, &prev_red), note.as_deref(), true);
+        }
+        Some(Err(e)) => cx.err(&format!("game/{KILN_PREV_LOG}"), format!("could not read: {e}")),
+        _ => {}
+    }
     // after Kiln's own logs and the crash report, so they never take TOTAL_MAX's room from those
     for name in OTHER_MOD_LOGS {
         if name == "shroudlink.log" {
