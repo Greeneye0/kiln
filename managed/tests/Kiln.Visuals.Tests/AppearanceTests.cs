@@ -1292,7 +1292,7 @@ public sealed class AppearanceTests : IDisposable
             if (gameFirst) return;
 
             // (LateDraft): the game's half after the draft is the late half of the same decision, not a new barber pick.
-            // It never grants the refused style, and a copied tile's game style doesn't replace the put-back. 
+            // It never grants the refused style, and a copied tile's game style doesn't replace the put-back.
             GameHalf(editor);
             Assert.Equal(want.WithPart(slot, allowed), Appearance.Of(P));
             Assert.Equal(grant ? Locked : 0u, beard ? _host.Store[Key].Beard : _host.Store[Key].Hair);
