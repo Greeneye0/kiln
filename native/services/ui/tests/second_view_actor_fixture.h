@@ -228,14 +228,60 @@ void actors() {
         state->generation = 9;
         return KILN_OK;
     };
+    static KilnTypesApi types{};
+    static int component, field;
+    types.header.size = sizeof types;
+    types.type_by_name = [](KilnStr key) -> const KilnType* {
+        CHECK(std::string_view(key.ptr, key.len) == "keen::ecs::AnimationGraphComponent2");
+        return reinterpret_cast<const KilnType*>(&component);
+    };
+    types.type_info = [](const KilnType* type, KilnTypeInfo* info) -> KilnResult {
+        const bool outer = type == reinterpret_cast<const KilnType*>(&component);
+        info->kind = outer ? KILN_TYPE_STRUCT : KILN_TYPE_U32;
+        info->type_size = outer ? 12 : 4;
+        info->field_count = outer ? 1 : 0;
+        return KILN_OK;
+    };
+    types.type_enum = [](const KilnType*, uint32_t, KilnStr*, int64_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+    types.type_field = [](const KilnType*, uint32_t, KilnTypeField* f) -> KilnResult {
+        f->name = {"renderPoseHandle", 16};
+        f->type = reinterpret_cast<const KilnType*>(&field);
+        f->offset = 8;
+        return KILN_OK;
+    };
+    static KilnWorldApi world{};
+    static unsigned snapshots;
+    world.header.size = sizeof world;
+    world.component_hash = [](KilnStr key) -> uint32_t {
+        CHECK(std::string_view(key.ptr, key.len) == "AnimationGraphComponent2");
+        return 123;
+    };
+    world.entity_open = [](KilnOwner owner, uint64_t epoch, uint32_t kind, uint64_t, KilnEntity id, KilnObjectRef*) -> KilnResult {
+        CHECK(owner == g_mod && epoch == owner && kind == KILN_WORLD_CLIENT && id == 42);
+        return KILN_OK;
+    };
+    world.ecs_snapshot = [](KilnOwner owner, const KilnObjectRef*, uint32_t hash, void* out, uint32_t room, uint32_t* n) -> KilnResult {
+        CHECK(owner == g_mod && hash == 123 && room >= 12);
+        ++snapshots;
+        const Id id = 7u << 16 | 2u;
+        *n = 12;
+        std::memcpy(static_cast<uint8_t*>(out) + 8, &id, sizeof id);
+        return KILN_OK;
+    };
     KilnApi api{};
     api.service = [](KilnStr key, uint32_t) -> const void* {
-        return std::string_view(key.ptr, key.len) == KILN_CLIENT_SERVICE ? &client : nullptr;
+        const std::string_view name(key.ptr, key.len);
+        if (name == KILN_CLIENT_SERVICE) return &client;
+        if (name == KILN_TYPES_SERVICE) return &types;
+        if (name == KILN_WORLD_SERVICE) return &world;
+        return nullptr;
     };
+    sync.owner = g_mod;
     sync.services = &api;
-    sync.local = {7u << 16 | 2u, 42, 9, 0};
     draw();
     CHECK(!b.live && sync.cost.actors.reasons == KILN_RENDER_VIEW_LOCAL);
+    draw();
+    CHECK(snapshots == 1 && !b.live && sync.cost.actors.reasons == KILN_RENDER_VIEW_LOCAL);
     opt.omit = 0;
     draw();
     CHECK(b.live);
