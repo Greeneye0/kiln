@@ -99,33 +99,31 @@ internal sealed class TextSheet(ITextImage image, int width, int height)
     private bool _busy, _refused;
     internal long EmptySince = -1;
 
-    internal int Put(SheetRect at, byte[] coverage, Color paint)
+    /// <summary>Takes a picture in (RGBA); the clear edge around it gets the colours at its border.</summary>
+    internal int Put(SheetRect at, byte[] picture)
     {
         lock (_pixels)
         {
-            Fill(at, SheetRows.Clear, paint);
-            for (var y = 0; y < at.Height; y++)
-                for (var x = 0; x < at.Width; x++)
-                    _pixels[((at.Y + y) * Width + at.X + x) * 4 + 3] = (byte)(coverage[y * at.Width + x] * paint.A / 255);
+            const int edge = SheetRows.Clear;
+            for (var y = -edge; y < at.Height + edge; y++)
+                for (var x = -edge; x < at.Width + edge; x++)
+                {
+                    int px = Math.Clamp(x, 0, at.Width - 1), py = Math.Clamp(y, 0, at.Height - 1);
+                    var from = (py * at.Width + px) * 4;
+                    var to = ((at.Y + y) * Width + at.X + x) * 4;
+                    picture.AsSpan(from, 4).CopyTo(_pixels.AsSpan(to));
+                    if (px != x || py != y) _pixels[to + 3] = 0;
+                }
             return ++_version;
         }
     }
 
     internal void Free(SheetRect at)
     {
-        lock (_pixels) Fill(at, SheetRows.Clear, default);
+        lock (_pixels)
+            for (var y = at.Y - SheetRows.Clear; y < at.Y + at.Height + SheetRows.Clear; y++)
+                _pixels.AsSpan((y * Width + at.X - SheetRows.Clear) * 4, (at.Width + 2 * SheetRows.Clear) * 4).Clear();
         Rows.Give(at);
-    }
-
-    // The paint's colour with no coverage also around the letters: an edge never takes in black.
-    private void Fill(SheetRect at, int edge, Color paint)
-    {
-        for (var y = at.Y - edge; y < at.Y + at.Height + edge; y++)
-            for (var x = at.X - edge; x < at.X + at.Width + edge; x++)
-            {
-                var i = (y * Width + x) * 4;
-                (_pixels[i], _pixels[i + 1], _pixels[i + 2], _pixels[i + 3]) = (paint.R, paint.G, paint.B, 0);
-            }
     }
 
     internal bool Has(int version) => _shown >= version;

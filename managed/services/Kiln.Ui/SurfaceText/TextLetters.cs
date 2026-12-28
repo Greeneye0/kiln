@@ -16,7 +16,7 @@ internal sealed class TextLetters
     {
         public readonly Dictionary<int, GlyphInk> Ink = [];
         public readonly HashSet<int> Wanted = [], Lent = [];
-        public float Line;
+        public float Line, Ascent;
         public int Version, Again;
         public long Next;
     }
@@ -46,32 +46,43 @@ internal sealed class TextLetters
     /// <summary>Letters wait to be read: the overlay's frame is needed.</summary>
     internal bool Waiting { get { lock (_lock) return _faces.Values.Any(f => f.Wanted.Count > 0); } }
 
-    /// <summary>The letters of <paramref name="text"/>, its font's line height and the font's version (a new one: pictures made
-    /// before look different now). Null: they are asked for, come again.</summary>
-    internal (IReadOnlyDictionary<int, GlyphInk> Ink, float Line, int Version)? For(UiFont font, string text)
+    /// <summary>The letters of <paramref name="text"/> in all the cuts of <paramref name="font"/> it uses. Null: they are asked for,
+    /// come again.</summary>
+    internal TextInk? For(UiFont font, MarkedText text)
     {
         lock (_lock)
         {
-            if (!_faces.TryGetValue(font, out var face)) _faces[font] = face = new() { Version = _version };
-            var ink = new Dictionary<int, GlyphInk>();
+            var ink = new Dictionary<(UiFont, int), GlyphInk>();
+            var ascents = new Dictionary<UiFont, float>();
             var whole = true;
+            var version = 0;
             var count = 0;
-            foreach (var letter in TextLayout.Needs(text))
+            foreach (var (cut, letter) in TextLayout.Needs(text, font))
             {
+                if (!_faces.TryGetValue(cut, out var face)) _faces[cut] = face = new() { Version = _version };
                 count++;
-                if (face.Ink.TryGetValue(letter, out var g)) ink[letter] = g;
+                version = Math.Max(version, face.Version);
+                ascents[cut] = face.Ascent;
+                if (face.Ink.TryGetValue(letter, out var g)) ink[(cut, letter)] = g;
                 else (whole, _) = (false, face.Wanted.Add(letter));
+                whole &= face.Line > 0;
             }
             // Needs is distinct. A notice longer than the cache would otherwise lose its
             // first letters before its last batch arrived. Never sum the sizes of signs.
             _limit = Math.Max(_limit, count);
-            return whole && face.Line > 0 ? (ink, face.Line, face.Version) : null;
+            return whole ? new(ink, ascents, _faces[font].Line, version) : null;
         }
     }
 
-    internal int VersionOf(UiFont font)
+    /// <summary>The version of these cuts together: it grows with each change to one of them.</summary>
+    internal int VersionOf(params ReadOnlySpan<UiFont> fonts)
     {
-        lock (_lock) return _faces.TryGetValue(font, out var face) ? face.Version : _version;
+        lock (_lock)
+        {
+            var version = 0;
+            foreach (var font in fonts) version = Math.Max(version, _faces.TryGetValue(font, out var face) ? face.Version : _version);
+            return version;
+        }
     }
 
     /// <summary>What to read next: up to <paramref name="most"/> letters of one font.</summary>
@@ -85,7 +96,7 @@ internal sealed class TextLetters
         }
     }
 
-    internal void Take(UiFont font, float line, IEnumerable<Read> letters, long now)
+    internal void Take(UiFont font, float line, IEnumerable<Read> letters, long now, float ascent = 0)
     {
         lock (_lock)
         {
@@ -96,8 +107,8 @@ internal sealed class TextLetters
                 full.Ink.Clear();
                 full.Lent.Clear();
             }
-            var changed = face.Line > 0 && face.Line != line;
-            face.Line = line;
+            var changed = face.Line > 0 && (face.Line != line || face.Ascent != ascent);
+            (face.Line, face.Ascent) = (line, ascent);
             foreach (var (letter, ink, lent) in letters)
             {
                 face.Wanted.Remove(letter);

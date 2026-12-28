@@ -140,8 +140,8 @@ internal sealed class GameTextStage : ITextStage
 
     private void Read(UiDraw _)
     {
-        if (Letters.Next(64) is { } next && TextGlyphs.Read(next.Font, next.Letters, out var line) is { } read)
-            Letters.Take(next.Font, line, read, Now);
+        if (Letters.Next(64) is { } next && TextGlyphs.Read(next.Font, next.Letters, out var line, out var ascent) is { } read)
+            Letters.Take(next.Font, line, read, Now, ascent);
     }
 
     private sealed class GameImage(RenderTexture texture) : ITextImage
@@ -173,6 +173,7 @@ internal sealed class GameTextStage : ITextStage
             WorldFaceDepth.Tested, q.Uv, Name)
         {
             DepthBias = q.DepthBias,
+            Priority = q.Under ? 0 : 1,
             LightFrom = _light = q.Glows ? null : _stage._light,
             LightGain = q.Glows ? 1 : 1 / q.SurfaceBrightness,
         };
@@ -182,6 +183,7 @@ internal sealed class GameTextStage : ITextStage
         // made again when the light's picture is another one
         public bool Live => _draw.State == SurfaceDrawState.Live && (_light is null || _light == _stage._light);
         public TextLight Light => _draw.Brightness is null ? TextLight.Unknown : TextLight.Known;
+        public float? Brightness => _draw.Brightness;
         public bool InView => _draw.LastFrame == SurfaceDrawOutcome.Drawn;
         public void Dispose() => _draw.Dispose();
     }
@@ -236,9 +238,9 @@ internal static unsafe class TextGlyphs
     }
 
     /// <summary>Inside an overlay frame: as many of the letters as fit this time. Null: not now.</summary>
-    internal static List<TextLetters.Read>? Read(UiFont font, int[] letters, out float line)
+    internal static List<TextLetters.Read>? Read(UiFont font, int[] letters, out float line, out float ascent)
     {
-        line = 0;
+        line = ascent = 0;
         var table = Find();
         if (table == null || letters.Length == 0) return null;
         var pictures = new Picture[letters.Length];
@@ -249,7 +251,7 @@ internal static unsafe class TextGlyphs
         fixed (Picture* p = pictures)
         fixed (byte* c = coverage)
             if (table->Read((uint)font, TextLayout.EmPixels, p, (uint)letters.Length, c, (uint)coverage.Length, &done, metrics) != 0) return null;
-        line = metrics[1];
+        (ascent, line) = (metrics[0], metrics[1]);
         if (!(line > 0) || done > letters.Length) return null;
         var read = new List<TextLetters.Read>((int)done);
         for (var i = 0; i < done; i++)

@@ -34,8 +34,9 @@ internal interface ISurfaceTexts
 }
 
 /// <summary>One surface: a part of a sheet, on a rectangle.</summary>
+/// <param name="Under">Drawn below the others: the pale letters of the night (<see cref="TextNight"/>).</param>
 internal readonly record struct TextQuad(WorldPosition Center, Vector3 Right, Vector3 Up, float Width, float Height, ITextImage Image,
-    Vector4 Uv, float Opacity, bool Glows, float SurfaceBrightness, float DepthBias);
+    Vector4 Uv, float Opacity, bool Glows, float SurfaceBrightness, float DepthBias, bool Under = false);
 
 internal enum TextLight
 {
@@ -50,6 +51,8 @@ internal interface ITextSurface : IDisposable
     bool Update(TextQuad quad);
     bool Live { get; }
     TextLight Light { get; }
+    /// <summary>The last reading of how bright it is there, 0..1; null: none.</summary>
+    float? Brightness { get; }
     /// <summary>The last frame drew it.</summary>
     bool InView { get; }
 }
@@ -85,17 +88,37 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
     private const long LightWait = 700;
 
     private readonly record struct Look(string Text, UiFont Font, float Width, float Height, float LetterSize, float Smallest, int Lines,
-        bool Wrap, TextAlign Align, int Version);
+        bool Wrap, TextAlign Align, bool Marks, int Version);
 
     private sealed class Laid(TextFitted? fit)
     {
         public readonly TextFitted? Fit = fit;
+        private readonly Color?[] _paints = fit is null ? [] : [.. fit.Glyphs.Select(g => g.Paint).Distinct()];
+        private Color[]? _all;
+        private Color _own;
+        /// <summary>The paints seen in it; <paramref name="own"/> is the place's.</summary>
+        public Color[] Paints(Color own)
+        {
+            if (_all is null || _own != own) (_all, _own) = ([.. _paints.Select(p => p ?? own)], own);
+            return _all;
+        }
         public long Used;
     }
 
-    private sealed class Picture(Look look, int factor, Color paint)
+    /// <param name="Night">How bright the pale letters are; 0: the letters as painted.</param>
+    private readonly record struct PictureKey(Look Look, int Factor, Color Paint, float Night)
     {
-        public readonly (Look, int, Color) Key = (look, factor, paint);
+        public int Pad => Night > 0 ? TextNight.Pad(Factor) : 0;
+        public (int Width, int Height) Size(TextFitted fit)
+        {
+            var (w, h) = TextLayout.SizeAt(fit, Factor);
+            return (w + 2 * Pad, h + 2 * Pad);
+        }
+    }
+
+    private sealed class Picture(PictureKey key)
+    {
+        public readonly PictureKey Key = key;
         public TextSheet? Sheet;
         public SheetRect At;
         public int Version = int.MaxValue, Users;
@@ -104,21 +127,41 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         public bool Ready => Sheet is { } s && s.Has(Version);
     }
 
-    private sealed class Entry(SurfaceText text)
+    /// <summary>One surface of a text and its picture.</summary>
+    private sealed class Layer
     {
-        public SurfaceText Text = text;
         public ITextSurface? Surface;
         public Picture? Shown, Next;
         public TextQuad Quad;
+    }
+
+    private sealed class Entry
+    {
+        public SurfaceText Text = null!;
+        public MarkedText Letters = null!;
+        public UiFont[] Fonts = [];
+        /// <summary>The letters in their light, which also measure it, and the pale ones under them.</summary>
+        public readonly Layer Day = new(), Night = new();
+        public TextNight.Mix Mix = TextNight.Mix.ByDay;
         public long Since;
-        public bool Lit, Chosen;
+        public bool Lit, Chosen, Read;
         public float Distance;
+
+        public void Take(SurfaceText text)
+        {
+            if (Text is null || Text.Text != text.Text || Text.Style.Marks != text.Style.Marks || Text.Style.Font != text.Style.Font)
+            {
+                Letters = TextMarks.Read(text.Text, text.Style.Marks);
+                Fonts = TextLayout.Fonts(Letters, text.Style.Font);
+            }
+            Text = text;
+        }
     }
 
     private readonly object _lock = new();
     private readonly Dictionary<ulong, Entry> _texts = [];
     private readonly Dictionary<Look, Laid> _laid = [];
-    private readonly Dictionary<(Look, int, Color), Picture> _pictures = [];
+    private readonly Dictionary<PictureKey, Picture> _pictures = [];
     private readonly List<TextSheet> _sheets = [];
     private readonly List<Entry> _near = [];
     private readonly HashSet<Entry> _drawn = [];
@@ -139,9 +182,13 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
     {
         lock (_lock)
         {
-            if (_texts.TryGetValue(text.Key, out var e)) e.Text = text;
-            else if (text.Text.Length > 0) _texts[text.Key] = new(text);
-            if (text.Text.Length == 0) Drop(text.Key);
+            if (text.Text.Length == 0)
+            {
+                Drop(text.Key);
+                return;
+            }
+            if (!_texts.TryGetValue(text.Key, out var e)) _texts[text.Key] = e = new();
+            e.Take(text);
         }
     }
 
@@ -247,14 +294,14 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         var t = e.Text;
         var style = t.Style;
         var look = new Look(t.Text, style.Font, style.Width, style.Height, style.LetterSize, style.Smallest, style.Lines, style.Wrap, style.Align,
-            Letters.VersionOf(style.Font));
+            style.Marks, Letters.VersionOf(e.Fonts));
         if (!_laid.TryGetValue(look, out var laid))
         {
             if (letters <= 0) return;  // the rest at the next look
-            if (Letters.For(style.Font, t.Text) is not { } ink) return;
+            if (Letters.For(style.Font, e.Letters) is not { } ink) return;
             letters -= t.Text.Length;
             look = look with { Version = ink.Version };
-            _laid[look] = laid = new(TextLayout.Fit(t.Text, style, ink.Ink, ink.Line));
+            _laid[look] = laid = new(TextLayout.Fit(e.Letters, style, ink));
         }
         laid.Used = now;
         if (laid.Fit is not { } fit)
@@ -263,61 +310,83 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
             return;
         }
         var seen = fit.Letters * t.ScaleY * pixels / MathF.Max(e.Distance, 0.25f);  // the letters' size on the screen
-        // near a border between two sizes it stays with the one it has
-        var had = e.Shown?.Key.Item1 == look && e.Shown.Key.Item3 == style.Paint ? e.Shown.Key.Item2 : 0;
-        var factor = FactorFor(seen);
-        if (had != 0 && factor != had && (FactorFor(seen * 1.2f) == had || FactorFor(seen / 1.2f) == had)) factor = had;
-        var next = PictureOf(look, fit, factor, style.Paint, now);
-        if (next != e.Next)
-        {
-            Leave(e.Next, now);
-            e.Next = next;
-            if (next is not null) next.Users++;
-        }
-        if (next is { Ready: true } && next != e.Shown)
-        {
-            Leave(e.Shown, now);
-            e.Shown = next;
-            next.Users++;
-            next = e.Next;
-        }
-        if (e.Shown is not { Sheet: { } sheet } shown) return;  // nothing to show yet
-        // the old picture stays while its successor is made; it is placed by its own layout, so it needs the text it was made for
-        if (shown.Key.Item1 != look) return;
         var opacity = MathF.Min(1, (1 - e.Distance / style.SeenFrom) / Fade);
         opacity = MathF.Ceiling(MathF.Max(0, opacity) * Shades) / Shades;
-        if (e.Surface is null) (e.Since, e.Lit) = (now, false);
-        if (!e.Lit && !style.Glows)
+        if (e.Day.Surface is null) (e.Since, e.Lit, e.Read, e.Mix) = (now, false, false, TextNight.Mix.ByDay);
+        var part = 1f;
+        if (!style.Glows)
         {
             // first a reading of the light, then the text: else it flashes in the dark
-            if (e.Surface is { } s && (s.Light == TextLight.Known || s.InView && now - e.Since > LightWait)) e.Lit = true;
-            else opacity = 1 / 255f;
-            if (e.Surface is { InView: false }) e.Since = now;
+            if (!e.Lit)
+            {
+                if (e.Day.Surface is { } s && (s.Light == TextLight.Known || s.InView && now - e.Since > LightWait)) e.Lit = true;
+                else part = 0;
+                if (e.Day.Surface is { InView: false }) e.Since = now;
+            }
+            if (e.Day.Surface?.Brightness is { } brightness)
+            {
+                var mix = TextNight.At(brightness, style, laid.Paints(style.Paint));
+                e.Mix = e.Read ? TextNight.Toward(e.Mix, mix) : mix;
+                e.Read = true;
+            }
         }
-        var quad = QuadOf(t, fit, shown, sheet, opacity);
+        // the pale letters come before the others go, and go after they are back
+        if (e.Lit && e.Mix.Rest > 0) Show(e, e.Night, look, fit, seen, style.Night, opacity * e.Mix.Rest, now);
+        else if (e.Night.Surface is not null || e.Night.Next is not null) Hide(e.Night, now);
+        if (e.Night.Surface is not null) part *= e.Mix.Day;
+        // the letters in the light stay, however faint: they are what measures it
+        if (!Show(e, e.Day, look, fit, seen, 0, MathF.Max(1 / 255f, opacity * part), now)) Hide(e);
+    }
+
+    // One layer of a text. False: it cannot be drawn, or its surface ended.
+    private bool Show(Entry e, Layer l, Look look, TextFitted fit, float seen, float night, float opacity, long now)
+    {
+        var style = e.Text.Style;
+        // near a border between two sizes it stays with the one it has
+        var had = l.Shown is { } last && last.Key == new PictureKey(look, last.Key.Factor, style.Paint, night) ? last.Key.Factor : 0;
+        var factor = FactorFor(seen);
+        if (had != 0 && factor != had && (FactorFor(seen * 1.2f) == had || FactorFor(seen / 1.2f) == had)) factor = had;
+        var next = PictureOf(new(look, factor, style.Paint, night), fit, now);
+        if (next != l.Next)
+        {
+            Leave(l.Next, now);
+            l.Next = next;
+            if (next is not null) next.Users++;
+        }
+        if (next is { Ready: true } && next != l.Shown)
+        {
+            Leave(l.Shown, now);
+            l.Shown = next;
+            next.Users++;
+        }
+        if (l.Shown is not { Sheet: { } sheet } shown) return true;  // nothing to show yet
+        // the old picture stays while its successor is made; it is placed by its own layout, so it needs the text it was made for
+        if (shown.Key.Look != look) return true;
+        var quad = QuadOf(e.Text, fit, shown, sheet, opacity);
         // A valid rectangle can exceed the scene's limits after the prop's transform.
         // Reject just that picture before SceneSurface.Validate can abort the whole pass.
-        if (e.Surface is { Live: false } ||
+        if (l.Surface is { Live: false } ||
             !(quad.Width is > 0 and <= 65536 && quad.Height is > 0 and <= 65536) ||
             !(Math.Abs(quad.Center.X) <= 1e9 && Math.Abs(quad.Center.Y) <= 1e9 && Math.Abs(quad.Center.Z) <= 1e9) ||
             !(Vector3.Cross(quad.Right, quad.Up).Length() >= 1e-3f))
         {
-            Hide(e);
-            return;
+            Hide(l, now);
+            return false;
         }
-        if (e.Surface is null)
+        if (l.Surface is null)
         {
             // Bind the light to the first draw too. An unknown meter must not leave a sign unlit.
-            if (!style.Glows && !_light) Wants(true, _frames);
-            e.Surface = stage.Surface(quad);
+            if (!quad.Glows && !_light) Wants(true, _frames);
+            l.Surface = stage.Surface(quad);
             _drawn.Add(e);
         }
-        else if (quad != e.Quad && !e.Surface.Update(quad))
+        else if (quad != l.Quad && !l.Surface.Update(quad))
         {
-            Hide(e);
-            return;
+            Hide(l, now);
+            return false;
         }
-        e.Quad = quad;
+        l.Quad = quad;
+        return true;
     }
 
     /// <summary>How far the picture is averaged down for letters <paramref name="seen"/> pixels large on the screen.</summary>
@@ -329,26 +398,26 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         _ => 8,
     };
 
-    private Picture? PictureOf(Look look, TextFitted fit, int factor, Color paint, long now)
+    private Picture? PictureOf(PictureKey key, TextFitted fit, long now)
     {
         // one that is wider than an image can be gets fewer pixels, not a cut
-        for (; ; factor *= 2)
+        for (; ; key = key with { Factor = key.Factor * 2 })
         {
-            var (w, h) = TextLayout.SizeAt(fit, factor);
+            var (w, h) = key.Size(fit);
             if (Math.Max(w, h) + 2 * SheetRows.Clear <= TextSheet.Largest) break;
         }
-        if (_pictures.TryGetValue((look, factor, paint), out var p))
+        if (_pictures.TryGetValue(key, out var p))
         {
             p.Used = now;
             Put(p, now);
             return p;
         }
-        p = new Picture(look, factor, paint) { Used = now };
+        p = new Picture(key) { Used = now };
         _pictures[p.Key] = p;
         var made = p;
         stage.Run(() =>
         {
-            var picture = TextLayout.Picture(fit, factor);
+            var picture = key.Night > 0 ? TextNight.Picture(fit, key.Factor, key.Paint, key.Night) : TextLayout.Picture(fit, key.Factor, key.Paint);
             Volatile.Write(ref made.Made, picture);
         });
         Put(p, now);
@@ -356,11 +425,11 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
 
         void Put(Picture q, long at)
         {
-            if (q.Sheet is not null || Volatile.Read(ref q.Made) is not { } coverage) return;
-            var (w, h) = TextLayout.SizeAt(fit, factor);
+            if (q.Sheet is not null || Volatile.Read(ref q.Made) is not { } picture) return;
+            var (w, h) = key.Size(fit);
             if (Room(w, h, at) is not { } place) return;
             (q.Sheet, q.At) = place;
-            q.Version = place.Sheet.Put(place.At, coverage, paint);
+            q.Version = place.Sheet.Put(place.At, picture);
             q.Made = null;
         }
     }
@@ -400,28 +469,35 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
     private static TextQuad QuadOf(SurfaceText t, TextFitted fit, Picture p, TextSheet sheet, float opacity)
     {
         var style = t.Style;
-        var metres = fit.MetresPerPixel * p.Key.Item2;
+        var metres = fit.MetresPerPixel * p.Key.Factor;
         float w = p.At.Width * metres, h = p.At.Height * metres;
         // from the rectangle's middle to the picture's
-        var x = (fit.X + w / 2 - style.Width / 2) * t.ScaleX;
-        var y = (style.Height / 2 - fit.Y - h / 2) * t.ScaleY;
+        var pad = p.Key.Pad * metres;
+        var x = (fit.X - pad + w / 2 - style.Width / 2) * t.ScaleX;
+        var y = (style.Height / 2 - fit.Y + pad - h / 2) * t.ScaleY;
         var c = t.Center;
         return new(new(c.X + t.Right.X * x + t.Up.X * y, c.Y + t.Right.Y * x + t.Up.Y * y, c.Z + t.Right.Z * x + t.Up.Z * y),
             t.Right, t.Up, w * t.ScaleX, h * t.ScaleY, sheet.Image,
             new((float)p.At.Width / sheet.Width, (float)p.At.Height / sheet.Height, (float)p.At.X / sheet.Width, (float)p.At.Y / sheet.Height),
-            opacity, style.Glows, style.SurfaceBrightness, style.DepthBias);
+            opacity, style.Glows || p.Key.Night > 0, style.SurfaceBrightness, style.DepthBias, Under: p.Key.Night > 0);
     }
 
     private void Hide(Entry e)
     {
         var now = stage.Now;
-        e.Surface?.Dispose();
-        e.Surface = null;
-        Leave(e.Shown, now);
-        Leave(e.Next, now);
-        e.Shown = e.Next = null;
-        e.Quad = default;
+        Hide(e.Day, now);
+        Hide(e.Night, now);
         _drawn.Remove(e);
+    }
+
+    private static void Hide(Layer l, long now)
+    {
+        l.Surface?.Dispose();
+        l.Surface = null;
+        Leave(l.Shown, now);
+        Leave(l.Next, now);
+        l.Shown = l.Next = null;
+        l.Quad = default;
     }
 
     private static void Leave(Picture? p, long now)
@@ -444,6 +520,8 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         return any;
     }
 
+    private static bool On(Layer l, TextSheet s) => l.Shown?.Sheet == s || l.Next?.Sheet == s;
+
     private void Tidy(long now)
     {
         Forget(now, Linger);
@@ -455,9 +533,8 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
             if (s.Image.Failed)
             {
                 // its world ended, or the overlay did: what it held is made again
-                foreach (var e in _drawn.Where(e => e.Shown?.Sheet == s || e.Next?.Sheet == s).ToArray()) Hide(e);
+                foreach (var e in _texts.Values.Where(e => On(e.Day, s) || On(e.Night, s)).ToArray()) Hide(e);
                 foreach (var p in _pictures.Values.Where(p => p.Sheet == s).ToArray()) _pictures.Remove(p.Key);
-                foreach (var e in _texts.Values.Where(e => e.Next?.Sheet == s || e.Shown?.Sheet == s)) e.Next = e.Shown = null;
                 _noImageUntil = now + 2000;
             }
             else if (s.Rows.Count > 0)

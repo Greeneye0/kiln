@@ -7,17 +7,27 @@ using Xunit;
 
 namespace Kiln;
 
+internal static class SurfaceTextPlain
+{
+    internal static TextInk? For(this TextLetters letters, UiFont font, string text) => letters.For(font, TextMarks.Read(text));
+}
+
 public sealed class SurfaceTextTests(ITestOutputHelper output)
 {
     private const float Line = 120;  // of 96 pixels to the em
 
     private static GlyphInk Ink(int letter) => letter == ' ' ? new(true, 30, 0, 0, 0, 0, [])
         : new(true, 60, 5, 20, 50, 70, Enumerable.Repeat((byte)255, 50 * 70).ToArray());
-    private static Dictionary<int, GlyphInk> Letters(string text) => TextLayout.Needs(text).ToDictionary(c => c, Ink);
+    private static MarkedText Read(string text) => TextMarks.Read(text);
+    private static TextInk Letters(string text, UiFont font = UiFont.Game, Func<UiFont, int, GlyphInk>? ink = null)
+    {
+        var needs = TextLayout.Needs(Read(text), font).ToArray();
+        return new(needs.ToDictionary(n => n, n => ink is null ? Ink(n.Rune) : ink(n.Font, n.Rune)), needs.Select(n => n.Font).Distinct().ToDictionary(f => f, _ => 90f), Line, 0);
+    }
     private static SurfaceTextStyle Style(float width = 1, float height = 0.5f, int lines = 3, float size = 0, float smallest = 0.02f, bool wrap = true,
         TextAlign align = TextAlign.Center, bool glows = false, float seen = 24) =>
         new(UiFont.Game, new Color(42, 26, 16), width, height, size, smallest, lines, wrap, align, glows, 0.45f, seen, 0.05f);
-    private static TextFitted Fit(string text, SurfaceTextStyle style) => TextLayout.Fit(text, style, Letters(text), Line)!;
+    private static TextFitted Fit(string text, SurfaceTextStyle style) => TextLayout.Fit(Read(text), style, Letters(text))!;
     // the lines as the letters stand: their number in each row
     private static int[] Rows(TextFitted f) => [.. f.Glyphs.GroupBy(g => MathF.Round(g.Y)).OrderBy(g => g.Key).Select(g => g.Count())];
 
@@ -77,27 +87,28 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
     [Fact]
     public void Spaces_only_have_no_picture_and_a_letter_no_font_has_is_a_box()
     {
-        Assert.Null(TextLayout.Fit("  ", Style(), Letters("  "), Line));
+        Assert.Null(TextLayout.Fit(Read("  "), Style(), Letters("  ")));
         var box = TextLayout.Missing(Line);
         Assert.False(box.Found);
         Assert.True(box.Coverage[0] == 255 && box.Coverage[box.Height / 2 * box.Width + box.Width / 2] == 0);
-        var ink = Letters("a\u0ac5b");
-        ink[0x0ac5] = box;
-        Assert.Equal(3, TextLayout.Fit("a\u0ac5b", Style(), ink, Line)!.Glyphs.Count);
+        var ink = Letters("a\u0ac5b", ink: (_, c) => c == 0x0ac5 ? box : Ink(c));
+        Assert.Equal(3, TextLayout.Fit(Read("a\u0ac5b"), Style(), ink)!.Glyphs.Count);
     }
 
     [Fact]
     public void A_picture_is_averaged_down_and_stays_inside_its_size()
     {
         var f = Fit("ab", Style());
-        var full = TextLayout.Picture(f, 1);
+        var full = Coverage(TextLayout.Picture(f, 1, Color.Black));
         Assert.Equal(f.Width * f.Height, full.Length);
         Assert.Equal(2 * 50 * 70, full.Count(c => c == 255));
         var (w, h) = TextLayout.SizeAt(f, 8);
-        var small = TextLayout.Picture(f, 8);
+        var small = Coverage(TextLayout.Picture(f, 8, Color.Black));
         Assert.Equal(w * h, small.Length);
         Assert.Equal(full.Sum(c => (long)c) / 64.0, small.Sum(c => (long)c), 300.0);
     }
+
+    private static byte[] Coverage(byte[] rgba) => [.. rgba.Where((_, i) => i % 4 == 3)];
 
     // ---- letters ----
 
@@ -112,7 +123,7 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         Assert.Equal(['a', 'b', ' ', '…'], next.Letters.Select(l => (char)l));
         letters.Take(UiFont.Game, Line, next.Letters.Select(l => new TextLetters.Read(l, Ink(l), Lent: l == 'b')), 0);
         Assert.False(letters.Waiting);
-        var have = letters.For(UiFont.Game, "ba")!.Value;
+        var have = letters.For(UiFont.Game, "ba")!;
         Assert.Equal(0, have.Version);
         letters.Again(10_000);  // the game's font may have come in meanwhile
         Assert.Equal(['b'], letters.Next(64)!.Value.Letters.Select(l => (char)l));
@@ -283,6 +294,7 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         public bool Update(TextQuad quad) { Quad = quad; stage.Updates++; return Live; }
         public bool Live { get; set; } = true;
         public TextLight Light => stage.Bright ? TextLight.Known : TextLight.Unknown;
+        public float? Brightness => stage.Bright && !Quad.Glows ? stage.Brightness : null;
         public bool InView => true;
         public void Dispose() => stage.Surfaces.Remove(this);
     }
@@ -293,6 +305,7 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         public WorldPosition Eye = new(0, 1.7, 0);
         public float Yaw;
         public bool Sees = true, Bright = true, LightOn, FramesOn, Room = true;
+        public float Brightness = 0.45f;
         public int Updates, Made;
         public readonly List<Image> Images = [];
         public readonly List<Surface> Surfaces = [];
@@ -342,6 +355,100 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
     // it faces -z, toward somebody at the origin who looks along +z
     private static SurfaceText Text(ulong key, string text, double x = 0, double z = 4, SurfaceTextStyle? style = null) =>
         new(key, new(x, 1.7, z), Vector3.UnitX, Vector3.UnitY, -Vector3.UnitZ, 1, 1, style ?? Style(), text);
+
+    // ---- at night ----
+
+    [Fact]
+    public void In_the_dark_pale_letters_that_take_no_light_come_under_the_painted_ones()
+    {
+        var board = Board();
+        board.Set(Text(1, "Inn", style: Style() with { Night = 0.3f }));
+        Look(board, 8);
+        Assert.Single(_stage.Surfaces);  // by day there is nothing of it
+        Assert.Equal(1, board.Stats.Pictures);
+        _stage.Brightness = 0.04f;
+        var brightest = 1f;
+        for (var i = 0; i < 12; i++)
+        {
+            Look(board);
+            // at no moment is there nothing to read
+            brightest = MathF.Min(brightest, _stage.Surfaces.Max(s => s.Quad.Opacity));
+        }
+        Assert.True(brightest >= 0.5f);
+        Assert.Equal(2, _stage.Surfaces.Count);
+        var (day, night) = (_stage.Surfaces.Single(s => !s.Quad.Under).Quad, _stage.Surfaces.Single(s => s.Quad.Under).Quad);
+        Assert.True(night.Glows && !day.Glows);
+        Assert.Equal(1, night.Opacity);
+        Assert.InRange(day.Opacity, 0.001f, 0.01f);  // it stays as the meter of the light
+        Assert.True(night.Width > day.Width && Math.Abs(night.Center.X - day.Center.X) < 1e-3 && Math.Abs(night.Center.Y - day.Center.Y) < 1e-3);
+        var updates = _stage.Updates;
+        Look(board, 20);
+        Assert.Equal(updates, _stage.Updates);
+        _stage.Brightness = 0.44f;  // morning
+        Look(board, 10);
+        Assert.Equal(1, Assert.Single(_stage.Surfaces).Quad.Opacity);
+    }
+
+    [Fact]
+    public void Turned_off_glowing_or_unread_a_text_has_no_pale_letters()
+    {
+        _stage.Brightness = 0.02f;
+        var board = Board();
+        board.Set(Text(1, "Off"));
+        board.Set(Text(2, "Glow", x: 1, style: Style(glows: true) with { Night = 0.3f }));
+        Look(board, 12);
+        Assert.DoesNotContain(_stage.Surfaces, s => s.Quad.Under);
+        board.Clear();
+        _stage.Bright = false;  // no reading: nobody knows that it is dark
+        board.Set(Text(3, "Unread", style: Style() with { Night = 0.3f }));
+        Look(board, 12);
+        Assert.Single(_stage.Surfaces);
+    }
+
+    [Theory]
+    [InlineData(0x2a1a10, 0.45f)]  // dark on light
+    [InlineData(0xe8dcc0, 0.12f)]  // light on dark
+    [InlineData(0x2a1a10, 0.12f)]  // the author's mistake: dark on dark
+    [InlineData(0xaa3311, 0.45f)]
+    public void Between_noon_and_night_letters_never_look_like_their_board(int rgb, float board)
+    {
+        var paint = Color.FromRgba((uint)rgb << 8 | 0xff);
+        var style = Style() with { Paint = paint, SurfaceBrightness = board, Night = 0.3f };
+        Assert.Equal(TextNight.Mix.ByDay, TextNight.At(board, style, [paint]));
+        var pale = TextNight.Bright(TextNight.Pale(paint, 0.3f));
+        Assert.Equal(0.3f, pale, 2);
+        for (var light = 1f; light >= 0; light -= 0.01f)
+        {
+            var mix = TextNight.At(board * light, style, [paint]);
+            var painted = MathF.Abs(TextNight.Bright(paint) - board) * light * mix.Day;
+            var resting = (pale - board * light) * mix.Rest;
+            var noon = MathF.Abs(TextNight.Bright(paint) - board);
+            output.WriteLine($"{light:0.00} painted {painted:0.00} pale {resting:0.00}");
+            Assert.True(MathF.Max(painted, resting) >= MathF.Min(0.08f, noon * 0.44f), $"at {light}");
+        }
+        Assert.True(TextNight.At(0, style, [paint]).Rest == 1);
+    }
+
+    [Fact]
+    public void The_pale_picture_is_the_letters_with_an_edge()
+    {
+        var f = Fit("[color=#aa3311]a[/color]b", Style());
+        foreach (var factor in new[] { 1, 2, 4, 8 })
+        {
+            var pad = TextNight.Pad(factor);
+            var (w, h) = TextLayout.SizeAt(f, factor);
+            var day = Coverage(TextLayout.Picture(f, factor, Color.Black));
+            var night = TextNight.Picture(f, factor, new Color(42, 26, 16), 0.3f);
+            var alpha = Coverage(night);
+            Assert.Equal((w + 2 * pad) * (h + 2 * pad), alpha.Length);
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++) Assert.True(alpha[(y + pad) * (w + 2 * pad) + x + pad] >= day[y * w + x]);
+            Assert.All(alpha.Take(w), a => Assert.Equal(0, a));  // the border is clear
+            Assert.True(alpha.Sum(a => (long)a) > day.Sum(a => (long)a));
+            for (var i = 0; i < alpha.Length; i++)
+                Assert.InRange(TextNight.Bright(new Color(night[i * 4], night[i * 4 + 1], night[i * 4 + 2])), 0.29f, 0.31f);
+        }
+    }
 
     [Fact]
     public void With_no_text_nothing_is_asked_of_the_game()

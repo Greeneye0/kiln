@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // How a text fits its rectangle, and its picture (since 1.0). Pure: letters come in as pictures (GlyphInk), the layout is in the
-// letters' own pixels (EmPixels to the em), and what comes out is coverage, 0..255 a pixel.
+// letters' own pixels (EmPixels to the em), and what comes out is the letters in their paints.
 using System.Globalization;
 using System.Text;
 
@@ -14,12 +14,25 @@ namespace Kiln;
 /// <param name="Coverage">Its picture, rows top down; empty for a space.</param>
 internal sealed record GlyphInk(bool Found, float Advance, float Left, float Top, int Width, int Height, byte[] Coverage);
 
+/// <summary>The letters a text needs, in every cut it uses.</summary>
+/// <param name="Glyphs">By font and code point.</param>
+/// <param name="Ascents">From a line's top to the line the letters stand on, for each font, in pixels.</param>
+/// <param name="Line">The height of a line in the place's own font.</param>
+/// <param name="Version">Another one: the same letters look different now.</param>
+internal sealed record TextInk(IReadOnlyDictionary<(UiFont Font, int Rune), GlyphInk> Glyphs, IReadOnlyDictionary<UiFont, float> Ascents,
+    float Line, int Version);
+
 /// <summary>How a text looks and where it fits, in metres on its thing.</summary>
+/// <param name="Marks">Tags in the text format it (<see cref="TextMarks"/>).</param>
+/// <param name="Night">How bright the letters stay in the dark, 0..1; 0: as dark as their thing.</param>
 internal sealed record SurfaceTextStyle(UiFont Font, Color Paint, float Width, float Height, float LetterSize, float Smallest, int Lines,
-    bool Wrap, TextAlign Align, bool Glows, float SurfaceBrightness, float SeenFrom, float DepthBias);
+    bool Wrap, TextAlign Align, bool Glows, float SurfaceBrightness, float SeenFrom, float DepthBias, bool Marks = true, float Night = 0);
 
 /// <summary>A letter's place in the picture: pixels at <see cref="TextLayout.EmPixels"/>, from the picture's corner.</summary>
-internal readonly record struct PlacedGlyph(GlyphInk Ink, float X, float Y);
+/// <param name="Rune">The letter.</param>
+/// <param name="Font">The cut it is drawn with.</param>
+/// <param name="Paint">Its own paint; null: the place's.</param>
+internal readonly record struct PlacedGlyph(GlyphInk Ink, float X, float Y, int Rune, UiFont Font, Color? Paint);
 
 /// <summary>A text laid out: where its picture stands in the rectangle, and the letters in it.</summary>
 /// <param name="Letters">The letters' size in metres (the em).</param>
@@ -42,25 +55,32 @@ internal static class TextLayout
     internal const int Ellipsis = 0x2026;
     private const float Shrink = 0.94f;
 
-    /// <summary>The letters a text needs, with the one a cut text ends in.</summary>
-    internal static IEnumerable<int> Needs(string text) =>
-        text.EnumerateRunes().Select(r => r.Value).Where(r => r != '\n').Append(' ').Append(Ellipsis).Distinct();
+    /// <summary>The cuts a text is drawn with; the place's own font is always one.</summary>
+    internal static UiFont[] Fonts(MarkedText text, UiFont font) => [.. text.Letters.Select(l => l.Font(font)).Prepend(font).Distinct()];
 
-    private readonly record struct Line(int From, int To, float Width);
+    /// <summary>The letters a text needs, with the one a cut text ends in.</summary>
+    internal static IEnumerable<(UiFont Font, int Rune)> Needs(MarkedText text, UiFont font) =>
+        text.Letters.Where(l => l.Rune != '\n').Select(l => (l.Font(font), l.Rune))
+            .Concat(Fonts(text, font).SelectMany(f => new[] { (f, (int)' '), (f, Ellipsis) })).Distinct();
+
+    /// <summary>A line as it stands.</summary>
+    /// <param name="Typed">Which typed line it is of.</param>
+    /// <param name="Indent">Pixels it starts further in: a list's line goes on under its text, not under the dot.</param>
+    /// <param name="Listed">It is of a line with a dot: all its parts are placed together.</param>
+    private readonly record struct Line(int From, int To, float Width, int Typed = 0, float Indent = 0, bool Listed = false);
 
     /// <summary>Lays <paramref name="text"/> out: as large as the place allows, smaller while it does not fit, cut at the smallest.
     /// Null: nothing to see (spaces only).</summary>
-    /// <param name="text">Plain text, lines split with a line break.</param>
+    /// <param name="text">The letters, lines split with a line break.</param>
     /// <param name="style">The rectangle and the letters.</param>
     /// <param name="ink">Every letter of <see cref="Needs"/>.</param>
-    /// <param name="line">The font's height of a line, in pixels.</param>
-    internal static TextFitted? Fit(string text, SurfaceTextStyle style, IReadOnlyDictionary<int, GlyphInk> ink, float line)
+    internal static TextFitted? Fit(MarkedText text, SurfaceTextStyle style, TextInk ink)
     {
-        var runes = text.EnumerateRunes().Select(r => r.Value).ToArray();
-        if (runes.Length == 0 || !(line > 0)) return null;
+        var runes = text.Letters.Select(l => l.Rune).ToArray();
+        if (runes.Length == 0 || !(ink.Line > 0)) return null;
         var wide = new float[runes.Length];
-        for (var i = 0; i < runes.Length; i++) wide[i] = runes[i] == '\n' ? 0 : ink[runes[i]].Advance;
-        var lineEm = line / EmPixels;
+        for (var i = 0; i < runes.Length; i++) wide[i] = runes[i] == '\n' ? 0 : ink.Glyphs[(text.Letters[i].Font(style.Font), runes[i])].Advance;
+        var lineEm = ink.Line / EmPixels;
         // no size named: the lines it may have fill the height
         var largest = style.LetterSize > 0 ? style.LetterSize : style.Height / (style.Lines * lineEm);
         var smallest = Math.Min(style.Smallest, largest);
@@ -71,8 +91,8 @@ internal static class TextLayout
             var last = size <= smallest;
             var most = Math.Min(style.Lines, Math.Max(1, (int)(style.Height / (size * lineEm) + 1e-3f)));
             var lines = Break(runes, wide, room, style.Wrap, letters: last, most + 1);
-            if (!last && (lines.Count > most || lines.Any(l => l.Width > room + 0.01f))) continue;
-            return Place(runes, wide, lines, most, room, size, lineEm, style, ink);
+            if (!last && (lines.Count > most || lines.Any(l => l.Width > room - l.Indent + 0.01f))) continue;
+            return Place(text, wide, lines, most, room, size, lineEm, style, ink);
         }
     }
 
@@ -81,22 +101,27 @@ internal static class TextLayout
     {
         var lines = new List<Line>();
         var at = 0;
-        while (at <= runes.Length && lines.Count < stop)
+        for (var typed = 0; at <= runes.Length && lines.Count < stop; typed++)
         {
             var end = Array.IndexOf(runes, '\n', at);
             if (end < 0) end = runes.Length;
-            if (!wrap) lines.Add(Trimmed(runes, wide, at, end));
+            var listed = at + 1 < end && runes[at] == TextMarks.Bullet && runes[at + 1] == ' ';
+            var hang = listed ? wide[at] + wide[at + 1] : 0;
+            if (hang > room / 2) hang = 0;
+            if (!wrap) lines.Add(Trimmed(runes, wide, at, end) with { Typed = typed, Listed = listed });
             else
             {
                 var from = at;
                 while (lines.Count < stop)
                 {
+                    var indent = from > at ? hang : 0;
                     float x = 0;
                     int i = from, good = -1;
                     for (; i < end; i++)
                     {
-                        if (i > from && MayBreak(runes, i)) good = i;
-                        if (x + wide[i] > room + 0.01f && runes[i] != ' ' && i > from)
+                        // the dot of a list stays with its first word
+                        if (i > from && MayBreak(runes, i) && !(listed && i == at + 2)) good = i;
+                        if (x + wide[i] > room - indent + 0.01f && runes[i] != ' ' && i > from)
                         {
                             if (good > from) break;
                             if (letters && !Mark(runes[i])) { good = i; break; }
@@ -105,10 +130,10 @@ internal static class TextLayout
                     }
                     if (i >= end)
                     {
-                        lines.Add(Trimmed(runes, wide, from, end));
+                        lines.Add(Trimmed(runes, wide, from, end) with { Typed = typed, Indent = indent, Listed = listed });
                         break;
                     }
-                    lines.Add(Trimmed(runes, wide, from, good));
+                    lines.Add(Trimmed(runes, wide, from, good) with { Typed = typed, Indent = indent, Listed = listed });
                     from = good;
                     while (from < end && runes[from] == ' ') from++;
                 }
@@ -145,36 +170,46 @@ internal static class TextLayout
     private static bool Opening(int c) => c is 0x3008 or 0x300a or 0x300c or 0x300e or 0x3010 or 0xff08 or '(' or '[';
     private static bool Mark(int c) => Rune.GetUnicodeCategory(new Rune(c)) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
 
-    private static TextFitted? Place(int[] runes, float[] wide, List<Line> lines, int most, float room, float size, float lineEm,
-        SurfaceTextStyle style, IReadOnlyDictionary<int, GlyphInk> ink)
+    private static TextFitted? Place(MarkedText text, float[] wide, List<Line> lines, int most, float room, float size, float lineEm,
+        SurfaceTextStyle style, TextInk ink)
     {
+        var letters = text.Letters;
         var cut = lines.Count > most;
         if (cut) lines.RemoveRange(most, lines.Count - most);
         var line = lineEm * EmPixels;
-        var dots = ink[Ellipsis];
+        var ground = ink.Ascents[style.Font];
         var pixels = size / EmPixels;
         // the lines stand in the middle of the height
         var y0 = (style.Height / pixels - lines.Count * line) / 2;
-        var glyphs = new List<PlacedGlyph>(runes.Length);
+        var glyphs = new List<PlacedGlyph>(letters.Length);
         var shortened = cut;
         for (var n = 0; n < lines.Count; n++)
         {
-            var (from, to, width) = lines[n];
-            var ends = cut && n == lines.Count - 1 || width > room + 0.01f;
+            var (from, to, width, typed, indent, listed) = lines[n];
+            var align = text.Aligns[typed] ?? style.Align;
+            var free = room - indent;
+            var ends = cut && n == lines.Count - 1 || width > free + 0.01f;
+            var last = to > from ? letters[to - 1] : default;
             if (ends)
             {
                 shortened = true;
-                while (to > from && (width + dots.Advance > room || Mark(runes[to - 1]) || runes[to - 1] == ' ')) width -= wide[--to];
-                width += dots.Advance;
+                var dots = ink.Glyphs[(last.Font(style.Font), Ellipsis)].Advance;
+                while (to > from && (width + dots > free || Mark(letters[to - 1].Rune) || letters[to - 1].Rune == ' ')) width -= wide[--to];
+                width += dots;
             }
-            var x = style.Align switch { TextAlign.Left => 0, TextAlign.Right => room - width, _ => (room - width) / 2 };
+            // the lines of one point of a list stand together, wherever the point stands
+            var block = width + indent;
+            if (listed)
+                foreach (var l in lines)
+                    if (l.Typed == typed) block = MathF.Max(block, MathF.Min(l.Width + l.Indent, room));
+            var x = indent + align switch { TextAlign.Left => 0, TextAlign.Right => room - block, _ => (room - block) / 2 };
             var y = y0 + n * line;
             for (var i = from; i < to; i++)
             {
-                Add(ink[runes[i]], x, y);
+                Add(letters[i], x, y);
                 x += wide[i];
             }
-            if (ends) Add(dots, x, y);
+            if (ends) Add(last with { Rune = Ellipsis }, x, y);
         }
         if (glyphs.Count == 0) return null;
         // the picture is only as large as its ink
@@ -194,22 +229,36 @@ internal static class TextLayout
         if (!(w is > 0 and < int.MaxValue && h is > 0 and < int.MaxValue)) return null;
         return new(size, left * pixels, top * pixels, (int)w, (int)h, glyphs, shortened);
 
-        void Add(GlyphInk g, float x, float y)
+        void Add(TextLetter l, float x, float y)
         {
-            if (g.Width > 0 && g.Height > 0) glyphs.Add(new(g, x + g.Left, y + g.Top));
+            var font = l.Font(style.Font);
+            var g = ink.Glyphs[(font, l.Rune)];
+            // all cuts stand on the same line
+            if (g.Width > 0 && g.Height > 0) glyphs.Add(new(g, x + g.Left, y + g.Top + ground - ink.Ascents[font], l.Rune, font, l.Paint));
         }
     }
 
     /// <summary>The size of the picture averaged down by <paramref name="factor"/> each way.</summary>
     internal static (int Width, int Height) SizeAt(TextFitted text, int factor) => ((text.Width + factor - 1) / factor, (text.Height + factor - 1) / factor);
 
-    /// <summary>The picture: coverage, rows top down, averaged down by <paramref name="factor"/>. Any thread.</summary>
-    internal static byte[] Picture(TextFitted text, int factor)
+    /// <summary>The picture: RGBA, rows top down, averaged down by <paramref name="factor"/>. The clear part has the paint of the letters
+    /// beside it, so that no edge takes in another colour. Any thread.</summary>
+    /// <param name="paint">For the letters without a paint of their own; its alpha is for all.</param>
+    internal static byte[] Picture(TextFitted text, int factor, Color paint)
     {
         var (w, h) = SizeAt(text, factor);
         var sum = new int[w * h];
+        var paints = new List<Color> { paint };
+        var known = new Dictionary<Color, ushort> { [paint] = 0 };
+        var who = new ushort[text.Glyphs.Any(g => g.Paint is not null) ? sum.Length : 0];
         foreach (var g in text.Glyphs)
         {
+            ushort own = 0;
+            if (g.Paint is { } c0 && !known.TryGetValue(c0 with { A = paint.A }, out own))
+            {
+                own = known[c0 with { A = paint.A }] = (ushort)paints.Count;
+                paints.Add(c0 with { A = paint.A });
+            }
             int gx = (int)MathF.Round(g.X), gy = (int)MathF.Round(g.Y);
             for (var y = 0; y < g.Ink.Height; y++)
             {
@@ -219,14 +268,48 @@ internal static class TextLayout
                 {
                     var c = g.Ink.Coverage[y * g.Ink.Width + x];
                     var column = gx + x;
-                    if (c != 0 && column >= 0 && column < text.Width) sum[row / factor * w + column / factor] += c;
+                    if (c == 0 || column < 0 || column >= text.Width) continue;
+                    var at = row / factor * w + column / factor;
+                    if (who.Length > 0 && (sum[at] == 0 || c > 127)) who[at] = own;
+                    sum[at] += c;
                 }
             }
         }
-        var picture = new byte[sum.Length];
+        if (who.Length > 0) Spread(sum, who, w, h);
+        var picture = new byte[sum.Length * 4];
         var area = (long)factor * factor;
-        for (var i = 0; i < sum.Length; i++) picture[i] = (byte)Math.Min(255, (sum[i] + area / 2) / area);  // two letters that touch add up
+        for (var i = 0; i < sum.Length; i++)
+        {
+            var p = who.Length > 0 ? paints[who[i]] : paint;
+            var covered = Math.Min(255, (sum[i] + area / 2) / area);  // two letters that touch add up
+            (picture[i * 4], picture[i * 4 + 1], picture[i * 4 + 2], picture[i * 4 + 3]) = (p.R, p.G, p.B, (byte)(covered * p.A / 255));
+        }
         return picture;
+    }
+
+    // Gives each clear pixel the paint of the nearest ink in its row, and a row without ink that of the nearest one with some.
+    private static void Spread(int[] sum, ushort[] who, int w, int h)
+    {
+        var inked = new bool[h];
+        for (var y = 0; y < h; y++)
+        {
+            var before = -1;
+            for (var x = 0; x <= w; x++)
+            {
+                if (x < w && sum[y * w + x] == 0) continue;
+                for (var i = before + 1; i < x; i++)
+                    if (before >= 0 || x < w) who[y * w + i] = who[y * w + (before < 0 || x < w && x - i < i - before ? x : before)];
+                if (x < w) (before, inked[y]) = (x, true);
+            }
+        }
+        var last = -1;
+        for (var y = 0; y <= h; y++)
+        {
+            if (y < h && !inked[y]) continue;
+            for (var i = last + 1; i < y; i++)
+                if (last >= 0 || y < h) Array.Copy(who, (last < 0 || y < h && y - i < i - last ? y : last) * w, who, i * w, w);
+            last = y;
+        }
     }
 
     /// <summary>What stands for a letter no font has: an open box.</summary>
