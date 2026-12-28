@@ -930,7 +930,8 @@ fn collect_save_hashes(base: &Path, dir: &Path, out: &mut Vec<KnownSaveFile>, ha
             let rel = p.strip_prefix(base).unwrap_or(&p).components()
                 .map(|c| c.as_os_str().to_string_lossy())
                 .collect::<Vec<_>>().join("/");
-            let (sha256, size) = crate::hash::sha256_file(&p)?;
+            // a file another program has open without sharing (Windows) is named, not only the system's reason
+            let (sha256, size) = crate::hash::sha256_file_io(&p).map_err(crate::util::io_at(&p, "reading"))?;
             out.push(KnownSaveFile { rel, size, sha256: sha256.to_ascii_lowercase(), origin: None });
         } else {
             *has_other = true;
@@ -1219,6 +1220,18 @@ pub fn settle_restore_checked(
     }
     if is_link(&path) {
         return Err(Error::new(ErrorCode::Refused, format!("{} is a link, not a restore record", path.display())));
+    }
+    // The backup folder is gone with what the restore put aside in it: its disk is not connected (a USB drive unplugged
+    // after the cut). Nothing can be put back, so say that, and leave everything as it is (the saves' lock would make the
+    // folder again, or fail on the missing drive with a bare path). A restore at work has its backup folder.
+    if !backups.is_dir() {
+        if let Ok(Some(m)) = crate::util::read_json::<Marker>(&path) {
+            if !real_dir(&m.aside) {
+                return Err(Error::not_found(format!("the restore of the backup {} was cut short, and what it put aside is in {}, \
+                    but the backup folder {} is not there (is its disk connected?). Nothing was changed: connect it and start \
+                    again", m.backup, m.aside.display(), backups.display())));
+            }
+        }
     }
     // a restore that is still at work holds it; acquire server_lock -> server_world_write_lock -> new_build_lock
     let _lock = crate::saves::server_lock(backups, id)?;
