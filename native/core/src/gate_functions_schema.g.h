@@ -4084,9 +4084,18 @@ inline constexpr KilnSigArg kParams_Ui_CustomizationTabBar[] = {
     {{"entries", 7}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr TapDesc kTaps_Ui_CustomizationOptionGrid[] = {
+    {"tilePicture", "ui/CustomizationTilePictureTap", "ui.character_editor.presets", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RAX | KILN_GF_REG_RDI | KILN_GF_REG_R13 | KILN_GF_REG_RSP, 0ull},
+    {"tileEnd", "ui/CustomizationTileEndTap", "ui.character_editor.presets", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_RDI | KILN_GF_REG_R13, 0ull},
+};
+
 inline constexpr KilnSigArg kParams_Ui_CustomizationOptionGrid[] = {
     {{"state", 5}, KILN_SIG_PTR, 8u},
     {{"tab", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_Ui_BarberPage[] = {
+    {"changed", "ui/BarberChangedTap", "ui.character_editor.presets", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R15, KILN_GF_REG_R15},
 };
 
 inline constexpr KilnSigArg kParams_Ui_BarberPage[] = {
@@ -6424,8 +6433,8 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.customizationPage", "Character Customization Page", "ui/CustomizationPage", "ui.character_editor.native", 0x00360277u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"ui.buildCustomizationTabs", "Build Customization Tabs", "ui/BuildCustomizationTabs", "ui.character_editor.native", 0x00360278u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.customizationTabBar", "Customization Tab Bar", "ui/CustomizationTabBar", "ui.character_editor.native", 0x00360279u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_CustomizationTabBar, 1u},
-    {"ui.customizationOptionGrid", "Customization Option Grid", "ui/CustomizationOptionGrid", "ui.character_editor.native", 0x0036027au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
-    {"ui.barberPage", "Ingame Barber Page", "ui/BarberPage", "ui.character_editor.native", 0x0036027bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.customizationOptionGrid", "Customization Option Grid", "ui/CustomizationOptionGrid", "ui.character_editor.native", 0x0036027au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 2u, 0u, KILN_SIG_BOOL, 1u, false, kTaps_Ui_CustomizationOptionGrid, 2u},
+    {"ui.barberPage", "Ingame Barber Page", "ui/BarberPage", "ui.character_editor.native", 0x0036027bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_BarberPage, 1u},
     {"ui.pushCustomizationUpdate", "Push Customization Update", "ui/PushCustomizationUpdate", "ui.character_editor.native", 0x0036027cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"save.beginNewCharacter", "Begin New Character Save Slot", "save/BeginNewCharacter", "ui.character_editor.native", 0x0036027du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"save.finishNewCharacter", "Finish New Character Save Slot", "save/FinishNewCharacter", "ui.character_editor.native", 0x0036027eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
