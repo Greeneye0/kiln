@@ -95,6 +95,10 @@ KilnResult KILN_CALL outline_clear(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_shape(KilnHandle, KilnRenderOutlineShape*, void*, uint32_t) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_set_color(KilnHandle, uint32_t, uint32_t) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_color(KilnHandle, KilnRenderOutlineColor*) { return KILN_ERR_NOT_FOUND; }
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL outline_copy(KilnHandle, KilnRenderOutlineCopy*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL gate_outline_add(KilnOwner o, KilnEntity e, const KilnRenderOutline* p, KilnHandle* h) { return outline_add(o, e, p, h); }
 KilnResult KILN_CALL gate_outline_remove(KilnHandle h) { return outline_remove(h); }
 KilnResult KILN_CALL gate_outline_clear(KilnOwner o) { return outline_clear(o); }
