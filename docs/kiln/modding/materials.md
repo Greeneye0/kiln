@@ -63,6 +63,10 @@ A kind says what the surface is, and where the other fields start from. A field 
 |---|---|---|
 | `albedo` | PNG, sRGB. Its alpha is what a cutout cuts by | white |
 | `tint` | `#rrggbb`. Multiplies the albedo, built into the texture; without one it is the colour | white |
+| `tintMask` | PNG, linear: R, G and B say where the wearer's colours 0, 1 and 2 multiply the albedo. See [Skin and dyes](#skin-and-dyes). Since 0.2.0-dev.33.42 | none |
+| `gradient` | Takes the wearer's hair or beard colour. See [Hair](#hair). Since 0.2.0-dev.33.42 | false |
+| `anisotropy` | The shine along the strands: 0 to 1, a direction PNG, or `{"map", "strength", "rotation"}`. See [Hair](#hair). Since 0.2.0-dev.33.42 | none |
+| `height` | PNG, linear, in R: where rain collects. Black gets wet first, white never. Since 0.2.0-dev.33.42 | none |
 | `normal` | PNG, tangent space, green up as in glTF and Blender; or `{"map", "strength", "yDown"}`, `yDown` for DirectX maps | flat |
 | `metallicRoughness` | PNG in glTF's layout: G roughness, B metallic | |
 | `occlusion` | PNG, in R | none |
@@ -72,9 +76,11 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `emissive` | PNG, `#rrggbb`, or `{"map", "color", "strength", "exposure"}`. `exposure` (warns outside 0 to 1) is how much it follows the camera | none; 0.75 |
 | `alphaTest` | `true` or the alpha to cut under. The game's shaders cut at 0.5, so another value rescales the albedo's alpha | by kind |
 | `doubleSided` | Draw both faces, turning the normal on the back | by kind |
+| `flipBackNormals` | With `doubleSided`: `false` leaves the normal on the back as it is, so both faces are lit alike. Since 0.2.0-dev.33.42 | true |
 | `shadows`, `contactShadows` | Default true | true |
 | `frost`, `snow`, `wetness` | Whether the weather shows on it | true |
 | `vertexColor` | Multiply the albedo by the model's vertex colour | false |
+| `vertexAlpha` | Multiply the albedo's alpha by the model's vertex alpha. For a material that cuts by alpha. Since 0.2.0-dev.33.42 | false |
 | `translucent` | Light through from behind (warns above 1) | by kind |
 | `dissolve` | `true` or `{"color", "width", "noiseTiling", "noiseBlend"}`: the game can fade it in and out with an edge glow | off |
 | `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
@@ -83,9 +89,105 @@ A kind says what the surface is, and where the other fields start from. A field 
 | [`subsurface`](#light-under-the-skin) | `true` for skin, `false` or an object | off |
 | [`edits`](#change-one-of-the-games-own-materials) | GUID of a game material to give `subsurface` | |
 
-PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16384 (sizes above 4096 warn because of memory and cook time). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC4 for the subsurface map, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, or a cache entry that is gone, builds that material again; so does a material no start has used for eight starts. Since 0.2.0-dev.33.31 a Kiln or game update alone builds nothing again: only a Kiln that makes textures differently starts over, and the index of 0.2.0-dev.27 to 33.30 is taken over. What has to be built is built on all processor cores but two (at least four where there are four), and `kiln.log` says how far it is about every five seconds ("vfx: materials 80 of 200"). Deleting the folder is always safe: the next start builds everything. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
+PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16384 (sizes above 4096 warn because of memory and cook time). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC4 for tint masks, height and the subsurface map, BC7 for the direction of the shine, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, or a cache entry that is gone, builds that material again; so does a material no start has used for eight starts. Since 0.2.0-dev.33.31 a Kiln or game update alone builds nothing again: only a Kiln that makes textures differently starts over, and the index of 0.2.0-dev.27 to 33.30 is taken over. What has to be built is built on all processor cores but two (at least four where there are four), and `kiln.log` says how far it is about every five seconds ("vfx: materials 80 of 200"). Deleting the folder is always safe: the next start builds everything. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
 
 A mistake names the block and the field: `frost-fx: blocks/m.json: materials.steel.roughness: 2 is more than 1`. A wrong block registers nothing, and the file's other blocks still load. Schema: `schema/kiln-vfx.schema.json`.
+
+## Skin and dyes
+Since 0.2.0-dev.33.42. With `tintMask` a material of your own takes the colours of who wears it: a mod's own body gets the player's skin, eyebrow and eye colour, and armour gets dyes. Tested on the built files and the shader's formula; not yet seen in the game.
+
+```jsonc
+{ "format": 1,
+  "materials": {
+    "skin": { "albedo": "textures/skin.png", "normal": "textures/skin_n.png", "roughness": 0.6, "tintMask": "textures/skin_mask.png" },
+    "coat-cloth": { "kind": "cloth", "albedo": "textures/coat.png", "tintMask": "textures/coat_mask.png" } },
+  "bodyParts": {
+    "chest": { "name": "Chest", "part": "chest", "look": { "model": "models/chest.glb", "materials": { "*": "skin" } } } },
+  "cosmetics": {
+    "coat": { "name": "Coat", "slot": "upperBody", "dyes": true, "look": { "model": "models/coat.glb", "materials": { "*": "coat-cloth" } } } } }
+```
+```csharp
+Blocks.Define("coat-cloth", new MaterialBlock { Kind = MaterialKind.Cloth, Albedo = "textures/coat.png", TintMask = "textures/coat_mask.png" });
+Blocks.Define("coat", new CosmeticBlock
+{
+    Name = "Coat", Slot = CosmeticSlot.UpperBody, Dyes = true,
+    Look = new WornLook { Model = "models/coat.glb", Materials = { ["*"] = "coat-cloth" } },
+});
+```
+
+The PNG has the same UVs as the albedo. White takes the colour fully, black not at all, and grey in between:
+
+| Channel | A body or a [part in a place of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334) | Armour and vanity |
+|---|---|---|
+| R: colour 0 | Skin | The dye's or the item's first colour, usually the main cloth |
+| G: colour 1 | Eyebrows. On a face: G where the brows are, R everywhere else | The second colour |
+| B: colour 2 | Iris of the eye | The third colour |
+
+- **Paint the albedo pale and almost grey where the mask is white.** The colour multiplies it, so it can only get darker. Keep the shading and the pores, and leave the skin's own colour out. An albedo of `#ece4e0` under the skin colour (178, 140, 120) becomes `#c9aea0`. An albedo that is brown already comes out too dark on every player.
+- **Leave black what keeps its own colour:** lips, nails, scars, buckles.
+- **Don't let two channels overlap at full strength.** The game adds them up, so the place gets brighter than either colour. For a soft edge let one fade out as the other fades in.
+- **A PNG that is grey in every pixel is one mask, for colour 0.** Three equal channels would give up to three times the colour.
+- **What is see-through counts as black.** A PNG with nothing painted warns, and the material takes no colour.
+- **Each painted channel is one streamed texture** ([limits](#limits)), an empty one costs nothing. The mask can be smaller than the albedo, as some of the game's own are. Keep it large where an edge has to be sharp, around brows and eyes.
+- `tint` is something else: one fixed colour, built into the albedo.
+- **What else sets the colours works too:** `PartColors` on a part and a mod's [colour blocks](../services/appearance.md#mod-looks). A vanity piece needs `"dyes": true`.
+- **The mod needs Kiln 0.2.0-dev.33.42**: put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`. An older Kiln doesn't know the field and refuses the material.
+
+## Hair
+Since 0.2.0-dev.33.42. A mod's own hair or beard can take the hair colour its player chose, on strands you painted, and shine along those strands as the game's hair does. Tested on the built files and with the game's own shader on a graphics card; not yet seen in the game.
+
+```jsonc
+{ "format": 1,
+  "materials": {
+    "strands": { "kind": "dithered", "albedo": "textures/strands.png", "normal": "textures/strands_n.png", "roughness": 0.45,
+                 "gradient": true, "anisotropy": { "map": "textures/strands_d.png", "strength": 0.5 },
+                 "doubleSided": true, "flipBackNormals": false } },
+  "hair": {
+    "long-braid": { "name": "Long Braid", "look": { "model": "models/braid.glb", "materials": { "*": "strands" } } } } }
+```
+```csharp
+Blocks.Define("strands", new MaterialBlock
+{
+    Kind = MaterialKind.Dithered, Albedo = "textures/strands.png", Normal = "textures/strands_n.png", Roughness = 0.45f,
+    Gradient = true, Anisotropy = new() { Map = "textures/strands_d.png", Strength = 0.5f },
+    DoubleSided = true, FlipBackNormals = false,
+});
+Blocks.Define("long-braid", new HairBlock { Name = "Long Braid", Look = new WornLook { Model = "models/braid.glb", Materials = { ["*"] = "strands" } } });
+```
+
+**The colour.** Every hair colour of the game is a gradient, from the shade at the roots to the shade at the tips. With `gradient` the albedo no longer says a colour, it says a place on that gradient:
+
+- **Only red counts, in linear light.** Green and blue do nothing, so paint in grey:
+
+| Grey in the PNG | 0 | 64 | 128 | 188 | 225 | 255 |
+|---|---|---|---|---|---|---|
+| Place on the gradient | 0 (its start) | 0.05 | 0.22 | 0.50 | 0.75 | 1 (its end) |
+
+- **Paint most strands between 180 and 250,** as the game's own are, some lighter and some darker. A sheet around 128 takes nearly all its colour from the first quarter.
+- **Alpha is the shape of the strands,** as on any `dithered` or `cutout` material.
+- **Leave `tint`, `tintMask` and `vertexColor` out.** They multiply the albedo first and only then does its red pick the place, so they move it towards the start and their own hue is lost. A `tintMask` beside `gradient` warns.
+
+**Who gets the colour:**
+
+| Where the material is | What it takes |
+|---|---|
+| A `hair` or `beards` block, or a body part in the hair or beard slot | The hair or beard colour the player chose. A free colour or another mod's is drawn with the closest of the game's gradients, as on the game's hair |
+| A [part in a place of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334) | The one its `"gradient": "hair"` or `"beard"` names. Without it none, with a warning |
+| The barber and the character creator | The same for the game's own colours. A free colour doesn't show there, on the game's hair either |
+| Armour, a vanity piece, any other body part, an item, a prop | None: the albedo is drawn as painted, so mostly grey. A look that is worn there warns |
+
+**The shine.** On `anisotropy` the light of the sun and of lamps is drawn out across the strands into a band, instead of a round spot:
+
+- **A number is enough** when the strands run along the texture's V, up and down the picture. The game's hair has 0.29 to 1, its furs 0.05 to 0.5.
+- **A map** is for strands that bend or cross in the picture. It means what glTF's `KHR_materials_anisotropy` says: R and G are the direction the shine stretches in, which is **across** the strands, and B is how strong it is there. (255, 128, 255) is a strand along V, (128, 255, 255) one along U.
+- **A map of the strands themselves** (a flow or direction map from a hair tool) holds the direction along them: give `"rotation": 90`. A map with the opposite sign means the same.
+- **Such a surface can't glow.** The game keeps the direction where the glow would stand, so `emissive` on it does nothing and warns.
+
+The other fields the game's hair uses: `flipBackNormals: false` lights both sides of a strip alike, `vertexAlpha` thins out roots and tips by the model's vertex alpha, `height` says where rain wets it first, and `occlusion` or `params` darken the depth between the strands.
+
+- `gradient` costs nothing. `anisotropy` is one more streamed texture, the same one for every material without a map of its own, and `height` one more ([limits](#limits)).
+- **The mod needs Kiln 0.2.0-dev.33.42**: put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`. An older Kiln doesn't know the fields and refuses the material.
+- A glTF's own material brings none of this along: write a block and name it in `materials`.
 
 ## Light under the skin
 
@@ -152,6 +254,7 @@ filtering blends nearby values, so light can still come through at a mask edge. 
 
 The effect covers characters, items and props drawn by the game's four supported model shaders. Terrain, walls,
 particles, glowing pixels, brushed metal and surfaces using the game's old translucency keep their usual light.
+So does hair with [`anisotropy`](#hair): a material that has both warns.
 Torches and lamps soften the turn from light to dark as a surface curves away from them. Only sunlight spreads
 across the edge of a cast shadow. Ambient light stays the same.
 
@@ -244,6 +347,7 @@ cooked. The block gets the game material's id, so it takes no new material slot 
   the material's `debugName` says what it is (`npc_props_workbench00` above).
 - **Keep the original's kind.** Models carry their materials' cutout, double-sided and shadow flags, so a replacement that changes them is drawn
   by the wrong shader variant: never fatal, but holes may fill or the back faces vanish.
+- **Without a `tintMask` the colours end there.** If the original takes dyes or a skin colour, your material needs a [`tintMask`](#skin-and-dyes) to take them too (since 0.2.0-dev.33.42). With one, the colours stay as they are chosen. In place of a hair or beard material it needs [`gradient`](#hair).
 - It is a client-side look: a mod that only replaces materials may be `"side": "client"`.
 - `"was"` has no meaning on a replacement (its id is the game's), and one mod can replace a material once.
 
@@ -274,14 +378,14 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 | What | Room | Over it |
 |---|---|---|
 | Materials | 4,096 alive at once, and the game has 3,403: 693 for all mods | Warns; a model whose material gets no slot doesn't draw, whichever mod it is from |
-| Streamed textures | 16,384 slots, and the game uses 13,930: 2,453 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
+| Streamed textures | 16,384 slots, and the game uses 13,930: 2,453 for all mods. A texture shared by materials counts once. A material has three, one more each with an emissive map, with `height`, with `anisotropy` and with a PNG in `subsurface`, and one more for each painted channel of its `tintMask` | The whole mod is refused, by name |
 
 In the log: `vfx: built 4 Kiln material(s): materials 3403+4 of 4096, streamed textures 13930+12 of 16383`, and `vfx: <mod>: over the game's limits, ...` for a refusal. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 
 ## Not yet
-- Two blended layers, height maps, anisotropy, player-dye masks and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
+- Two blended layers and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
 - Surface shaders. `shader` is the place for them. Transparent ones come next, then opaque.
 - A particle that draws a model with a material needs a particle module of its own.
 

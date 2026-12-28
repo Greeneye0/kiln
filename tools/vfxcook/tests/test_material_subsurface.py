@@ -7,8 +7,8 @@ import math
 import struct
 import zlib
 
-from test_material import (Base, MATERIAL, MatMod, REPO, block_fields, blocks_in, checker, cook, decoded,
-                           guid_of, png, run, validate)
+from test_material import (Base, MATERIAL, MatMod, REPO, block_fields, blocks_in, checker, checks, cook, decoded,
+                           guid_of, painted, png, run, validate)
 
 
 def stripes(w, h, values):
@@ -110,6 +110,51 @@ class Subsurface(Base):
             self.assertTrue(chain.endswith(c.blob(t["mipTailContent"]["hash"])))
             for i in range(0, 256 * 256 // 2, 8):
                 self.assertEqual(bc4(chain[i:i + 8]), [0, 29, 32, 255] * 4)
+
+    def test_beside_the_fields_of_skin_and_hair(self):
+        # every map a material can have: ten, one word and one list for both features
+        glow = {"albedo": "a.png", "emissive": "e.png", "normal": "n.png"}
+        worn = {"tintMask": "m.png", "height": "g.png", "gradient": True, "anisotropy": {"map": "d.png", "strength": 0.5}}
+        light = {"subsurface": {"mask": "s.png", "thickness": "t.png"}}
+        files = {"a.png": checker(16, 16), "e.png": checker(32, 16), "n.png": checker(16, 16), "m.png": painted(16, 16, lambda x, y: (x * 16, 255 - x * 16, y * 16, 255)),
+                 "g.png": png(16, 16, (200, 0, 0, 255)), "d.png": png(16, 16, (255, 128, 255, 255)),
+                 "s.png": stripes(16, 16, [0, 230, 255, 255]), "t.png": stripes(16, 16, [0, 0, 255, 0])}
+        c = cook(MatMod(self.tmp, "m", {"plain": glow, "worn": {**glow, **worn}, "light": {**glow, **light}, "both": {**glow, **worn, **light}}, files=files), tmp=self.tmp)
+        v = {name: decoded(c, "m", name) for name in blocks_in(c)}
+        self.assertEqual(len(v), 4)
+        for name, x in v.items():
+            self.assertEqual(checks.check_material(guid_of("m", name), x, strict=True), [], name)
+        slots = lambda name: [i["dataOffset"] for i in v[name]["images"]]
+        first = [checks.EMISSIVE, checks.ALBEDO, checks.NORMAL, checks.PARAMS]
+        self.assertEqual(slots("both"), first + [checks.HEIGHT, *checks.TINT_MASKS, checks.ANISOTROPY, checks.TRANSLUCENCY])
+        pixels = lambda name: [i["texture"]["content"]["hash"] for i in v[name]["images"]]
+        self.assertEqual(pixels("both"), pixels("worn") + pixels("light")[-1:])  # each feature's textures are the ones it has alone
+        self.assertEqual(v["both"]["textureFeedbacks"], [{"dataOffset": 100, "renderMaterialImageIndices": list(range(8))}])  # the loader's most
+        self.assertEqual((blocks_in(c)["both"]["textures"], c.report["budget"]["streamedTextures"]["mods"]), (10, 10))
+        plain, worn, light, both = (block_fields(v[name])[0] for name in ("plain", "worn", "light", "both"))
+        for at in range(0, 244, 4):  # and no field of the block is wanted by both, but for the flags
+            a, b, o, x = (struct.unpack_from("<I", d, at)[0] for d in (worn, light, plain, both))
+            if at == 0xf0:
+                self.assertEqual(x, a | b)
+            else:
+                self.assertTrue(o in (a, b), hex(at))
+                self.assertEqual(x, a if b == o else b, hex(at))
+
+    def test_a_surface_with_the_shine_of_hair_keeps_the_games_light_and_says_so(self):
+        blocks = {"a": {"subsurface": True, "anisotropy": 0.5}, "b": {"subsurface": True, "anisotropy": 0}, "c": {"subsurface": True, "gradient": True, "vertexColor": True},
+                  "d": {"subsurface": False, "anisotropy": 0.5}, "e": {"subsurface": {"radius": 0}, "anisotropy": 0.5}}
+        c = cook(MatMod(self.tmp, "m", blocks), tmp=self.tmp)
+        self.assertEqual([w for w in c.report["warnings"] if "anisotropy" in w], [w for w in c.report["warnings"] if "materials.a.subsurface: " in w])
+        self.assertEqual(len(c.report["warnings"]), 2, c.report["warnings"])  # and the radius of e
+
+    def test_an_edit_takes_none_of_them(self):
+        fields = {"tintMask": "m.png", "gradient": True, "anisotropy": 0.5, "height": "m.png", "vertexAlpha": True, "flipBackNormals": False}
+        edit = {"edits": "39745562-5d58-4749-bc64-582e5630324a", "subsurface": True}
+        m = MatMod(self.tmp, "m", {f"x{i}": {**edit, k: value} for i, (k, value) in enumerate(fields.items())}, files={"m.png": png(16, 16, (255, 0, 0, 255))})
+        report = json.loads(run("check", "--mod", m.dir, ok=(1,)).stdout)
+        self.assertFalse(report["materials"])
+        for i, field in enumerate(fields):
+            self.assertTrue(any(f"materials.x{i}.{field}: edits takes only subsurface and comment" in e for e in report["errors"]), report["errors"])
 
     def test_a_half_thin_edge_does_not_turn_a_ninety_percent_mask_into_full_strength(self):
         # The same block may contain both the mask edge and a thickness gradient.

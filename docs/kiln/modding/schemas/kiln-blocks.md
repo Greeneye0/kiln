@@ -554,7 +554,7 @@ A custom humanoid body part on the existing player rig: a worn look in one of th
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it). |
+| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient. |
 | `hiddenBy` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while any of these equipment slots draws something. |
 | `hiddenFor` | [anyFit](#anyfit) or array of [anyFit](#anyfit) |  | A part in a place: not drawn while any of these fits is raised ("hood"). |
 | `hiddenWith` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while the game hides any of these on the character. |
@@ -860,7 +860,7 @@ A piece for a vanity slot: it shows over what is worn there, with no stats of it
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask. Default false. |
+| `dyes` | boolean |  | Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false. |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |

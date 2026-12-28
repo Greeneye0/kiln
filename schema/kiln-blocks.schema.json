@@ -2083,7 +2083,7 @@
         "description": { "type": "string" },
         "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet"], "description": "Which vanity slot it goes in." },
         "look": { "$ref": "#/$defs/wornLookRef" },
-        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
+        "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask: many of the game's do, and a material block with tintMask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
         "was": { "$ref": "#/$defs/name" }
@@ -3150,7 +3150,7 @@
         "hiddenBy": { "type": "array", "items": { "$ref": "#/$defs/bodyPart" }, "uniqueItems": true, "description": "A part in a place: not drawn while any of these equipment slots draws something." },
         "hiddenFor": { "anyOf": [ { "$ref": "#/$defs/anyFit" }, { "type": "array", "items": { "$ref": "#/$defs/anyFit" }, "uniqueItems": true } ], "description": "A part in a place: not drawn while any of these fits is raised (\"hood\")." },
         "hideInFirstPerson": { "type": "boolean", "description": "A part in a place: not drawn on the player's own character in first person." },
-        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it)." },
+        "gradient": { "enum": ["none", "hair", "beard"], "description": "A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient." },
         "look": {
           "$ref": "#/$defs/wornLookRef"
         },

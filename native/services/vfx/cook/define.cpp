@@ -862,6 +862,29 @@ void parse_emissive(P& p, const ojson& v, const std::string& path, MaterialDef* 
     d->has_emissive = true;
 }
 
+// The shine along the strands: a strength, a map, or both with a rotation. The G-buffer holds the strength in 8 bits, 0 to 1.
+void parse_anisotropy(P& p, const ojson& v, MaterialDef* d) {
+    if (v.is_number()) {
+        p.number(v, "anisotropy", 0.f, 1.f, &d->anisotropy);
+        return;
+    }
+    d->anisotropy = 1;
+    if (v.is_string() && !v.get<std::string>().empty()) {
+        d->anisotropy_map = v.get<std::string>();
+    } else if (v.is_object()) {
+        p.unknown(v, "anisotropy", {"map", "strength", "rotation", "comment"});
+        auto it = v.find("map");
+        if (it != v.end()) {
+            if (it->is_string() && !it->get<std::string>().empty()) d->anisotropy_map = it->get<std::string>();
+            else p.err("anisotropy.map", "expected a path to a PNG in your mod, got " + it->dump());
+        }
+        if ((it = v.find("strength")) != v.end()) p.number(*it, "anisotropy.strength", 0.f, 1.f, &d->anisotropy);
+        if ((it = v.find("rotation")) != v.end()) p.number(*it, "anisotropy.rotation", -kHuge, kHuge, &d->anisotropy_rotation);
+    } else {
+        p.err("anisotropy", "expected a strength from 0 to 1, a PNG or {\"map\", \"strength\", \"rotation\"}, got " + v.dump());
+    }
+}
+
 }  // namespace
 
 bool parse_material(const ojson& value, const std::string& name, const std::string& where, MaterialDef* out, Diagnostics* d) {
@@ -876,8 +899,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         d->errors.push_back(where + ": expected an object, got " + value.dump());
         return false;
     }
-    p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment", "subsurface", "edits"});
+    p.unknown(value, "", {"kind", "albedo", "tint", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "vertexAlpha", "flipBackNormals", "gradient", "anisotropy", "height", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment", "subsurface", "edits"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -905,6 +928,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     };
     png("albedo", &def.albedo);
     if ((it = value.find("tint")) != value.end()) p.colour(*it, "tint", def.tint);
+    png("tintMask", &def.tint_mask);
     if ((it = value.find("normal")) != value.end()) {
         if (it->is_string() && !it->get<std::string>().empty()) {
             def.normal = it->get<std::string>();
@@ -957,6 +981,19 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     flag("snow", &def.snow);
     flag("wetness", &def.wetness);
     flag("vertexColor", &def.vertex_color);
+    flag("vertexAlpha", &def.vertex_alpha);
+    flag("flipBackNormals", &def.flip_back_normals);
+    flag("gradient", &def.gradient);
+    png("height", &def.height);
+    if ((it = value.find("anisotropy")) != value.end()) parse_anisotropy(p, *it, &def);
+    // What the game's shaders do with two fields together, and nobody could see from the block.
+    if (def.anisotropy > 0 && def.has_emissive)
+        p.warn("anisotropy", "the game keeps the shine's direction where a glow would stand: this material will not glow. Take \"anisotropy\" or the glow out");
+    if (def.gradient && !def.tint_mask.empty())
+        p.warn("gradient", "with a tintMask the wearer's colours multiply the albedo first, and only the red of the outcome picks the colour from the gradient. "
+                           "Take \"tintMask\" out, unless that is meant");
+    if (def.vertex_alpha && !def.alpha_test && !def.hashed)
+        p.warn("vertexAlpha", "alpha cuts nothing on this material: it needs \"alphaTest\", or the kind cutout, foliage or dithered");
     if ((it = value.find("translucent")) != value.end()) p.warn_number(*it, "translucent", 0.f, 0.f, 1.f, &def.translucent);
     if ((it = value.find("dissolve")) != value.end()) {
         if (it->is_boolean()) {
@@ -988,6 +1025,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         }
     }
     if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
+    if (def.anisotropy > 0 && def.scattering)  // subsurface.h, kPixelKeepsGameLight
+        p.warn("subsurface", "the game lights a surface with \"anisotropy\" by a rule of its own: this material keeps the game's light. Take \"anisotropy\" or \"subsurface\" out");
     // The place for a surface shader. Nothing can run one yet, so a material that names one must not silently draw without it.
     if ((it = value.find("shader")) != value.end())
         p.err("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");

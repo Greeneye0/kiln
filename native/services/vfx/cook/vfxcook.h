@@ -348,13 +348,17 @@ constexpr uint32_t kPbrBlockSize = 244;
 constexpr uint8_t kMatAlphaTested = 1u << 1, kMatDoubleSided = 1u << 2, kMatDisableShadows = 1u << 3, kMatCanDissolve = 1u << 4, kMatTranslucent = 1u << 5,
                   kMatFoliage = 1u << 6, kMatHashedAlpha = 1u << 7;
 // keen::PbrRfxRenderMaterialFlag
-constexpr uint32_t kPbrDissolve = 1u << 0, kPbrHashedAlpha = 1u << 1, kPbrSampleAo = 1u << 3, kPbrSampleOpacity = 1u << 4, kPbrContactShadows = 1u << 5,
-                   kPbrFlipBackfaceNormals = 1u << 7, kPbrDisableFrost = 1u << 9, kPbrDisableSnow = 1u << 10, kPbrDisableWetness = 1u << 11, kPbrFoliageTranslucency = 1u << 14;
+constexpr uint32_t kPbrDissolve = 1u << 0, kPbrHashedAlpha = 1u << 1, kPbrGradientMap = 1u << 2, kPbrSampleAo = 1u << 3, kPbrSampleOpacity = 1u << 4, kPbrContactShadows = 1u << 5,
+                   kPbrAnisotropic = 1u << 6, kPbrFlipBackfaceNormals = 1u << 7, kPbrVertexAlpha = 1u << 8, kPbrDisableFrost = 1u << 9, kPbrDisableSnow = 1u << 10, kPbrDisableWetness = 1u << 11, kPbrFoliageTranslucency = 1u << 14;
 // keen::PbrRfxRenderMaterial's fields
-constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap = 0x24, kPbrParamsMap = 0x2c, kPbrTexCoordScaling = 0x3c, kPbrConstantReflectance = 0x5c,
+constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap = 0x24, kPbrParamsMap = 0x2c, kPbrHeightMap = 0x34, kPbrTexCoordScaling = 0x3c,
+                   kPbrAnisotropyMap = 0x4c, kPbrAnisotropyStrength = 0x54, kPbrConstantReflectance = 0x5c,
                    kPbrLayerFeedback = 0x64, kPbrHeightBlendingRange = 0x8c, kPbrEmissiveSwizzle = 0x94, kPbrAlbedoSwizzle = 0x98, kPbrAoSwizzle = 0x9c,
                    kPbrTranslucencyStrength = 0xa0, kPbrEmissiveShaderData = 0xa8, kPbrDissolveColor = 0xd0, kPbrDissolveWidthInv = 0xdc, kPbrDissolveParam = 0xe0,
                    kPbrDissolveNoiseMap = 0xe4, kPbrDissolveNoiseTiling = 0xe8, kPbrDissolveFadeRange = 0xec, kPbrFlags = 0xf0;
+// albedoTintShaderData[0]: enableLayerBitMask, then maskMaps[3]. Bit i is set exactly where mask i has an image, on all 579 of the game's
+// materials that have masks (docs/re/vfx.md 5.2, 5.4).
+constexpr uint32_t kPbrTintBits = 0x6c, kPbrTintMasks[3] = {0x70, 0x74, 0x78};
 constexpr uint32_t kPbrTranslucencyMap = 0xa4;
 constexpr uint32_t kSwizzleNone = 255;        // a vertex colour channel: none
 constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps nearly all of the game's dissolving materials use
@@ -441,6 +445,7 @@ struct MaterialDef {
     std::string name, id_name, where, kind = "opaque";
     std::string albedo;                     // PNG, sRGB; alpha is what alphaTest cuts by
     float tint[3] = {1, 1, 1};              // linear; multiplies albedo, or is the albedo without a map
+    std::string tint_mask;                  // PNG; R, G, B: where the instance's colours 0, 1 and 2 multiply the albedo (body colours, dyes)
     std::string normal;                     // PNG; R, G
     bool normal_y_down = false;
     float normal_strength = 1;
@@ -457,6 +462,13 @@ struct MaterialDef {
     float emissive_strength = 1, emissive_exposure = 0.75f;
     bool alpha_test = false, hashed = false, double_sided = false, shadows = true, contact_shadows = true, frost = true, snow = true, wetness = true,
          vertex_color = false;
+    bool gradient = false;                  // the albedo's red (linear) is the place on the instance's hair or beard gradient
+    bool vertex_alpha = false;              // the vertex colour's alpha multiplies the albedo's
+    bool flip_back_normals = true;          // with double_sided: turn the normal on the back
+    std::string height;                     // PNG; R: where rain collects, 0 first and 1 never
+    float anisotropy = 0;                   // the shine along the strands, 0..1: a factor with a map. 0: none, and no map
+    std::string anisotropy_map;             // PNG, glTF's KHR_materials_anisotropy: R, G across the strands, B strength
+    float anisotropy_rotation = 0;          // degrees, counter-clockwise, on the map's direction or on the tangent without one
     float alpha_cutoff = 0.5f;
     float translucent = 0;
     bool dissolve = false;
@@ -521,7 +533,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed, subsurface = 6 };  // 5 is taken by tint_mask in 1.0
+    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface };  // a new one goes last: key() writes the number
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
@@ -536,6 +548,7 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d);
 // The pixels of a map. false: *field is the field at fault and *why what is wrong with it.
 bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std::string* field, std::string* why);
 // The maps of a material, built from what it names and from constants for what it doesn't: the game's shader reads albedo, normal and params unconditionally.
+// Every map of material_recipes, a tint mask with nothing in it too (empty_tint_mask).
 // false: *field is the field at fault and *why what is wrong with it.
 bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why);
 // What material_maps reads and makes for a definition, without reading a pixel (from material_recipes): the files it opens in the order it
@@ -566,7 +579,10 @@ struct BuiltMaterial {
     std::optional<MaterialEdit> edit;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
+    uint32_t tint_bits = 0;  // bit i: colour i of the instance has a mask
 };
+// A tint mask no pixel of which takes the colour. build_material leaves it out, with its bit: it takes no texture of the game's.
+bool empty_tint_mask(const MaterialMap& map);
 bool build_material(const MaterialDef& d, const std::string& mod, const std::vector<MaterialMap>& maps, BuiltMaterial* out, std::string* why);
 
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
@@ -660,6 +676,7 @@ struct BuiltMaterialBlock {
     Guid guid;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
+    uint32_t tint_bits = 0;  // BuiltMaterial's
     uint32_t textures = 0;
     uint64_t definition = 0;
     bool replaces = false;  // built under a game material's GUID, served as an override
@@ -677,10 +694,11 @@ struct MaterialRecord {
     Guid guid;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
+    uint32_t tint_bits = 0;
     uint32_t textures = 0;
-    std::vector<ContentHash> chains;  // each map's encoded chain: the budget counts streamed textures by it
-    // For a later start (kiln-vfx's carry-over index, carry.cpp): the definition itself, and each map as material_maps made it, by the
-    // key its chain has in the texture cache.
+    std::vector<ContentHash> chains;  // the encoded chain of each map the material has: the budget counts streamed textures by it
+    // For a later start (kiln-vfx's carry-over index, carry.cpp): the definition itself, and each map as material_maps made it (a
+    // tint mask with nothing in it too, which the material then leaves out), by the key its chain has in the texture cache.
     std::string definition_text;
     struct Map {
         uint32_t slot = 0;

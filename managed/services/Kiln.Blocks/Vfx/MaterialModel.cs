@@ -33,6 +33,22 @@ public sealed record MaterialBlock : IBlock
     public string? Albedo { get; init; }
     /// <summary><c>#rrggbb</c>, sRGB: multiplies the albedo. Without one it is the colour.</summary>
     public string? Tint { get; init; }
+    /// <summary>Where the material takes the colours of who wears it: a PNG, linear, whose R, G and B are the masks of colours 0, 1 and 2.
+    /// On a body those are the skin, eyebrow and eye colour (or a part's own <c>PartColors</c>), on armour the dye's or the item's three colours.
+    /// A colour multiplies the albedo where its mask is white and leaves it where the mask is black. A PNG that is grey everywhere is one mask,
+    /// for colour 0. A channel with nothing in it costs no texture. Any size a map may have, also smaller than the albedo. Not the same as
+    /// <see cref="Tint"/>, one fixed colour built into the albedo. Since 0.2.0-dev.33.42.</summary>
+    public string? TintMask { get; init; }
+    /// <summary>The surface takes the hair or beard colour of who wears it: true on a mod's own hair or beard, and on a part in a place whose
+    /// <see cref="BodyPartBlock.Gradient"/> says which of the two. The albedo's red, in linear light, is then the place on that colour's gradient
+    /// (black its start, white its end), and its green and blue do nothing, so paint the strands grey. Anywhere else (a sword, armour, a prop)
+    /// the albedo stays as it is painted. Null: false. Since 0.2.0-dev.33.42.</summary>
+    public bool? Gradient { get; init; }
+    /// <summary>The shine along the strands, as on the game's hair and fur: a strength from 0 to 1 (strands along the texture's V), a PNG,
+    /// or an <see cref="AnisotropyBlock"/>. A surface that has it can't glow. Null: none. Since 0.2.0-dev.33.42.</summary>
+    public AnisotropyBlock? Anisotropy { get; init; }
+    /// <summary>Where rain collects: a PNG, linear, in R. Black gets wet first, white never. Null: no place more than another. Since 0.2.0-dev.33.42.</summary>
+    public string? Height { get; init; }
     /// <summary>A tangent-space normal map, green up as in glTF and Blender.</summary>
     public NormalMap? Normal { get; init; }
     /// <summary>A PNG in the game's own layout, linear: R metallic, G roughness, B occlusion, and A reflectance if <see cref="Reflectance"/> says so.</summary>
@@ -53,6 +69,9 @@ public sealed record MaterialBlock : IBlock
     public MaterialAlphaTest? AlphaTest { get; init; }
     /// <summary>Draw both faces, with the normal turned on the back.</summary>
     public bool? DoubleSided { get; init; }
+    /// <summary>With <see cref="DoubleSided"/>: false leaves the normal on the back as it is, so that both faces are lit alike, as most of the
+    /// game's hair does. Null: true. Since 0.2.0-dev.33.42.</summary>
+    public bool? FlipBackNormals { get; init; }
     /// <summary>Casts a shadow. Default true.</summary>
     public bool? Shadows { get; init; }
     /// <summary>Default true.</summary>
@@ -65,6 +84,9 @@ public sealed record MaterialBlock : IBlock
     public bool? Wetness { get; init; }
     /// <summary>Multiply the albedo by the model's vertex colour.</summary>
     public bool? VertexColor { get; init; }
+    /// <summary>Multiply the albedo's alpha by the model's vertex alpha, so that strands thin out where the model says. For a material that cuts by
+    /// alpha (<see cref="AlphaTest"/>, or the kinds cutout, foliage and dithered). Null: false. Since 0.2.0-dev.33.42.</summary>
+    public bool? VertexAlpha { get; init; }
     /// <summary>0 to 1: how much light comes through from behind.</summary>
     public float? Translucent { get; init; }
     /// <summary>The game can fade it in and out with an edge glow, as it does to creatures and placed objects: true, or a <see cref="DissolveBlock"/>.</summary>
@@ -136,6 +158,24 @@ public sealed record EmissiveBlock
 
     /// <summary>A map or a colour: a string that starts with <c>#</c> is the colour, any other is the map's path.</summary>
     public static implicit operator EmissiveBlock(string mapOrColour) => mapOrColour.StartsWith('#') ? new() { Color = mapOrColour } : new() { Map = mapOrColour };
+}
+
+/// <summary>The shine along the strands of hair, fur or brushed metal. A strength and a map's path are the short forms.</summary>
+[JsonConverter(typeof(AnisotropyConverter))]
+public sealed record AnisotropyBlock
+{
+    /// <summary>A PNG, linear, as glTF's KHR_materials_anisotropy has it: R and G are the direction in tangent space the shine stretches in,
+    /// across the strands, and B is the strength. (255, 128, 255) is a strand along the texture's V. Null: that everywhere.</summary>
+    public string? Map { get; init; }
+    /// <summary>0 to 1; with a map, a factor on its B. The game's hair has 0.29 to 1. Null: 1.</summary>
+    public float? Strength { get; init; }
+    /// <summary>Degrees, counter-clockwise: turns the direction. 90 for a map that holds the direction along the strands. Null: 0.</summary>
+    public float? Rotation { get; init; }
+
+    /// <summary>A direction map from a PNG, at full strength.</summary>
+    public static implicit operator AnisotropyBlock(string map) => new() { Map = map };
+    /// <summary>This strength, with strands along the texture's V.</summary>
+    public static implicit operator AnisotropyBlock(float strength) => new() { Strength = strength };
 }
 
 /// <summary>How a material dissolves. <c>true</c> is the short form.</summary>
@@ -282,6 +322,46 @@ internal sealed class EmissiveConverter : JsonConverter<EmissiveBlock>
         if (v.Color != null) w.WriteString("color", v.Color);
         if (v.Strength is { } s) w.WriteNumber("strength", s);
         if (v.Exposure is { } x) w.WriteNumber("exposure", x);
+        w.WriteEndObject();
+    }
+}
+
+internal sealed class AnisotropyConverter : JsonConverter<AnisotropyBlock>
+{
+    public override AnisotropyBlock? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType == JsonTokenType.String) return r.GetString()!;
+        if (r.TokenType == JsonTokenType.Number) return r.GetSingle();
+        if (r.TokenType != JsonTokenType.StartObject) throw new JsonException("takes a strength from 0 to 1, a PNG or an object with map, strength, rotation");
+        var a = new AnisotropyBlock();
+        foreach (var p in JsonDocument.ParseValue(ref r).RootElement.EnumerateObject())
+            a = p.Name switch
+            {
+                "map" => a with { Map = p.Value.GetString() },
+                "strength" => a with { Strength = p.Value.GetSingle() },
+                "rotation" => a with { Rotation = p.Value.GetSingle() },
+                "comment" => a,
+                _ => throw new JsonException($"\"{p.Name}\" is not a field of anisotropy; there are map, strength, rotation"),
+            };
+        return a;
+    }
+
+    public override void Write(Utf8JsonWriter w, AnisotropyBlock v, JsonSerializerOptions o)
+    {
+        if (v is { Map: { } map, Strength: null, Rotation: null })
+        {
+            w.WriteStringValue(map);
+            return;
+        }
+        if (v is { Map: null, Strength: { } alone, Rotation: null })
+        {
+            w.WriteNumberValue(alone);
+            return;
+        }
+        w.WriteStartObject();
+        if (v.Map != null) w.WriteString("map", v.Map);
+        if (v.Strength is { } s) w.WriteNumber("strength", s);
+        if (v.Rotation is { } d) w.WriteNumber("rotation", d);
         w.WriteEndObject();
     }
 }

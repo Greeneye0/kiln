@@ -5,6 +5,22 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
+#include <cstdint>
+#include <cstdlib>
+namespace {
+// What one buffer of the picture reader may take while decode_pixels runs. The reader grows its buffer for as long as the file's packed data
+// goes on, whatever size the header says: a file of a few KB could take gigabytes.
+thread_local size_t t_png_limit = SIZE_MAX;
+thread_local bool t_png_limit_hit = false;
+void* png_realloc(void* p, size_t n) {
+    if (n <= t_png_limit) return std::realloc(p, n);
+    t_png_limit_hit = true;
+    return nullptr;
+}
+}  // namespace
+#define STBI_MALLOC(n) png_realloc(nullptr, n)
+#define STBI_REALLOC(p, n) png_realloc(p, n)
+#define STBI_FREE(p) std::free(p)
 #include "stb/stb_image.h"
 
 #include "bc7enc/bc7enc.h"
@@ -116,6 +132,20 @@ uint32_t level_bytes(uint32_t w, uint32_t h, uint32_t block = 16) { return ((w +
 
 bool power_of_two(uint32_t x) { return x && !(x & (x - 1)); }
 
+// The pixels of a PNG whose header said w x h (checked by the caller), four bytes each; free with stbi_image_free. Null: *why says so.
+stbi_uc* decode_pixels(const Bytes& png, uint32_t w, uint32_t h, std::string* why) {
+    // The largest the format needs: four channels of 16 bits and a byte a row, doubled once by the reader when it was a little short; or
+    // the packed data, which it doubles too.
+    t_png_limit = size_t{w} * h * 16 + size_t{h} * 16 + 2 * png.size() + (size_t{1} << 20);
+    t_png_limit_hit = false;
+    int dw = 0, dh = 0, dc = 0;
+    stbi_uc* px = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &dw, &dh, &dc, 4);
+    t_png_limit = SIZE_MAX;
+    if (!px)
+        *why = "not a readable PNG: " + (t_png_limit_hit ? "its data unpacks to more than " + std::to_string(w) + "x" + std::to_string(h) + " pixels hold" : std::string(stbi_failure_reason()));
+    return px;
+}
+
 }  // namespace
 
 bool png_size(const Bytes& png, uint32_t* w, uint32_t* h) {
@@ -142,12 +172,8 @@ bool decode_png(const Bytes& png, uint32_t max_side, RawImage* out, std::string*
         *why = std::to_string(w) + "x" + std::to_string(h) + " is outside " + std::to_string(kMinTextureSide) + ".." + std::to_string(max_side);
         return false;
     }
-    int dw = 0, dh = 0, dc = 0;
-    stbi_uc* px = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &dw, &dh, &dc, 4);
-    if (!px) {
-        *why = std::string("not a readable PNG: ") + stbi_failure_reason();
-        return false;
-    }
+    stbi_uc* px = decode_pixels(png, w, h, why);
+    if (!px) return false;
     out->w = w;
     out->h = h;
     out->px.assign(px, px + size_t{w} * h * 4);
@@ -314,15 +340,11 @@ bool build_texture(const Bytes& png, const std::string& mod, const std::string& 
     const std::string key = content_hash_text(content_hash(png.data(), png.size())) + (linear ? "-unorm-" : "-srgb-") + kEncoderVersion;
     Bytes chain;
     if (!cache.get || !cache.get(key, &chain) || chain.size() != total) {
-        int dw = 0, dh = 0, dc = 0;
-        stbi_uc* px = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &dw, &dh, &dc, 4);
-        if (!px) {
-            *why = std::string("not a readable PNG: ") + stbi_failure_reason();
-            return false;
-        }
+        stbi_uc* px = decode_pixels(png, w, h, why);
+        if (!px) return false;
         Image img;
-        img.w = static_cast<uint32_t>(dw);
-        img.h = static_cast<uint32_t>(dh);
+        img.w = w;
+        img.h = h;
         img.px.assign(px, px + size_t{img.w} * img.h * 4);
         stbi_image_free(px);
         chain.assign(total, 0);

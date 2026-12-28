@@ -590,6 +590,9 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 opt.record_material(*p.record);
             } catch (...) {
             }
+            if (!b.def.tint_mask.empty() && !m.built.tint_bits)
+                diag.warnings.push_back(b.def.where + ".tintMask: " + b.def.tint_mask +
+                                        " has nothing painted in R, G or B (what is see-through doesn't count): the material takes no skin colour and no dye");
             if (!b.def.replaces) ++need.materials;  // a replacement takes the game material's own slot
             for (const ContentHash& chain : m.reused_chains) need.streamed_textures.insert(content_hash_text(chain));
             m.info.mod = mod.id;
@@ -597,6 +600,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             m.info.guid = m.built.guid;
             m.info.render_flags = m.built.render_flags;
             m.info.block_flags = m.built.block_flags;
+            m.info.tint_bits = m.built.tint_bits;
             m.info.textures = m.reused ? static_cast<uint32_t>(m.reused_chains.size()) : static_cast<uint32_t>(m.maps.size());
             m.info.definition = b.definition;
             m.info.replaces = b.def.replaces.has_value();
@@ -726,6 +730,12 @@ ojson report_json(const CookResult& r) {
         o["renderFlags"] = m.render_flags;
         o["blockFlags"] = m.block_flags;
         o["textures"] = m.textures;
+        if (m.tint_bits) {
+            ojson channels = ojson::array();  // the colours it takes: 0, 1, 2
+            for (uint32_t c = 0; c < 3; ++c)
+                if (m.tint_bits >> c & 1) channels.push_back(c);
+            o["tintChannels"] = std::move(channels);
+        }
         o["pipelines"] = material_pipelines(m.render_flags);
         if (m.replaces) o["replaces"] = true;
         if (m.subsurface) o["subsurface"] = true;

@@ -183,6 +183,26 @@
         "kind": { "enum": ["opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered"], "description": "What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern." },
         "albedo": { "$ref": "#/$defs/materialPng", "description": "Colour, sRGB. Its alpha is what a cutout cuts by." },
         "tint": { "$ref": "#/$defs/colour", "description": "sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own." },
+        "tintMask": { "$ref": "#/$defs/materialPng", "description": "Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the albedo (skin, eyebrow and eye colour on a body, the dye's or the item's three on armour). Grey everywhere is one mask, for colour 0. An empty channel costs no texture. May be smaller than the albedo. Since 0.2.0-dev.33.42." },
+        "gradient": { "type": "boolean", "description": "Takes the hair or beard colour of who wears it, on a hair, a beard or a part in a place with \"gradient\". The albedo's red, in linear light, is the place on that colour's gradient; green and blue do nothing. Elsewhere the albedo is drawn as painted. Default false. Since 0.2.0-dev.33.42." },
+        "anisotropy": {
+          "description": "The shine along the strands, as on the game's hair: a strength (strands along the texture's V), a direction map, or both. A surface that has it can't glow. Default none. Since 0.2.0-dev.33.42.",
+          "oneOf": [
+            { "$ref": "#/$defs/unit" },
+            { "$ref": "#/$defs/materialPng" },
+            {
+              "type": "object",
+              "properties": {
+                "map": { "$ref": "#/$defs/materialPng", "description": "Linear, as glTF's KHR_materials_anisotropy: R and G the direction the shine stretches in, across the strands; B the strength. (255, 128, 255) is a strand along V." },
+                "strength": { "$ref": "#/$defs/unit", "description": "A factor on the map's B. Default 1; the game's hair has 0.29 to 1." },
+                "rotation": { "type": "number", "minimum": -1000000, "maximum": 1000000, "description": "Degrees, counter-clockwise: turns the direction. 90 for a map that holds the direction along the strands. Default 0." },
+                "comment": {}
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "height": { "$ref": "#/$defs/materialPng", "description": "Linear, in R: where rain collects. Black gets wet first, white never. Default none. Since 0.2.0-dev.33.42." },
         "normal": {
           "description": "A tangent-space normal map, green up as in glTF and Blender.",
           "oneOf": [
@@ -232,12 +252,14 @@
           "oneOf": [ { "type": "boolean" }, { "type": "number", "exclusiveMinimum": 0, "maximum": 1 } ]
         },
         "doubleSided": { "type": "boolean", "description": "Draw both faces, with the normal turned on the back." },
+        "flipBackNormals": { "type": "boolean", "description": "With doubleSided: false leaves the normal on the back as it is, so that both faces are lit alike, as most of the game's hair does. Default true. Since 0.2.0-dev.33.42." },
         "shadows": { "type": "boolean", "description": "Casts a shadow. Default true." },
         "contactShadows": { "type": "boolean", "description": "Default true." },
         "frost": { "type": "boolean", "description": "Takes frost in the cold. Default true." },
         "snow": { "type": "boolean", "description": "Takes snow. Default true." },
         "wetness": { "type": "boolean", "description": "Darkens in the rain. Default true." },
         "vertexColor": { "type": "boolean", "description": "Multiply the albedo by the model's vertex colour." },
+        "vertexAlpha": { "type": "boolean", "description": "Multiply the albedo's alpha by the model's vertex alpha: strands thin out where the model says. For a material that cuts by alpha. Default false. Since 0.2.0-dev.33.42." },
         "translucent": { "type": "number", "minimum": 0, "description": "How much light comes through from behind. Default 0, 1 for kind foliage. Warns above 1." },
         "dissolve": {
           "description": "The game can fade it in and out with an edge glow, as it does to creatures and placed objects.",

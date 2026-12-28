@@ -63,7 +63,7 @@ def types():
         _enum("keen::VfxBufferMemberComponentType", "keen::uint8", Float=0, SignedInt=1, UnsignedInt=2, BoolMask=3),
         _enum("keen::RenderSamplerAddressMode", "keen::uint8", Wrap=0, Mirror=1, Clamp=2, ClampToZero=3),
         _enum("keen::TextureType", "keen::uint8", Texture1D=0, Texture2D=1, Texture3D=2, Cube=3),
-        _enum("keen::PixelFormat", "keen::uint8", BC1_RGB_unorm_block=131, BC5_unorm_block=141, BC7_unorm_block=145, BC7_srgb_block=146),
+        _enum("keen::PixelFormat", "keen::uint8", BC1_RGB_unorm_block=131, BC4_unorm_block=139, BC5_unorm_block=141, BC7_unorm_block=145, BC7_srgb_block=146),
         _enum("keen::RenderEffectId", "keen::uint8", Billboard=0, Pbr=1, PbrTerrain=2, PbrBuilding=3, PbrRoof=4, Gizmo=5, Grid=6, VfxGrid=7, Transparent=8,
               TerraformingCursor=9, SkyTexture=10),
         _enum("keen::RenderMaterialFlag", "keen::uint8", Tessellated=0, AlphaTested=1, DoubleSided=2, DisableShadows=3, CanDissolve=4, Translucent=5, Foliage=6, HashedAlpha=7),
