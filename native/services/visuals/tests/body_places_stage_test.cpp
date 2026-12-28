@@ -100,7 +100,19 @@ struct Instance {
 struct Model {
     Guid guid;
     int refs = 0;
+    uint8_t ready = 1;
+    uint32_t mesh = 0;
 };
+struct Mesh {
+    uint8_t generation = 1, loads = 0, error = 0;
+};
+struct Loader {
+    Mesh* entries;
+    uint64_t count;
+    uint64_t* waiting;
+    uint64_t bits;
+};
+static Loader* g_meshes = nullptr;
 static std::map<std::pair<uint64_t, uint64_t>, std::unique_ptr<Model>> g_models;  // the model manager lives with the game
 static Model& model_of(const Guid& g) {
     auto& m = g_models[{g.lo, g.hi}];
@@ -123,7 +135,7 @@ static void enter(const char* name, F* self) {
 
 struct Renderer {
     void* pad[2]{};
-    void* models = &g_models;  // at visuals/scene.models (16)
+    void* models = &g_meshes;  // at visuals/scene.models (16)
     std::map<uint32_t, Instance> instances;
     std::map<uint32_t, Pose> poses;  // a released handle never comes back
     uint32_t next = 1, next_pose = 1;
@@ -232,7 +244,7 @@ static void game_visible(void* r, const Span* h, uint32_t views, bool on) {
 }
 static void* game_acquire(void* models, const uint8_t* guid) {
     enter("AcquireModel", &game_acquire);
-    CHECK(g_in_program && models == &g_models);
+    CHECK(g_in_program && models == &g_meshes);
     ++g_acquired;
     if (g_no_models) return nullptr;
     Model& m = model_of(Guid::of(guid));
@@ -241,7 +253,7 @@ static void* game_acquire(void* models, const uint8_t* guid) {
 }
 static void game_release(void* models, void* model) {
     enter("ReleaseModel", &game_release);
-    CHECK(g_in_program && models == &g_models);
+    CHECK(g_in_program && models == &g_meshes);
     CHECK(--static_cast<Model*>(model)->refs >= 0);
 }
 static void* game_lookup(void* r, uint32_t h) {
@@ -618,7 +630,7 @@ static void api_setup() {
     g_api.size = sizeof g_api;
     g_api.log = [](KilnOwner, int32_t, KilnStr t) { g_log.append(t.ptr, t.len).push_back('\n'); };
     g_api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
-    g_api.feature = [](KilnStr name) { return sv(name) != "qualified/visuals.creature_model_loading"; };
+    g_api.feature = [](KilnStr) { return true; };
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         static const std::map<std::string_view, uintptr_t> all{
             {"visuals/CreateInstance", reinterpret_cast<uintptr_t>(&game_create)},
@@ -642,6 +654,15 @@ static void api_setup() {
     g_api.constant = [](KilnStr name, int64_t* out) -> KilnResult {
         static const std::map<std::string_view, int64_t> all{{"body/render.instances", 8},
                                                              {"visuals/scene.models", 16},
+                                                             {"visuals/model.ready", offsetof(Model, ready)},
+                                                             {"visuals/model.mesh", offsetof(Model, mesh)},
+                                                             {"visuals/models.meshes", 0},
+                                                             {"visuals/meshes.stride", sizeof(Mesh)},
+                                                             {"visuals/meshes.entries", offsetof(Loader, entries)},
+                                                             {"visuals/meshes.generation", offsetof(Mesh, generation)},
+                                                             {"visuals/meshes.loads", offsetof(Mesh, loads)},
+                                                             {"visuals/meshes.waiting", offsetof(Loader, waiting)},
+                                                             {"visuals/meshes.error", offsetof(Mesh, error)},
                                                              {"body/instance.blend_count", kCount},
                                                              {"body/instance.blend_entries", kEntries}};
         const auto i = all.find(sv(name));
@@ -1190,6 +1211,38 @@ static void preview_cleanup() {
     set_list(12, {});
 }
 
+static void preview_mesh_bounds() {
+    // A stale handle with the right generation in the guard entry. Each span has its own limit.
+    Mesh entries[65]{};
+    uint64_t waiting[2]{};
+    Loader loader{entries, 64, waiting, 65};
+    g_meshes = &loader;
+    model_of(kPartA).mesh = (1u << 16) | 64;
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    kpl::PreviewMasks masks;
+    const auto loaded = [&] {
+        kpp::Loads loads;
+        CHECK(!loads.want(kPartA));
+        CHECK(kpl::preview_step(f, loads, &masks));
+        const bool ready = loads.want(kPartA);
+        kpl::preview_drop(&g_scene, loads);
+        CHECK(!model_of(kPartA).refs);
+        return ready;
+    };
+    CHECK(!loaded());
+    loader.count = 65;
+    loader.bits = 64;
+    CHECK(!loaded());
+    loader.bits = 65;
+    CHECK(loaded());
+    model_of(kPartA).mesh = 0;
+    g_meshes = nullptr;
+    g_in_program = false;
+}
+
 static void preview_fault() {
     g_scene.renderer = g_renderer.get();
     g_in_program = true;
@@ -1294,6 +1347,7 @@ int main(int argc, char** argv) {
     off_thread_slice();
     owner_gone();
     preview_cleanup();
+    preview_mesh_bounds();
     preview_fault();
 
     new_world();

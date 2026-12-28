@@ -220,10 +220,13 @@ struct Live {
         if (!read(m + g_cst.model_ready, &set_up) || set_up != 1 || !read(m + g_cst.model_mesh, &mesh)) return false;
         if (!mesh) return true;  // no mesh of its own: nothing to wait for
         const uintptr_t loader = pointer(reinterpret_cast<uintptr_t>(models) + g_cst.meshes);
-        const uintptr_t entries = loader ? pointer(loader + g_cst.entries) : 0;
+        // The handle's low word can address more slots than the loader owns. The waiting set counts bits.
         const uint32_t index = mesh & 0xffffu;
-        if (!entries) return false;
-        const uintptr_t entry = entries + static_cast<uintptr_t>(index) * g_cst.stride;
+        Span entries{}, waiting{};
+        if (!loader || !read(loader + g_cst.entries, &entries) || index >= entries.count ||
+            reinterpret_cast<uintptr_t>(entries.data) < kMinUser)
+            return false;
+        const uintptr_t entry = reinterpret_cast<uintptr_t>(entries.data) + static_cast<uintptr_t>(index) * g_cst.stride;
         uint8_t generation = 0, loads = 0, error = 0;
         if (!read(entry + g_cst.generation, &generation) || generation != (mesh >> 16) ||
             !read(entry + g_cst.loads, &loads) || !read(entry + g_cst.error, &error))
@@ -232,9 +235,11 @@ struct Live {
             *failed = true;
             return false;
         }
-        const uintptr_t waiting = pointer(loader + g_cst.waiting);
         uint64_t word = 0;
-        if (!waiting || !read(waiting + (index >> 6) * sizeof word, &word)) return false;
+        if (!read(loader + g_cst.waiting, &waiting) || index >= waiting.count ||
+            reinterpret_cast<uintptr_t>(waiting.data) < kMinUser ||
+            !read(reinterpret_cast<uintptr_t>(waiting.data) + (index >> 6) * sizeof word, &word))
+            return false;
         return !loads && !(word >> (index & 63) & 1);
     }
     // A preview Update is a step of its own and can run between two slices of one world step.
