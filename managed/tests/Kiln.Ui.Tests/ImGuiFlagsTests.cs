@@ -85,6 +85,7 @@ public sealed class ImGuiFlagsTests
         Assert.Equal(ImGuiFlags.TableColumnNoSort, H("ImGuiTableColumnFlags_NoSort"));
         Assert.Equal(ImGuiFlags.TreeDefaultOpen, H("ImGuiTreeNodeFlags_DefaultOpen"));
         Assert.Equal(ImGuiFlags.InputReadOnly, H("ImGuiInputTextFlags_ReadOnly"));
+        Assert.Equal(ImGuiFlags.InputAutoSelectAll, H("ImGuiInputTextFlags_AutoSelectAll"));
         // the old numbers are what they are now: no Kiln window asks for the unsaved bullet or an unused bit
         Assert.Equal(0u, ImGuiFlags.NoInputs & (H("ImGuiWindowFlags_UnsavedDocument") | (1u << 19)));
         // kiln_ui.h's KILN_UI_WINDOW_NO_INPUTS (static_assert'ed against ImGui in draw_slots.h) is the same value

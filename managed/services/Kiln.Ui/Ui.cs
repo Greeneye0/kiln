@@ -113,13 +113,16 @@ public sealed unsafe partial class UiDraw
     /// <summary>A one-line text field editing <paramref name="value"/> (at most <paramref name="maxBytes"/> UTF-8 bytes).
     /// Returns true when the text changed. A value that does not fit (or holds a NUL) is shown cut and read-only, and
     /// <paramref name="value"/> stays as it is.</summary>
-    public bool InputText(string label, ref string value, int maxBytes = 256)
+    public bool InputText(string label, ref string value, int maxBytes = 256) => InputTextWith(label, ref value, maxBytes, 0);
+
+    /// <summary><see cref="InputText"/> with ImGui's own flags (<see cref="ImGuiFlags"/>).</summary>
+    internal bool InputTextWith(string label, ref string value, int maxBytes, uint flags)
     {
         maxBytes = Math.Clamp(maxBytes, 2, 1 << 16);
         if (_textBuf == null || _textBuf.Length < maxBytes + 1) _textBuf = GC.AllocateArray<byte>(maxBytes + 1, pinned: true);
         var whole = Fill(value, _textBuf, maxBytes);
         bool changed;
-        fixed (byte* p = _textBuf) changed = T->InputText(Utf8.Of(label), p, (nuint)(maxBytes + 1), whole ? 0 : InputReadOnly) != 0;
+        fixed (byte* p = _textBuf) changed = T->InputText(Utf8.Of(label), p, (nuint)(maxBytes + 1), whole ? flags : flags | InputReadOnly) != 0;
         if (!changed || !whole) return false;
         var len = Array.IndexOf(_textBuf, (byte)0, 0, maxBytes + 1);
         value = Encoding.UTF8.GetString(_textBuf, 0, len < 0 ? maxBytes : len);

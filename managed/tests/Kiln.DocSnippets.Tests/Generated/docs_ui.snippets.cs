@@ -178,13 +178,28 @@ public override void OnLoad() => Ui.Window("Cloak colour", ui =>
     }
 }
 
-namespace DocSnippets.docs_ui_28
+namespace DocSnippets.docs_ui_22
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 1461 "docs/kiln/ui.md"
+private Color _glow = new(30, 144, 255, 128);
+
+public override void OnLoad() => Ui.Window("Glow", ui =>
+{
+    if (ui.ColorPickerWithAlpha("glow", ref _glow)) Log.Info($"The glow is {_glow} now");
+});
+#line default
+    }
+}
+
+namespace DocSnippets.docs_ui_29
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 1855 "docs/kiln/ui.md"
+#line 1876 "docs/kiln/ui.md"
 UiWheelEntry[] entries =
 [
     new() { Label = "Pets", Children = [new() { Label = "Wolf" }, new() { Label = "Bear (level 3)" }] },
@@ -198,13 +213,13 @@ var wheel = Ui.OpenWheelTree(entries, pick => Log.Info(pick.DisplayName),   // "
     }
 }
 
-namespace DocSnippets.docs_ui_35
+namespace DocSnippets.docs_ui_36
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 2341 "docs/kiln/ui.md"
+#line 2362 "docs/kiln/ui.md"
 // a short thump on the controller the player is using, fading out
 PadRumble.Play(PadRumble.ActiveController, low: 0.8f, high: 0.3f, TimeSpan.FromMilliseconds(250), fade: true);
 
@@ -219,13 +234,13 @@ PadRumbleState m = PadRumble.State(0);           // the motors as Kiln last set 
     }
 }
 
-namespace DocSnippets.docs_ui_36
+namespace DocSnippets.docs_ui_37
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 2399 "docs/kiln/ui.md"
+#line 2420 "docs/kiln/ui.md"
 var done = false;
 var supplies = Ui.Window("Building supplies", ui =>
 {
@@ -239,9 +254,9 @@ foreach (var panel in Hud.MousePanels) Log.Info($"{panel.ModId} · {panel.Displa
     }
 }
 
-namespace DocSnippets.docs_ui_37
+namespace DocSnippets.docs_ui_38
 {
-    using static DocSnippets.docs_ui_37.Stubs;
+    using static DocSnippets.docs_ui_38.Stubs;
     internal static class Stubs
     {
         public static System.Numerics.Vector2 Heading() => default;
@@ -250,7 +265,7 @@ namespace DocSnippets.docs_ui_37
     {
         public async Task Run()
         {
-#line 2441 "docs/kiln/ui.md"
+#line 2462 "docs/kiln/ui.md"
 var steering = GameInput.Share(new()
 {
     Take = GameInputChannels.Movement,
@@ -264,9 +279,9 @@ if (!steering.Ok) Log.Info(steering.Reason!);        // no world in play, a serv
     }
 }
 
-namespace DocSnippets.docs_ui_38
+namespace DocSnippets.docs_ui_39
 {
-    using static DocSnippets.docs_ui_38.Stubs;
+    using static DocSnippets.docs_ui_39.Stubs;
     internal static class Stubs
     {
         public static void DrawSearch(UiDraw ui) { }
@@ -275,7 +290,7 @@ namespace DocSnippets.docs_ui_38
     {
         public async Task Run()
         {
-#line 2453 "docs/kiln/ui.md"
+#line 2474 "docs/kiln/ui.md"
 var window = Ui.Window("Search", ui => DrawSearch(ui), new UiWindowOptions { Interactive = false });
 var panel = GameInput.Share(new()
 {
@@ -289,13 +304,13 @@ if (!panel.Ok) Log.Info(panel.Reason!);
     }
 }
 
-namespace DocSnippets.docs_ui_39
+namespace DocSnippets.docs_ui_40
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 2465 "docs/kiln/ui.md"
+#line 2486 "docs/kiln/ui.md"
 var casting = GameInput.Share(new()
 {
     Take = GameInputChannels.Movement | GameInputChannels.MouseLook | GameInputChannels.RightStick,
@@ -310,9 +325,9 @@ var watch = GameInput.OnSample((ref GameInputSample s) =>
     }
 }
 
-namespace DocSnippets.docs_ui_40
+namespace DocSnippets.docs_ui_41
 {
-    using static DocSnippets.docs_ui_40.Stubs;
+    using static DocSnippets.docs_ui_41.Stubs;
     internal static class Stubs
     {
         public static void OnWandKey(KeyPress p) { }
@@ -324,7 +339,7 @@ namespace DocSnippets.docs_ui_40
     {
         public async Task Run()
         {
-#line 2523 "docs/kiln/ui.md"
+#line 2544 "docs/kiln/ui.md"
 if (!ToolInput.Available) return;
 var session = ToolInput.Begin(new ToolInputOptions
 {
@@ -345,9 +360,9 @@ if (!session.Ok) Warn(session.Reason);
     }
 }
 
-namespace DocSnippets.docs_ui_44
+namespace DocSnippets.docs_ui_45
 {
-    using static DocSnippets.docs_ui_44.Stubs;
+    using static DocSnippets.docs_ui_45.Stubs;
     internal static class Stubs
     {
         public static void BurnLetter() { }
@@ -357,7 +372,7 @@ namespace DocSnippets.docs_ui_44
     {
         public async Task Run()
         {
-#line 3609 "docs/kiln/ui.md"
+#line 3630 "docs/kiln/ui.md"
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 try
 {
@@ -377,9 +392,9 @@ catch (KilnUnavailableException e)
     }
 }
 
-namespace DocSnippets.docs_ui_45
+namespace DocSnippets.docs_ui_46
 {
-    using static DocSnippets.docs_ui_45.Stubs;
+    using static DocSnippets.docs_ui_46.Stubs;
     internal static class Stubs
     {
         public static EntityId villager => default!;
@@ -389,7 +404,7 @@ namespace DocSnippets.docs_ui_45
     {
         public async Task Run()
         {
-#line 3682 "docs/kiln/ui.md"
+#line 3703 "docs/kiln/ui.md"
 try
 {
     var result = await Ui.OpenEntityScreen(villager, EntityScreenKind.NpcCrafting);
@@ -405,9 +420,9 @@ catch (KilnUnavailableException e)
     }
 }
 
-namespace DocSnippets.docs_ui_46
+namespace DocSnippets.docs_ui_47
 {
-    using static DocSnippets.docs_ui_46.Stubs;
+    using static DocSnippets.docs_ui_47.Stubs;
     internal static class Stubs
     {
         public static EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>();
@@ -418,7 +433,7 @@ namespace DocSnippets.docs_ui_46
     {
         public async Task Run()
         {
-#line 3919 "docs/kiln/ui.md"
+#line 3940 "docs/kiln/ui.md"
 // One entry per survivor; picking one shows that survivor's crafting screen, in the same session.
 EntityId[] survivors = CraftingSurvivors();   // the mod's own list: 1 to 10
 var entries = survivors.Select(s => new EntityScreenNavEntry(SurvivorName(s))).ToArray();  // a string or a UiText.Of(...)
@@ -456,10 +471,10 @@ async Task ShowSurvivor(EntityScreenSession s, EntityId survivor)
     }
 }
 
-namespace DocSnippets.docs_ui_47
+namespace DocSnippets.docs_ui_48
 {
     using Kiln;
-#line 4050 "docs/kiln/ui.md"
+#line 4071 "docs/kiln/ui.md"
 
 
 public sealed class FrameRateHud : Mod
@@ -497,10 +512,10 @@ public sealed class FrameRateHud : Mod
 #line default
 }
 
-namespace DocSnippets.docs_ui_48
+namespace DocSnippets.docs_ui_49
 {
     using Kiln;
-#line 4140 "docs/kiln/ui.md"
+#line 4161 "docs/kiln/ui.md"
 
 
 public sealed class PanelAdjuster : Mod
@@ -544,11 +559,11 @@ public sealed class PanelAdjuster : Mod
 #line default
 }
 
-namespace DocSnippets.docs_ui_49
+namespace DocSnippets.docs_ui_50
 {
     public sealed partial class Snippet : Mod
     {
-#line 4284 "docs/kiln/ui.md"
+#line 4305 "docs/kiln/ui.md"
 void PlaceBesideHotbar()
 {
     if (!Ui.GameHud.PartsAvailable) return;  // a check only; the read below hooks the HUD, so the first is empty
@@ -561,11 +576,11 @@ void PlaceBesideHotbar()
     }
 }
 
-namespace DocSnippets.docs_ui_50
+namespace DocSnippets.docs_ui_51
 {
     public sealed partial class Snippet : Mod
     {
-#line 4301 "docs/kiln/ui.md"
+#line 4322 "docs/kiln/ui.md"
 private IDisposable? _compassHidden;
 
 public override void OnLoad()

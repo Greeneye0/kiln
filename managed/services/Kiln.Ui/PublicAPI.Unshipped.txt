@@ -2672,3 +2672,4 @@ Kiln.TerrainSnapshot.RefreshRequested.get -> bool
 Kiln.TerrainSnapshot.Refreshed.get -> bool
 Kiln.TerrainSnapshot.Revision.get -> ulong
 static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!
+Kiln.UiDraw.ColorPickerWithAlpha(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool
