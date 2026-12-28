@@ -275,4 +275,80 @@ public sealed class CharacterEditorShapeTests : IDisposable
         Assert.Null(CharacterEditor.PreviewShape);
         Assert.True(_host.PreviewShapes[^1].IsGame);
     }
+
+    [Fact]
+    public void A_new_creator_does_not_copy_or_displace_a_finished_draft_waiting_for_the_pump()
+    {
+        const uint creator = CharacterEditorNative.ModeCreator;
+        Open(creator);
+        var first = _host.CharacterGuid;
+        CharacterEditor.SetDraft(Now.WithPart(BodyPartSlot.Head, LookItemRef.None) with { Shape = Tall });
+        _host.EnqueueClosed(creator, true, first, "");
+        var second = Guid.NewGuid();
+        _host.EnqueueOpened(creator, second, "", Game);
+        var next = Now;
+        CharacterEditor.SetDraft(next with { Shape = Small });
+        CharacterEditorRuntime.Pump();
+        Close(true, creator);
+        Assert.Collection(_host.SavedOverlays,
+            a => { Assert.Equal(first, a.Id); Assert.Equal(Tall, a.Overlay.ShapeOf()); },
+            b => { Assert.Equal(second, b.Id); Assert.Equal(Small, b.Overlay.ShapeOf()); Assert.Null(b.Overlay.Parts); });
+        Assert.Equal(Game, next);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_shape_does_not_follow_a_creator_slot_change_before_the_next_open_event(bool staged)
+    {
+        Open(CharacterEditorNative.ModeCreator);
+        if (staged) CharacterEditor.SetDraft(Now with { Shape = Tall });
+        else CharacterEditor.SetPreviewShape(Tall);
+        Assert.Equal(Tall, Shown);
+        _host.Slot++;
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Equal(BodyShape.Normal, Shown);
+        Assert.Null(CharacterEditor.PreviewShape);
+    }
+
+    [Fact]
+    public void The_barbers_draft_does_not_show_in_another_world()
+    {
+        Open();
+        CharacterEditor.SetDraft(Now with { Shape = Tall });
+        _host.ClientWorldSession++;
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Equal(BodyShape.Normal, Shown);
+        Assert.Equal(BodyShape.Normal, Now.Shape);
+    }
+
+    [Fact]
+    public void A_failed_shape_link_is_removed_even_on_an_unchanged_page()
+    {
+        Open();
+        CharacterEditor.SetDraft(Now with { Shape = Tall });
+        _host.PreviewShapeAvailable = false;
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Equal(BodyShape.Normal, Shown);
+    }
+
+    [Fact]
+    public void Unused_previews_do_not_poll_the_world_on_each_picture()
+    {
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        _host.SessionReads = 0;
+        for (var i = 0; i < 10; ++i) CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Equal(0, _host.SessionReads);
+    }
+
+    [Fact]
+    public void A_second_open_without_a_close_releases_the_old_temporary_size()
+    {
+        Open(CharacterEditorNative.ModeCreator);
+        CharacterEditor.SetPreviewShape(Tall);
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, Guid.NewGuid(), "", Game);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Null(CharacterEditor.PreviewShape);
+        Assert.Equal(BodyShape.Normal, Shown);
+    }
 }

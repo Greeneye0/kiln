@@ -33,7 +33,8 @@ internal static class CharacterEditorShape
     private static DrawnShape _sent = DrawnShape.Game;
     private static volatile HudScreen _hud;
     private static long _screen;
-    private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player) _seen;
+    private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player, bool SameEditor) _seen;
+    private static volatile bool _watch;
     private static int _changed, _wanted;
     private static bool _warned;
 
@@ -104,21 +105,26 @@ internal static class CharacterEditorShape
     /// <summary>Each UI frame: another page, another world, another shape of the character's own.</summary>
     internal static void OnUiFrame(HudScreen hud, CharacterEditorMode mode)
     {
-        var host = CharacterEditorRuntime.Host;
-        var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer);
-        if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen) return;
-        lock (Gate)
+        if (!_watch && Volatile.Read(ref _changed) == 0 && hud == _hud && mode == _seen.Mode) return;
+        lock (Deciding)
         {
-            if ((_seen.Session != 0 && (_seen.Session != now.ClientWorldSession || _seen.Player != now.LocalPlayer)) ||
-                ShowsOwnFigure(_hud) && !ShowsOwnFigure(hud) && mode == CharacterEditorMode.None)
+            var host = CharacterEditorRuntime.Host;
+            var same = mode == CharacterEditorMode.None || CharacterEditorRuntime.SameEditor();
+            var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer, same);
+            if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen && (_sent.IsGame || host.PreviewShapeAvailable)) return;
+            lock (Gate)
             {
-                _screen++;
-                Given.Clear();
+                if (!same || (_seen.Session != 0 && (_seen.Session != now.ClientWorldSession || _seen.Player != now.LocalPlayer)) ||
+                    ShowsOwnFigure(_hud) && !ShowsOwnFigure(hud) && mode == CharacterEditorMode.None)
+                {
+                    _screen++;
+                    Given.Clear();
+                }
+                _seen = now;
+                _hud = hud;
             }
-            _seen = now;
-            _hud = hud;
+            Refresh();
         }
-        Refresh();
     }
 
     internal static void Refresh()
@@ -127,6 +133,8 @@ internal static class CharacterEditorShape
         {
             var host = CharacterEditorRuntime.Host;
             var now = Decide(host);
+            // A temporary request for the default size still belongs to one screen.
+            _watch = !now.IsGame || Current is not null;
             if (now.Equals(_sent)) return;
             if (!_warned && now.Unusual)
             {
@@ -136,6 +144,7 @@ internal static class CharacterEditorShape
             }
             if (host.ShowPreviewShape(now)) _sent = now;
             else if (!_sent.IsGame && host.ShowPreviewShape(DrawnShape.Game)) _sent = DrawnShape.Game;
+            if (!_sent.IsGame) _watch = true;
         }
     }
 
@@ -155,6 +164,7 @@ internal static class CharacterEditorShape
         _sent = DrawnShape.Game;
         _hud = default;
         _seen = default;
+        _watch = false;
         _changed = 0;
         _wanted = 0;
         _warned = false;

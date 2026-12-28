@@ -973,4 +973,18 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         AppearanceRuntime.Pump(1);
         Assert.Equal(worn with { NewProportions = game.NewProportions, Shape = Tall }, Appearance.Of(P));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_finish_cannot_carry_a_draft_into_another_world(bool hosting)
+    {
+        _editor.IsHosting = hosting;
+        OpenBarber();
+        CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = Tall });
+        _editor.ClientWorldSession++;
+        Close();
+        Assert.Empty(_drafts);
+        Assert.Empty(_editor.AppliedBarberOverlays);
+    }
 }
