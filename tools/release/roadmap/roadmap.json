@@ -10280,6 +10280,13 @@
           "gamePending": true
         },
         {
+          "title": "Creatures sent at a door keep attacking",
+          "text": "A creature that an EMF mod sends at a door or a training dummy no longer gives up at once.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "New items show their own bonus",
           "text": "The tooltip shows the item's own number, not that of the item it was made from.",
           "area": "content",
