@@ -54,6 +54,8 @@ if (Ui.GameCompass.Available)
   `Ui.GameHints.MaxShown` (8) from every mod together, and hands them to kiln-core. They show from the next frame, before the
   game's own entries, in the screen's main bar: where a screen draws two bars in a frame (the inventory's own and an item
   card's), the one with more game entries. A bar holds at most 24 entries in all; the game's come first.
+  The game doesn't wrap this bar: with four hints beside its own entries the left end was cut off at 2560 x 1440 (the item
+  card wraps). Keep to one or two hints per screen.
 - Entries are kept by id per mod; `Set` replaces, `Remove` and `Clear` take them away, unloading the mod takes them all.
 - The entry only shows a key. Act on the key yourself, with a `KeyBinding` (the game does nothing for Kiln's entries). Clicking
   an entry with the mouse is not wired to anything Kiln knows of (below).
@@ -69,7 +71,7 @@ on its own entries so the game looks for the mod's primary binding. The original
 `ui/ActionHintDraw` copies the record again for the actual glyph. At `ui/ActionHintDrawCall`, Kiln checks both stack
 addresses and the label view against the pending entry on this thread before filling the second copy. If the selected
 combination (`ui/hint.chosen`) carries the no-cap marker, Kiln sets `ui/hint.hide_glyph` to draw the label alone.
-The second draw hook has not yet been seen in a real game.
+A mod author saw the right keys, and the label alone, in a real game on 0.2.0-dev.33.40 (keyboard and mouse; no controller yet).
 
 If the optional draw call is missing, redirected or refused, `ui.game_hints` logs one warning and keeps the old behavior.
 Entries can show the copied game key and keys without a cap are omitted. If only the no-cap offsets are unavailable,

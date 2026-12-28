@@ -227,12 +227,13 @@ public override void OnLoad()
 ```
 
 ## The game's key-hint bar and compass (dev.32.13+)
-Kiln.Ui, client only; not yet seen in a running game. Page: `docs/kiln/services/game-hud.md`.
+Kiln.Ui, client only. Key hints were seen in the game with keyboard and mouse; controller buttons not yet. Page:
+`docs/kiln/services/game-hud.md`.
 - **Key hints.** Check `Ui.GameHints.Available` (capability `ui.game_hints`; off on client 26430625), then
   `Ui.GameHints.Set(id, new GameHint(label) { Key = ..., Pad = ..., Binding = ..., Screens = [HudScreen.StorageChest], When = s => ..., Order = 0 })`.
   The game draws the entry like its own (its key cap or controller glyph, your label) before its own entries, on the screen's main
   bar. Since 0.2.0-dev.33.40 the cap should match the key or button your `Binding` uses. An entry with no key for the device in
-  use shows its label without a cap. At most `Ui.GameHints.MaxShown` (8) from every mod. `When` runs as your mod on the UI thread
+  use shows its label without a cap. At most `Ui.GameHints.MaxShown` (8) from every mod; the bar doesn't wrap, so use one or two per screen. `When` runs as your mod on the UI thread
   each UI frame; one that throws takes its entry off. `Set` returns `GameHudResult` (`Ok`, `Reason`) and never throws for a refusal;
   `Remove(id)`, `Clear()`, unload removes all. The entry only shows a key: handle the key with a `KeyBinding`.
 - **Compass marks.** Check `Ui.GameCompass.Available` (`ui.game_compass`, also needs kiln.render and `render.camera`), then
