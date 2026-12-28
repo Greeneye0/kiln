@@ -25,6 +25,7 @@
 #include "../xfer.cpp"
 #include "../stamps.cpp"
 #include "../instances.cpp"
+#include "services/kiln_gather.h"
 #include "../received.cpp"
 #include "../deposit.cpp"
 #include "../containers.cpp"
