@@ -273,8 +273,7 @@ internal static unsafe class MissingContent
                         Id = $"0x{item.Id:x8}", Name = item.Name, Mod = item.Mod, Definition = item.DefinitionJson ?? "{}",
                         DisplayName = DisplayOf(item.DefinitionJson ?? "{}"), FirstSeen = DateTime.UtcNow,
                     };
-                    // recorded, so that they stay when the mod goes away before it made the item once
-                    if (KeepRefused(item, own, late: false) && !item.IsPlaceholder && Saves.WorldDataReady) rec.Items[guid.ToString("D")] = own;
+                    KeepRefused(item, own, late: false);  // Update records the version the registry actually took
                 }
                 _placed.AddRange(ahead);
                 _placed.AddRange(placed);
@@ -560,29 +559,32 @@ internal static unsafe class MissingContent
         var now = DateTime.UtcNow;
         if (saving) rec.Saved = now;
         var added = 0;
-        var items = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder && d.DefinitionJson != null).ToList();
-        foreach (var d in items)
+        var count = 0;
+        foreach (var d in defs)
         {
+            if (d.Kind != ContentKind.Items || !d.Worlds.Contains("server") || (d.IsPlaceholder && !d.Refused) || d.DefinitionJson == null) continue;
+            if (!d.IsPlaceholder) count++;
             var key = d.Guid.ToString("D");
             if (!rec.Items.TryGetValue(key, out var s))
             {
                 rec.Items[key] = s = new SeenItem { FirstSeen = now };
                 added++;
             }
+            s.LastSeen = now;
+            // a new version the world refused while it still has the one before: that one is what a stand-in can be made from
+            if ((d.Refused || d.Problem is not null) && s.Definition.Length > 2) continue;
             s.Id = $"0x{d.Id:x8}";
             s.Name = d.Name;
             s.Mod = d.Mod;
-            s.LastSeen = now;
-            // a new version the world refused while it still has the one before: that one is what a stand-in can be made from
-            if (d.Problem is not null && s.Definition.Length > 2) continue;
-            s.Definition = d.DefinitionJson!;
-            s.DisplayName = DisplayOf(d.DefinitionJson!);
+            s.Definition = d.DefinitionJson;
+            // Without an earlier record (also on a host), keep the working stand-in, never the rejected fields.
+            s.DisplayName = d.IsPlaceholder ? (string?)Body(s.Definition)?["placeholder"]?["displayName"] : DisplayOf(s.Definition);
         }
         // a stand-in that was there before the game read the save kept its stacks: they are in this save too
         if (saving)
             foreach (var i in _atLastSave)
                 if (!i.Lost && rec.Items.TryGetValue(i.Guid.ToString("D"), out var kept)) kept.LastSeen = now;
-        _lastCount = items.Count;
+        _lastCount = count;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): their stacks get a stand-in if their mod goes away");
     }
 

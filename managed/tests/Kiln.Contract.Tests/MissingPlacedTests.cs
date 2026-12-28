@@ -595,6 +595,52 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
+    public void The_first_save_with_a_refused_item_records_the_stand_in_that_worked()
+    {
+        WorldWithItems(WorldA, 4);
+        Items.Add(Refused(StarGem, """{"base":"Base_Item","fields":{"weight":"much"}}"""));
+        _bad = "weight";
+        StartServer(WorldA, 5);
+        Assert.Null(StandIns(Gem)[^1]["fields"]);  // only the base worked
+        Save();
+        Items.Clear();  // the mod goes away
+        StartServer(WorldA, 6);
+        Assert.Null(Assert.Single(StandIns(Gem))["fields"]);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_host_records_a_refused_item_even_when_the_stand_in_predates_the_world_record()
+    {
+        WorldWithItems(WorldA, 4);
+        StartClient();
+        Items.Add(Refused(StarGem));
+        Host(WorldA, 5);
+        Assert.Equal(1u, Assert.Single(Defined, d => d.Guid == Gem).State);
+        Save();
+        Leave();
+        Items.Clear();
+        StartClient();
+        Assert.Single(StandIns(Gem));  // in time for the read, even from a clean start
+        Host(WorldA, 6);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_refused_reload_cannot_rename_the_record_of_the_version_still_in_use()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem with { Name = "new_name", Mod = "newmod" }) with { Runs = true });
+        StartServer(WorldA, 5);
+        Save();
+        Items.Clear();
+        StartServer(WorldA, 6);
+        Assert.Equal("[Missing: gemmod:star_gem]", (string?)Assert.Single(StandIns(Gem))["displayName"]);
+    }
+
+    [Fact]
     public void A_version_refused_while_the_one_before_runs_is_not_what_the_next_stand_in_is_made_from()
     {
         var good = StarGem with { Definition = """{"base":"Base_Item","fields":{"weight":2}}""" };
