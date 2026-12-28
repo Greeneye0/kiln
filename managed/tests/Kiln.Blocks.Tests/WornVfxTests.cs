@@ -306,6 +306,29 @@ public sealed class WornVfxTests
     }
 
     [Fact]
+    public void A_shared_sets_named_look_gets_its_glow_and_gradient_from_the_set_author()
+    {
+        using var viewer = new Viewer();
+        var provider = AffixBlockFace.TheBlocks.ModFor("set-author", () => 2);
+        var author = Mod(provider.Id);
+        try
+        {
+            var look = BlockJson.Parse<WornLook>("""{"like":"Armor_T0_Fur_Helmet","materials":{"*":"strand"},"vfx":"glow"}""");
+            provider.Handles["glow"] = author.Handles["glow"];
+            provider.Handles["strand"] = Compiler.Lower(author, "strand", new MaterialBlock { Gradient = true }).Handle;
+            provider.Handles["cap"] = Compiler.Lower(author, "cap", look).Handle;
+            provider.Handles["shared"] = Compiler.Lower(author, "shared", new ArmorSet { Head = "cap" }).Handle;
+            var mod = Mod();
+            var hat = BlockJson.Parse<ArmorBlock>("""{"name":"Hat","slot":"head","set":"set-author:shared"}""");
+            viewer.Visible[(Self, CosmeticSlot.Head)] = viewer.Commit(mod, "hat", hat);
+            viewer.Tick!(1);
+            Assert.Equal(provider.Handles["glow"].Guid, Assert.Single(viewer.Plays).Effect);
+            Assert.Contains(mod.Warnings, w => w.Contains("set.head.materials") && w.Contains("gradient"));
+        }
+        finally { provider.Reset(); }
+    }
+
+    [Fact]
     public void Two_mods_a_late_arrival_vanity_range_and_session_changes_have_independent_lifetimes()
     {
         using var viewer = new Viewer();
