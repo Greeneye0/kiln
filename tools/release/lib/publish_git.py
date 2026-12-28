@@ -187,7 +187,8 @@ def listed(git, commit, patterns):
 
 
 def public(private, commit, repo, base, version, made, author, out, *patterns):
-    """File by file, never commit by commit: nothing of the private history gets near the public clone."""
+    """File by file, never commit by commit: nothing of the private history gets near the public clone. commit is COMMIT, or COMMIT:FOLDER when
+    the site is a folder of its repository; the files have their names inside it then."""
     src, git = Git(private), Git(repo, author, made)
     if not git.has(base):
         raise Fail(f"{base[:12]} is not in the local clone of the public site: git fetch there")
@@ -200,14 +201,14 @@ def public(private, commit, repo, base, version, made, author, out, *patterns):
             changes[p] = (mode, blob)
     new = git.commit(base, changes, f"Kiln {version}: release data, roadmap, release notes, the agent skill\n")
     git("update-ref", f"refs/pipe/release/{version}", new)
-    keep(out, {"private": commit, "public": new, "files": len(changes)})
+    keep(out, {"private": commit.partition(":")[0], "public": new, "files": len(changes)})
 
 
 def check_public(private, commit, repo, base, new, patterns, unlisted):
-    """check-site-public: what would be pushed to the public site is made of the listed files only, byte for byte."""
+    """check-site-public: what would be pushed to the public site is made of the listed files only, byte for byte. commit is as in public()."""
     src, git = Git(private), Git(repo)
     bad = []
-    if git.has(commit):
+    if git.has(commit.partition(":")[0]):
         bad.append(("", "the private site's commits are in the public clone: a push could take them along. Make a fresh clone of the public site"))
     if new != base and git("rev-list", "--parents", "-n", "1", new).split()[1:] != [base]:
         bad.append(("", f"{new[:12]} is not one commit on the public main {base[:12]}"))
