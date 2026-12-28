@@ -4,11 +4,10 @@
  * Each world keeps its animated bodies in one store of a fixed size: 44 MiB in the server's world (a dedicated server's or
  * a hosting player's), 25 MiB in what a player sees, 16 MiB in a player's prediction, with 2,048, 2,048 and 8 places. A body
  * takes its poses, its nodes' data and its node map from it, more with every state in its animation graph. In a full store
- * the game stops animating the body that asked.
+ * a failed allocation can stop animation or end the game.
  *
- * When a mod brings player states or an animation graph, or a limits registry value asks (limits.animatedBodyMemory,
- * limits.animatedBodies), Kiln adds memory to a store the moment it is full, as long as the machine has some to spare.
- * Nothing is reserved ahead. When nothing asks, Kiln leaves the stores alone and does not look at them (KILN_BODIES_GAME).
+ * Player or villager states, animation graphs and limits edits can request growth for new stores.
+ * Extra places need storage at creation. A store keeps its growth policy until it closes.
  * Registered by kiln.build. Append-only table: check header.size before calling members added after v1. */
 #ifndef KILN_BODIES_H
 #define KILN_BODIES_H
@@ -22,7 +21,7 @@ extern "C" {
 
 /* state() */
 enum {
-    KILN_BODIES_GAME = 0, /* nothing asks for more room: the game's own stores, unread */
+    KILN_BODIES_GAME = 0, /* no request for growth on subsequent worlds */
     KILN_BODIES_ON = 1,   /* a store made from now on grows when it is full */
     KILN_BODIES_OFF = 2,  /* off by kiln/config/build.json, or this game build is not known: why() says it */
 };
@@ -34,13 +33,13 @@ typedef struct KilnBodiesStore {
     uint32_t bodies;        /* places taken */
     uint32_t places;        /* places there are */
     uint32_t added_pieces;  /* pieces of memory Kiln added */
-    uint32_t refused;       /* requests that got nothing, since the store was made: each left a body still */
+    uint32_t refused;       /* failed allocation requests since creation */
     uint64_t game_bytes;    /* the game's own size of it */
     uint64_t room_bytes;    /* its size now */
     uint64_t used_bytes;    /* the places' own records included (4,048 bytes a place) */
-    uint64_t peak_bytes;    /* the most that was in use */
-    uint64_t asked_bytes;   /* limits.animatedBodyMemory; 0: nothing asked */
-    uint64_t spare_bytes;   /* what the machine has to spare for more pieces now */
+    uint64_t peak_bytes;    /* peak including the capacity check at creation */
+    uint64_t asked_bytes;   /* limits.animatedBodyMemory at creation, or zero */
+    uint64_t spare_bytes;   /* estimated headroom, cached for up to two seconds */
 } KilnBodiesStore;          /* 72 bytes */
 
 /* The bodies on one animation graph. */

@@ -20,13 +20,14 @@ installed only for a value that is not the game's. These limits apply at the nex
   your images need it. A large allocation can fail on computers with less video memory.
 - `"field": "animatedBodyMemory", "op": { "min": 134217728 }` (since 1.0): room for 128 MiB of animated bodies (players,
   creatures, villagers) in each world this process runs. The game has 44 MiB in a server's world and 25 MiB on a player's screen.
-  Nothing is taken ahead: Kiln adds it when the game's own is full, and goes on past the number while the machine has memory to
-  spare. Mods that bring player states or an animation graph don't need this, they already get it
+  The target sets the first growth step, up to 256 MiB. Growth can continue past the target while the machine has memory to
+  spare. Mods that bring player states, villager states or an animation graph already request growth
   ([room for animated bodies](../animations.md#room-for-animated-bodies-since-10)). A player's prediction keeps the game's 16 MiB
   as the start and grows the same way.
 - `"field": "animatedBodies", "op": { "min": 4096 }` (since 1.0): how many bodies a world can animate at once; the game's own is
   2,048. Each place takes 4,048 bytes from the start of the world, so 4,096 cost 8 MB more. Without the memory for it the game's
-  number stays, and `kiln.log` says so. A player's prediction keeps its 8.
+  number stays, and `kiln.log` says so. A player's prediction keeps its 8. The 16-bit list can describe up to 65,535 places.
+  The record array must fit in one allocation, so the usable count can be lower. Both increases warn and are untested in game.
 
 ## Edit it from C#
 

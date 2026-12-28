@@ -1501,9 +1501,8 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
 
 ### Room for animated bodies (since 1.0)
 
-Each world keeps the bodies it animates (players, creatures, villagers near a player) in one block of memory. On its own the
-game stops animating a body that finds no room: it stands still for as long as it is there. How many player-size bodies fit in
-the game's own block (worked out from the game's code, not measured):
+Players, creatures and villagers share a fixed heap in each world. A failed allocation can leave a body still or end the
+game. These estimates for player bodies come from the game code. Nobody has measured them in a running game.
 
 | States of mods in the player's graph | One player's body | On a server (44 MiB) | On a player's screen (25 MiB) |
 |---|---|---|---|
@@ -1513,12 +1512,14 @@ the game's own block (worked out from the game's code, not measured):
 
 A creature costs what its own graph and skeleton need, so ask instead of guessing (below).
 
-**What Kiln does.** When a mod brings player states, villager states or an animation graph, Kiln adds memory the moment a block
-is full: 32 MiB first, then 64, 128 and 256. It takes nothing ahead, leaves the machine a reserve, and gives everything back
-when the world closes. Without such a mod Kiln leaves the block alone and doesn't look at it. A server, a player's game and a
-hosting player's game each do this for themselves, so every player needs 1.0 for the room on their own screen; a player on 33.x
-can join and has the game's 25 MiB. It works on client 27410447 and server 27410843. On an older game version it stays off, and
-`AnimatedBodies.OffReason` says so.
+**When Kiln adds memory.** Mods with player states, villager states, animation graphs or higher limits request growth for
+worlds opened after the request. An existing store keeps its policy until it closes. With no request Kiln leaves new stores
+alone. The normal steps start at 32 MiB and double up to 256 MiB. The size of a request and available memory can change
+the step. Kiln returns the extra memory when the heap closes.
+
+Each process handles its own stores. A 33.x client joining a 1.0 server keeps its 25 MiB display heap. A 1.0 client on a
+33.x server can request growth locally. Neither limit changes the join requirements. Only client 27410447 and server
+27410843 have been checked in code. If growth is off after a request, `AnimatedBodies.OffReason` explains why.
 
 **When a mod only spawns many of the game's own creatures,** nothing asks by itself. Ask with the
 [limits registry](registries/limits.md): `animatedBodyMemory` in bytes, and `animatedBodies` for more than 2,048 bodies in one
@@ -1534,11 +1535,11 @@ public void Bodies(CommandContext ctx)
     {
         ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
             ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
-            : "The game's own room, unread: no mod here needs more");
+            : "No watched server store is open");
         return;
     }
     ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
-              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} refused");
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} failed requests");
     foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
         ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
     foreach (var source in AnimatedBodies.Sources())
@@ -1547,19 +1548,21 @@ public void Bodies(CommandContext ctx)
 ```
 
 `WorldKind.Server` answers on a server and in a hosting player's game, `WorldKind.Client` and `WorldKind.Prediction` in a
-player's own game. A read counts what is in use: ask now and then, not each frame. `Read` answers null while Kiln doesn't watch
-the block (`AnimatedBodies.Room` is not `Grows`).
+player's own game. `Room` describes new stores. A late request can yield `Grows` while `Read` still returns null. After
+withdrawal, `Read` can still see a store opened earlier. `Kinds` scans every occupied record and estimates memory from its
+pointers. Counts can change during a read. Use it occasionally. `Sources` lists current state and graph requests.
 
-**What `kiln.log` says.** Once per world at 85 % of the game's own block, with the bodies by graph and the mods whose states are
-in it; each time Kiln adds memory; and when it couldn't, because the machine has none to spare. Then that one body isn't animated
-and the game goes on. A small list the game can't do without gets its few bytes out of the reserve. Only when Windows has no
-memory left at all can the game still end here.
+**When memory runs low.** After peak use reaches 85% of the original heap, Kiln logs a sample of up to 256 bodies on a
+world tick. Several expansions can appear in one report. The peak includes the check for extra places at creation.
+`Refused` counts failed allocation requests. Some failures leave a body still. Others can end the game even when Windows
+reports free memory. Across all body heaps Kiln can borrow one piece of up to 4 MiB from the reserve.
 
-**What comes after it.** A world has 2,048 places for bodies (`limits.animatedBodies` raises them, up to 16,384); the body after
-the last place isn't animated. A player's graphics card has 8 MiB for the joints of all skinned models in view, about 1,700
-models with the player's 102 joints; one without room isn't drawn, and Kiln doesn't make that larger.
+**Other limits.** A world starts with 2,048 places. `limits.animatedBodies` requests more, up to the 16-bit limit of
+65,535. Each place takes a 4,048-byte record. Kiln warns about untested increases and keeps the original count if the
+larger array cannot fit in one allocation. Prediction keeps eight places. On screen the separate 8 MiB joint buffer holds
+about 1,700 models with the player's 102 joints. A model without room there may be skipped.
 
-Tests only: nobody has seen a full block grow in a running game yet.
+Growth and higher counts still need in-game testing.
 
 ### Status
 

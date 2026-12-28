@@ -29,16 +29,16 @@
       "unit": "bytes",
       "applies": "restart",
       "ops": "number",
-      "doc": "Room for the bodies a world animates (players, creatures, villagers), in bytes. The game has 44 MiB in the server's world and 25 MiB in what a player sees, and stops animating bodies when it is full. A larger value lets both grow: Kiln adds memory when the game's own is full, the first piece as large as what this asks for (at most 256 MiB a piece), so unused room costs nothing. Not a ceiling: a store that needs more still grows while the machine has memory to spare. A mod with player states or an animation graph gets this growth without a value here. Each game takes its own value: a server's for its world, a player's for what they see. AnimatedBodies.Read tells what is in use. Since 1.0.",
+      "doc": "Target room in bytes for animated players, creatures and villagers. The game starts with 44 MiB in the server world and 25 MiB on screen. A higher value requests growth for new worlds and sizes the first extra piece. Each piece is at most 256 MiB. Growth can continue past the target while the machine has memory to spare. Mods with player or villager states or an animation graph already request growth. Each process uses its own setting. Tests only since 1.0.",
       "joinedClient": "serverOnly"
     },
     "animatedBodies": {
       "type": "int",
       "min": 2048,
-      "max": 16384,
+      "max": 65535,
       "applies": "restart",
       "ops": "number",
-      "doc": "How many bodies a world can animate at once. The game's own is 2,048, in the server's world and in what a player sees; one more is made without animation. Each place costs 4,048 bytes for the whole session, used or not, so 4,096 places cost 8 MiB more in each of the two. Kept at the game's own when the machine has no memory to spare for them. Nobody has tried more than 2,048 in a game. Each game takes its own value. Since 1.0.",
+      "doc": "Places for animated bodies in new server and display worlds. The game has 2,048. Each additional place needs a 4,048-byte record from creation. Kiln warns about untested increases and keeps the original count if it cannot verify enough contiguous space. The 16-bit list allows 65,535 places. Each process uses its own setting. Prediction keeps eight places. Tests only since 1.0.",
       "joinedClient": "serverOnly"
     },
     "uiTextureBytes": {

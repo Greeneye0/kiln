@@ -8,8 +8,7 @@ namespace Kiln;
 /// <summary>What Kiln does with the stores of animated bodies in this process.</summary>
 public enum AnimatedBodyRoom
 {
-    /// <summary>No mod brings player states or an animation graph and the limits registry asks for nothing: the stores are the
-    /// game's own, and Kiln does not look at them.</summary>
+    /// <summary>No mod currently requests growth for new worlds. A watched store stays watched until it closes.</summary>
     Game = 0,
     /// <summary>A store made from now on gets more memory when it is full, while the machine has some to spare.</summary>
     Grows = 1,
@@ -25,11 +24,11 @@ public enum AnimatedBodyRoom
 /// <see cref="WorldKind.Client"/>, 16 MiB in <see cref="WorldKind.Prediction"/>.</param>
 /// <param name="RoomBytes">Its size now, with what Kiln added.</param>
 /// <param name="UsedBytes">What is in use, with the places' own records (4,048 bytes a place).</param>
-/// <param name="PeakBytes">The most that was in use since the world opened.</param>
-/// <param name="AskedBytes">What <c>limits.animatedBodyMemory</c> asks for; 0 when nothing does.</param>
-/// <param name="SpareBytes">What the machine has to spare for more now.</param>
+/// <param name="PeakBytes">Peak use including the space check for additional places at creation.</param>
+/// <param name="AskedBytes">The <c>limits.animatedBodyMemory</c> target when the store opened, or zero.</param>
+/// <param name="SpareBytes">Estimated memory available for growth, cached for up to two seconds.</param>
 /// <param name="AddedPieces">How many pieces of memory Kiln added.</param>
-/// <param name="Refused">Requests that got nothing since the world opened. Each left a body standing still.</param>
+/// <param name="Refused">Failed allocation requests since creation. One body can make several requests.</param>
 public sealed record AnimatedBodyStore(int Bodies, int Places, long GameBytes, long RoomBytes, long UsedBytes, long PeakBytes,
     long AskedBytes, long SpareBytes, int AddedPieces, int Refused);
 
@@ -44,17 +43,16 @@ public sealed record AnimatedBodyKind(Guid Graph, int Count, long Bytes, long La
     public long BytesEach => Count > 0 ? Bytes / Count : 0;
 }
 
-/// <summary>A mod whose player states or animation graph made Kiln watch the stores.</summary>
+/// <summary>A mod whose player states, villager states or animation graph made Kiln watch the stores.</summary>
 /// <param name="Mod">The mod's id.</param>
 /// <param name="What">What it brings, in plain words, such as <c>12 player states</c>.</param>
 /// <param name="Graph">The animation graph they are in.</param>
 public sealed record AnimatedBodySource(string Mod, string What, Guid Graph);
 
 /// <summary>Room for the bodies the game animates, and what is in it (since 1.0). Each world keeps its animated bodies in one
-/// store of a fixed size. A body takes more of it with every state in its animation graph, and in a full store the game stops
-/// animating bodies. When a mod brings player states or an animation graph, or <c>limits.animatedBodyMemory</c> or
-/// <c>limits.animatedBodies</c> asks, Kiln adds memory the moment a store is full. A dedicated server, a player's game and a
-/// hosting player's game each have their own stores and answer for themselves. Asking never throws.
+/// store. When a mod provides player or villager states, an animation graph or a higher limit, Kiln can grow new stores.
+/// Extra places cost memory at creation. A failed allocation can stop animation or end the game. Each process has its own
+/// stores. Growth has only been tested outside the game.
 /// Capability: <c>build.body_store_dynamic</c>. Guide: <c>docs/kiln/modding/animations.md</c>.</summary>
 /// <example><code>
 /// if (AnimatedBodies.Read(WorldKind.Server) is { } store)
@@ -98,10 +96,9 @@ public static unsafe class AnimatedBodies
         }
     }
 
-    /// <summary>The store of <paramref name="world"/> now. Null: this process has no such world open, Kiln doesn't watch the
-    /// stores (<see cref="Room"/> is not <see cref="AnimatedBodyRoom.Grows"/>, or was not when the world opened), or the service
-    /// is missing. A dedicated server has <see cref="WorldKind.Server"/> alone, a joined player the other two, a hosting player
-    /// all three. It counts what is in use: ask now and then, not each frame.</summary>
+    /// <summary>The watched store of <paramref name="world"/>. Returns null if the store is missing, closed or unwatched.
+    /// A late request affects the next world. A dedicated server has <see cref="WorldKind.Server"/> alone, a joined player
+    /// the other two and a hosting player all three.</summary>
     /// <param name="world">Which world's store.</param>
     [AnyThread]
     public static AnimatedBodyStore? Read(WorldKind world)
@@ -115,9 +112,8 @@ public static unsafe class AnimatedBodies
             (long)s.PeakBytes, (long)s.AskedBytes, (long)s.SpareBytes, (int)s.AddedPieces, (int)s.Refused);
     }
 
-    /// <summary>The bodies of <paramref name="world"/> by animation graph, the largest share first: what one body of a kind costs
-    /// is <see cref="AnimatedBodyKind.BytesEach"/>. Empty where <see cref="Read"/> answers null. It goes through every body: ask
-    /// now and then, not each frame.</summary>
+    /// <summary>Estimated use by animation graph, largest share first. Reads every occupied record. Changes during
+    /// the read may affect counts. Returns an empty list if the world cannot be read.</summary>
     /// <param name="world">Which world's store.</param>
     [AnyThread]
     public static IReadOnlyList<AnimatedBodyKind> Kinds(WorldKind world)
@@ -148,7 +144,7 @@ public static unsafe class AnimatedBodies
         return [];
     }
 
-    /// <summary>The mods whose player states or animation graphs made Kiln watch the stores in this process. Empty when none does.</summary>
+    /// <summary>Current requests from player states, villager states and animation graphs. Excludes limits edits.</summary>
     [AnyThread]
     public static IReadOnlyList<AnimatedBodySource> Sources()
     {
