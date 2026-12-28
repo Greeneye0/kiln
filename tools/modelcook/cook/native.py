@@ -140,7 +140,8 @@ class Batches:
         pl = self.farm.places if self.farm else places.Places(each=self.each, busy_fn=self.meter.busy)
         extra = []
         try:
-            if not (self.farm and self.farm.alive):
+            busy = bool(self.farm and self.farm.alive)
+            if not busy:
                 wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH, pl.cap(force_play=True))
                 if wanted > 1:
                     extra = pl.take_more(wanted - 1)
@@ -168,18 +169,24 @@ class Batches:
             if not batch:
                 return
             try:
-                replies = _exchange(self.exe, batch, pl.is_play())
+                # With Python workers alive we skipped cap(), which normally refreshes the Play lock.
+                replies = _exchange(self.exe, batch, pl.is_play(force=busy))
+                answers = {}
+                for job, reply in zip(batch, replies, strict=True):
+                    if reply is None:  # the maker declined this mesh
+                        continue
+                    try:
+                        answers[job.mesh] = job.unpack(reply)
+                    except (skin.SkinError, chains.ChainError):
+                        continue  # the reference step will diagnose the file in recipe order
+                    except Exception as e:
+                        raise ValueError("invalid model data in answer") from e
             except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as e:
                 self.todo.clear()  # one failed launch or timeout per recipe
                 why = f"no answer in {TIMEOUT:g} seconds" if isinstance(e, subprocess.TimeoutExpired) else f"{type(e).__name__}: {e}"
                 pool._say(f"modelcook: compiled model maker failed ({why}): falling back to Python")
                 return
-            for job, reply in zip(batch, replies):
-                if reply:
-                    try:
-                        self.results[job.mesh] = job.unpack(reply)
-                    except Exception:
-                        pass  # a refusal, or a malformed answer
+            self.results.update(answers)
         finally:
             if self.farm:
                 for fd in extra:

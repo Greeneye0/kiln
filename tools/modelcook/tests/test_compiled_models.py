@@ -57,11 +57,12 @@ class Both:
     def refused(self, job, said):
         """The step fails with the same words both ways."""
         for path in ("", EXE):
-            with self.subTest(path or "Python"), mock.patch.dict(os.environ, KILN_COOK_MODELS=path), self.assertRaisesRegex(Exception, said) as e:
-                self.make([job])
-            if path:
-                self.assertEqual((type(e.exception), str(e.exception)), first)
-            first = type(e.exception), str(e.exception)
+            with self.subTest(path or "Python"), mock.patch.dict(os.environ, KILN_COOK_MODELS=path):
+                with self.assertRaisesRegex(Exception, said) as e:
+                    self.make([job])
+                if path:
+                    self.assertEqual((type(e.exception), str(e.exception)), first)
+                first = type(e.exception), str(e.exception)
 
     def doubted(self, job, reference, changes):
         """Each change to the maker's answer (bytearray -> bytes) is noticed, and Python makes the model."""
@@ -323,6 +324,7 @@ class Compiled(Both, M.Base):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = self.cook(jobs=1)
         for i, (body, why) in enumerate((("exit 1", "exit code 1"), ("printf 'KMR3\\377\\377\\377\\177'", "no whole answer"), ("printf 'KMR2\\0\\0\\0\\0'", "no whole answer"),
+                                         ("printf 'KMR3\\001'; exec sleep 60", "no answer in 0.3 seconds"),
                                          ("exec sleep 60", "no answer in 0.3 seconds"), ("exec cat /dev/zero", "no whole answer"))):
             exe = self.root / f"broken{i}"
             exe.write_text("#!/bin/sh\n" + body + "\n")
@@ -350,6 +352,38 @@ class Compiled(Both, M.Base):
                 mock.patch.object(native, "_exchange", side_effect=decline):
             self.assertEqual(self.cook(jobs=0), reference)
         self.assertEqual(sizes, [1] * M.MESHES)
+
+    def test_malformed_body_logs_once_and_stops_the_helper(self):
+        from cook import native
+        with python_only():
+            reference = self.cook(jobs=1)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
+                mock.patch.object(native, "_exchange", return_value=[b"short"]) as exchange, \
+                mock.patch.object(native.pool, "_say") as say:
+            self.assertEqual(self.cook(jobs=1), reference)
+        self.assertEqual((exchange.call_count, say.call_count), (1, 1))
+        self.assertIn("falling back to Python", say.call_args.args[0])
+
+    def test_play_is_checked_each_batch_while_python_is_busy(self):
+        from cook import native
+        jobs = [(([str(W.write_gltf(self.root / f"m{i}.gltf", {}))], None), {}, i) for i in range(2)]
+        batches = native.Batches(sys.executable, self.k, self.t, jobs, 2, {})
+        batches.farm = mock.Mock(alive=1)
+        batches.farm.places.is_play.side_effect = lambda force=False: force
+        with mock.patch.object(native, "_exchange", return_value=[None]) as exchange:
+            batches.take(0)
+            batches.take(1)
+        self.assertEqual([call.args[2] for call in exchange.call_args_list], [True, True])
+
+    def test_failure_between_batches(self):
+        from cook import native
+        with python_only():
+            reference = self.cook(jobs=1)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable), \
+                mock.patch.object(native, "_exchange", side_effect=[[None], OSError("helper gone")]) as exchange, \
+                mock.patch.object(native.pool, "_say") as say:
+            self.assertEqual(self.cook(jobs=1), reference)
+        self.assertEqual((exchange.call_count, say.call_count), (2, 1))
 
     def test_busy_meter_survives_batches_and_counts_the_waiting_cook(self):
         from cook import native, places
