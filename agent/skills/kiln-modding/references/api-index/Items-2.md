@@ -1,5 +1,12 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
+## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
+- `From { get; } -> ItemRarity` — The rarity before.
+- `To { get; } -> ItemRarity` — The rarity now.
+
 ## GearResult `0.2.12` — The result of a gear write.
 - `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
 - `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
@@ -215,6 +222,13 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `Origin { get; } -> string` — The mod that asked ("kiln" outside mod code).
 - `Receipt { get; } -> CostReceipt` — The receipt.
 
+## ItemCount `1.0.0` — An item and how many of it.
+- `ItemCount()`
+- `ItemCount(ItemId Item, int Count)`
+- `Count { get; init; } -> int` — How many.
+- `DisplayName { get; } -> string` — The item's name for players, as `ItemInfo.DisplayName` gives it.
+- `Item { get; init; } -> ItemId` — The item.
+
 ## ItemInfo — An item definition from the server world's item registry.
 - `ItemInfo(ItemId Id, string Name, string? DisplayName, int MaxStack, ItemCategory Category, ItemRarity Rarity, bool IsGear, int LevelMin, int LevelMax, byte EquipSlot, uint Flags, Guid Guid)`
 - `Category { get; init; } -> ItemCategory` — The game's category of the item.
@@ -275,6 +289,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `const ContainerNameMaxChars = 48 -> int` `0.2.13` — The most characters (Unicode code points) `Items.SetContainerName` takes: the game's Rename field's limit (48).
 - `static ContainerNamesAvailable { get; } -> bool` — True when `Items.ContainerName` can read names on this game build (capability `items.names`).
 - `static ContainerRenameAvailable { get; } -> bool` `0.2.13` — True when `Items.SetContainerName` can rename here now: capability `items.rename` (the game build's rename is...
+- `static ContentsEventsAvailable { get; } -> bool` `1.0.0` — True when `ContainerContentsEvent` can be posted here: kiln.items reads the game's inventory commit on this build...
 - `static DepositArea(EntityId player, DepositTarget target, DepositOptions? options = null) -> Task<AreaDepositResult>` `1.0.0` — Quick-stack the player's bags into matching chests in the same base, in one game transaction.
 - `static DepositAreaAvailable { get; } -> bool` `1.0.0` — Whether this runtime supports area deposits.
 - `static DepositTargets(EntityId player, DepositTarget target) -> IReadOnlyList<EntityId>` `1.0.0` — The storage chests that accept deposits in this base, in the order tried.
@@ -316,6 +331,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static MovesAvailable { get; } -> bool` — True when moves work right now (capability `items.move`, and the kiln_items program runs in the server world)...
 - `static MovesWithinAvailable { get; } -> bool` `0.2.39` — True when `Items.MoveWithin` works right now: moves work (capability `items.move`, and the kiln_items program runs...
 - `static MoveWithin(EntityId owner, InventorySlot expected, InventorySlot destination, int count, MoveOptions options = MoveOptions.None) -> Task<MoveResult>` `0.2.39` — Moves `count` items from one slot of an owner's inventories to another slot of the same owner, as a player's drag...
+- `static OnContentsChanged(Guid template, Action<ContainerContentsEvent> handler) -> IDisposable` `1.0.0` — Calls `handler` when the contents of a container of one kind change: the event of `ContainerContentsEvent`, only for...
 - `static PerkWriteAvailable { get; } -> bool` `0.2.57` — True when gear reads, the server world's perk effects, the perk registry and item data are ready.
 - `static PickupMovesAvailable { get; } -> bool` `0.2.39` — True when `MoveOptions.AsPickup` works right now: moves work (`Items.MovesAvailable`) and this runtime's kiln.items...
 - `static PlanSet(EntityId player, EquipmentSet set) -> EquipmentSetPlanResult` `0.2.4` — Checks `set` against a snapshot of `player`'s inventory taken now and returns the plan: the game's equip and unequip...
@@ -381,14 +397,3 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 ## Items.PlayerStorages `0.2.16` — Every mod's player storages: what a player has (registered and parked) and the return of parked items.
 - `static Of(EntityId player) -> IReadOnlyList<PlayerStorageInfo>` — Every storage key of `player`: the registered ones (any state) and those whose items wait parked, sorted by key...
 - `static ReturnOrphans(EntityId player, string fullKey, OrphanTarget target) -> Task<MoveResult>` — Puts every parked item of storage `fullKey` back into the game: into `player`'s backpack (as far as there is room)...
-
-## Items.Transfers — Rules and events for the game's quick stack and move all: what a player does with the R key or a Quick Stack Station, what `Items.QuickStack` and `Items.MoveAll` do...
-- `static Available { get; } -> bool` — True when the rules work here: the hooks can be installed on this game build (capability `items.transfer`) and...
-- `static Deny(EntityId container, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — A transfer into or out of `container` does not run (the caller is told it moved nothing).
-- `static Keep(SlotId slot, TransferKinds kinds = TransferKinds.Any) -> TransferRule` — The stack in `slot` stays where it is while it lies in the source inventory of a transfer (a locked slot), and in...
-- `static KeepAmount(ItemId item, int amount, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` `1.0.0` — Since 1.0.0.
-- `static KeepItem(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> TransferRule` — Stacks of `item` stay in the source inventory of a transfer, and in their slots when the game sorts that inventory...
-- `static KeptAmount(ItemId item, EntityId owner = default(EntityId), TransferKinds kinds = TransferKinds.Any) -> uint` `1.0.0` — Since 1.0.0.
-- `static ParseAction(ReadOnlySpan<byte> payload) -> ClientTransfer?` — Reads the payload of a client's `inventoryTransferAction` (32 bytes: the 4-byte version, source and target entity...
-- `static SortKeepsAvailable { get; } -> bool` `0.2.34` — True when the game's sort (Sort Inventory) leaves the stacks of `Transfers.Keep` and `Transfers.KeepItem` rules in...
-- `static Status() -> ItemsV3Status?` — The hooks' and rules' state, counters included.
