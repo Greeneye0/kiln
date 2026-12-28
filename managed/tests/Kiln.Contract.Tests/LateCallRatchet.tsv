@@ -86,6 +86,8 @@ Kiln.Blocks/World/Stations/RespecStock.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsApi.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsCollect.cs	1	0	0
 Kiln.Blocks/World/Stations/StationsOutputs.cs	1	0	0
+Kiln.Blocks/World/Texts/PlacedTextNet.cs	1	0	0
+Kiln.Blocks/World/Texts/TextWindow.cs	1	0	0
 Kiln.Blocks/World/UpgradeStations.cs	3	1	0
 Kiln.Build/Build.cs	3	0	0
 Kiln.Build/HistoryGate.cs	0	1	0
@@ -278,6 +280,7 @@ Kiln.Ui/SettingPreviews.cs	1	0	0
 Kiln.Ui/ShieldBars.cs	2	0	0
 Kiln.Ui/ShroudForgeUi.cs	1	0	0
 Kiln.Ui/StatusLines.cs	0	2	0
+Kiln.Ui/SurfaceText/SurfaceTexts.cs	1	0	0
 Kiln.Ui/ToolInput.cs	1	0	0
 Kiln.Ui/UiBackdrop.cs	1	0	0
 Kiln.Ui/UiEngine.cs	1	2	0
