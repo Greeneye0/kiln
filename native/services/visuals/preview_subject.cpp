@@ -104,6 +104,7 @@ bool resolve(const KilnApi* api) {
            gf::preview::appearancePrefix::is_resolved() && address("preview/LocalAppearancePrefixRet", &g_at.local) &&
            address("ui/BarberAppearancePrefixRet", &g_at.barber) && address("ui/CharSelAppearancePrefixRet", &g_at.selection) &&
            cst("ui/selection_preview.records", &g_at.records) && cst("ui/selection_preview.slot", &g_at.slot) &&
+           uint64_t{g_at.slot} + sizeof(uint16_t) <= g_at.records &&
            cst("preview/prefix.stride", &g_at.stride) && cst("preview/prefix.base", &base) && cst("preview/prefix.flag_disp", &flag) &&
            cst("preview/play.prefix_bytes", &bytes) && cst("preview/options.valid", &valid) &&
            uint64_t{base} + flag + 4 == g_at.stride && g_at.stride <= bytes / 6 && bytes <= valid;

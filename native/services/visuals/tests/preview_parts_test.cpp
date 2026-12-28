@@ -680,6 +680,18 @@ void models_not_asked_for_go() {
 
 int main(int argc, char** argv) {
     core();
+    if (argc == 1) {
+        const auto reject = [](const char* field, int64_t invalid) {
+            const auto saved = g_constants.at(field);
+            g_constants[field] = invalid;
+            kpp::parts_ready(&g_api, 1, &g_caps, {}, nullptr);
+            CHECK(g_rows["visuals.preview_parts"] == KILN_CAP_UNAVAILABLE);
+            g_constants[field] = saved;
+        };
+        reject("preview/play.prefix_bytes", g_constants.at("preview/play.prefix_bytes") - 1);
+        reject("preview/selection.stride", 3);
+        reject("ui/selection_preview.slot", g_constants.at("ui/selection_preview.records") - 1);
+    }
     kpp::parts_ready(&g_api, 1, &g_caps,
                      {[](uint32_t v, uint32_t* slot) {
                           if (v == KILN_VISUAL_HAIR) *slot = kHair;

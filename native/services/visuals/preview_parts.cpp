@@ -162,7 +162,7 @@ bool of(const Figure& f, const KilnCharEditorState& now) {
 // ---- the figure's records ----
 void on_prefix(Prefix& ev) {
     t_call.active = false;
-    if (!g_on.load(std::memory_order_acquire) || !ev.out || !ev.characterSetup || !ev.presetRegistry || !ev.itemRegistry) return;
+    if (!g_on.load(std::memory_order_acquire) || !ev.out || !ev.characterSetup || !ev.selections || !ev.presetRegistry || !ev.itemRegistry) return;
     Figure f;
     Call& c = t_call;
     {
@@ -550,7 +550,9 @@ const char* resolve() {
     uint64_t offset = 0;
     uint32_t bytes = 0;
     // kiln-game-value: kiln.types keen::ItemInstanceInfo.itemId, keen::ecs::CharacterSetup, keen::VisualEquippedItems
-    if (!t || !kiln::game_enum::field(t, "keen::ItemInstanceInfo", "itemId", &offset, &bytes) || bytes != 4)
+    a.selection_stride = cst("preview/selection.stride");
+    if (!t || !kiln::game_enum::field(t, "keen::ItemInstanceInfo", "itemId", &offset, &bytes) || bytes != 4 ||
+        bytes > a.selection_stride || offset > a.selection_stride - bytes)
         return "keen::ItemInstanceInfo is not in the game's reflection as Kiln knows it";
     a.selections = static_cast<uint32_t>(offset);
     l.setup_bytes = kiln::game_enum::type_size(t, "keen::ecs::CharacterSetup");
@@ -558,7 +560,7 @@ const char* resolve() {
     if (eyebrow < 0 || !l.setup_bytes || l.setup_bytes > kMaxSetup || cst("body/slot.body_last") + 1 != kBodySlots)
         return "the character's setup or its body slots are not as Kiln knows them";
     l.eyebrow = static_cast<uint32_t>(eyebrow);
-    a.selection_stride = cst("preview/selection.stride");
+    const uint32_t prefix = cst("preview/play.prefix_bytes");
     a.valid = cst("preview/options.valid");
     const int32_t options = number("preview/update.options");
     a.hide = sum(number("preview/update.hide"), -options);
@@ -573,7 +575,8 @@ const char* resolve() {
     a.pose = cst("preview/figure.pose");
     a.scene = cst("preview/figure.scene");
     a.gradients = cst("preview/update.gradients");
-    if (!ok || !l.fits() || l.slots != kSlots || l.stride > 0x100 || a.valid + 1 > kMaxOptions || a.valid < l.slots * l.stride ||
+    if (!ok || !l.fits() || l.slots != kSlots || l.stride > 0x100 || a.valid + 1 > kMaxOptions ||
+        prefix < l.slots * l.stride || prefix > a.valid ||
         std::max({a.hide, a.blend, a.hair_color, a.beard_color, a.turn}) + 4 > a.valid)
         return "the preview's records and options do not fit together on this build";
     if (!kpw::ready(g_api, g_owner)) return "whose figure the preview shows can't be told on this build";
