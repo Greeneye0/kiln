@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Text;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -12,6 +13,7 @@ namespace Kiln;
 /// placeholder, definition: the normalized data-pack form). Replaced atomically (tmp + rename). Checked every 25 ticks
 /// from the content service tick: the list is read only once <see cref="NewContent.DefinitionsMoved"/> says so, and every
 /// <see cref="FullCompareEverySteps"/> steps for what that revision leaves out (warnings, errors, icon states).
+/// What it read also says which items are stand-ins now (<see cref="StandInItems"/>).
 /// </summary>
 internal static class DefinitionsExport
 {
@@ -32,6 +34,7 @@ internal static class DefinitionsExport
             if (!moved && _last != null && step - _readAt < FullCompareEverySteps) return;
             var json = NewContent.DefinitionsJson();
             (_seen, _readAt) = (now, step);
+            StandInItems.Set(StandInsOf(json));  // also when the list is the last one: one was made and taken back between two looks
             if (json == _last) return;
             var file = FilePath;
             var text = new StringBuilder(json.Length + 96)
@@ -50,6 +53,19 @@ internal static class DefinitionsExport
         {
             Warn(e);
         }
+    }
+
+    /// <summary>The ids of the stand-ins in the list. An orphaned entry is of nobody.</summary>
+    private static HashSet<uint> StandInsOf(string json)
+    {
+        var ids = new HashSet<uint>();
+        if (!json.Contains("\"placeholder\"", StringComparison.Ordinal)) return ids;  // the usual list: not taken apart
+        using var doc = JsonDocument.Parse(json);
+        foreach (var e in doc.RootElement.EnumerateArray())
+            if (e.TryGetProperty("placeholder", out var p) && p.ValueKind == JsonValueKind.True &&
+                e.GetProperty("kind").GetString() == "item" && e.GetProperty("state").GetString() != "orphaned")
+                ids.Add(NewContent.ParseId(e.GetProperty("id").GetString()));
+        return ids;
     }
 
     internal static void ResetForTests()

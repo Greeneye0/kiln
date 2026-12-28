@@ -14,6 +14,9 @@
     <InternalsVisibleTo Include="Kiln.Blocks" />
     <!-- the voxel material labels and game texts (ContentVoxelMaterials.cs) wait for the game's item list (GameItemTexts.Ready) -->
     <InternalsVisibleTo Include="Kiln.Content" />
+    <!-- the stand-ins for items whose mod is gone (StandInItems): a character keeps its own part instead of one -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
+    <InternalsVisibleTo Include="Kiln.Visuals.Tests" />
     <!-- the item remap does not count the null item (MissingItem.Id) a game item -->
     <InternalsVisibleTo Include="Kiln.Replication" />
     <InternalsVisibleTo Include="Kiln.Replication.Tests" />

@@ -1379,6 +1379,16 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
+    public void A_stand_in_is_known_as_one_from_the_moment_it_is_made()
+    {
+        StandInItems.Set([]);
+        WorldWithItems(WorldA, 4, StarGem);
+        StartServer(WorldA, 5, loads: false);
+        Assert.True(StandInItems.Has(NewContent.Definitions().Single(d => d.Guid == Gem).Id));
+        StandInItems.Set([]);
+    }
+
+    [Fact]
     public void Hosted_stand_in_the_registry_did_not_take_counts_as_lost()
     {
         WorldWithItems(WorldA, 4, StarGem);
@@ -2059,7 +2069,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
                 return ContentNative.Ok;
             }
         }
-        Text(_itemDefineRc == ContentNative.Ok ? "{\"state\":\"registered\",\"id\":\"0x00000001\"}" : "{\"error\":\"no such base\"}", report, cap, len);
+        var id = _itemDefineRc == ContentNative.Ok && Defined.Count > 0 ? NewContent.IdOf(Defined[^1].Guid) : 0;
+        Text(_itemDefineRc == ContentNative.Ok ? $"{{\"state\":\"registered\",\"id\":\"0x{id:x8}\"}}" : "{\"error\":\"no such base\"}", report, cap, len);
         return _itemDefineRc;
     }
 

@@ -99,6 +99,32 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
     }
 
     [Fact]
+    public void The_stand_ins_follow_the_list_with_no_read_of_their_own()
+    {
+        Setup(6);
+        StandInItems.Set([]);
+        _list = List("chest", "head").Replace("\"name\":\"head\"", "\"name\":\"head\",\"placeholder\":true", StringComparison.Ordinal);
+        DefinitionsExport.Tick(12);
+        Assert.Equal((false, true), (StandInItems.Has(1), StandInItems.Has(2)));
+        var version = StandInItems.Version;
+        Export(37, 512);
+        Assert.Equal((1, version), (_reads, StandInItems.Version));
+
+        _list = List("chest", "head");  // the mod is back
+        _revision++;
+        DefinitionsExport.Tick(537);
+        Assert.False(StandInItems.Has(2));
+        Assert.Equal(2, _reads);
+
+        // the record of a mod that went while the server runs says so in its state, a stand-in's too: its id is nobody's
+        _list = List("chest", "head").Replace("\"name\":\"head\",\"state\":\"registered\"",
+            "\"name\":\"head\",\"placeholder\":true,\"state\":\"orphaned\"", StringComparison.Ordinal);
+        _revision++;
+        DefinitionsExport.Tick(562);
+        Assert.False(StandInItems.Has(2));
+    }
+
+    [Fact]
     public void What_the_revision_leaves_out_reaches_the_launchers_file_within_1500_steps()
     {
         Setup(6);

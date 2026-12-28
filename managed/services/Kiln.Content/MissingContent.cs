@@ -645,7 +645,11 @@ internal static unsafe class MissingContent
         try
         {
             var d = NewContent.Define(ContentKind.Items, ph, _owner);
-            if (d.State != "unchanged") placed.Add($"{label} (0x{d.Id:x8})");  // else its mod has it by now
+            if (d.State != "unchanged")  // else its mod has it by now
+            {
+                placed.Add($"{label} (0x{d.Id:x8})");
+                StandInItems.Add(d.Id);
+            }
             return true;
         }
         catch (Exception e)
