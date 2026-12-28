@@ -2753,3 +2753,4 @@ static Kiln.Ui.World.LiveSilhouettesAvailable.get -> bool
 static Kiln.Ui.World.OutlineColors.get -> Kiln.OutlineColors
 static Kiln.Ui.World.OutlineShape(Kiln.GameModelRef model, Kiln.WorldPosition position, Kiln.ShapeOutlineOptions? options = null) -> Kiln.ShapeOutline!
 static Kiln.Ui.World.ShapeOutlinesAvailable.get -> bool
+Kiln.UiDraw.ColorPickerWithAlpha(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool

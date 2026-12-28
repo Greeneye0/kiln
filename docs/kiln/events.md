@@ -124,6 +124,7 @@ One scan per tick, only while a handler subscribes to one of these. Details and 
 | `PlayerActionEndedEvent` | an action finished or was replaced: `Duration`, `Canceled` | - |
 | `PlayerClientActionEvent` | a client sent a versioned command, by the game's field name: `changeEquipmentAction`, `inventoryTransferAction`, `teleportAction` and 43 more. `Name`, `Payload`. Held one step before the game runs it | where `CanCancel`: it never runs |
 | `PlayerJumpEvent` | a jump: `Type`, `Count`, `IsDoubleJump` | - |
+| `PlayerEnemiesNearbyEvent` | (since 1.0) the first enemy came near a player, or the last one is gone: `Nearby`, `Enemies` | - |
 | `PlayerGlideEvent` | a glide started or ended: `Started`, `Glider` (worn), `ShownGlider` (seen, since 1.0), `Duration` | - |
 | `PlayerEquipmentChangedEvent` | a slot's item changed, within 4 steps: `Slot`, `Before`, `Now` | - |
 | `SeenGearChangedEvent` (Kiln.Visuals, since Kiln 1.0) | what a player is **seen** in changed, within 4 steps, the open glider wing too: `Slot`, `Before`, `Now`. Server and client ([worn-effects.md](modding/worn-effects.md)) | - |

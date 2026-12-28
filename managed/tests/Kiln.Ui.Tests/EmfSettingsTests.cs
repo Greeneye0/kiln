@@ -356,6 +356,18 @@ public sealed class EmfSettingsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("#1E90FF", "#1e90ff")]
+    [InlineData("1e90ff", "#1e90ff")]
+    [InlineData("F80", "#ff8800")]
+    [InlineData("30, 144, 255", "#1e90ff")]
+    public void A_colour_is_taken_in_every_form_the_colour_box_takes(string typed, string sent)
+    {
+        var s = Source();
+        Assert.True(s.Set("tint", typed));
+        Assert.Equal($"set kill_counter tint {sent}\n", Sent());
+    }
+
+    [Theory]
     [InlineData("scale", 3.0, "why_max:2")]
     [InlineData("scale", 0.2, "why_min:0.5")]
     [InlineData("scale", "x", "why_number")]
@@ -371,6 +383,8 @@ public sealed class EmfSettingsTests : IDisposable
     [InlineData("show", "yes", "why_switch")]
     [InlineData("tint", "red", "why_color")]
     [InlineData("tint", "#12345", "why_color")]
+    [InlineData("tint", "#ff880080", "why_color")]
+    [InlineData("tint", "300, 0, 0", "why_color")]
     [InlineData("tint", "#gggggg", "why_color")]
     [InlineData("title", "1234567890123", "why_long")]
     [InlineData("title", "a\nset kill_counter show 0", "why_breaks")]

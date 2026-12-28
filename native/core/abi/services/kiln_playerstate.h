@@ -292,6 +292,14 @@ typedef struct KilnPlayerStateStatus {
 enum { KILN_AUTO_COLLECT_ON = 0x01u, KILN_AUTO_COLLECT_HELD = 0x02u };
 enum { KILN_AUTO_COLLECT_MODE_OWN = 0, KILN_AUTO_COLLECT_MODE_OFF = 1, KILN_AUTO_COLLECT_MODE_ON = 2 };
 
+/* A creature enemies_near found (since 1.0). */
+typedef struct KilnNearEnemy {
+    KilnEntity entity;
+    uint32_t faction;  /* keen::FactionType */
+    KilnVec3 position; /* metres: its origin, at its feet */
+    double distance;   /* metres from the player's origin to it, in a straight line */
+} KilnNearEnemy;
+
 typedef struct KilnPlayerStateApi {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* status)(KilnPlayerStateStatus* out);
@@ -431,6 +439,17 @@ typedef struct KilnPlayerStateApi {
      * away. The speed the character already has stays. The player's own game follows what the server says.
      * KILN_ERR_NOT_FOUND: no such actor. KILN_ERR_UNAVAILABLE: this build lacks a part it needs. */
     KilnResult(KILN_CALL* updraft)(KilnEntity entity, uint32_t end, uint32_t* lifts, uint32_t* action);
+    /* ---- since 1.0: check header.size ----
+     * The creatures the game's building cursor calls "enemies nearby", around a player instead of the cursor: the
+     * template has Enemy01BehaviorState (every enemy with the game's enemy brain, no game animals and no villagers), the
+     * faction is hostile to players, and the origin is less than `reach` metres away along each axis (a box; the game's
+     * own reach is 20). Asleep or awake, seen or not. In no particular order.
+     * Threads as scan(): the server world's thread (any player), the client world's (its own player and those it has
+     * loaded, from the creatures it has loaded). One walk over the world's entities per call: not for every frame.
+     * *count = how many there are; KILN_ERR_BUFFER_TOO_SMALL: more than `capacity`, the first `capacity` are written.
+     * KILN_ERR_NOT_FOUND: no such entity here. KILN_ERR_UNAVAILABLE: this build lacks a part it needs, or no answer now. */
+    KilnResult(KILN_CALL* enemies_near)(KilnEntity player, double reach, KilnNearEnemy* out, uint32_t capacity,
+                                        uint32_t* count);
 } KilnPlayerStateApi;
 
 #ifdef __cplusplus

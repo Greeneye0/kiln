@@ -256,10 +256,10 @@
       "1": { "wrap": "file" }
     } },
     "docs/kiln/ui.md": { "cover": "listed", "fences": {
-      "36": { "wrap": "method" },
-      "37": { "wrap": "method", "stubs": ["System.Numerics.Vector2 Heading() => default"] },
-      "38": { "wrap": "method", "stubs": ["void DrawSearch(UiDraw ui) { }"] },
-      "39": { "wrap": "method" },
+      "37": { "wrap": "method" },
+      "38": { "wrap": "method", "stubs": ["System.Numerics.Vector2 Heading() => default"] },
+      "39": { "wrap": "method", "stubs": ["void DrawSearch(UiDraw ui) { }"] },
+      "40": { "wrap": "method" },
       "5": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void DrawPalette(UiDraw ui) { } }"] },
       "6": { "wrap": "method", "types": ["public sealed partial class Snippet { private UiWindow _window = null!; private void Draw(UiDraw ui) { } }"] },
       "7": { "wrap": "method", "stubs": ["UiDraw ui"], "types": ["public sealed class Cat { public int Id; public bool Shown; public string Name = \"\"; public int Cost; }", "public sealed partial class Snippet { private readonly Cat[] _cats = []; }"] },
@@ -267,16 +267,17 @@
       "9": { "wrap": "method", "stubs": ["bool compact"], "types": ["public sealed partial class Snippet { private void Draw(UiDraw ui) { } }"] },
       "18": { "wrap": "method", "stubs": ["UiDraw ui"] },
       "21": { "wrap": "members", "stubs": ["void Preview(Color c) { }"] },
-      "28": { "wrap": "method" },
-      "35": { "wrap": "method" },
-      "40": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
-      "44": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
-      "45": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
-      "46": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
-      "47": { "wrap": "file" },
+      "22": { "wrap": "members" },
+      "29": { "wrap": "method" },
+      "36": { "wrap": "method" },
+      "41": { "wrap": "method", "stubs": ["void OnWandKey(KeyPress p) { }", "void Resize(int by) { }", "void PutAway(ToolInputEnd why) { }", "void Warn(string? why) { }"] },
+      "45": { "wrap": "method", "stubs": ["void BurnLetter() { }", "void AskInKilnsOwnWindow(string? why) { }"] },
+      "46": { "wrap": "method", "stubs": ["EntityId villager", "void TellPlayer(string? text) { }"] },
+      "47": { "wrap": "method", "stubs": ["EntityId[] CraftingSurvivors() => System.Array.Empty<EntityId>()", "string SurvivorName(EntityId survivor) => \"\"", "void TellPlayer(string? text) { }"] },
       "48": { "wrap": "file" },
-      "49": { "wrap": "members" },
-      "50": { "wrap": "members" }
+      "49": { "wrap": "file" },
+      "50": { "wrap": "members" },
+      "51": { "wrap": "members" }
     } },
     "docs/kiln/services/items.md": { "cover": "listed", "fences": {
       "8": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -384,6 +385,9 @@
       "6": { "wrap": "method", "stubs": ["EntityId player", "WorldPosition flame", "void PutOut() { }"] },
       "8": { "wrap": "members" },
       "9": { "wrap": "method" }
+    } },
+    "docs/kiln/modding/player-states.md": { "cover": "all", "fences": {
+      "1": { "wrap": "file" }
     } },
     "docs/kiln/services/player-state.md": { "cover": "listed", "fences": {
       "3": { "wrap": "method", "stubs": ["EntityId player"] },
