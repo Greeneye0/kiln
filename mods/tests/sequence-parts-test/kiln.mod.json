@@ -1,0 +1,10 @@
+{
+  "id": "sequence-parts-test",
+  "name": "One part of a sequence in the content sync",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "SequencePartsTest.dll",
+  "side": "server",
+  "clients": "mod",
+  "description": "Lab only: changes to the first part of one of the game's two-part sequences and of its copy, applied from this server's own export as a joining game does."
+}

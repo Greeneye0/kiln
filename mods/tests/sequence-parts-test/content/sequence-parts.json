@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "sequences": {
+    "add": [
+      {
+        "guid": "b1c7d6a4-3e52-4f0b-9c8d-6a2f1e0d5c47",
+        "name": "sequence-parts.move",
+        "base": "8ed80490-d28b-4118-935a-dedd55d2dd4a",
+        "fields": { "length": 2.1, "events[SetAnimationEvent#2].time": 0.6, "events[ApplyImpulseEvent#0].time": 0.3 }
+      }
+    ],
+    "sequence-parts.move#1": { "length": 1.7 }
+  }
+}
