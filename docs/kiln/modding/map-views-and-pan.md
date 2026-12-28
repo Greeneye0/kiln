@@ -139,35 +139,45 @@ Since 1.0. Without it the map moves along with the mouse and sets a pin where th
 ```csharp
 using Kiln;
 
-/// <summary>Moves one point of a route with the mouse.</summary>
+/// <summary>Moves one point of a route with the mouse. Make one in your mod's Load.</summary>
 public sealed class RoutePointDrag
 {
     private MapHold? _hold;
 
-    /// <summary>Where the point is now.</summary>
-    public WorldPosition Point { get; private set; }
-
-    // the player pressed on the point
-    public void Begin(WorldPosition point)
+    public RoutePointDrag(WorldPosition point)
     {
         Point = point;
-        _hold = Map.Hold();
+        Map.Clicked += click =>
+        {
+            // a press within 20 metres of the point starts the drag
+            if (click.Button != MapButton.Left || !Map.HoldAvailable) return;
+            if (Math.Abs(click.Position.X - Point.X) < 20 && Math.Abs(click.Position.Z - Point.Z) < 20) _hold = Map.Hold();
+        };
+        Map.Released += release =>
+        {
+            // comes once for every click, also when the map closes or the player switches to another window
+            if (release.Button != MapButton.Left || _hold is null) return;
+            if (release.Position is { } at) Point = at;
+            _hold.Dispose();
+            _hold = null;
+        };
     }
 
-    // once a frame while your mod draws its route; false when the drag is over
-    public bool Update(bool buttonDown)
+    /// <summary>Where the point is now. Read it each frame while your mod draws its route.</summary>
+    public WorldPosition Point { get; private set; }
+
+    /// <summary>Call it each frame: the point follows the mouse while the button is down.</summary>
+    public void Update()
     {
-        if (_hold is not { IsAlive: true }) return false;  // the map closed, or holding does not work here
-        if (Map.CursorPosition is { } cursor) Point = cursor;
-        if (buttonDown) return true;
-        _hold.Dispose();
-        return false;
+        if (_hold is { IsAlive: true } && Map.CursorPosition is { } cursor) Point = cursor;
     }
 }
 ```
 
-- A hold ends by itself when the map closes, when the player changes world and when your mod unloads. Look at `IsAlive` each
-  frame and end your drag with it.
+- `Map.Released` says that the button came up, and `Map.IsButtonDown(button)` whether it is down
+  ([services/map.md](../services/map.md#the-button-came-up)).
+- A hold ends by itself when the map closes, when the player changes world and when your mod unloads. `IsAlive` and
+  `Reason` tell you.
 - `Map.HoldAvailable` / `Map.HoldUnavailableReason` say whether it works here.
 - More on the open map, all since 1.0, in [services/map.md](../services/map.md): show or select a marker (`Map.PointAt`,
   `Map.Select`), read its card (`Map.Card`), the filters and the player arrows (`Map.Filters`, `Map.PlayerArrows`), change the

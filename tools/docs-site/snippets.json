@@ -409,14 +409,15 @@
       "11": { "wrap": "method", "stubs": ["MarkerIcon chestType", "MarkerIcon wellType", "MarkerIcon shrineType"] },
       "12": { "wrap": "members" },
       "13": { "wrap": "method" },
-      "14": { "wrap": "method", "stubs": ["MapGameMarker row"], "types": ["public sealed partial class Snippet { private IDisposable? _point; }"] },
-      "15": { "wrap": "method" },
-      "16": { "wrap": "method", "stubs": ["EntityId root", "MarkerIcon rootIcon", "MarkerIcon spireType", "WorldPosition camp"] },
-      "17": { "wrap": "method", "stubs": ["MarkerIcon spireType"] },
-      "18": { "wrap": "method", "stubs": ["MarkerIcon spireType", "Guid campPicture", "WorldPosition camp"] },
-      "19": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
-      "20": { "wrap": "method" },
-      "21": { "wrap": "method" }
+      "14": { "wrap": "method", "stubs": ["void StartDrag(WorldPosition at) { }", "void DropAt(WorldPosition at) { }", "void CancelDrag() { }"] },
+      "15": { "wrap": "method", "stubs": ["MapGameMarker row"], "types": ["public sealed partial class Snippet { private IDisposable? _point; }"] },
+      "16": { "wrap": "method" },
+      "17": { "wrap": "method", "stubs": ["EntityId root", "MarkerIcon rootIcon", "MarkerIcon spireType", "WorldPosition camp"] },
+      "18": { "wrap": "method", "stubs": ["MarkerIcon spireType"] },
+      "19": { "wrap": "method", "stubs": ["MarkerIcon spireType", "Guid campPicture", "WorldPosition camp"] },
+      "20": { "wrap": "members", "types": ["public static class MyTiles { public static IEnumerable<(ulong Key, MapWorldBounds Bounds)> Visible(MapWorldBounds visible, double pixelsPerMetre) => []; public static void PaintLater(ulong generation, ulong key) { } }"] },
+      "21": { "wrap": "method" },
+      "22": { "wrap": "method" }
     } },
     "docs/kiln/services/pins.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["uint chestIcon"] }

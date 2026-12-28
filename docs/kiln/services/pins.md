@@ -51,7 +51,7 @@ or an existing pin's `Type`.
 - **Notes (kiln#330).** The game's personal pin record in the character save has **only one text field** (`Name`, up
   to 128 UTF-8 bytes) and no separate note field (verified on client build `27410447`, `0x3b0430` / `0xe8f470`;
   [docs/re/map.md](../../re/map.md)). Pass your note text in `PinSpec.Name`. For longer notes (up to 256 UTF-8 bytes)
-  or custom PNG pin kinds, use `MapCustomPins` (`Kiln.Map`, experimental `KILNX002`).
+  or custom PNG pin kinds, use `MapCustomPins` (`Kiln.Map`).
 - **Results.** Kiln's error rule: every refusal is a completed `PinResult` with `Ok` false and a `Reason` that starts
   with its `Status`: `NotFound`, `Full`, `NotReady`, `Cancelled` and `GameRefused` from the service's answer, and
   `QueueFull`, `Unavailable` and `Invalid` before anything was queued. `NativeResult` is the game's create byte;
