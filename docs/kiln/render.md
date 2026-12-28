@@ -481,11 +481,15 @@ public sealed class SeekMod : Mod
 - **Up to four colours at once (since 1.0; two before).** Kiln colours the game's highlight groups Group1 and Group2, and
   since 1.0 Group3 and Group4 while no other tool uses them. Each distinct (colour, pulse) pair in use takes one; one pair
   more shares the group whose colour is nearest (`ColorShared`). When Kiln sees another tool take a group, the tool
-  keeps its colour and Kiln's outlines move to a free group or share. A highlight on an unrelated model that predates
+  keeps its colour and Kiln's outlines move to a free group or share. That goes for the first two as well: a tool may light
+  creatures with them in colours of its own. Its creatures then keep those colours and your outlines keep yours, with one
+  colour fewer for each group the tool lights something in, until about a second or two after the last one goes out. With no
+  group left, your outlines wait: their state is `GameHighlight`, they have no `ShownColor`, and `Room` is 0. Kiln notices
+  such a tool whether it starts before or after your first outline. A highlight on an unrelated model that predates
   the watch can be missed if the tool never sets it again or changes the colour conversion.
   `Ui.World.OutlineColors` reads how many can show now (`Room`), how many do
   (`Used`), how many the mods ask for (`Wanted`), how many groups other tools have (`TakenByOthers`, looked at while more
-  than two colours are asked for) and why there are never more than two (`Why`). Row `ui.world_outline.colors`; while it is
+  than two colours are asked for, or while another tool colours the first two groups itself) and why there are never more than two (`Why`). Row `ui.world_outline.colors`; while it is
   off there are two. Which groups the game uses: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines).
 - **The game's highlight wins** over every mod outline, unless the player's kiln.json says
   `"ui": {"outlines": "mods-first"}`. `"off"` turns mod outlines off: requests are accepted and wait

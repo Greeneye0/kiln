@@ -55,6 +55,10 @@ Vfx.Preload(Boom);                                                              
   stop at once. A late call (code of a mod that has unloaded) relays nothing (since 1.0).
   Vanilla clients see nothing, and a joiner doesn't see what started before, except an effect with [ground decals](#how-long-an-effect-runs). For
   what every player must see, start the effect from data: an entity, a sequence or a buff.
+- **A host's new entity** (since 1.0). A hosting player's server world has a new entity, an open wing for example, a few steps before
+  their game's world has its copy. `PlayOn` on such an entity stays `Pending` until the copy is there, one second at most, then ends
+  with `EntityGone` as an entity in neither world does at once. The host's copy of an effect that lasts and was played by the server
+  waits too, then plays at the position; a short one plays there at once.
 - **Entity ids.** On a joined client, ids aren't proven to match the server's. `PlayOn` sends id and position, and the client attaches only if its entity of that id
   stands within 10 m of the position, otherwise plays at the position.
 - **A body in fast flight** (since 0.2.0-dev.33.31). A client shows a moving body some way from the place the message

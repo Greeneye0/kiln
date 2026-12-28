@@ -2,7 +2,7 @@
 // The outline service's stage (outline.cpp) against a stand-in game. It needs a program's RenderScene, and
 // dynamic_render_model has no slice where no body has one of its five components: move_model and pose_model_2 give it
 // then (docs/re/models.md section 10). 1.0: three colours at once with the palette entries of groups 6 and 7, another
-// tool that takes a group, and a creature's living copy with its death and the world's end. One scenario per process
+// tool that takes a group or converts the colours of Kiln's first two itself, and a creature's living copy with its death and the world's end. One scenario per process
 // (argv[1]).
 #undef NDEBUG
 #include <windows.h>  // stubs/windows.h
@@ -20,7 +20,7 @@
 namespace {
 
 constexpr KilnEntity kCreature = 7;  // and the two after it
-constexpr uint32_t kCreatures = 3;
+constexpr uint32_t kCreatures = 4;
 constexpr uint32_t kModel = 0x0100000Au, kRendererAt = 8, kGroupAt = 0x10;  // kModel + i: creature i's
 constexpr int64_t kResourceAt = 0x108, kPoseAt = 0x38, kBindingAt = 0x130, kGuidAt = 0x18, kModelAt = 0x38, kRadiusAt = 0x58;
 constexpr int64_t kEntry3 = 0x60, kEntry4 = 0x64;
@@ -36,17 +36,29 @@ std::map<uint32_t, Bytes>& g_instances = *new std::map<uint32_t, Bytes>;  // han
 uint8_t* g_instance = nullptr;                                            // creature 0's
 Bytes g_resource, g_render_model, g_palette;
 std::map<uint32_t, std::array<float, 4>> g_linear;
+std::array<float, 4> g_own[2][2];  // [palette function][group 4 or 5]: the converted colour the frame uses
 uint32_t g_health[2] = {100, 100};
 KilnGameFuncFn g_stage_fn = nullptr, g_set_fn = nullptr;  // Kiln's hooks on InstanceStage and SetGroups
 void *g_stage_user = nullptr, *g_set_user = nullptr;
 KilnHandle g_stage_sub = 0, g_set_sub = 0;
 std::map<uint32_t, std::pair<KilnHandle, KilnGameTapFn>> g_entry_taps;  // palette function -> Kiln's tap on its entries
+struct OwnTap {
+    KilnHandle handle;
+    uint32_t pass, tap;  // tap: 0 and 1 on the conversion calls of groups 4 and 5, 4 and 5 after them
+    KilnGameTapFn fn;
+};
+std::vector<OwnTap>& g_own_taps = *new std::vector<OwnTap>;
+int g_subscribed = 0;  // every hook Kiln has asked for
+// Another tool that redirected the conversion calls of groups 4 and 5. While it lights anything it answers its own colours there.
+bool g_tool_lights = false;
+constexpr uint32_t kToolColours[2] = {0xff2626ffu, 0xff1ea8ffu};
 KilnWorldEventFn g_world_fn = nullptr;
 int g_created = 0, g_moved = 0, g_jumped = 0;
 bool g_camera = true;
 bool g_fail_transform = false, g_destroy_on_bind = false;
 bool g_refuse_bind = false, g_refuse_remove = false, g_health_unavailable = false;
-uint8_t g_code[32];  // the two conversion calls of each group and the conversion itself
+constexpr int kConvertAt = 56, kOwnCallsAt = 20;
+uint8_t g_code[64];  // the two conversion calls of each group (6, 7, then 4, 5) and the conversion itself
 void* instance_of(void*, uint32_t handle, bool) {
     const auto it = g_instances.find(handle);
     return it == g_instances.end() ? nullptr : it->second.b;
@@ -73,6 +85,21 @@ const void* service(KilnStr key, uint32_t) {
     if (name == KILN_WORLD_SERVICE) return &g_fake_world;
     if (name == KILN_GATE_FUNCTIONS_SERVICE) return &g_gate;
     return nullptr;
+}
+
+void call_to(int call, int target) {  // E8 rel32
+    const int32_t rel = target - (5 * call + 5);
+    g_code[5 * call] = 0xE8;
+    std::memcpy(g_code + 5 * call + 1, &rel, 4);
+}
+void redirect(bool on) {  // the tool loads or goes away
+    for (int i = 4; i < 8; ++i) call_to(i, on ? kConvertAt + 6 : kConvertAt);
+}
+bool redirected_now(uint32_t pass, uint32_t slot) {
+    int32_t rel = 0;
+    const int call = 4 + static_cast<int>(slot) * 2 + static_cast<int>(pass);
+    std::memcpy(&rel, g_code + 5 * call + 1, 4);
+    return 5 * call + 5 + rel != kConvertAt;
 }
 
 void fakes() {
@@ -142,12 +169,15 @@ void fakes() {
     g_gate.tap_state = [](uint32_t, uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
     g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void*, KilnHandle* out) -> KilnResult {
         *out = g_next++;
-        if (d->tap_index >= 2) g_entry_taps[2 * d->func_id + d->tap_index - 2] = {*out, fn};
+        ++g_subscribed;
+        if (d->tap_index == 2 || d->tap_index == 3) g_entry_taps[2 * d->func_id + d->tap_index - 2] = {*out, fn};
+        else g_own_taps.push_back({*out, d->func_id == kiln::gate::functions::render::outlinePalette1::kStableId, d->tap_index, fn});
         return KILN_OK;
     };
     g_gate.subscribe = [](KilnOwner, const KilnGameFuncSubDesc* d, KilnGameFuncFn fn, void* user, KilnHandle* out) -> KilnResult {
         namespace gf = kiln::gate::functions::render;
         *out = g_next++;
+        ++g_subscribed;
         if (d->func_id == gf::instanceStage::kStableId) g_stage_fn = fn, g_stage_user = user, g_stage_sub = *out;
         else if (d->func_id == gf::outlineSetGroups::kStableId) g_set_fn = fn, g_set_user = user, g_set_sub = *out;
         else assert(false);
@@ -157,6 +187,7 @@ void fakes() {
         if (h == g_stage_sub) g_stage_fn = nullptr, g_stage_sub = 0;
         if (h == g_set_sub) g_set_fn = nullptr, g_set_sub = 0;
         std::erase_if(g_entry_taps, [&](const auto& kv) { return kv.second.first == h; });
+        std::erase_if(g_own_taps, [&](const OwnTap& t) { return t.handle == h; });
         return KILN_OK;
     };
     g_gate.address = [](uint32_t id) -> uintptr_t {
@@ -240,20 +271,18 @@ void fakes() {
     g_core.unsubscribe = [](KilnHandle) -> KilnResult { g_pre_fn = nullptr; return KILN_OK; };
     g_core.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string_view n(name.ptr, name.len);
-        const bool four = n.find("Group4ColourCall") != n.npos;
-        if (n == "outline/ColorConvert") *out = reinterpret_cast<uintptr_t>(g_code + 24);
-        else if (n.find("ColourCall") != n.npos) *out = reinterpret_cast<uintptr_t>(g_code + (n.find("Palette1") != n.npos ? 5 : 0) + (four ? 10 : 0));
+        const bool even = n.find("Group4ColourCall") != n.npos || n.find("Group2ColourCall") != n.npos;
+        const bool own = n.find("Group1ColourCall") != n.npos || n.find("Group2ColourCall") != n.npos;
+        if (n == "outline/ColorConvert") *out = reinterpret_cast<uintptr_t>(g_code + kConvertAt);
+        else if (n.find("ColourCall") != n.npos)
+            *out = reinterpret_cast<uintptr_t>(g_code + (n.find("Palette1") != n.npos ? 5 : 0) + (even ? 10 : 0) + (own ? kOwnCallsAt : 0));
         else return KILN_ERR_NOT_FOUND;
         return KILN_OK;
     };
     g_core.subscribe_world = [](KilnOwner, KilnWorldEventFn fn, void*, KilnHandle*) -> KilnResult { return g_world_fn = fn, KILN_OK; };
-    for (int i = 0; i < 4; ++i) {  // E8 rel32 to the conversion
-        const int32_t rel = 24 - (5 * i + 5);
-        g_code[5 * i] = 0xE8;
-        std::memcpy(g_code + 5 * i + 1, &rel, 4);
-    }
-    g_code[24] = 0x48;
-    // three creatures of one model 30 m ahead of the camera at (1000, 50, 1000)
+    for (int i = 0; i < 8; ++i) call_to(i, kConvertAt);
+    g_code[kConvertAt] = 0x48;
+    // the creatures of one model 30 m ahead of the camera at (1000, 50, 1000)
     const uintptr_t resource = reinterpret_cast<uintptr_t>(&g_resource), model = reinterpret_cast<uintptr_t>(&g_render_model);
     const uint32_t binding = 0x03000001u;
     const float radius = 2, one = 1;
@@ -298,6 +327,19 @@ void step(int times = 1) {
             for (const Wrap& w : std::vector<Wrap>(g_wraps))
                 if (w.program == p) w.fn(&s, w.user);
         }
+        for (uint32_t pass = 0; pass < 2; ++pass)
+            for (uint32_t slot = 0; slot < 2; ++slot) {  // groups 4 and 5: Kiln's tap on the call, the conversion, its tap after it
+                KilnRegisters r{};
+                for (const OwnTap& t : g_own_taps)
+                    if (t.pass == pass && t.tap == slot) t.fn(&r, 0, nullptr);
+                uint32_t colour = static_cast<uint32_t>(r.rdx);
+                if (g_tool_lights && redirected_now(pass, slot)) colour = kToolColours[slot];
+                const auto linear = kout::palette_linear(colour);
+                std::memcpy(&r.xmm3, linear.data(), sizeof r.xmm3);
+                for (const OwnTap& t : g_own_taps)
+                    if (t.pass == pass && t.tap == slot + 4) t.fn(&r, 0, nullptr);
+                std::memcpy(g_own[pass][slot].data(), &r.xmm3, sizeof r.xmm3);
+            }
         for (const auto& [f, tap] : std::map(g_entry_taps)) {  // the frame's render: the two palette functions, then the packing
             KilnRegisters r{};
             r.rbx = reinterpret_cast<uintptr_t>(&g_palette);
@@ -363,6 +405,114 @@ bool converted(int index, uint32_t colour) {
         ++passes;
     }
     return passes == 2;
+}
+
+// What a group shows on screen this frame, in both palette functions
+bool shows(uint8_t group, uint32_t game_colour) {
+    if (group >= 6) return converted(group - 6, game_colour);
+    return g_own[0][group - 4] == kout::palette_linear(game_colour) && g_own[1][group - 4] == g_own[0][group - 4];
+}
+KilnRenderOutlineInfo info_of(KilnHandle h) {
+    KilnRenderOutlineInfo i{};
+    i.size = sizeof i;
+    assert(kui::outline_info(h, &i) == KILN_OK);
+    return i;
+}
+uint32_t shown_colour(KilnHandle h) {
+    KilnRenderOutlineColor c{};
+    c.size = sizeof c;
+    assert(kui::outline_color(h, &c) == KILN_OK);
+    return c.shown_rgba;
+}
+// The tool's own copy of a creature: an instance no entity has
+void tool_copy(uint32_t n, uint8_t group) {
+    g_instances[kModel + 16 + n];
+    tool_sets(16 + n, group);
+    g_tool_lights = true;
+}
+
+// Another tool converts groups 4 and 5 itself (docs/re/client-render.md "Other tools on this build")
+constexpr uint32_t kGold = 0xFFC000FFu, kGreen = 0x00FF00FFu, kGoldInGame = 0xFF00C0FFu, kGreenInGame = 0xFF00FF00u;
+int shared(std::string_view what) {
+    if (what == "shared_none") {  // no such tool: four hooks, no watch, whatever happens to the outlines
+        const KilnHandle h = outline(0, kGold);
+        outline(1, kGreen);
+        step(200);
+        assert(g_subscribed == 4 && g_own_taps.size() == 4 && g_entry_taps.empty() && !g_set_fn);
+        assert(shows(group_of(0), kGoldInGame) && shows(group_of(1), kGreenInGame));
+        assert(colors().room == 4 && colors().taken == 0);
+        kui::outline_remove(h);
+        step(200);
+        assert(g_subscribed == 4 && !g_set_fn);
+        return 0;
+    }
+    if (what == "shared_four") {  // four Kiln colours beside a tool that lights both groups
+        redirect(true);
+        tool_copy(0, 4);
+        tool_copy(1, 5);
+        const uint32_t rgba[4] = {kGold, kGreen, 0xFF0000FFu, 0x0000FFFFu};
+        KilnHandle h[4];
+        for (uint32_t i = 0; i < 4; ++i) h[i] = outline(i, rgba[i]);
+        for (int i = 0; i < 20; ++i) {  // the tool sets its groups at every step, as it does in the game
+            tool_copy(0, 4);
+            tool_copy(1, 5);
+            step();
+            for (uint32_t c = 0; c < 4; ++c) assert(group_of(c) != 4 && group_of(c) != 5);
+        }
+        assert(shows(4, kToolColours[0]) && shows(5, kToolColours[1]));
+        assert(colors().room == 2 && colors().used == 2 && colors().wanted == 4 && colors().taken == 2);
+        for (uint32_t i = 0; i < 4; ++i) {
+            assert(group_of(i) >= 6 && info_of(h[i]).state == KILN_RENDER_OUTLINE_SHOWN);
+            assert(shows(group_of(i), kout::to_game_color(shown_colour(h[i]))));
+        }
+        assert(shown_colour(h[0]) == kGold && shown_colour(h[1]) == kGreen);
+        tool_sets(16, 0), tool_sets(17, 0);  // its creatures are out of sight
+        g_tool_lights = false;
+        step(static_cast<int>(kout::OtherTools::kCooldown) + 4);
+        for (uint32_t i = 0; i < 4; ++i) assert(shown_colour(h[i]) == rgba[i] && shows(group_of(i), kout::to_game_color(rgba[i])));
+        assert(colors().room == 4 && colors().used == 4 && colors().taken == 0);
+        return 0;
+    }
+    const bool late = what == "shared_late";
+    if (!late) redirect(true);
+    const KilnHandle h = outline(0, kGold);
+    if (!late) {  // nothing shows before Kiln has watched the tool for a moment
+        g_tool_lights = true;
+        step(12);
+    } else {
+        step(12);
+        assert(!g_set_fn);
+        redirect(true);  // the tool loads while Kiln's outline shows
+        g_tool_lights = true;
+        for (const OwnTap& t : g_own_taps) assert(t.tap >= 4);  // Kiln left the calls free, so the tool could redirect them
+        step(40);
+    }
+    assert(g_set_fn && group_of(0) == 4 && shows(4, kGoldInGame));  // Kiln's colour, though the tool answers its own at the call
+    assert(shows(5, kToolColours[1]));                              // the tool's in the group Kiln doesn't use
+    tool_copy(0, 4);  // it lights a creature in Kiln's group: Kiln goes to the other one
+    step(2);
+    assert(group_of(0) == 5 && shows(5, kGoldInGame) && shows(4, kToolColours[0]));
+    assert(colors().taken == 1 && colors().room == 3 && shown_colour(h) == kGold);
+    tool_copy(1, 5);  // in both: Kiln goes to a third
+    step(12);
+    assert(group_of(0) >= 6 && shows(group_of(0), kGoldInGame) && shows(4, kToolColours[0]) && shows(5, kToolColours[1]));
+    assert(colors().taken == 2 && colors().room == 2);
+    tool_copy(2, 6);
+    tool_copy(3, 7);  // no group is left
+    step(3);
+    assert(group_of(0) == 0 && info_of(h).state == KILN_RENDER_OUTLINE_GAME && shown_colour(h) == 0);
+    assert(colors().room == 0 && colors().taken == 4 && colors().used == 0);
+    for (uint32_t i = 0; i < 4; ++i) tool_sets(16 + i, 0);  // it stops lighting them
+    g_tool_lights = false;
+    step(static_cast<int>(kout::OtherTools::kCooldown) + 4);
+    assert(info_of(h).state == KILN_RENDER_OUTLINE_SHOWN && shows(group_of(0), kGoldInGame) && colors().room == 4 && colors().taken == 0);
+    redirect(false);  // and goes away
+    step(kWideIdleSteps + 100);
+    assert(!g_set_fn && g_entry_taps.empty() && group_of(0) != 0 && shows(group_of(0), kGoldInGame));
+    kui::outline_clear(100);
+    step(2);
+    assert(g_own_taps.empty() && g_wraps.empty() && !g_pre_fn && group_of(0) == 0);
+    return 0;
 }
 
 int colours(bool other_tool, bool prelit = false, bool idle = false) {
@@ -548,6 +698,11 @@ int main(int argc, char** argv) {
     else if (what == "colours" || what == "prelit" || what == "idle" || what == "other_tool" || what.starts_with("copy")) {
         g_runs[0] = true;
         const int rc = what.starts_with("copy") ? copy(what) : colours(what == "other_tool", what == "prelit", what == "idle");
+        std::printf("outline stage, %s: passed\n", argv[1]);
+        return rc;
+    } else if (what.starts_with("shared_")) {
+        g_runs[0] = true;
+        const int rc = shared(what);
         std::printf("outline stage, %s: passed\n", argv[1]);
         return rc;
     } else return 2;

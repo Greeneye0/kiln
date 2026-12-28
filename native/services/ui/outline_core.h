@@ -6,7 +6,7 @@
 //  Book    the requests (any thread, one mutex): add, remove, clear, info, the ends (despawn, world, owner, expiry) and,
 //          once per client step on the main thread, the plan: per entity its winning request (priority, then newest),
 //          and Kiln's groups given to the (colour, pulse) pairs the winners use: 4 and 5, and since 1.0 also 6 and 7
-//          when more than two pairs are wanted and no other tool holds them (OtherTools). set_color changes a running
+//          when those are not enough and no other tool holds them (OtherTools). set_color changes a running
 //          request's colour in place: its group stays, unless a request it shares the group with keeps the old colour.
 //  apply   the stage's step (the world's thread, inside dynamic_render_model, which holds the RenderScene): sets each
 //          planned model's group through the renderer, takes only an instance whose group is 0 or Kiln's (or one of the
@@ -14,9 +14,10 @@
 //          longer wants back to 0 when nobody changed them.
 //  ModelCache  which entities' model handles the client Pre reads again this step (kiln.world's verified reads are
 //          not free): new ones, stale ones, and each one once per kModelRefreshSteps steps, within a budget per step.
-//  palette the colour the renderer gets for one of Kiln's groups this frame (the render thread). Groups 4 and 5 get it at
-//          their conversion calls. 6 and 7 get it after conversion, leaving both the calls and the resource intact.
-//  OtherTools  the models other tools gave a group (seen at the renderer's setter while Kiln wants more than two pairs).
+//  palette the colour the renderer gets for one of Kiln's groups this frame (the render thread). They get it after
+//          the conversion, leaving both the calls and the resource intact.
+//  OtherTools  the models other tools gave a group (seen at the renderer's setter while Kiln wants more than two pairs, or
+//          while another tool converts the colours of groups 4 and 5 itself).
 //  Copies  (1.0) the living shape through walls: a second render instance of a creature's model on the same animation,
 //          moved along the view ray to the eye's side of the walls. Host-tested with a fake CopyIo.
 //  shapes  (kiln.render v5, 0.2.0-dev.32.13) a through-walls request's model shape: read_shape copies the model instance's
@@ -51,7 +52,8 @@ namespace kout {
 inline constexpr uint32_t kKnownFlags =
     KILN_RENDER_OUTLINE_PULSE | KILN_RENDER_OUTLINE_THROUGH_WALLS | KILN_RENDER_OUTLINE_NO_SHAPES | KILN_RENDER_OUTLINE_COPY;
 // keen::HighlightColorIndex Group1..Group4, which the game itself never sets. A slot is an index into this list. Slots 0
-// and 1 are Kiln's; 2 and 3 are the groups GreeneyeDS' tools use, taken only while none of them does.
+// and 1 are Kiln's, except while a tool that colours them too (The Worst Map Mod) has a model in them; 2 and 3 are the
+// groups GreeneyeDS' tools use, taken only while none of them does.
 inline constexpr size_t kSlots = 4;  // kiln-game-value: not a game value: how many of the groups below Kiln uses
 inline constexpr uint8_t kGroups[kSlots] = {4, 5, 6, 7};
 inline constexpr uint8_t kOwnSlots = 0b0011, kAllSlots = 0b1111;
@@ -118,7 +120,7 @@ inline std::array<float, 4> palette_linear(uint32_t c) {
     return {linear(c), linear(c >> 8), linear(c >> 16), static_cast<float>(c >> 24) / 255.f};
 }
 
-// Which models carry a group another tool set (the renderer's setter, observed while Kiln wants more than two pairs).
+// Which models carry a group another tool set (the renderer's setter, observed while outline.cpp needs to know).
 // seen() runs in the setter's thread, tick() in the stage. No allocation: a fixed open table.
 class OtherTools {
 public:

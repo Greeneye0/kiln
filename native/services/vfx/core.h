@@ -183,6 +183,8 @@ public:
     virtual bool lookup(const Frame& f, uint32_t fx, uint32_t* instance) = 0;  // false: the FxController dropped it
     virtual void set_param(const Frame& f, uint32_t instance, uint32_t hash, uint32_t type, const void* data, size_t size) = 0;
     virtual bool entity_position(const Frame& f, uint32_t entity, KilnVec3* out) = 0;
+    // A server's world runs in this process (a hosting player) and has the entity. False on a client that joined.
+    virtual bool server_has(uint32_t /*entity*/) { return false; }
     virtual uint32_t create_direct(const Frame& f, const uint8_t guid[16]) = 0;  // the game's RenderCreateVfx, returns the instance
     virtual void preload(const Frame& f, const uint8_t guid[16]) = 0;
     // Whether a preload may keep its reference now. It pins the VFX's textures in the effects' texture pool for the session

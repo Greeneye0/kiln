@@ -5,9 +5,9 @@
 // kiln.render v2's outlines (native/core/abi/services/kiln_render.h "Outlines"): an entity's model drawn with the game's
 // own highlight. The logic is outline_core.h (host-tested); this file is the glue to the game:
 //  - sigdb client.d/outline.json (feature ui.world_outline): the renderer's SetGroups and Instance, the RenderScene ->
-//    renderer offset, the instance's group byte, the four palette conversion calls of Group1 and Group2;
-//  - on the first request (main thread, the client world's Pre): checked mid hooks on those four calls, one per step,
-//    which hand the renderer Kiln's colour for its groups; then an After stage on the client world's
+//    renderer offset, the instance's group byte, the palette's two conversions of Group1 and of Group2;
+//  - on the first request (main thread, the client world's Pre): checked mid hooks right after those four calls, one per
+//    step, which hand the renderer Kiln's colour for its groups; then an After stage on the client world's
 //    dynamic_render_model (kiln.world game_program_wrap), removed again when nothing is left to show or give back;
 //  - each client Pre: ends (world, owner, expiry, despawn), the entities' model handles (kiln.world's verified ECS reads
 //    of keen::ecs::ModelComponent, kept between steps by outline_core's ModelCache), the plan and the palette words;
@@ -24,6 +24,9 @@
 //    converted float4 of Group3 and Group4 (leaving the calls and resource untouched for GreeneyeDS' tools).
 //    An observer on SetGroups notes which groups other tools set
 //    (OtherTools). Both go again some seconds after two pairs are enough.
+//  - (1.0) another tool that redirected a conversion call of Group1 or Group2 lights models with that group: while such a
+//    redirect is there, the observer runs from Kiln's first outline on, and a group with one of the tool's models in it is
+//    the tool's (usable_slots). Without a redirect: no observer, only a look at the four calls every kLookSteps steps.
 //  - (1.0) living copies (KILN_RENDER_OUTLINE_COPY): the stage makes, binds and removes them (outline_core's Copies); a
 //    before-hook on render.instanceStage, there only while copies are, places them with this frame's camera.
 // RE: docs/re/client-render.md "Highlight groups (outlines)". The approach follows GreeneyeDS' Quick Deposit and Find
@@ -33,6 +36,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -63,8 +67,8 @@ struct Span {
     uint64_t count;
 };
 int64_t g_group_off = 0, g_renderer_off = 0;
-const char* const kSiteNames[4] = {"outline/Palette0.Group1", "outline/Palette0.Group2", "outline/Palette1.Group1",
-                                   "outline/Palette1.Group2"};
+const char* const kSiteNames[4] = {"outline/Palette0.Group1Linear", "outline/Palette0.Group2Linear",
+                                   "outline/Palette1.Group1Linear", "outline/Palette1.Group2Linear"};
 bool g_resolved = false;
 // mesh shapes (v5): sigdb's three constants (plugin main), kiln.types' layouts (at the first use, kiln.types loads later)
 kout::ShapeLayout g_shape_layout;
@@ -115,11 +119,17 @@ int g_hooks_in = 0, g_hook_tries = 0;  // main thread
 // ---- 1.0: groups 6 and 7 (more than two colours at once) ----
 enum Wide : int { kNarrow = 0, kWidening = 1, kWatching = 2, kWide = 3, kWideOff = 4 };
 constexpr int kWatchSteps = 3;          // the setter is watched this long before Kiln takes a group of it
-constexpr int kWideIdleSteps = 300;     // two pairs are enough for this many steps: the hooks go again
+constexpr int kWideIdleSteps = 300;     // Kiln's own groups are enough for this many steps: the hooks go again
+constexpr int kLookSteps = 30;          // how often Kiln looks whether a tool redirected the calls of its own two groups
 bool g_wide_sigdb = false;
-uintptr_t g_convert = 0, g_colour_calls[4] = {};  // resolved once, before installing palette taps
+uintptr_t g_convert = 0, g_colour_calls[kout::kSlots][2] = {};  // resolved once: each group's call in the two functions
 std::atomic<int> g_wide{kNarrow};       // main thread writes
-int g_wide_tries = 0, g_wide_steps = 0, g_wide_idle = 0;  // main thread
+int g_wide_tries = 0, g_wide_idle = 0;  // main thread
+// main thread: a tool redirected a call of Kiln's own two groups (look_at_calls), and which of 6 and 7 it or another did
+bool g_looked = false, g_shared = false;
+uint8_t g_given = 0;
+int g_watch_tries = 0, g_watch_steps = 0, g_watch_rc = 0;  // the observer on SetGroups: steps since it is in
+bool g_watch_off = false;
 std::atomic<uint32_t> g_taken{0};       // of the four groups, how many another tool has now
 kout::OtherTools g_tools;
 std::mutex g_wide_mu;
@@ -592,14 +602,6 @@ void place_copies(kiln::gate::functions::render::instanceStage::BeforeEvent& ev)
     }
 }
 
-// ---- the palette taps (render thread): edx holds the group's colour as the renderer is about to convert it ----
-template <int Slot, typename EventT>
-void on_palette(EventT& ev) {
-    const uint64_t w = g_slots[Slot].load(std::memory_order_relaxed);
-    if (!(w & kout::kSlotOn) || !(g_tools.free_slots() & (1u << Slot))) return;  // not Kiln's now: the game's own entry (transparent) goes through
-    ev.rgba = kout::palette_value(w, ev.rgba, GetTickCount64());
-}
-
 // ---- 1.0: the groups other tools set, as the renderer's setter gets them ----
 constexpr size_t kSeenAtOnce = 64;
 size_t seh_groups(const Span* h, const Span* g, uint64_t from, uint32_t* models, uint8_t* groups) {
@@ -627,21 +629,25 @@ void on_set_groups(const kiln::gate::functions::render::outlineSetGroups::Event&
     }
 }
 
-// Slots (bits as kout::kGroups) whose colour another tool gives itself, whether it lights a model now or not: a tool that
-// redirected the conversion call of Group3 or Group4 (as Quick Deposit does), or that sits on the conversion itself and
-// answers Group4 there (as Find does).
+// Where the game converts each group's colour, and the conversion itself.
 void resolve_calls() {
-    static const char* const kCalls[4] = {"outline/Palette0.Group1.Group3ColourCall", "outline/Palette1.Group1.Group3ColourCall",
-                                          "outline/Palette0.Group1.Group4ColourCall", "outline/Palette1.Group1.Group4ColourCall"};
     if (g_api->symbol(ks("outline/ColorConvert"), &g_convert) != KILN_OK) g_convert = 0;
-    for (int i = 0; i < 4; ++i)
-        if (g_api->symbol(ks(kCalls[i]), &g_colour_calls[i]) != KILN_OK) g_colour_calls[i] = 0;
+    for (size_t slot = 0; slot < kout::kSlots; ++slot)
+        for (int pass = 0; pass < 2; ++pass) {
+            char name[64];
+            std::snprintf(name, sizeof name, "outline/Palette%d.Group1.Group%zuColourCall", pass, slot + 1);
+            if (g_api->symbol(ks(name), &g_colour_calls[slot][pass]) != KILN_OK) g_colour_calls[slot][pass] = 0;
+        }
 }
+// Another tool gives this slot's colour itself, whether it lights a model now or not: it redirected one of the slot's
+// conversion calls (Quick Deposit those of Group3, The Worst Map Mod those of Group1 and Group2), or it sits on the
+// conversion itself and answers Group4 there (as Find does). Where the calls are not known: Kiln's own two groups are
+// not redirected, the other two are.
 bool redirected(int slot) {
-    if (!g_convert) return true;
-    for (int i = (slot - 2) * 2; i < (slot - 1) * 2; ++i) {
-        const uintptr_t at = g_colour_calls[i];
+    if (!g_convert) return slot >= 2;
+    for (const uintptr_t at : g_colour_calls[slot]) {
         uint8_t code[5] = {};
+        if (!at && slot < 2) continue;
         if (!at || !seh_copy(code, at, sizeof code)) return true;
         int32_t rel = 0;
         std::memcpy(&rel, code + 1, sizeof rel);
@@ -650,21 +656,52 @@ bool redirected(int slot) {
     uint8_t head[2] = {};
     return slot == 3 && (!seh_copy(head, g_convert, sizeof head) || head[0] == 0xE9 || (head[0] == 0xFF && head[1] == 0x25));
 }
+uint8_t redirected_wide() { return (redirected(2) ? 4 : 0) | (redirected(3) ? 8 : 0); }
 
-// Render thread. No resource writes, even when the game changes palettes or another tool loads mid-frame.
+// ---- the palette taps (render thread): xmm3 holds the colour the conversion returned ----
+// No resource writes, even when the game changes palettes or another tool loads mid-frame. Groups 6 and 7 are left to a tool
+// that redirected their call. Groups 4 and 5 are shared with one: its colour stays while a model of its own is in the group.
 template <int Slot, typename EventT>
 void on_linear(EventT& ev) {
     const uint64_t w = g_slots[Slot].load(std::memory_order_relaxed);
-    if (!(w & kout::kSlotOn) || !(g_tools.free_slots() & (1u << Slot)) || redirected(Slot)) return;
+    if (!(w & kout::kSlotOn) || !(g_tools.free_slots() & (1u << Slot)) || (Slot >= 2 && redirected(Slot))) return;
     const auto colour = kout::palette_linear(kout::palette_value(w, 0, GetTickCount64()));
     std::memcpy(&ev.linear, colour.data(), sizeof colour);
 }
 
-void narrow() {  // main thread: Kiln's two colours are enough, or all there can be
-    auto& subs = outline_subs();
-    subs.groups.reset();
-    for (auto& e : subs.entries) e.reset();
+// main thread. Kiln hooks the place after the calls, so what it reads here is the game's or another tool's.
+void look_at_calls() {
+    if (g_looked && g_pre % kLookSteps) return;
+    g_looked = true;
+    g_shared = redirected(0) || redirected(1);
+    g_given = g_shared && g_wide_sigdb ? redirected_wide() : 0;
+}
+// The observer on the renderer's setter, one try per step.
+void install_watch() {
+    auto sub = kiln::gate::functions::render::outlineSetGroups::observe(outline_gf_api(), g_owner, &on_set_groups, 0,
+                                                                        KILN_GF_SUB_CHECKED, "outline/SetGroups");
+    if (sub) {
+        outline_subs().groups = std::move(sub);
+        g_watch_tries = 0;
+        g_watch_steps = 1;
+        return;
+    }
+    g_watch_rc = static_cast<int>(sub.status());
+    if (++g_watch_tries < 20) return;
+    g_watch_off = true;
+    if (g_shared)
+        logf(KILN_LOG_WARN, "render: outlines: another tool colours the game's highlight too, and Kiln cannot see which models it "
+                            "lights (rc %d): those may show the colour of a Kiln outline", g_watch_rc);
+}
+void drop_watch() {
+    outline_subs().groups.reset();
     g_tools.clear();
+    g_watch_steps = 0;
+}
+
+void narrow() {  // main thread: Kiln's own groups are enough, or all there can be
+    for (auto& e : outline_subs().entries) e.reset();
+    if (!g_shared) drop_watch();
     g_taken.store(0);
 }
 void wide_off(const std::string& why) {
@@ -679,30 +716,40 @@ void wide_off(const std::string& why) {
         caps->report(g_owner, ks("ui.world_outline.colors"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
 }
 
+uint32_t count(uint8_t slots) { return static_cast<uint32_t>(std::popcount(static_cast<uint8_t>(slots & kout::kAllSlots))); }
+
 // The client Pre: the groups Kiln may use in this step's plan. wanted: the pairs the last plan was asked for.
 uint8_t usable_slots(uint32_t wanted) {
     namespace gf = kiln::gate::functions;
+    auto& subs = outline_subs();
     const int state = g_wide.load();
-    if (state == kWideOff) return kout::kOwnSlots;
-    if (wanted > 2) g_wide_idle = 0;
+    const uint8_t free = g_tools.free_slots();
+    if (subs.groups) ++g_watch_steps;
+    else if (g_shared && !g_watch_off) install_watch();
+    // the tool is gone, and so are its models
+    if (subs.groups && !g_shared && (state == kNarrow || state == kWideOff) && free == kout::kAllSlots) drop_watch();
+    const uint8_t own = kout::kOwnSlots & free;  // without a tool in them: both
+    if (state != kWide) g_taken.store(count(static_cast<uint8_t>(~free) | g_given));
+    if (state == kWideOff) return own;
+    const bool enough = wanted <= count(own);
+    if (!enough) g_wide_idle = 0;
     else if (state != kNarrow && ++g_wide_idle > kWideIdleSteps) {
         if (g_wide_idle > kWideIdleSteps + kWatchSteps) {
             narrow();
             g_wide.store(kNarrow);
         }
-        return kout::kOwnSlots;
+        return own;
     }
     if (state == kNarrow) {
-        if (wanted <= 2) return kout::kOwnSlots;
+        if (enough) return own;
         if (!g_wide_sigdb) {
             g_wide.store(kWideOff);  // outline_init wrote the reason
-            return kout::kOwnSlots;
+            return own;
         }
         g_wide_tries = 0;
         g_wide.store(kWidening);
     }
     if (g_wide.load() == kWidening) {  // one checked hook per step, as install_step; the setter last
-        auto& subs = outline_subs();
         const KilnGateFunctionsApi* api = outline_gf_api();
         int i = 0;
         while (i < 4 && subs.entries[i]) ++i;
@@ -715,24 +762,25 @@ uint8_t usable_slots(uint32_t wanted) {
             api, g_owner, [](auto& ev) { on_linear<2>(ev); }, 0, KILN_GF_SUB_CHECKED, "outline/Palette1.Group3");
         else if (i == 3) sub = gf::render::outlinePalette1::tap_group4::modify(
             api, g_owner, [](auto& ev) { on_linear<3>(ev); }, 0, KILN_GF_SUB_CHECKED, "outline/Palette1.Group4");
-        else sub = gf::render::outlineSetGroups::observe(api, g_owner, &on_set_groups, 0, KILN_GF_SUB_CHECKED, "outline/SetGroups");
-        if (!sub) {
-            if (++g_wide_tries >= 20) wide_off("a hook in the game's highlight palette could not be installed (rc " + std::to_string(static_cast<int>(sub.status())) + ")");
-            return kout::kOwnSlots;
+        const auto refused = [](int rc) {
+            wide_off("a hook in the game's highlight palette could not be installed (rc " + std::to_string(rc) + ")");
+        };
+        if (i < 4) {
+            if (sub) g_wide_tries = 0, subs.entries[i] = std::move(sub);
+            else if (++g_wide_tries >= 20) refused(static_cast<int>(sub.status()));
+            return own;
         }
-        g_wide_tries = 0;
-        if (i < 4) return subs.entries[i] = std::move(sub), kout::kOwnSlots;
-        subs.groups = std::move(sub);
-        g_wide_steps = 0;
+        if (!subs.groups && !g_watch_off) install_watch();
+        if (g_watch_off) refused(g_watch_rc);
+        if (!subs.groups) return own;
         g_wide.store(kWatching);
-        logf(KILN_LOG_INFO, "render: outlines: more than two colours are wanted; Kiln also uses the highlight groups other tools leave free");
+        logf(KILN_LOG_INFO, "render: outlines: more colours are wanted than Kiln's own two groups can show; it also uses the highlight groups other tools leave free");
     }
-    if (++g_wide_steps <= kWatchSteps) return kout::kOwnSlots;
+    if (g_watch_steps <= kWatchSteps) return own;
     g_wide.store(kWide);
-    const uint8_t foreign = (redirected(2) ? 4 : 0) | (redirected(3) ? 8 : 0);
-    const uint8_t free = g_tools.free_slots() & static_cast<uint8_t>(~foreign);
-    g_taken.store(static_cast<uint32_t>(kout::kSlots - std::popcount(static_cast<uint8_t>(free & kout::kAllSlots))));
-    return free;
+    const uint8_t usable = g_tools.free_slots() & static_cast<uint8_t>(~redirected_wide());
+    g_taken.store(static_cast<uint32_t>(kout::kSlots) - count(usable));
+    return usable;
 }
 
 // ---- the stage (the world's thread) ----
@@ -766,7 +814,9 @@ void KILN_CALL stage(KilnGameSlice* slice, void* user) {  // user: the Spare, or
         std::lock_guard lk(g_plan_mu);
         plan = g_plan;
     }
-    if (!plan || (plan->targets.empty() && g_applied_count.load() == 0 && g_copy_live.load() == 0)) return;
+    // Without a target too while a tool holds a group: tick() finds out when it lets go.
+    if (!plan || (plan->targets.empty() && g_applied_count.load() == 0 && g_copy_live.load() == 0 &&
+                  g_tools.free_slots() == kout::kAllSlots)) return;
     // the plan's models are the client world's of its session: never applied in another world's renderer (one at the
     // old address included) should a step ever run before its Pre published a new plan
     if (plan->session != g_world->game_world_session(KILN_WORLD_CLIENT)) return;
@@ -810,7 +860,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void* user) {  // user: the Spare, or
 // ---- the client world's Pre (main thread) ----
 void KILN_CALL noop(void*) {}
 
-// Hooks one palette call per step (each a checked install: every other thread stopped and checked), then the stage.
+// Hooks one place in the palette per step (each a checked install: every other thread stopped and checked), then the stage.
 void install_step() {
     if (g_hooks_in < 4) {
         namespace gf = kiln::gate::functions;
@@ -819,20 +869,20 @@ void install_step() {
         gf::Subscription sub;
         switch (i) {
             case 0:
-                sub = gf::render::outlinePalette0::tap_group1::modify(
-                    gf_api, g_owner, [](auto& ev) { on_palette<0>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[0]);
+                sub = gf::render::outlinePalette0::tap_group1Linear::modify(
+                    gf_api, g_owner, [](auto& ev) { on_linear<0>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[0]);
                 break;
             case 1:
-                sub = gf::render::outlinePalette0::tap_group2::modify(
-                    gf_api, g_owner, [](auto& ev) { on_palette<1>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[1]);
+                sub = gf::render::outlinePalette0::tap_group2Linear::modify(
+                    gf_api, g_owner, [](auto& ev) { on_linear<1>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[1]);
                 break;
             case 2:
-                sub = gf::render::outlinePalette1::tap_group1::modify(
-                    gf_api, g_owner, [](auto& ev) { on_palette<0>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[2]);
+                sub = gf::render::outlinePalette1::tap_group1Linear::modify(
+                    gf_api, g_owner, [](auto& ev) { on_linear<0>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[2]);
                 break;
             case 3:
-                sub = gf::render::outlinePalette1::tap_group2::modify(
-                    gf_api, g_owner, [](auto& ev) { on_palette<1>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[3]);
+                sub = gf::render::outlinePalette1::tap_group2Linear::modify(
+                    gf_api, g_owner, [](auto& ev) { on_linear<1>(ev); }, 0, KILN_GF_SUB_CHECKED, kSiteNames[3]);
                 break;
         }
         if (sub) {
@@ -846,6 +896,8 @@ void install_step() {
         }
         return;
     }
+    // beside a tool that lights groups 4 and 5 nothing shows before Kiln has seen for a moment what it lights
+    if (g_shared && !g_watch_off && g_watch_steps <= kWatchSteps) return;
     g_phase.store(kReady);
 }
 
@@ -1028,6 +1080,9 @@ void sleep_outlines() {
     subs.place.reset();
     for (auto& w : g_slots) w.store(0);
     for (auto& p : subs.palette) p.reset();
+    g_looked = g_shared = g_watch_off = false;
+    g_given = 0;
+    g_watch_tries = g_wide_idle = 0;
     narrow();
     if (g_wide.load() != kWideOff) g_wide.store(kNarrow);
     g_hooks_in = g_hook_tries = 0;
@@ -1144,6 +1199,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         return;
     }
     const bool enabled = g_setting.load() != kout::kOff;
+    if (live && enabled) look_at_calls();
     if (live && enabled && g_phase.load() == kHooking) install_step();
     if (g_phase.load() == kFailed) return;
     std::unordered_map<KilnEntity, uint32_t> models;
@@ -1240,10 +1296,10 @@ bool outline_init() {
     const KilnGateFunctionsApi* gf_api = outline_gf_api();
     const bool ok = feat("ui.world_outline") && gf::render::outlineSetGroups::is_resolved(gf_api) &&
                     gf::render::outlineInstance::is_resolved(gf_api) &&
-                    gf::render::outlinePalette0::tap_group1::is_resolved(gf_api) &&
-                    gf::render::outlinePalette0::tap_group2::is_resolved(gf_api) &&
-                    gf::render::outlinePalette1::tap_group1::is_resolved(gf_api) &&
-                    gf::render::outlinePalette1::tap_group2::is_resolved(gf_api) &&
+                    gf::render::outlinePalette0::tap_group1Linear::is_resolved(gf_api) &&
+                    gf::render::outlinePalette0::tap_group2Linear::is_resolved(gf_api) &&
+                    gf::render::outlinePalette1::tap_group1Linear::is_resolved(gf_api) &&
+                    gf::render::outlinePalette1::tap_group2Linear::is_resolved(gf_api) &&
                     cst("outline/inst.group", &g_group_off) && cst("outline/scene.renderer", &g_renderer_off);
     if (!ok) {
         set_detail("the game's highlight is not found on this build (feature ui.world_outline off)");
@@ -1263,7 +1319,7 @@ bool outline_init() {
                    gf::render::outlinePalette1::tap_group3::is_resolved(gf_api) &&
                    gf::render::outlinePalette1::tap_group4::is_resolved(gf_api) &&
                    cst("outline/pal.group3", &third) && cst("outline/pal.group4", &fourth) && third > 0 && fourth - third == 4;
-    if (g_wide_sigdb) resolve_calls();
+    resolve_calls();
     if (!g_wide_sigdb) {
         g_wide_detail = "the other two highlight colours are not found on this build (feature ui.world_outline.colors off)";
         logf(KILN_LOG_INFO, "render: outlines keep to two colours at once on this build (feature ui.world_outline.colors)");
@@ -1382,8 +1438,9 @@ KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors* out) {
         std::strncpy(out->detail, "outlines are off (outline_status says why)", sizeof out->detail - 1);
         return KILN_OK;
     }
-    // Not looked at yet: the four this build can show. A tool that already holds some is counted once Kiln needs them.
-    out->room = g_wide_sigdb && wide != kWideOff && wide != kWide ? static_cast<uint32_t>(kout::kSlots) : c.room;
+    // Not looked at yet: the four this build can show, less what a tool beside Kiln's own two holds. Another tool that holds
+    // one of the other two is counted once Kiln needs them.
+    out->room = g_wide_sigdb && wide != kWideOff && wide != kWide ? static_cast<uint32_t>(kout::kSlots) - out->taken : c.room;
     if (!g_wide_sigdb || wide == kWideOff) {
         std::lock_guard lk(g_wide_mu);
         std::strncpy(out->detail, g_wide_detail.c_str(), sizeof out->detail - 1);

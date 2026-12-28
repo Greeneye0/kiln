@@ -163,7 +163,7 @@ namespace DocSnippets.docs_modding_worn_effects_5
     {
         public void Run()
         {
-#line 263 "docs/kiln/modding/worn-effects.md"
+#line 265 "docs/kiln/modding/worn-effects.md"
 using var kiln = new KilnHarness();
 kiln.Load<WornEffects>(new ModManifest("my-mod"));
 kiln.Boot();

@@ -31003,7 +31003,9 @@
             "group1",
             "group2",
             "group3",
-            "group4"
+            "group4",
+            "group1Linear",
+            "group2Linear"
           ],
           "thread": "render",
           "params": [],
@@ -31054,6 +31056,28 @@
               "writes": [
                 "linear:xmm128@xmm3"
               ]
+            },
+            {
+              "name": "group1Linear",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group2Linear",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
@@ -31061,7 +31085,9 @@
             "ui.world_outline",
             "ui.world_outline",
             "ui.world_outline.colors",
-            "ui.world_outline.colors"
+            "ui.world_outline.colors",
+            "ui.world_outline",
+            "ui.world_outline"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -31083,6 +31109,16 @@
             },
             {
               "symbol": "outline/Palette0.Group4",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group1Linear",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group2Linear",
               "mutatesMemory": false,
               "order": null
             }
@@ -31122,7 +31158,9 @@
             "group1",
             "group2",
             "group3",
-            "group4"
+            "group4",
+            "group1Linear",
+            "group2Linear"
           ],
           "thread": "render",
           "params": [],
@@ -31173,6 +31211,28 @@
               "writes": [
                 "linear:xmm128@xmm3"
               ]
+            },
+            {
+              "name": "group1Linear",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group2Linear",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
@@ -31180,7 +31240,9 @@
             "ui.world_outline",
             "ui.world_outline",
             "ui.world_outline.colors",
-            "ui.world_outline.colors"
+            "ui.world_outline.colors",
+            "ui.world_outline",
+            "ui.world_outline"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -31202,6 +31264,16 @@
             },
             {
               "symbol": "outline/Palette1.Group4",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group1Linear",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group2Linear",
               "mutatesMemory": false,
               "order": null
             }

@@ -134,7 +134,7 @@ namespace DocSnippets.docs_render_10
     {
         public async Task Run()
         {
-#line 750 "docs/kiln/render.md"
+#line 754 "docs/kiln/render.md"
 // a view from `eye` along `look`, 1024 x 768, drawn in every third frame of the game
 RenderView view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, Every = 3 });
 pane.SetTexture(view.Texture);
@@ -149,7 +149,7 @@ namespace DocSnippets.docs_render_11
     {
         public async Task Run()
         {
-#line 826 "docs/kiln/render.md"
+#line 830 "docs/kiln/render.md"
 // once a second or in every frame, while you look at the numbers
 var cost = Render.ReadFrameCost();
 if (cost.Ready)

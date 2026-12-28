@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.render's outlines (0.2.0-dev.30.3, issue #111): the game's own highlight on an entity's model instance. docs/re/client-render.md 'Highlight groups (outlines)', found on client 26430625 (5d9ef2f1...); the approach follows GreeneyeDS' Quick Deposit and Find (MIT). The renderer's setter SetGroups(renderer, Span<u32 model handle>*, Span<u8 group>*) writes the group byte of each instance (Instance(renderer, handle, 1): null for a stale handle) when it differs and marks the instance dirty; the game's render programs call it through RenderScene (scene + scene.renderer is the renderer). The two palette functions convert each group's colour (RenderSystemResource.highlightColorPalette) with ColorConvert(out, u32 colour) every frame; Kiln mid-hooks the conversion calls of Group1 and Group2 (pal.group1/2 = the resource offsets of their colours) to give them its colours. The client world's dynamic_render_model program, where Kiln applies the groups, is found by name through kiln.world, not here. 0.2.0-dev.32.13: feature ui.world_outline.mesh adds where a render instance keeps its model resource (inst.resource), the resource's keen::RenderModel (res.model) and its pose (inst.pose), as GreeneyeDS' Quick Deposit and Find read them, for Kiln.Ui's mesh-shaped through-walls silhouettes.",
+  "comment": "kiln.render's outlines (0.2.0-dev.30.3, issue #111): the game's own highlight on an entity's model instance. docs/re/client-render.md 'Highlight groups (outlines)', found on client 26430625 (5d9ef2f1...); the approach follows GreeneyeDS' Quick Deposit and Find (MIT). The renderer's setter SetGroups(renderer, Span<u32 model handle>*, Span<u8 group>*) writes the group byte of each instance (Instance(renderer, handle, 1): null for a stale handle) when it differs and marks the instance dirty; the game's render programs call it through RenderScene (scene + scene.renderer is the renderer). The two palette functions convert each group's colour (RenderSystemResource.highlightColorPalette) with ColorConvert(out, u32 colour) every frame; Kiln mid-hooks the place right after the conversion calls of Group1 and Group2 (the ...Linear symbols; until 1.0 the calls themselves; pal.group1/2 = the resource offsets of their colours) to give them its colours. The client world's dynamic_render_model program, where Kiln applies the groups, is found by name through kiln.world, not here. 0.2.0-dev.32.13: feature ui.world_outline.mesh adds where a render instance keeps its model resource (inst.resource), the resource's keen::RenderModel (res.model) and its pose (inst.pose), as GreeneyeDS' Quick Deposit and Find read them, for Kiln.Ui's mesh-shaped through-walls silhouettes.",
   "symbols": {
     "outline/SetGroups": {
       "comment": "void SetGroups(Renderer*, const Span<u32>* handles, const Span<u8>* groups): per handle, Instance(renderer, handle, 1); when the instance's group byte (+inst.group) differs it is written and the instance marked dirty (flag 2, capturing outline/MarkDirty)",
@@ -80,7 +80,7 @@
       ]
     },
     "outline/Palette0.Group1": {
-      "comment": "the first palette function's call that converts Group1's colour (edx = [rbx + pal.group1], rbx = the RenderSystemResource); Kiln's mid hook replaces edx",
+      "comment": "the first palette function's call that converts Group1's colour (edx = [rbx + pal.group1], rbx = the RenderSystemResource). Kiln hooked it until 1.0; now it only looks whether another tool redirected the call",
       "find": [
         {
           "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 ?? E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70",
@@ -112,6 +112,42 @@
         {
           "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 48 8D 8D ?? ?? ?? ?? 0F 28 C3 0F 28 D6 0F C6 C3 AA F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE 0F C6 DB FF F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18",
           "offset": 99
+        }
+      ]
+    },
+    "outline/Palette0.Group1Linear": {
+      "comment": "Group1's converted colour in XMM3 at mulss xmm0,xmm3, right after its conversion call. Kiln sets its colour here, so the call stays free for tools that redirect it.",
+      "find": [
+        {
+          "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 ?? E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70",
+          "offset": 25
+        }
+      ]
+    },
+    "outline/Palette0.Group2Linear": {
+      "comment": "Group2's converted colour in XMM3 at mulss xmm0,xmm3, right after its conversion call. Kiln sets its colour here, so the call stays free for tools that redirect it.",
+      "find": [
+        {
+          "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 4C 24 70 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 0F 28 C3 0F C6 C3 AA 0F C6 DB FF F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 ?? E8 ?? ?? ?? ?? 0F 10 18 48 8D 4C 24 70",
+          "offset": 119
+        }
+      ]
+    },
+    "outline/Palette1.Group1Linear": {
+      "comment": "Group1's converted colour in XMM3 at mulss xmm0,xmm3, right after its conversion call. Kiln sets its colour here, so the call stays free for tools that redirect it.",
+      "find": [
+        {
+          "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 48 8D 8D ?? ?? ?? ?? 0F 28 C3 0F 28 D6 0F C6 C3 AA F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE 0F C6 DB FF F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18",
+          "offset": 17
+        }
+      ]
+    },
+    "outline/Palette1.Group2Linear": {
+      "comment": "Group2's converted colour in XMM3 at mulss xmm0,xmm3, right after its conversion call. Kiln sets its colour here, so the call stays free for tools that redirect it.",
+      "find": [
+        {
+          "pattern": "8B 53 {outline/pal.group1:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 0F 28 CE 0F 10 18 F3 0F 59 C3 F3 0F 11 85 ?? ?? ?? ?? 0F 28 C3 0F C6 C3 55 F3 0F 59 C8 48 8D 8D ?? ?? ?? ?? 0F 28 C3 0F 28 D6 0F C6 C3 AA F3 0F 11 8D ?? ?? ?? ?? 0F 28 CE 0F C6 DB FF F3 0F 59 CB F3 0F 59 D0 F3 0F 11 8D ?? ?? ?? ?? F3 0F 11 95 ?? ?? ?? ?? 8B 53 {outline/pal.group2:d8} E8 {outline/ColorConvert:rel32} 0F 28 C6 48 8D 8D ?? ?? ?? ?? 0F 28 CE 0F 28 D6 0F 10 18 F3 0F 59 C3",
+          "offset": 123
         }
       ]
     },
@@ -288,7 +324,11 @@
         "outline/Palette0.Group1",
         "outline/Palette0.Group2",
         "outline/Palette1.Group1",
-        "outline/Palette1.Group2"
+        "outline/Palette1.Group2",
+        "outline/Palette0.Group1Linear",
+        "outline/Palette0.Group2Linear",
+        "outline/Palette1.Group1Linear",
+        "outline/Palette1.Group2Linear"
       ],
       "constants": [
         "outline/inst.group",

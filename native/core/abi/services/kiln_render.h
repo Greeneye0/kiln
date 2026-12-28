@@ -31,8 +31,8 @@
  *    game itself. RE: docs/re/client-render.md "Highlight groups (outlines)".
  *  - Each distinct (colour, pulse) pair in use takes one highlight group, which Kiln colours itself (a pulse breathes the
  *    colour). Group1 (4) and Group2 (5) are Kiln's. Since 1.0 a third and a fourth pair take Group3 (6) and Group4 (7)
- *    while no other tool uses them (Greeneye's Quick Deposit uses 6, Find and The Worst Map Mod use 7): a tool that sets
- *    one gets it back at once, and Kiln's outlines move to another group or share. A pair without a group of its own
+ *    while no other tool uses them (Greeneye's Quick Deposit uses 6, Find 7, The Worst Map Mod 4, 5 and 7): a tool that
+ *    sets one, 4 and 5 included, gets it back at once, and Kiln's outlines move to another group or share. A pair without a group of its own
  *    shares the group whose colour is nearest (reported as merged). outline_colors reads how many there are now.
  *  - outline(owner, entity, opts, out): asks for an outline of the client-world entity (a replicated entity has the
  *    server's id) until outline_remove, outline_clear, duration_ms, the entity's despawn or the end of the client world.
@@ -41,14 +41,15 @@
  *    priority winners (then the newest) keep the groups. The game's own highlight wins over every mod unless the
  *    player's kiln.json "ui": {"outlines": "mods-first"} says otherwise; "off" turns mod outlines off (requests are
  *    accepted and wait). Mods-first covers only the game's groups 1 to 3: an instance another tool lit is never taken.
- *  - Mechanism: the first request installs, on the game's main thread at a safe point, a checked mid hook on each of the
- *    renderer's two palette reads of Group1 and Group2 (feature ui.world_outline) and an After stage on the client
+ *  - Mechanism: the first request installs, on the game's main thread at a safe point, a checked mid hook after each of the
+ *    renderer's two colour conversions of Group1 and Group2 (feature ui.world_outline) and an After stage on the client
  *    world's dynamic_render_model program (kiln.world game_program_wrap). That stage, once per client step on the world's
  *    thread, sets and restores the group of each outlined entity's model instance through the renderer's own setter, the
  *    way the game's render programs do. It only takes an instance whose group is 0 or Kiln's, and gives it back to 0 when
  *    the outline ends (unless someone else changed it since). With no request left the stage is removed again; the
  *    palette hooks then pass the game's colours through. Nothing is installed for a player whose mods never ask. While
- *    more than two pairs are wanted Kiln also watches the renderer's setter, to see which groups other tools use.
+ *    more pairs are wanted than those two groups can show, or another tool redirected one of their conversions, Kiln also
+ *    watches the renderer's setter, to see which groups other tools use.
  *  - Entities drawn through ModelComponent (props, chests, stations, NPCs, creatures, dropped items) can be outlined;
  *    voxel models and the terrain cannot (state WAITING, reason NO_MODEL). The game's highlight is drawn with the model
  *    and hidden by what stands in front of it. Through walls: KILN_RENDER_OUTLINE_THROUGH_WALLS (a silhouette the caller
@@ -240,10 +241,11 @@ typedef struct KilnRenderOutlineColor {
 /* How many outline colours can show at once now (1.0). A colour with and without a pulse counts as two. */
 typedef struct KilnRenderOutlineColors {
     uint32_t size;      /* set to sizeof(KilnRenderOutlineColors) before calling */
-    uint32_t room;      /* distinct colours that can show at once now: 2 to 4, fewer while other tools hold Kiln's own */
+    uint32_t room;      /* distinct colours that can show at once now: up to 4, fewer while other tools hold groups, 0 when they hold all */
     uint32_t used;      /* groups Kiln's outlines have now */
     uint32_t wanted;    /* distinct colours the outlines ask for now; more than room: some share */
-    uint32_t taken;     /* of the four groups, how many another tool uses now (looked at while more than two are wanted) */
+    uint32_t taken;     /* of the four groups, how many another tool uses now (looked at while more than two are wanted, or another
+                         tool converts the colours of Kiln's own two) */
     uint32_t reserved;
     char detail[160];   /* why there are only two on this build, NUL-terminated; "" otherwise */
 } KilnRenderOutlineColors;

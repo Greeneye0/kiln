@@ -27,6 +27,7 @@
 #include "game_functions/vfx.g.h"
 #include "game_functions/render.g.h"
 #include "services/kiln_hooks.h"
+#include "services/kiln_world.h"
 #include <mutex>
 #include "game_functions/world.g.h"
 
@@ -504,6 +505,16 @@ public:
         out->y = fixed_to_m(p[1]);
         out->z = fixed_to_m(p[2]);
         return std::fabs(out->x) < 1e6 && std::fabs(out->y) < 1e6 && std::fabs(out->z) < 1e6;
+    }
+
+    // kiln.world's any-thread read: UNAVAILABLE where no server world runs, NOT_FOUND where it has no such entity.
+    bool server_has(uint32_t entity) override {
+        const auto* w = static_cast<const KilnWorldApi*>(
+            g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, KILN_WORLD_VERSION));
+        if (!w || w->header.size < offsetof(KilnWorldApi, entity_open) + sizeof w->entity_open || !w->entity_open) return false;
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        return w->entity_open(g_owner, 1, KILN_WORLD_SERVER, 0, entity, &ref) == KILN_OK;
     }
 
     uint32_t create_direct(const Frame& f, const uint8_t guid[16]) override {

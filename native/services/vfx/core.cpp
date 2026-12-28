@@ -6,7 +6,8 @@
 //
 // An entry's life: PENDING -> (Kiln's check) -> FxPlayAt or FxPlayAttached -> PLAYING -> STOPPED, or FAILED if it never started.
 // Each update asks the FxController whether it still holds each live handle, applies stop and parameter requests, and ends an
-// attached effect whose entity is gone (the game leaves that to its own owner of the handle, here Kiln).
+// attached effect whose entity is gone (the game leaves that to its own owner of the handle, here Kiln). In a hosting player's game a
+// play on an entity that only the server's world has yet stays PENDING for a moment (kHostCopyMs, since 1.0).
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -33,6 +34,9 @@ namespace {
 constexpr uint32_t kMaxLive = 16384;
 constexpr uint32_t kMaxStartsPerUpdate = 64;
 constexpr uint64_t kPendingTimeoutMs = 10000;
+// A hosting player's own server world has a new entity (an open wing) a few steps before their game's world gets its copy. A play on it
+// waits this long for the copy: far more than the steps it takes, and short enough that no loop starts long after the mod asked for it.
+constexpr uint64_t kHostCopyMs = 1000;
 constexpr uint64_t kKeepFinishedMs = 60000;
 constexpr uint64_t kNoInstanceMs = 5000;
 constexpr int64_t kOneShotMinNs = 1'000'000'000;
@@ -74,6 +78,7 @@ struct Entry {
     uint32_t instance = 0;
     uint32_t thread = 0;
     uint64_t queued_ms = 0, started_ms = 0, ended_ms = 0;
+    uint64_t host_copy_ms = 0;  // since when it waits for a host's copy of its entity (kHostCopyMs); 0: it never did
     bool stop_req = false, stop_immediate = false;
     bool move_req = false;  // a move (core_move) waits for the next update with an instance
     bool moved = false;     // moved since its start: a new instance of the entry gets the moved transform too
@@ -402,8 +407,14 @@ void start(Game& game, const Frame& f, Entry& e) {
 
     bool attach = (e.flags & KILN_VFX_ON) != 0;
     KilnVec3 entity_at{};
+    const bool present = attach && game.entity_position(f, e.entity, &entity_at);
+    // A short effect that can play at its position does so at once. The server's world is asked once for each play.
+    const bool can_wait = !(e.flags & KILN_VFX_AT) || e.lifetime_ns < 0;
+    if (attach && !present && can_wait && !e.host_copy_ms && game.server_has(e.entity)) {
+        e.host_copy_ms = now;
+        return;
+    }
     if (attach && (e.flags & KILN_VFX_VERIFY)) {
-        const bool present = game.entity_position(f, e.entity, &entity_at);
         if (!present || !(dist(entity_at, e.position) <= e.verify_radius)) {
             e.info_flags |= KILN_VFX_INFO_UNMATCHED;
             if (!(e.flags & KILN_VFX_AT)) {  // a status aura has no position fallback
@@ -417,7 +428,7 @@ void start(Game& game, const Frame& f, Entry& e) {
                 vlog(KILN_LOG_INFO, "vfx: #%u entity %u is %.1f m from the expected position (limit %.1f m): playing at the expected "
                      "position without attaching (ids differ on this client)", e.id, e.entity, dist(entity_at, e.position), e.verify_radius);
         }
-    } else if (attach && !game.entity_position(f, e.entity, &entity_at)) {
+    } else if (attach && !present) {
         finish(e, KILN_VFX_FAILED, KILN_VFX_END_ENTITY_GONE);
         return;
     }
@@ -562,6 +573,12 @@ void update(Game& game, const Frame& f, Entry& e) {
         }
         e.position = at;
     }
+}
+
+// A play that waits for a host's copy of its entity, which is not here yet (update thread, g_mu held).
+bool waits_for_copy(Game& game, const Frame& f, const Entry& e) {
+    KilnVec3 at{};
+    return e.host_copy_ms && now_ms() - e.host_copy_ms <= kHostCopyMs && !game.entity_position(f, e.entity, &at);
 }
 
 // Timeouts and forgetting, also when no update runs (the main menu has no FxController). g_mu held.
@@ -986,6 +1003,8 @@ void core_update(void* fxc, int64_t now) {
                     finish(e, KILN_VFX_STOPPED, KILN_VFX_END_STOPPED);
                 else if (e.flags & KILN_VFX_WAIT_GUID)
                     continue;  // bind_guid has not come yet; the sweep times it out
+                else if (waits_for_copy(*game, f, e))
+                    continue;  // takes no start from the others
                 else if (starts < kMaxStartsPerUpdate) {
                     ++starts;
                     start(*game, f, e);
