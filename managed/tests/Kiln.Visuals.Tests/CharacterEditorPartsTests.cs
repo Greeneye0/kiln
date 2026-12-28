@@ -380,6 +380,23 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_link_is_drained_on_an_unchanged_screen()
+    {
+        Open();
+        CharacterEditor.SetPreview(Game.WithPart(BodyPartSlot.Head, new(Head)));
+        Frame();
+        _host.PartsLeft = true;
+        _host.PreviewPartsAvailable = false;
+        Frame();
+        Assert.True(Shown.IsGame);
+        var sent = _host.PreviewParts.Count;
+        _host.PartsLeft = false;
+        Frame();
+        Frame();
+        Assert.Equal(sent + 1, _host.PreviewParts.Count);
+    }
+
+    [Fact]
     public void Where_native_cannot_do_it_nothing_is_said()
     {
         _host.PreviewPartsAvailable = false;
