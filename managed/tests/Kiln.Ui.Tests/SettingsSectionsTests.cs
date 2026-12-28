@@ -45,6 +45,47 @@ public sealed class MovingConfig
 public sealed unsafe partial class SettingsRestoreAndHistoryTests
 {
     [Fact]
+    public void A_menu_save_keeps_unseen_file_edits_in_hidden_greyed_and_folded_rows()
+    {
+        var (page, ctx, config, _, mod) = OpenLamps<LampConfig>();
+        try
+        {
+            LampFrame(page, ctx);
+            ConfigScreens.SetLive(config, "first.ownLook", true);
+            var file = config.FilePath;
+            var text = File.ReadAllText(file).Replace("\"glow\": false", "\"glow\": true")
+                .Replace("\"high\": false", "\"high\": true");
+            File.WriteAllText(file, text);  // the watcher has not run before the menu's queued save
+            ConfigScreens.RunCommits();
+            config.Reload();
+            Assert.Equal(true, config.Get("first.ownLook"));
+            Assert.Equal(true, config.Get("first.high"));
+            Assert.Equal(true, config.Get("second.high"));
+            Assert.Equal(true, config.Get("second.glow"));
+            LampFrame(page, ctx);
+            Assert.True(Greyed("first.high"));
+            Assert.False(Changeable("second.glow"));
+        }
+        finally { ConfigScreens.ResetForTests(); CloseLamps(mod); }
+    }
+
+    [Fact]
+    public void A_menu_save_does_not_replace_a_half_written_file()
+    {
+        var (_, _, config, _, mod) = OpenLamps<LampConfig>();
+        try
+        {
+            ConfigScreens.SetLive(config, "first.ownLook", true);
+            File.WriteAllText(config.FilePath, "{");
+            ConfigScreens.RunCommits();
+            Assert.Equal("{", File.ReadAllText(config.FilePath));
+            Assert.NotNull(ConfigScreens.ErrorOf(config, "first.ownLook"));
+            Assert.Equal(false, config.Get("first.ownLook"));
+        }
+        finally { ConfigScreens.ResetForTests(); CloseLamps(mod); }
+    }
+
+    [Fact]
     public void A_disappearing_focused_row_returns_focus_to_the_switch_and_retains_its_value()
     {
         var (page, ctx, config, source, mod) = OpenLamps<MovingConfig>();

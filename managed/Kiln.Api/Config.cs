@@ -409,6 +409,33 @@ public abstract partial class ConfigFile
         return TrySetCore(path, value, strict: true, out error);
     }
 
+    // A menu edit can reach the tick before the watcher has seen a save from the launcher or a text editor.
+    // TrySet writes the whole config. Take the other values from disk first, even for an edit with the same
+    // length and timestamp. A broken or locked file must survive for its writer to finish or repair.
+    internal bool TrySetFromMenu(string path, object value, out string error)
+    {
+        Game.AssertTickThread();
+        if (FilePath.Length > 0)
+        {
+            var stamp = ReadStamp();
+            string? text = null;
+            try { text = File.ReadAllText(FilePath); }
+            catch (FileNotFoundException) { }      // TrySet can still create a missing file
+            catch (DirectoryNotFoundException) { }
+            if (text is not null && (text != _lastText || LastError is not null))
+            {
+                _readStamp = stamp;
+                Apply(text, initial: false, write: false);
+                if (LastError is { } problem)
+                {
+                    error = $"{Id}: cannot save '{path}': {problem}";
+                    return false;
+                }
+            }
+        }
+        return TrySet(path, value, out error);
+    }
+
     // strict (TrySet): a write that fails takes the change back and answers false. Not strict (Set): the change stays
     // for this session, as it always did, and the answer is true.
     private bool TrySetCore(string path, object? value, bool strict, out string error)
