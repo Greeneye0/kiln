@@ -172,6 +172,13 @@ internal static partial class Compiler
         Png("tintMask", m.TintMask);
         Png("normal", m.Normal?.Map);
         WarnRange("normal.strength", m.Normal?.Strength, 0, 0, 16);
+        Png("height", m.Height);
+        if (m.Anisotropy is { } shine)
+        {
+            Png("anisotropy.map", shine.Map);
+            Unit("anisotropy.strength", shine.Strength);
+            if (shine.Rotation is { } turn && !(MathF.Abs(turn) <= VfxHuge)) Fail("anisotropy.rotation", $"{turn} is not a usable angle in degrees");
+        }
         Png("params", m.Params);
         Png("metallicRoughness", m.MetallicRoughness);
         Png("occlusion", m.Occlusion);
@@ -228,7 +235,8 @@ internal static partial class Compiler
         const string Other = "a transparent material draws with its own shader, not the game's: this field has no meaning on one (it takes tint, shader and shaderConstants)";
         foreach (var (field, set) in new (string, bool)[]
                  {
-                     ("albedo", m.Albedo != null), ("tintMask", m.TintMask != null), ("normal", m.Normal != null), ("params", m.Params != null), ("metallicRoughness", m.MetallicRoughness != null),
+                     ("albedo", m.Albedo != null), ("tintMask", m.TintMask != null), ("gradient", m.Gradient != null),
+                     ("anisotropy", m.Anisotropy != null), ("height", m.Height != null), ("vertexAlpha", m.VertexAlpha != null), ("flipBackNormals", m.FlipBackNormals != null), ("normal", m.Normal != null), ("params", m.Params != null), ("metallicRoughness", m.MetallicRoughness != null),
                      ("occlusion", m.Occlusion != null), ("roughness", m.Roughness != null), ("metallic", m.Metallic != null), ("reflectance", m.Reflectance != null),
                      ("emissive", m.Emissive != null), ("alphaTest", m.AlphaTest != null), ("doubleSided", m.DoubleSided != null), ("shadows", m.Shadows != null),
                      ("contactShadows", m.ContactShadows != null), ("frost", m.Frost != null), ("snow", m.Snow != null), ("wetness", m.Wetness != null),
