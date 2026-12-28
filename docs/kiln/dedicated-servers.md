@@ -366,19 +366,31 @@ Restart the server. Since 0.2.0-dev.30.3, `kiln/logs/kiln.log` warns at the star
 `kiln/eml/mods` do not run either (ShroudForge reads only its own folder): move them to `mods/`. Without ShroudForge,
 Kiln runs the EML mods in `mods/` and `kiln/eml/mods` itself; the file does no harm there.
 
-**Mods with a cook recipe** (`assets/cook.json`: player animations, models, sounds) are made from the game's files on each
-machine; a mod archive doesn't carry them. A mod with player animation states needs its cooked clips on the server too:
-without them the server refuses those states, and then refuses every player whose game has them. Cook it on the server:
+**Mods with a cook recipe.** Start or restart a local dedicated server from the launcher or `kilnctl` and it
+automatically cooks the enabled mods that need it before the game runs. This includes folders and `.kiln` packages
+under `kiln/mods`, subject to the server's own `kiln/profile.json` and drop-in settings. It skips client-only mods.
+The server needs its own animation clips to accept players who use those states. A mod with many clips can take
+several minutes. **Preparing mods** on Overview shows the mod, its number and elapsed time. The console and
+`kilnctl run` log progress every 30 seconds during long cooks. Canceling during preparation stops the start and
+puts back the interrupted mod's previous files.
+
+The next start checks for changes to the mod or game and for missing or damaged cooked files. It reuses a current
+cook, including a verified hand cook. If one animation or body block of a mod is broken, that one is left out and the
+rest is cooked, as before Play; `kiln/logs/kiln.log` says why. If a cook fails, the server still starts with the files
+available and the mod stays enabled. Check Overview or the console for the mod and reason. An unchanged failure is
+reported again without repeating the work. Updating the mod, game or Kiln or changing the runner's `KILN_PYTHON` lets
+it try again.
+
+For a manual retry after fixing the problem, stop the server and use the matching command below. Use these commands
+also if you start the server executable directly, after installing or updating the mod or the game.
 
 ```
-kiln cook <server folder>/kiln/mods/<mod> --game <server folder>
+kiln cook <server folder>/kiln/mods/<mod> --game <server folder> --force
+kiln cook <server folder>/kiln/mods/<id>.kiln --game <server folder> --force
 ```
 
-A packaged mod is cooked the same way, `kiln cook <server folder>/kiln/mods/<id>.kiln --game <server folder>`: the
-package is only read, and its cooked files go where the server's Kiln reads the package's files from
-(`kiln/data/<id>/.kiln-content/<sha256>/assets/cooked`). Cook it again after replacing the `.kiln` with an update. Stop the
-server first: a cook of a package is refused while that server runs (its folder is unpacked again when it is not there as the
-package holds it, under the server that reads it).
+The package stays untouched. By default its cooked files go into
+`kiln/data/<id>/.kiln-content/<sha256>/assets/cooked` where the server reads them.
 
 `kiln` is the command line tool in a release's `sdk/` folder (`kiln` for Linux, `kiln.exe` for Windows). It carries the
 cook tools itself and unpacks them on first use into Kiln's data folder (`cooktools/`): no Kiln source is needed. What it
@@ -389,17 +401,14 @@ package (64-bit)") into a folder `python` beside `kiln.exe`, set `KILN_PYTHON` t
 launcher, which brings its own Python. So this works on your own server, not on a rented one with only FTP. A
 developer's checkout still wins when `KILN_REPO` names one. The cook makes what the server uses
 (animations, skeletons, graphs, templates) and skips what only a player's game draws (models), one line each:
-`step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`. Cook again after every game
-update.
+`step 5 model moves_blade_anim: skipped on a dedicated server: only a game client draws it`.
 
 **What the server's own cook made, and what it did not.** The cook records what it wrote in the server's
 `kiln/state/cook-receipts`, and Kiln compares every cooked file it loads with those receipts
 ([modding/cooking.md](modding/cooking.md)). A cooked file no receipt lists (copied from your PC, from a download, or
 cooked by Kiln 0.2.0-dev.26 or older) is loaded with a warning by default (`… cooked files loaded that were not cooked
-on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. You do not have to do anything after
-updating Kiln: the server keeps running as before. You should run the `kiln cook` line above once more for each mod with
-a recipe all the same: it writes the receipts for what is there (it cooks each recipe that has none), the warnings go,
-and the default may change to `"local"` in a later release, which does not load cooked files without one. `"cooked": "any"` loads every cooked file without a
+on this machine …`); with `"cooked": "local"` in `kiln/kiln.json` it is not loaded. On a managed start the automatic cook makes the missing
+receipts for due mods. For direct starts, use the manual commands above. `"cooked": "any"` loads every cooked file without a
 word (development servers).
 
 **A cooked mod is the same mod on the server and in a player's game.** Everything the cook makes from the game goes into

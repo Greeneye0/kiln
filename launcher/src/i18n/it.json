@@ -3270,6 +3270,9 @@
       "control": "Porta di controllo"
     },
     "overview": {
+      "cookingMod": "Preparazione mod {number} di {total} · Tempo trascorso {time} · {name}",
+      "cookWarning": "Impossibile preparare alcune mod",
+      "cookAdvice": "Il server usa i file disponibili. Risolvi il problema, poi aggiorna la mod o esegui kiln cook <mod> --game <server> --force a server spento.",
       "fileBridge": "Ponte file",
       "sshTunnel": "Tunnel SSH",
       "openWebPanel": "Apri il pannello web",
@@ -3307,6 +3310,7 @@
       "process": "Processo",
       "stages": "Fasi di avvio",
       "stage": {
+        "cooking": "Preparazione mod",
         "stopping": "Arresto",
         "preparing": "Preparazione",
         "wine": "Wine",
@@ -3315,6 +3319,7 @@
         "running": "In esecuzione"
       },
       "stageHint": {
+        "cooking": "Le mod grandi possono richiedere alcuni minuti",
         "stopping": "Prima si salva il mondo",
         "remote": "kilnctl lo avvia tramite SSH",
         "preparing": "Controlla la cartella e la configurazione di Kiln",

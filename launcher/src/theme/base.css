@@ -738,7 +738,7 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-strack li { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--k-text-2); }
 .k-strack li.done { color: var(--k-text-1); }
 .k-strack li.now { color: var(--k-text-0); }
-.k-strack li b { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .02em; font-size: 16px; }
+.k-strack li b { overflow-wrap: anywhere; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .02em; font-size: 16px; }
 .k-strack li .d { font-size: 14px; color: var(--k-text-2); overflow-wrap: anywhere; }
 .k-strack .k-step { --k-step-x: 4px; --k-step-cross: var(--k-cross-4); width: 100%; height: 6px; margin-bottom: 6px; border-radius: 3px; }
 .k-sclockrow { display: flex; align-items: center; gap: 16px; }
@@ -747,6 +747,8 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 .k-sclock-lab b { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .03em; font-size: 14px; color: var(--k-text-2); }
 .k-slastline { padding: 7px 12px; border-radius: var(--k-radius-s); background: var(--k-bg-1); font-family: var(--k-font-mono); font-stretch: 90%; font-size: 14px;
   color: var(--k-ember-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-scooks { flex: none; max-height: 25vh; overflow-y: auto; display: grid; gap: 4px; }
+.k-scooks .k-slastline { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .k-scan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .k-scan li { display: flex; flex-direction: column; gap: 1px; padding-left: 14px; position: relative; }
 .k-scan li::before { content: ""; position: absolute; left: 0; top: 7px; width: 6px; height: 6px; transform: rotate(45deg); background: var(--k-gold-400); }

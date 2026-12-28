@@ -854,18 +854,43 @@ pub mod console_stop {
         ASKED.store(true, Ordering::SeqCst);
     }
 
+    // A detached start waits in the terminal only until the world is up. Restore the original handlers
+    // afterwards, including when that start is just one step of an update or a gate run.
     #[cfg(unix)]
-    pub fn install() {
+    pub struct Waiting(Vec<(libc::c_int, libc::sigaction)>);
+
+    #[cfg(unix)]
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            for (sig, old) in &self.0 {
+                // SAFETY: old is the action saved for this signal by while_waiting.
+                unsafe { libc::sigaction(*sig, old, std::ptr::null_mut()); }
+            }
+            ASKED.store(false, Ordering::SeqCst);
+        }
+    }
+
+    #[cfg(unix)]
+    pub fn while_waiting() -> Waiting {
+        let mut guard = Waiting(Vec::new());
         for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
             // SAFETY: the handler only stores into an atomic, which is async-signal-safe.
             unsafe {
                 let mut sa: libc::sigaction = std::mem::zeroed();
+                let mut old = std::mem::zeroed();
                 sa.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
                 libc::sigemptyset(&mut sa.sa_mask);
                 sa.sa_flags = libc::SA_RESTART;
-                libc::sigaction(sig, &sa, std::ptr::null_mut());
+                if libc::sigaction(sig, &sa, &mut old) == 0 { guard.0.push((sig, old)); }
             }
         }
+        guard
+    }
+
+    #[cfg(unix)]
+    pub fn install() {
+        let mut guard = while_waiting();
+        guard.0.clear();
     }
 
     #[cfg(windows)]
