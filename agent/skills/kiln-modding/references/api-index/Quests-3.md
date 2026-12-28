@@ -133,7 +133,7 @@ enum: Kill, Collect, Deliver, Reach, Talk, Craft, Build, Knowledge, Custom
 - `static EnsureStarted() -> void` — Starts the engine (Kiln does this at its first service tick; a mod may call it earlier).
 - `static Evaluate(QuestCondition condition, QuestContext context) -> bool` — Evaluates a condition the way the engine does.
 - `static Fail(string quest, QuestHolder holder, string reason = "") -> QuestResult` — Fails an active quest for a holder.
-- `static Find(string id, string? modId = null) -> QuestDefinition?` — A quest by full id, or by its own id when only one mod has it.
+- `static Find(string id, string? modId = null) -> QuestDefinition?` — A quest by full id, or by its own id when only one mod has it (or in `modId`).
 - `static FindAction(string name) -> NamedCodeInfo?` `1.0.0` — The code action `Quests.RegisterAction` registered under `name`, as JSON's `{"call": name}` names it: whose it is...
 - `static FindPredicate(string name) -> NamedCodeInfo?` `1.0.0` — The code condition `Quests.RegisterPredicate` registered under `name`, as JSON's `{"predicate": name}` names it...
 - `static LineResolver { get; set; } -> Func<string, string, uint?>?` — Maps a talk objective's `line` to a line id when the knowledge names do not know it (modId, text)...
@@ -519,7 +519,7 @@ enum: NotStarted, Building, Ready, Failed
 
 ## WorldProgress — What the game stores about this world's progress.
 - `static Available { get; } -> bool` — The knowledge service is loaded (most facts are knowledge).
-- `static Boss(string id) -> Boss?` — A boss by id (`enemy_boss_fog_dragon`), or the first of a template's placements by template name.
+- `static Boss(string id) -> Boss?` — A boss by id (`enemy_boss_fog_dragon`), or the first of a template's placements by template name; null when there is...
 - `static Bosses { get; } -> IReadOnlyList<Boss>` — Every boss placed in the world (empty until `WorldProgress.BossesReady`).
 - `static BossesNear(WorldPosition at, double radius) -> IReadOnlyList<Boss>` — The bosses within `radius` metres of a point, nearest first.
 - `static BossesReady { get; } -> bool` — True once the bosses are listed and every chest is in memory (some seconds after the first call).
