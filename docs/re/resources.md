@@ -252,8 +252,11 @@ Client Steam 27410447 and dedicated server 27410843; RVAs are the client's [serv
   build that adds a check turns `assets.resource_room` off).
 - The unpacking (0x128ef20) checks each chunk against the raw size of its own stream (error 0x11), not against the area.
   Data past the area's end is written behind it, where nothing is reserved, and the process ends.
-- Afterwards 0xf7c800 makes S's area read-only; the teardown (0x10ab490) makes it writable again, and the owner releases it
-  by its address with size 0 (0xf6c490), so a larger area at the same address is released whole.
+- The callers copy the owner's pair into stack settings at 0x91107a [0x53f1dd]. The service protects its copy read-only
+  at 0x10a860a [0x833aaa] and writable at 0x10ab52b [0x8369db]. At shutdown the owner still has the original address
+  (0x91415f [0x5407ea]) and releases that reservation with size zero (0xf6c490 [0x5b9810]).
+- Both allocators (0xf5ef50 [0x5ac000]) use VirtualAlloc, reserve and commit, read-write, no NUMA argument. The optional
+  large-page path adds MEM_LARGE_PAGES and rounds up to the large page size. Kiln only grows ordinary private memory.
 
 **The sums in the .kfc (KFC4).** A table is `{i32 offset from the field itself, u32 count}`. 0x30: the resource streams, 20
 bytes each `{raw size, packed size, resource count, first chunk, chunk count}` (one stream in every file seen). 0x88: the
@@ -283,8 +286,9 @@ is missing. A healthy start has it, so a player's game.log shows how close it wa
 
 **What Kiln does** (`resource_room.h`, `hooks.cpp` `make_resource_room`): right before ResourceInit runs, when every loader
 that rewrites the files at the start is done, it reads the sums from the .kfc the settings name. When the data fits, nothing
-changes. When it doesn't, the untouched area is released and allocated again at the same address with the need + 16 MiB, in
-whole MiB, and the settings get the new size. When the addresses behind the area are taken, the new area goes elsewhere and
-the old one gives its memory back but keeps its addresses, which the game releases at its end. No game code is patched: the
+changes. When it doesn't, Kiln first reserves and commits a new area for the need + 16 MiB, rounded up to whole MiB,
+preferably next to the original. Both areas briefly count against the commit limit. Kiln then decommits the old pages,
+leaving the reservation for the owner, and changes the pair in the settings. If decommit fails it discards the new area.
+The system reclaims the replacement when the process exits. No game code is patched: the
 number is a sign-extended 32-bit immediate on the client, and it is read before the files are final. A file Kiln can't
 read, or no memory for more, leaves the game's own area and one warning in kiln.log. Not yet seen on a real client.

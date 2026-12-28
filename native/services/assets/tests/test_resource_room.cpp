@@ -116,7 +116,7 @@ struct Fake final : Memory {
     std::map<uintptr_t, A> a;
     uint64_t limit = 1ull << 50;
     uintptr_t next = 0x700000000000;
-    int thief = 0;  // takes the place right after the n-th release
+    bool steal = false, refuse_decommit = false;
     bool query(uintptr_t at, Region* out) override {
         for (const auto& [base, x] : a) {
             if (at < base) return *out = {at, base - at, 0, true, false}, true;
@@ -136,10 +136,11 @@ struct Fake final : Memory {
     bool release(uintptr_t at) override {
         limit += a.at(at).size;
         a.erase(at);
-        if (thief) a[at + 0x10000] = {0x10000}, thief = 0;
+        if (steal) a[at] = {0x10000}, limit = 0;  // another thread takes the address and the last of the commit
         return true;
     }
     bool decommit(uintptr_t at, uint64_t) override {
+        if (refuse_decommit) return false;
         limit += a.at(at).size, a.at(at).committed = false;
         return true;
     }
@@ -149,14 +150,21 @@ static void area() {
     constexpr uintptr_t at = 0x20000000000;
     constexpr uint64_t need = uint64_t(kRoom) + 1, want = 507ull << 20;
     CHECK(new_size(need) == want && new_size(kRoom) == 506ull << 20);
-    {  // free addresses behind it: the same address, one area
+    {  // no spare commit and a competing allocation: never give up the game's reservation, even for an instant
         Fake m;
-        m.a[at] = {kRoom};
+        m.a[at] = {kRoom}, m.steal = true, m.limit = 0;
         const Made r = make(m, at, kRoom, need);
-        CHECK(r.why.empty() && r.at == at && r.size == want && m.a.size() == 1 && m.a[at].size == want);
+        CHECK(!r.why.empty() && r.at == at && r.size == kRoom && m.a.at(at).size == kRoom && m.a.at(at).committed);
+    }
+    {  // free addresses behind it: keep the replacement near, with only one area committed
+        Fake m;
+        m.a[at] = {kRoom}, m.steal = true;
+        const Made r = make(m, at, kRoom, need);
+        CHECK(r.why.empty() && r.at == at + kRoom && r.size == want && m.a.at(r.at).size == want);
+        CHECK(m.a.at(at).size == kRoom && !m.a.at(at).committed && m.a.at(r.at).committed);
         // asked again: the room is there already
-        const Made again = make(m, at, kRoom, need);
-        CHECK(again.why.empty() && again.at == at && again.size == want && m.a.size() == 1);
+        const Made again = make(m, r.at, r.size, need);
+        CHECK(again.why.empty() && again.at == r.at && again.size == want && m.a.size() == 2);
     }
     {  // something close behind it: another address, and the old one gives its memory back but keeps its addresses
         Fake m;
@@ -164,11 +172,11 @@ static void area() {
         const Made r = make(m, at, kRoom, need);
         CHECK(r.why.empty() && r.at != at && r.size == want && m.a[r.at].size == want && m.a.count(at) && !m.a[at].committed);
     }
-    {  // the place is taken between the release and the new area
+    {  // cannot return the old commit: discard only Kiln's allocation
         Fake m;
-        m.a[at] = {kRoom}, m.thief = 1;
+        m.a[at] = {kRoom}, m.refuse_decommit = true;
         const Made r = make(m, at, kRoom, need);
-        CHECK(r.why.empty() && r.at != at && r.size == want && m.a[r.at].size == want);
+        CHECK(!r.why.empty() && r.at == at && r.size == kRoom && m.a.size() == 1 && m.a.at(at).committed);
     }
     {  // no memory for a larger one: the game's own is there again
         Fake m;
@@ -187,6 +195,8 @@ static void area() {
         CHECK(!make(m, at - 0x10000, kRoom, need).why.empty());
         m.a[at] = {kRoom / 2};
         CHECK(!make(m, at, kRoom, need).why.empty() && m.a[at].size == kRoom / 2);
+        m.a[at] = {kRoom + 0x10000};
+        CHECK(!make(m, at, kRoom, need).why.empty() && m.a.at(at).committed && m.a.size() == 1);
     }
 }
 

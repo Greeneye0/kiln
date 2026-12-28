@@ -21,7 +21,9 @@
 // UI icons (assets.ui_icons, client): UiTexturePopulate(cache) runs every UI frame and returns while the byte
 // cache+uitex.populated is 1; else it lists every UiTextureResource (ResourcesByType) and inserts unknown keys.
 // Kiln clears the byte when new icon keys wait, so the game inserts them itself on its own thread.
+#include <windows.h>
 #include <winternl.h>
+#include <psapi.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -149,7 +151,14 @@ struct ProcessMemory final : room::Memory {
         out->base = reinterpret_cast<uintptr_t>(m.BaseAddress), out->size = m.RegionSize;
         out->free = m.State == MEM_FREE;
         out->alloc = out->free ? 0 : reinterpret_cast<uintptr_t>(m.AllocationBase);
-        out->plain = m.State == MEM_COMMIT && m.Type == MEM_PRIVATE && m.Protect == PAGE_READWRITE;
+        out->plain = m.State == MEM_COMMIT && m.Type == MEM_PRIVATE && m.Protect == PAGE_READWRITE &&
+                     m.AllocationProtect == PAGE_READWRITE;
+        // The game's optional large pages are resident and cannot be decommitted like ordinary private pages.
+        if (out->plain) {
+            PSAPI_WORKING_SET_EX_INFORMATION page{reinterpret_cast<void*>(at), {}};
+            if (QueryWorkingSetEx(GetCurrentProcess(), &page, sizeof page) && page.VirtualAttributes.Valid &&
+                page.VirtualAttributes.LargePage) out->plain = false;
+        }
         return true;
     }
     uintptr_t alloc(uintptr_t at, uint64_t size) override {
@@ -196,9 +205,14 @@ void make_resource_room(uintptr_t cfg) {
         return;
     }
     ProcessMemory memory;
-    const room::Made made = room::make(memory, area.at, area.size, need.bytes);
+    const uintptr_t slot = cfg + static_cast<uintptr_t>(g_init_area);
+    room::Region settings;
+    const bool writable = memory.query(slot, &settings) && settings.plain && settings.alloc != area.at &&
+                          slot >= settings.base && settings.size >= sizeof area && slot - settings.base <= settings.size - sizeof area;
+    const room::Made made = writable ? room::make(memory, area.at, area.size, need.bytes)
+                                     : room::Made{area.at, area.size, "the game's settings are not writable"};
     const InitArea now{made.at, made.size};
-    if (now.at != area.at || now.size != area.size) std::memcpy(reinterpret_cast<void*>(cfg + static_cast<uintptr_t>(g_init_area)), &now, sizeof now);
+    if (made.why.empty()) std::memcpy(reinterpret_cast<void*>(slot), &now, sizeof now);
     if (!made.why.empty())
         LOGW("assets: the game's resource data unpacks to %s bytes, more than the game's room of %s, and Kiln could not make more (%s): the game "
              "may stop at its start. Fewer data mods need less", needs.c_str(), had.c_str(), made.why.c_str());

@@ -95,25 +95,23 @@ struct Made {
     std::string why;  // not empty: no more room than before; at and size are what the game gets all the same
 };
 
-/// Room for `need` bytes instead of the game's untouched area [at, at + have). At the same address when the addresses behind
-/// it are free: the game's own release at its end then still fits, and no second area is paid for. Else somewhere else, and
-/// the old area gives its memory back but keeps its addresses (the game releases them at its end).
+/// Both callers keep the original address for VirtualFree at shutdown. Never let another allocation take that address.
+/// Secure one contiguous replacement first (VirtualProtect needs a single reservation), preferably next to the original
+/// for near allocations. Only then return the old commit. The replacement lives for the process, like the resource service.
 inline Made make(Memory& m, uintptr_t at, uint64_t have, uint64_t need) {
-    const uint64_t want = new_size(need);
+    if (need <= have) return {at, have, {}};
     Region r, next;
-    if (!m.query(at, &r) || r.free || !r.plain || r.base != at || r.alloc != at || r.size < have)
+    if (!at || !have || have > UINTPTR_MAX - at || !m.query(at, &r) || r.free || !r.plain || r.base != at ||
+        r.alloc != at || r.size != have || !m.query(at + have, &next) || next.alloc == at)
         return {at, have, "the game's area is not the memory Kiln expects"};
-    if (r.size >= need) return {at, r.size, {}};
-    if (m.query(at + static_cast<uintptr_t>(r.size), &next) && next.free && next.size >= want - r.size && m.release(at)) {
-        if (m.alloc(at, want) == at) return {at, want, {}};
-        if (m.alloc(at, have) != at) {  // somebody took the place meanwhile
-            if (const uintptr_t p = m.alloc(0, want)) return {p, want, {}};
-            return {m.alloc(0, have), have, "Windows gave no memory for it"};
-        }
-    }
-    const uintptr_t p = m.alloc(0, want);
+    const uint64_t want = new_size(need);
+    uintptr_t p = next.free && next.size >= want ? m.alloc(at + have, want) : 0;
+    if (!p) p = m.alloc(0, want);
     if (!p) return {at, have, "Windows gave no memory for it"};
-    m.decommit(at, have);  // refused: it costs address space and commit, nothing else
+    if (!m.decommit(at, have)) {
+        m.release(p);
+        return {at, have, "Windows could not return the game's unused memory"};
+    }
     return {p, want, {}};
 }
 

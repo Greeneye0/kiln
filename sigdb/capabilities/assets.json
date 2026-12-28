@@ -244,7 +244,7 @@
       ],
       "writes": [
         {
-          "what": "only when the .kfc's streams unpack to more than the game's area holds: a larger area (VirtualAlloc, at the same address when the addresses behind it are free) and its {address, size} in the settings ResourceInit is about to read",
+          "what": "only when the .kfc's streams unpack to more than the game's area holds: allocate a replacement, decommit the original without releasing its address, and put the replacement's {address, size} in the settings ResourceInit is about to read",
           "via": [
             "assets/ResourceInit"
           ],
