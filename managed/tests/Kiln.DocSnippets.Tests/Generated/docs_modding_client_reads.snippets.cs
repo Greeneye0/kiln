@@ -148,7 +148,7 @@ namespace DocSnippets.docs_modding_client_reads_7
     {
         public async Task Run()
         {
-#line 150 "docs/kiln/modding/client-reads.md"
+#line 149 "docs/kiln/modding/client-reads.md"
 var me = PlayerStates.Read(Client.LocalPlayer);
 if (me?.ShroudTimeLeft is { } left)
     ShowShroud(left, me.ShroudResistanceMax); // the full time, in seconds
@@ -167,7 +167,7 @@ namespace DocSnippets.docs_modding_client_reads_8
     {
         public async Task Run()
         {
-#line 178 "docs/kiln/modding/client-reads.md"
+#line 177 "docs/kiln/modding/client-reads.md"
 _ = Client.Sessions.Ready; // begin watching the menu and successful destinations
 void PlayAgain()
 {

@@ -2417,7 +2417,7 @@
           "size": 136
         }
       },
-      "sha256": "915d22c96fda1ebee24e8d809e3a649ffc8a4fb5de3ae7d4ad321c16c61dac58"
+      "sha256": "bf238fae9fb251ade9a15afb0c0fd40170a5fb324dc7cc0c4510b3fb5b8bd03e"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],

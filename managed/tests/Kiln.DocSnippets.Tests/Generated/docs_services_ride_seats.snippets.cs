@@ -55,7 +55,7 @@ namespace DocSnippets.docs_services_ride_seats_3
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 248 "docs/kiln/services/ride-seats.md"
+#line 247 "docs/kiln/services/ride-seats.md"
 
 
 private void TakeOffAtARun(RideSessionId ride, Vector3 way)
@@ -87,7 +87,7 @@ namespace DocSnippets.docs_services_ride_seats_4
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 275 "docs/kiln/services/ride-seats.md"
+#line 274 "docs/kiln/services/ride-seats.md"
 
 
 private const float HardHit = 12;   // m/s into the surface
@@ -118,7 +118,7 @@ namespace DocSnippets.docs_services_ride_seats_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 313 "docs/kiln/services/ride-seats.md"
+#line 312 "docs/kiln/services/ride-seats.md"
 
 
 private const float Pull = 14;   // m/s², the weight this leap pretends to have
@@ -160,7 +160,7 @@ namespace DocSnippets.docs_services_ride_seats_6
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 355 "docs/kiln/services/ride-seats.md"
+#line 354 "docs/kiln/services/ride-seats.md"
 
 
 private static readonly Vector3 Middle = new(0, 1.4f, 0.1f);   // metres from the creature's feet: right, up, ahead
@@ -183,7 +183,7 @@ namespace DocSnippets.docs_services_ride_seats_7
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 379 "docs/kiln/services/ride-seats.md"
+#line 378 "docs/kiln/services/ride-seats.md"
 
 
 // How this mod's flight leans. The numbers need not be exact.
@@ -224,7 +224,7 @@ namespace DocSnippets.docs_services_ride_seats_8
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 447 "docs/kiln/services/ride-seats.md"
+#line 446 "docs/kiln/services/ride-seats.md"
 
 
 // Up from the left stirrup in a small arc. Call it every 0.1 seconds with the time since the start, until it returns true.
@@ -247,7 +247,7 @@ namespace DocSnippets.docs_services_ride_seats_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 574 "docs/kiln/services/ride-seats.md"
+#line 573 "docs/kiln/services/ride-seats.md"
 // The rider's way down has ended at `ground`, a place beside the creature the mod has checked. True once they are off.
 private bool StepOff(RideSessionId ride, AttachmentOffset ground)
 {
@@ -264,7 +264,7 @@ namespace DocSnippets.docs_services_ride_seats_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 624 "docs/kiln/services/ride-seats.md"
+#line 623 "docs/kiln/services/ride-seats.md"
 private RideSnapshot Catch(AttachmentEntity flyer, EntityId falling, AttachmentOffset saddle)
 {
     var seat = new RideSeat(flyer, saddle, BoardingRange: 5, InheritScale: true)

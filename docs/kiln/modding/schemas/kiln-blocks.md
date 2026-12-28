@@ -30,16 +30,16 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `blueprints` | object |  | New shapes for the game's building materials, half a metre a cell: a table each game merges at its start, so needs "clients": "mod". |
 | `bodies` | object |  | Bodies, for creatures and NPCs to name. |
 | `bodyParts` | object |  | Custom humanoid body parts on the existing player rig: in one of the game's 15 slots (part), or in a place of a mod's (place, since 0.2.0-dev.33.34). A look with files of the mod's own needs "clients": "mod". |
-| `bodyPlaces` | object |  | Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, experimental KILNX037, since 0.2.0-dev.33.34). |
-| `bodyRegions` | object |  | Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, experimental KILNX037, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs "clients": "mod". |
+| `bodyPlaces` | object |  | Places on the character for parts of a mod's own, one part each, as many as the mod wants; any mod can offer parts for them (BodyPlaceBlock, since 0.2.0-dev.33.34). |
+| `bodyRegions` | object |  | Regions of the game's own body parts that a worn part can hide (look.hidesRegions) or code (BodyRegions.Hide), as the ears of the head (BodyRegionBlock, since 0.2.0-dev.33.34). Made on each player's PC from their own game files: needs "clients": "mod". |
 | `boneClips` | object |  | Clips for the player's bones and a bone set's (Kiln.Blocks BoneClipBlock). Needs "clients": "mod". |
 | `boneSets` | object |  | Bones of a mod's own on the player's skeleton (Kiln.Blocks BoneSetBlock). Needs "clients": "mod". |
 | `buffTags` | object |  | What kind of buff a buff is, beside Kiln's table from the game's data (since 0.2.0-dev.32.37): a buff by id (0x<8 hex digits>, game:buff_<8 hex digits> or a GUID) -> its tags. A status of this mod says its own (tags). |
 | `buildingMaterialPools` | object |  |  |
 | `buildingMaterials` | object |  | New building materials: an id and a GUID in the game's tables, and a block item. 49 fit across all mods. Needs "clients": "mod". |
 | `buildingTools` | object |  |  |
-| `characterColors` | object |  | Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games. |
-| `characterPresets` | object |  | Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group ("Race" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names. |
+| `characterColors` | object |  | Named character colours of the mod (CharacterColorBlock): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games. |
+| `characterPresets` | object |  | Character presets of the mod (CharacterPresetBlock): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group ("Race" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names. |
 | `comforts` | object |  | Parts: what the game's comfort counts. |
 | `containers` | object |  | Things that hold items, as the game's chests do: a lid, sounds and upgrades from the game's small chest. |
 | `cosmetics` | object |  | Pieces for the vanity slots: shown over what is worn there, with no stats. A look with files of the mod's own needs "clients": "mod". |
@@ -194,7 +194,7 @@ How it notices and chases: a game creature's tuning to start from, and what to c
 | `faction` | string |  |  |
 | `fights` | boolean |  |  |
 | `flee` | object |  | How it runs from a fight. |
-| `flight` | object |  | Experimental (KILNX038, since 0.2.0-dev.33.28). How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
+| `flight` | object |  | Since 0.2.0-dev.33.28. How the flight of a body of your own is set up. It needs a body that can fly: "animation.flightRoles", or a base that already flies. A villager doesn't fly. |
 | `hearing` | number |  | Share of the game's noise ranges (known to work up to 10; more warns). min 0 |
 | `hears` | boolean |  | False: it does not react to noise. |
 | `helpRadius` | number |  | Metres (known to work up to 200; more warns). min 0 |
@@ -443,11 +443,11 @@ A beard: a worn look on the jaw. A morph target named Female is its shape on a f
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037). |
+| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour. |
 | `description` | string |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
-| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037). |
+| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `was` | [name](#name) |  |  |
@@ -578,7 +578,7 @@ Type: `"head"` \| `"hair"` \| `"eyeBrow"` \| `"beard"` \| `"neck"` \| `"collar"`
 
 ## bodyPlace
 
-A place on the character that holds one body part (BodyPlaceBlock, experimental KILNX037).
+A place on the character that holds one body part (BodyPlaceBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -598,7 +598,7 @@ A place on the character that holds one body part (BodyPlaceBlock, experimental 
 
 ## bodyRegion
 
-A region of one of the game's body parts that can be hidden (BodyRegionBlock, experimental KILNX037), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.
+A region of one of the game's body parts that can be hidden (BodyRegionBlock), written in the rest pose of kiln skeleton player's GLB: metres, y up, +z forward. Several of volumes, model and bone count together.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -755,7 +755,7 @@ How a spell or an ability is cast: animation, timing, costs.
 
 ## characterColor
 
-A named character colour (CharacterColorBlock, experimental KILNX037).
+A named character colour (CharacterColorBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -769,7 +769,7 @@ A named character colour (CharacterColorBlock, experimental KILNX037).
 
 ## characterPreset
 
-A character preset (CharacterPresetBlock, experimental KILNX037). Every field left out is its base's.
+A character preset (CharacterPresetBlock). Every field left out is its base's.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -1209,11 +1209,11 @@ A hair style: a worn look on the head. A morph target named Female is its shape 
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour (experimental KILNX037). |
+| `colors` | array of [lookRef](#lookref) |  | The colours pickers offer with it: colour blocks (hair; beards: hair or beard) or the game's hair colours. Default: every colour. |
 | `description` | string |  |  |
 | `look` | [wornLookRef](#wornlookref) | yes |  |
 | `name` | string | yes | min length 1 |
-| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder (experimental KILNX037). |
+| `preview` | [iconPng](#iconpng) |  | Its picture for Kiln's pickers: a PNG in the mod's folder. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `was` | [name](#name) |  |  |
