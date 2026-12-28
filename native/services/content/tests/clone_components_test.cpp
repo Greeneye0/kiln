@@ -2283,7 +2283,7 @@ void test_placeholder_for_a_refused_perk() {
         return define_any(KILN_GD_PERKS, def, error);
     };
     const auto entry = [&] {
-        for (const auto& row : kc::gjson::parse(kc::clones_json()))
+        for (const auto& row : kc::gjson::parse(clones_json()))
             if (row.value("guid", "") == guid) return row;
         return kc::gjson::object();
     };

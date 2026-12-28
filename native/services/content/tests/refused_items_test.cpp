@@ -61,7 +61,7 @@ std::string row_name() {
     if (kc::nc_item_definitions_api(id, seen, text.data(), text.size(), &len, &seen) != KILN_OK) return "not read";
     const auto rows = nlohmann::json::parse(text.c_str());
     if (rows.size() != 1) return "rows: " + rows.dump();
-    return name = rows[0].value("displayName", "");
+    return name = rows[0].at("definition").value("displayName", "");
 }
 // The server's world comes up: its items, then the ready callback on its thread, where the stand-ins are defined.
 void world_ready() {

@@ -2565,6 +2565,16 @@ void own_workshops_sync(WorldState& ws, const std::vector<DefPtr>& defs) {
         if (!d->station_item.empty() && resolve_item(ws, d->station_item, &item) && item.info) {
             std::memcpy(rec.data() + WR.item, &item.id, 4);
             std::memcpy(rec.data() + WR.item_ref, item.guid, 16);
+            // The name goes with the picture, unless a recipe gave the workshop its own: another station's recipe can have renamed the slot.
+            const auto put = ws.wr_slots.find(it->second);
+            uint8_t tag[16] = {}, zero[16] = {};
+            if (d->workshop_name_tag) {
+                std::memcpy(rec.data() + WR.name, &d->workshop_name_tag, 4);
+            } else if ((put == ws.wr_slots.end() || !put->second.name_tag) && rd(item.info + L.i_name, tag, 16) &&
+                       std::memcmp(tag, zero, 16) != 0) {
+                const uint32_t name = fnv1a(tag, 16);
+                std::memcpy(rec.data() + WR.name, &name, 4);
+            }
         }
         records.push_back(std::move(rec));
     }
