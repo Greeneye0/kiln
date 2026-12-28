@@ -132,7 +132,7 @@ The PNG has the same UVs as the albedo. White takes the colour fully, black not 
 - **The mod needs Kiln 1.0** (`"apiVersion": "1.0.0"`). An older Kiln doesn't know the field and refuses the material.
 
 ## Hair
-Since 1.0. A mod's own hair or beard can take the hair colour its player chose, on strands you painted, and shine along those strands as the game's hair does. Tested on the built files and the shader's formula; not yet seen in the game.
+Since 1.0. A mod's own hair or beard can take the hair colour its player chose, on strands you painted, and shine along those strands as the game's hair does. Tested on the built files and with the game's own shader on a graphics card; not yet seen in the game.
 
 ```jsonc
 { "format": 1,

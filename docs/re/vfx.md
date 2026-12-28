@@ -920,7 +920,7 @@ The gradient of the instance is there by slot (hair 1, beard 3, `docs/re/charact
 
 There is **no tint in the block**: `albedoTintShaderData` masks tint with colours from the instance (player dyes), and a material has no constant colour, roughness or metallic. All of that comes from textures. So a block's plain values are built into constant 16 × 16 textures, as the game's own constant maps are.
 
-Checked on real GPUs, headless, with the game's own `fs_main` behind a small vertex shader (`tools/vfxcook/tests/material_gpu.py`): Kiln's block and BC7, BC5 and BC1 textures give the expected albedo, roughness, metallic, reflectance, occlusion, normal and emissive in the G-buffer, on an RTX 3080 Ti and an AMD iGPU. **[gpu]**
+Checked on real GPUs, headless, with the game's own `fs_main` behind a small vertex shader (`tools/vfxcook/tests/material_gpu.py`): Kiln's block and BC7, BC5 and BC1 textures give the expected albedo, roughness, metallic, reflectance, occlusion, normal and emissive in the G-buffer, on an RTX 3080 Ti and an AMD iGPU. **[gpu]** The gradient with and without a texture on the instance, a tint mask before it, the direction and strength of the shine, back faces without a flip and vertex alpha: the same way, on the RTX 3080 Ti. **[gpu]**
 
 ### 5.5 Walls, floors and terrain
 They are not `RenderMaterialResource`. See `docs/re/building.md` §1.4: each surface is a slot in `BuildingMaterialBlendingResource` or `WorldMaterialBlending2Resource`, with shaders of their own. They share `RenderStreamedTexture` and these limits, so what writes a material's textures fits them too, and their textures count against the same 16,384. A `MaterialBlock` doesn't reach them.
