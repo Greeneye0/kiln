@@ -74,7 +74,8 @@ vec3 scatter(float e0) {
     vec3 x = vec3(row0.x, row1.x, row2.x) - pos * row3.x;
     vec3 y = vec3(row0.y, row1.y, row2.y) - pos * row3.y;
     vec2 mm = vec2(length(x), length(y)) * abs(stepXY / w) * 1000.0;
-    if (any(isnan(mm))) return vec3(e0);
+    // By comparison: a driver's compiler may drop isnan.
+    if (!(mm.x >= 0.0 && mm.y >= 0.0)) return vec3(e0);
     mm = max(mm, vec2(1e-4));
     float far = max(reach.x, max(reach.y, reach.z));
     float pixels = far / mm.y;
@@ -125,7 +126,7 @@ vec3 scatter(float e0) {
 #endif
 
 void main() {
-    float cosine = isnan(nl) ? 0.0 : clamp(nl, -1.0, 1.0);
+    float cosine = nl >= 0.0 ? min(nl, 1.0) : nl < 0.0 ? max(nl, -1.0) : 0.0;  // a NaN is 0; no isnan, see above
     unpack(word);
     vec3 through = vec3(0);
     // Black in the map: half a radius thick. White: six radii, where the light
