@@ -42,6 +42,7 @@ inline constexpr uint32_t kSlots = 16;           // more than the renderer has t
 inline constexpr uint32_t kNoSlot = UINT32_MAX;
 inline constexpr uint64_t kBreath = 250;         // between two steps of a view's making, milliseconds
 inline constexpr uint64_t kAgain = 1000;         // before something that failed is tried again
+inline constexpr uint32_t kDoublings = 6;        // a scene that was made and did not work: twice as long each time, to about a minute
 inline constexpr uint64_t kJoinWithin = 10000;   // a free task queue has to come up in this time
 inline constexpr uint64_t kIdle = 2000;          // without a drawing for this long a view may be in the way of the player's terrain
 inline constexpr uint64_t kAside = 10000;        // and is made again no sooner than this
@@ -121,6 +122,9 @@ class SecondViews {
         KilnRenderView want{};
         bool cut_next = true, has_view = false, anew = false, fed = false;
         bool aside = false;     // given back for the player's terrain
+        uint32_t fault = KILN_RENDER_VIEWS_OK;  // why its scene has to go; stays the reason until the next one is made
+        const char* fault_why = nullptr;
+        uint32_t faults = 0;    // scenes that did not work since the last drawing
         float step_ms = 0;
         uint64_t since = 0, not_before = 0, due = 0, last = 0, drawings = 0, touched = 0, world = 0, busy_at = 0;
         int64_t clock = 0;
@@ -475,7 +479,7 @@ private:
                 say(i, KILN_RENDER_VIEWS_OK, "its place's terrain is loading");
                 return true;
             }
-            back(i, now, did == Did::later ? KILN_RENDER_VIEWS_QUEUES : KILN_RENDER_VIEWS_LAYOUT, why);
+            back(i, now + pause(i), did == Did::later ? KILN_RENDER_VIEWS_QUEUES : KILN_RENDER_VIEWS_LAYOUT, why);
             return true;
         }
         case Phase::settling:
@@ -498,8 +502,9 @@ private:
         }
         case Phase::leaving:
             if (!m_.past(i.slot) || (!m_.quiet(i.slot) && now - i.since < kQuiet)) return false;
-            back(i, now, KILN_RENDER_VIEWS_OK, i.aside ? "it made room for the player's own terrain" : "it is being made again");
-            i.not_before = i.aside ? now + kAside : now;
+            if (const uint32_t fault = std::exchange(i.fault, KILN_RENDER_VIEWS_OK)) back(i, now + pause(i), fault, i.fault_why);
+            else if (i.aside) back(i, now + kAside, KILN_RENDER_VIEWS_OK, "it made room for the player's own terrain");
+            else back(i, now, KILN_RENDER_VIEWS_OK, "it is being made again");
             return true;
         default: return false;
         }
@@ -507,6 +512,7 @@ private:
     bool make(Item& i, uint64_t now, uint64_t world) {
         const char* why = nullptr;
         uint32_t slot = 0, reason = KILN_RENDER_VIEWS_SCENES;
+        uint64_t again = kAgain;
         while (slot != kSlots && slots_[slot]) ++slot;
         if (slot != kSlots) {
             reason = m_.reserve(slot, i.want, i.width, i.height, &why);
@@ -514,13 +520,13 @@ private:
                 reason = m_.pictures(slot, i.owner, i.width, i.height, &why);
                 if (reason == KILN_RENDER_VIEWS_OK) {
                     reason = m_.create(slot, i.want, i.width, i.height, &why);
-                    if (reason != KILN_RENDER_VIEWS_OK) m_.no_pictures(slot);
+                    if (reason != KILN_RENDER_VIEWS_OK) m_.no_pictures(slot), again = pause(i);
                 }
                 if (reason != KILN_RENDER_VIEWS_OK) m_.unreserve(slot);
             }
         }
         if (reason != KILN_RENDER_VIEWS_OK) {
-            i.not_before = now + kAgain;
+            i.not_before = now + again;
             say(i, reason, why);
             return slot != kSlots;
         }
@@ -528,6 +534,7 @@ private:
         i.slot = slot;
         i.has_view = true;
         i.anew = i.aside = false;
+        i.fault = KILN_RENDER_VIEWS_OK;
         i.cut_next = true;
         i.is = i.want;
         i.world = world;
@@ -564,12 +571,14 @@ private:
         m_.unreserve(slot);
         slots_[slot] = false;
     }
-    void back(Item& i, uint64_t now, uint32_t reason, const char* why) {
+    void back(Item& i, uint64_t not_before, uint32_t reason, const char* why) {
         drop(i);
         i.phase = i.closed.load() ? Phase::ended : Phase::waiting;
-        i.not_before = now + kAgain;
+        i.not_before = not_before;
         say(i, reason, why);
     }
+    // Making a scene costs the player a hitch: one that never works is tried less and less often.
+    static uint64_t pause(Item& i) { return kAgain << std::min(i.faults++, kDoublings); }
 
     float since(int64_t begun) { return float(double(m_.clock_ns() - begun) / 1e6); }
     // This view is drawn in this frame, if nothing speaks against it: its scene is stepped now.
@@ -600,6 +609,7 @@ private:
         i.step_ms = since(begun);
         if (did == Did::wrong) {
             i.anew = true;
+            i.fault = KILN_RENDER_VIEWS_LAYOUT, i.fault_why = why;
             return skipped(i, KILN_RENDER_VIEWS_LAYOUT, why);
         }
         if (i.phase == Phase::settling) i.settling.tree(now, m_.tree(i.slot));
@@ -624,6 +634,7 @@ private:
         const float record_ms = since(begun);
         if (!d.drawn) return skipped(i, KILN_RENDER_VIEWS_OK, "the game drew nothing for it in this frame");
         i.cut_next = false;
+        i.faults = 0;
         i.busy_at = now;
         i.last = steps_;
         i.due = steps_ + after(i.pace.every(), i.is.shadow_maps, i.drawings++);

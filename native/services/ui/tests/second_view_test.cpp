@@ -248,9 +248,27 @@ void failures() {
         CHECK(r.book.trace == s.trace && r.book.lines.size() == 1);  // not in every frame, and one line in the log
         r.frame(10);
         r.book.*s.what = 0;
-        r.frame(70);
+        r.frame(140);  // the second pause of a scene that was not made is twice the first
         CHECK(r.state(h).state != KILN_RENDER_VIEW_WAITING);
         CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
+    }
+    // Every scene costs the player a hitch. One that never works is tried less and less, and its reason stays there to be read.
+    for (const bool stepping : {true, false}) {
+        Rig r;
+        const auto h = make(r);
+        (stepping ? r.book.tick_answer : r.book.join_answer) = Did::wrong;
+        r.frame(60 * 60 * 5);  // five minutes
+        const auto tries = std::count(r.book.trace.begin(), r.book.trace.end(), 'c');
+        CHECK(tries >= 8 && tries <= 12 && r.state(h).reason == KILN_RENDER_VIEWS_LAYOUT && r.state(h).detail[0]);
+        CHECK(r.book.lines.size() <= 2 * size_t(tries));
+        (stepping ? r.book.tick_answer : r.book.join_answer) = Did::yes;
+        CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
+        r.frame(6);
+        r.book.tick_answer = Did::wrong;  // it worked: the next fault starts from the shortest pause again
+        r.frame(3);
+        r.book.tick_answer = Did::yes;
+        r.frame(125);
+        CHECK(r.state(h).state != KILN_RENDER_VIEW_WAITING);
     }
     {   // no free task queue in ten seconds: everything goes back, then again
         Rig r;
