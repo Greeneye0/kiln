@@ -17,6 +17,14 @@ internal interface ICharacterEditorHost
     bool NativeTabsAvailable { get; }
     bool PreviewAvailable { get; }
     bool OpenAvailable { get; }
+    /// <summary>The game's preview can draw a body shape here.</summary>
+    bool PreviewShapeAvailable { get; }
+    /// <summary>Draws the preview's figure in this shape. False: native didn't take it.</summary>
+    bool ShowPreviewShape(DrawnShape shape);
+    /// <summary>The shape the local player's character has in the world.</summary>
+    BodyShape OwnShape { get; }
+    /// <summary>The same as it is drawn: a joined client gets the bones resolved.</summary>
+    DrawnShape OwnDrawnShape { get; }
     uint ClientWorldSession { get; }
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
@@ -53,7 +61,7 @@ internal static unsafe class CharacterEditorRuntime
     private static readonly CharacterEditorNative.EventStruct[] PumpBuffer = new CharacterEditorNative.EventStruct[16];
     private const ulong InternalDraftOwnerFallback = 0x4b494c4e44524146ul; // "KILNDRAF"
 
-    private static readonly JsonSerializerOptions OverlayJsonOptions = new()
+    internal static readonly JsonSerializerOptions OverlayJsonOptions = new()
     {
         IncludeFields = true,
         WriteIndented = false,
@@ -70,6 +78,30 @@ internal static unsafe class CharacterEditorRuntime
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
         public bool OpenAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailOpen);
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
+        public bool PreviewShapeAvailable => PlayerBonesNative.PreviewDrawn;
+        public bool ShowPreviewShape(DrawnShape shape) => PlayerBonesNative.ShowInPreview(shape.Height, shape.Bones);
+
+        public BodyShape OwnShape
+        {
+            get
+            {
+                var player = LocalPlayer;
+                if (player.IsNone) return BodyShape.Normal;
+                return (IsHosting ? AppearanceRuntime.HeldShape(player)
+                    : CharacterEditorDraftNet.OwnShape ?? BodyShapeSync.ClientShapeOf(player)) ?? BodyShape.Normal;
+            }
+        }
+
+        public DrawnShape OwnDrawnShape
+        {
+            get
+            {
+                var player = LocalPlayer;
+                if (player.IsNone) return DrawnShape.Game;
+                return IsHosting ? DrawnShape.Of(AppearanceRuntime.HeldShape(player))
+                    : new(BodyShapeSync.ClientShapeOf(player)?.Height ?? 1f, ProportionSync.ClientRowsOf(player));
+            }
+        }
 
         public bool IsDedicatedServer => Client.Available && !Client.IsClient;
         public bool IsHosting => Client.Available && Client.IsHosting;
@@ -381,6 +413,7 @@ internal static unsafe class CharacterEditorRuntime
     private sealed class OwnerPreviewState
     {
         public CharacterLook? Look;
+        public long LookSet;  // the higher, the later
         public readonly Dictionary<VisualSlot, VisualOverride> BodySlots = new();
     }
 
@@ -498,6 +531,7 @@ internal static unsafe class CharacterEditorRuntime
             _pendingBarberDraft = null;
             CallerOwnerOverride = null;
             CharacterEditorOpening.ResetForTests();
+            CharacterEditorShape.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
     }
@@ -543,7 +577,31 @@ internal static unsafe class CharacterEditorRuntime
         }
     }
 
-    private static void OnUiTick(GameScreen _) => Pump();
+    private static void OnUiTick(GameScreen screen) => OnUiFrame(screen.Hud);
+
+    internal static void OnUiFrame(HudScreen hud)
+    {
+        Pump();
+        CharacterEditorMode mode;
+        lock (Gate) mode = _cachedMode;
+        CharacterEditorShape.OnUiFrame(hud, mode);
+    }
+
+    /// <summary>The shape the open editor's preview is asked to show: a mod's look in the preview (the one set last), else what
+    /// the staged draft names. Null: neither.</summary>
+    internal static BodyShape? PreviewedShape()
+    {
+        lock (Gate)
+        {
+            // a preset's look, say, has no size of its own: the draft's or the character's stays
+            if (EditorPreviews.Values.Where(p => p.Look is not null).MaxBy(p => p.LookSet) is { Look: { ShapeNamed: true } look }) return look.Shape;
+            if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return null;
+            var id = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
+            return Staged.TryGetValue(DraftKey.For(st.Mode, id, st.Slot), out var draft) && draft.Overlay.Shape is not null
+                ? draft.Overlay.ShapeOf() : null;
+        }
+    }
+
     // Visuals can run before the editor service. Decide a finished hosted draft as a
     // whole before the appearance pump treats its game bytes as a separate barber pick.
     internal static bool BeforeAppearance(EntityId player = default)
@@ -625,6 +683,12 @@ internal static unsafe class CharacterEditorRuntime
         return !_host.IsDedicatedServer && _host.NativeAvailable && _host.PreviewAvailable;
     }
 
+    internal static bool IsPreviewShapeAvailable()
+    {
+        EnsureStarted();
+        return !_host.IsDedicatedServer && _host.PreviewShapeAvailable;
+    }
+
     internal static bool IsOpen() => CurrentMode() != CharacterEditorMode.None;
 
     internal static CharacterEditorMode CurrentMode()
@@ -658,6 +722,7 @@ internal static unsafe class CharacterEditorRuntime
     {
         EnsureStarted();
         if (_host.IsDedicatedServer || !_host.NativeAvailable) return null;
+        var own = _host.OwnShape;  // before the lock: it takes the look layer's
         lock (Gate)
         {
             if (_host.ReadState(out var st) != Ok) return _cachedLook;
@@ -675,6 +740,9 @@ internal static unsafe class CharacterEditorRuntime
                 else Staged[key] = new Draft(eff, game);
             }
             var look = eff is not null ? eff.Over(game) : game;
+            // The size the character has: a slider starts there. A draft made from this look names it only when a mod sets one.
+            if (st.Mode == CharacterEditorNative.ModeBarber && eff?.Shape is null && !own.IsNormal)
+                look = look with { Shape = own, ShapeNamed = false };
             if (st.Mode != CharacterEditorNative.ModeBarber || !_host.IsHosting) return look;
             // A picker can copy CurrentLook to change a colour or proportions.
             // Keep the player's styles distinct from ones the mod supplied.
@@ -890,11 +958,13 @@ internal static unsafe class CharacterEditorRuntime
             if (!EditorPreviews.TryGetValue(owner, out var state))
                 EditorPreviews[owner] = state = new OwnerPreviewState();
             state.Look = look;
+            state.LookSet = Interlocked.Increment(ref _nextToken);
             native = BuildPreviewStruct(state.Look, state.BodySlots);
         }
 
         var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
         CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
+        CharacterEditorShape.Refresh();
     }
 
     internal static void SetPreview(VisualOverride entry, Assembly callerAssembly)
@@ -960,6 +1030,8 @@ internal static unsafe class CharacterEditorRuntime
             EditorPreviews.Remove(owner);
         if (_host.NativeAvailable)
             _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+        CharacterEditorShape.Drop(owner);
+        CharacterEditorShape.Refresh();
     }
 
     // ---- Visuals.SetLocalPreview bridge (layer 0) ----
@@ -1070,6 +1142,11 @@ internal static unsafe class CharacterEditorRuntime
             overlay.BarberHair = look.BarberHair;
             overlay.BarberBeard = look.BarberBeard;
         }
+        // The size CurrentLook shows of the character itself is no part of the draft. The game's size is, for a character
+        // that has another: that takes it back.
+        if (!look.ShapeNamed) overlay.Shape = null;
+        else if (look.Shape.IsNormal && st.Mode == CharacterEditorNative.ModeBarber && !_host.OwnShape.IsNormal)
+            (overlay.Shape, overlay.NormalShape) = (new LookShapeValue(), true);
         var stagedFor = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
         var key = DraftKey.For(st.Mode, stagedFor, st.Slot);
 
@@ -1094,6 +1171,8 @@ internal static unsafe class CharacterEditorRuntime
         // If the drafted look has a mod hairstyle or beard that vanilla bytes cannot hold, preview it on the 3D model
         // on layer 0 (so explicit CharacterEditor.SetPreview on layer 1 still wins over it).
         SyncDraftOverlayPreview(overlay);
+        CharacterEditorShape.Refresh();
+        if (st.Mode == CharacterEditorNative.ModeBarber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, !overlay.IsEmpty);
     }
 
     private static void SyncDraftOverlayPreview(LookOverlayValue? overlay)
@@ -1221,6 +1300,8 @@ internal static unsafe class CharacterEditorRuntime
                         _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerVisuals);
                 }
                 SyncDraftOverlayPreview(null);
+                CharacterEditorShape.Refresh();
+                if (mode == CharacterEditorMode.Barber && !_host.IsHosting) ReportOpened();
                 if (Events.HasSubscribers<CharacterEditorOpenedEvent>())
                     Events.Post(new CharacterEditorOpenedEvent(mode, key, name, look, openedBy));
                 break;
@@ -1263,6 +1344,11 @@ internal static unsafe class CharacterEditorRuntime
                 }
 
                 SyncDraftOverlayPreview(null);
+                CharacterEditorShape.OnClosed();
+
+                if (mode == CharacterEditorMode.Barber && !_host.IsHosting)
+                    fixed (byte* setup = ev.Setup)
+                        CharacterEditorDraftNet.Finished(BarberOpening, effectiveOverlay, new(setup, CharacterEditorNative.SetupBytes));
 
                 var finalLook = effectiveOverlay is { IsEmpty: false } ? effectiveOverlay.Over(gameLook) : gameLook;
                 if (mode == CharacterEditorMode.Creation && key.Id != Guid.Empty && effectiveOverlay is { IsEmpty: false })
@@ -1305,6 +1391,23 @@ internal static unsafe class CharacterEditorRuntime
                 break;
             }
         }
+    }
+
+    // A draft staged before this event was pumped belongs to the visit that opens here.
+    private static void ReportOpened()
+    {
+        CharacterEditorDraftNet.Opened(BarberOpening);
+        bool staged;
+        lock (Gate) staged = Staged.TryGetValue(_openedDraft, out var draft) && !draft.Overlay.IsEmpty;
+        if (staged) CharacterEditorDraftNet.Staged(BarberOpening, true);
+    }
+
+    /// <summary>What a draft names beyond the game's own fields stays with the character that is edited now.</summary>
+    internal static bool KeepsWholeDraft()
+    {
+        if (!IsAvailable()) return false;
+        return _host.IsHosting || CurrentMode() == CharacterEditorMode.Creation || _host.ClientWorldSession == 0 ||
+            CharacterEditorDraftNet.ServerTakesDrafts;
     }
 
     private static void InvokeRowCallback(ModContext? mod, RowBinding binding, in CharacterEditorNative.EventStruct ev)
@@ -1385,6 +1488,8 @@ internal static unsafe class CharacterEditorRuntime
         }
         if (_host.NativeAvailable)
             _host.ClearOwner(owner);
+        CharacterEditorShape.Drop(owner);
+        CharacterEditorShape.Refresh();
     }
 
     // ---- Helpers ----

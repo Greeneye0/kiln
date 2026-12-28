@@ -19,6 +19,15 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public bool NativeTabsAvailable { get; set; } = true;
         public bool PreviewAvailable { get; set; } = true;
         public bool OpenAvailable { get; set; } = true;
+        public bool PreviewShapeAvailable { get; set; } = true;
+        public readonly List<DrawnShape> PreviewShapes = [];  // what native was told, in order
+        public bool ShowPreviewShape(DrawnShape shape)
+        {
+            PreviewShapes.Add(shape);
+            return true;
+        }
+        public BodyShape OwnShape { get; set; } = BodyShape.Normal;
+        public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
         public uint ClientWorldSession { get; set; }
         public bool IsDedicatedServer { get; set; }
         public bool IsHosting { get; set; }

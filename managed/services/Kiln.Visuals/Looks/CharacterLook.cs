@@ -274,8 +274,16 @@ public sealed record CharacterLook
     public BodyShape Shape
     {
         get => _shape;
-        init => _shape = value ?? BodyShape.Normal;
+        init
+        {
+            _shape = value ?? BodyShape.Normal;
+            ShapeNamed = true;
+        }
     }
+
+    // Somebody gave the look this shape, the game's size too. CurrentLook at the barber shows the size the character has
+    // without it, so a draft made from that look names the size only when a mod sets one. Not part of the look's value.
+    internal bool ShapeNamed { get; init; }
 
     /// <summary>Custom body-part overrides on the existing player rig for the 13 body slots other than
     /// <see cref="BodyPartSlot.Hair"/> and <see cref="BodyPartSlot.Beard"/> (which are <see cref="Hair"/> and

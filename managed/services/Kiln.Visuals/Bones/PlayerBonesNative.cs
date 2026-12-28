@@ -75,7 +75,7 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         public Vector3 LocalScale;
     }
 
-    /// <summary>KilnBoneLayerApi v1 (56 B).</summary>
+    /// <summary>KilnBoneLayerApi v1 (72 B; <see cref="OldBytes"/> before the silhouette and the preview).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -86,7 +86,11 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         public delegate* unmanaged[Cdecl]<uint, uint, DrawnRow*, int> Drawn;
         public delegate* unmanaged[Cdecl]<ulong, uint, SizeRow*, uint, uint, int> Proportions;
         public delegate* unmanaged[Cdecl]<void*, int> Status;
+        public void* Silhouette;  // read by native kiln.ui
+        public delegate* unmanaged[Cdecl]<ulong, float, SizeRow*, uint, uint, int> Preview;
     }
+
+    internal const uint OldBytes = 56;
 
     private static readonly PlayerBonesNative Instance = new(null);
     private readonly Table* _given;  // tests give their own
@@ -117,7 +121,7 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
             if (!_looked)
             {
                 var t = Services.Get<Table>(Service, Version);
-                _found = t != null && t->Header.Version >= Version && t->Header.Size >= (uint)sizeof(Table) ? t : null;
+                _found = t != null && t->Header.Version >= Version && t->Header.Size >= OldBytes ? t : null;
                 _looked = true;
             }
             return _found;
@@ -211,6 +215,29 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         if (native.Length != rows.Count)
             Refused("proportions", entity, rows.Where(r => !Usable(r)).Select(r => $"bone {r.Joint} ({r.Length} long, {r.Thickness} thick)"));
         fixed (SizeRow* p = native) t->Proportions(Owner, entity, p, (uint)native.Length, (uint)sizeof(SizeRow));
+    }
+
+    /// <summary>The shape of the figure in the game's own character preview: the height and every bone that isn't the game's
+    /// size (1 and none: the game's body). False: this Kiln or this game build doesn't draw it.</summary>
+    internal static bool ShowInPreview(float height, IReadOnlyList<BoneSizeRow> rows) => Instance.Preview(height, rows);
+
+    /// <summary>True when <see cref="ShowInPreview"/> is drawn here.</summary>
+    internal static bool PreviewDrawn => Instance.PreviewTable != null &&
+        Capabilities.Get(CharacterEditor.PreviewShapeCapability).State == CapabilityState.Available;
+
+    private Table* PreviewTable => T is var t && t != null && t->Header.Size >= (uint)sizeof(Table) && t->Preview != null ? t : null;
+
+    internal bool Preview(float height, IReadOnlyList<BoneSizeRow> rows)
+    {
+        var t = PreviewTable;
+        if (t == null) return false;
+        var native = rows.Where(Usable).Select(r => new SizeRow { Joint = r.Joint, Length = r.Length, Thickness = r.Thickness }).ToArray();
+        if (native.Length != rows.Count || height > MaxFactor)
+            BoneRuntime.Once("player:preview", LogLevel.Warn,
+                $"visuals: the character preview leaves out sizes over {MaxFactor}: height {height}, " +
+                string.Join(", ", rows.Where(r => !Usable(r)).Take(8).Select(r => $"bone {r.Joint} ({r.Length} long, {r.Thickness} thick)")));
+        fixed (SizeRow* p = native)
+            return t->Preview(Owner, height > MaxFactor ? 1 : height, p, (uint)native.Length, (uint)sizeof(SizeRow)) == Ok;
     }
 
     private static bool Usable(BoneSizeRow r) => r.Joint is > 0 and < Joints && r.Length is > 0 and <= MaxFactor && r.Thickness is > 0 and <= MaxFactor;

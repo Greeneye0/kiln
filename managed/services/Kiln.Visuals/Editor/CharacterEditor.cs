@@ -41,6 +41,9 @@ public static class CharacterEditor
     /// <summary>Capability name for opening the game's barber screen from a mod. Since 1.0.</summary>
     public const string OpenCapability = "ui.character_editor.open";
 
+    /// <summary>Capability name for a body shape on the figure in the game's character previews. Since 1.0.</summary>
+    public const string PreviewShapeCapability = "visuals.body_preview";
+
     /// <summary>True on a game client when character editor lifecycle hooks are active.</summary>
     [AnyThread, CapabilityGuard(Capability)]
     public static bool Available => CharacterEditorRuntime.IsAvailable();
@@ -52,6 +55,12 @@ public static class CharacterEditor
     /// <summary>True on a game client when 3D draft preview overrides are active.</summary>
     [AnyThread, CapabilityGuard(PreviewCapability)]
     public static bool PreviewAvailable => CharacterEditorRuntime.IsPreviewAvailable();
+
+    /// <summary>True on a game client when the game's character previews (the creator, the barber, the inventory and character
+    /// pages) draw a body shape: the draft's, the character's own, or a mod's <see cref="SetPreviewShape"/>. Not yet seen in a
+    /// running game. Since 1.0.</summary>
+    [AnyThread, CapabilityGuard(PreviewShapeCapability)]
+    public static bool PreviewShapeAvailable => CharacterEditorRuntime.IsPreviewShapeAvailable();
 
     /// <summary>True while either the main-menu character creator or the in-game barber is open on this client.</summary>
     [AnyThread]
@@ -71,7 +80,8 @@ public static class CharacterEditor
     public static string CurrentName => CharacterEditorRuntime.CurrentName();
 
     /// <summary>The current draft <see cref="CharacterLook"/> (including any staged non-vanilla look overlay) while an
-    /// editor is open, or null when closed.</summary>
+    /// editor is open, or null when closed. At the barber its <see cref="CharacterLook.Shape"/> is the character's own until a
+    /// draft sets one (since 1.0).</summary>
     [AnyThread]
     public static CharacterLook? CurrentLook => CharacterEditorRuntime.CurrentLook();
 
@@ -154,8 +164,24 @@ public static class CharacterEditor
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearTabs() => CharacterEditorRuntime.ClearTabs(Assembly.GetCallingAssembly());
 
-    /// <summary>Previews a full <see cref="CharacterLook"/> on the creator/barber 3D model without modifying the saved
-    /// draft. Pass null to clear the calling mod's editor preview. Clears automatically when the editor closes.</summary>
+    /// <summary>Shows a body shape on the figure in the game's character previews without staging it: the creator, the barber,
+    /// the inventory and character pages. It is drawn with the next picture, over the draft's shape and the character's own;
+    /// of several mods the one that set it last shows. It goes with null, <see cref="ClearPreview"/>, the creator or barber
+    /// closing, and the mod's unload. To keep a shape, give the draft one: <see cref="SetDraft"/> shows it here by itself.
+    /// Not yet seen in a running game. Since 1.0.</summary>
+    /// <param name="shape">The shape (<see cref="BodyShape.Normal"/>: the game's size), or null to take the mod's back.</param>
+    /// <exception cref="KilnUnavailableException"><see cref="PreviewShapeAvailable"/> is false.</exception>
+    /// <exception cref="InvalidOperationException">This is a dedicated server, or the caller is no mod.</exception>
+    [ClientOnly, AnyThread, RequiresCapability(PreviewShapeCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    public static void SetPreviewShape(BodyShape? shape) => CharacterEditorShape.Set(shape, Assembly.GetCallingAssembly());
+
+    /// <summary>The shape <see cref="SetPreviewShape"/> shows now, of whichever mod set it last; null: none. Since 1.0.</summary>
+    [AnyThread]
+    public static BodyShape? PreviewShape => CharacterEditorShape.Current;
+
+    /// <summary>Previews a full <see cref="CharacterLook"/>, its <see cref="CharacterLook.Shape"/> too (since 1.0), on the
+    /// creator/barber 3D model without modifying the saved draft. Pass null to clear the calling mod's editor preview. Clears automatically when the editor closes.</summary>
     [ClientOnly, AnyThread, RequiresCapability(PreviewCapability)]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetPreview(CharacterLook? look) => CharacterEditorRuntime.SetPreview(look, Assembly.GetCallingAssembly());
@@ -167,16 +193,27 @@ public static class CharacterEditor
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void SetPreview(VisualOverride entry) => CharacterEditorRuntime.SetPreview(entry, Assembly.GetCallingAssembly());
 
-    /// <summary>Clears every 3D draft preview override owned by the calling mod.</summary>
+    /// <summary>True when a finished draft keeps everything <see cref="SetDraft"/> gave it, also what the game has no place for:
+    /// the shape, custom parts, a mod's preset, styles and colours. So in the creator, in a world this game hosts, and on a
+    /// joined server that has Kiln 1.0; there the server decides, as about any look. False on a joined server without Kiln or
+    /// with Kiln 33.x, which keeps only the game's own fields. Any time: with no world it is about the creator. Since 1.0.</summary>
+    [AnyThread]
+    public static bool KeepsWholeDraft => CharacterEditorRuntime.KeepsWholeDraft();
+
+    /// <summary>Clears every 3D draft preview override owned by the calling mod, its <see cref="SetPreviewShape"/> too.</summary>
     [ClientOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearPreview() => CharacterEditorRuntime.ClearPreview(Assembly.GetCallingAssembly());
 
     /// <summary>Updates the open editor's live draft look. Vanilla fields are written directly into the game's live
     /// customization draft so vanilla clients and saves remain valid; non-vanilla fields (such as mod hairstyles or beards)
-    /// are staged in Kiln's look overlay and written to the character's carried sidecar on Creator finish, or applied via
-    /// <see cref="Appearance.Set"/> on Barber apply when this client hosts the world (on a joined server only the vanilla
-    /// fields apply).</summary>
+    /// are staged in Kiln's look overlay and written to the character's carried sidecar on Creator finish, or become one
+    /// <see cref="LookChangeSource.Barber"/> change together with the player's own picks when the barber is applied: in a world
+    /// this game hosts, and since 1.0 on a joined server with Kiln 1.0. On any other joined server only the vanilla fields
+    /// apply (<see cref="KeepsWholeDraft"/>). The preview's figure takes the draft's <see cref="CharacterLook.Shape"/> at once
+    /// (since 1.0).</summary>
+    /// <remarks>At the barber a draft changes the shape only when the mod set one on the look, also the game's
+    /// (<see cref="BodyShape.Normal"/>).</remarks>
     /// <exception cref="InvalidOperationException">No creator or barber is open, or this is a dedicated server.</exception>
     [ClientOnly, AnyThread, RequiresCapability(Capability)]
     public static void SetDraft(CharacterLook look) => CharacterEditorRuntime.SetDraft(look);
