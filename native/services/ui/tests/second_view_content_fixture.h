@@ -36,7 +36,7 @@ struct Models {
 };
 Models* own;
 Address replace_on_create;
-unsigned created, removed, dirty, moves, flags, zones, plants, refuse;
+unsigned created, removed, batches, dirty, moves, flags, zones, plants, refuse;
 int64_t us, advance;
 Clock clock_us{[] { return us; }, [](int64_t t) { return t / 1000.; }};
 Id create(void* scene, const Guid* guid, const Transform* a) {
@@ -51,6 +51,7 @@ Id create(void* scene, const Guid* guid, const Transform* a) {
     return id;
 }
 void remove(void* scene, const Span* ids) {
+    ++batches;
     for (unsigned n = 0; n < ids->size; ++n) {
         const Id id = static_cast<const Id*>(ids->data)[n];
         own->check_id(scene, id);
@@ -241,8 +242,11 @@ void run() {
     a.scene.set(0x1d0, uint64_t(64));
     draw(3101);
     CHECK(b.live);
+    const auto old_batches = batches;
+    CHECK(std::popcount(b.live) == 2);
     opt.omit = KILN_RENDER_VIEW_NO_OBJECTS;
     draw(3102);
+    CHECK(batches == old_batches + 1);
     CHECK(!b.live && created == removed);
     opt.omit = 0;
     draw(3103);

@@ -342,6 +342,28 @@ struct Step {
         o.erase(i);
         ++c.removed;
     }
+    // When the whole set goes away, skip heap maintenance and use the engine's span operation.
+    void clear(Objects& o, Count& c) {
+        o.queue.reset();
+        o.cursor = 0;
+        std::array<Id, 256> ids;
+        while (!o.shown.empty()) {
+            size_t count = 0;
+            const auto n = std::min(ids.size(), o.shown.size());
+            for (size_t i = 0; i < n; ++i) {
+                const auto id = o.shown[o.shown.size() - 1 - i].twin.own;
+                if (removable(id)) ids[count++] = id;
+                if (!safe) return;
+            }
+            if (count) {
+                const Span batch{ids.data(), count};
+                call.remove(scene(), &batch);
+                if (!recheck()) return;
+            }
+            o.shown.resize(o.shown.size() - n);
+            c.removed += uint32_t(n);
+        }
+    }
     void objects(Objects& o, Limit limit, Count& c) {
         auto& q = o.queue;
         auto& live = o.shown;
@@ -350,8 +372,7 @@ struct Step {
         const auto keep = squared(double(opt.object_range) + 20);
         if (opt.omit & KILN_RENDER_VIEW_NO_OBJECTS) {
             c.reasons = KILN_RENDER_VIEW_DISABLED;
-            q.reset();
-            while (!live.empty()) erase(o, uint32_t(live.size() - 1), c);
+            clear(o, c);
             return;
         }
         q.begin(shot, opt.object_range);

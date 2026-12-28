@@ -195,8 +195,7 @@ struct Sync {
         if (objects) {
             if (!tables) {
                 a.reasons = KILN_RENDER_VIEW_INVALID;
-                objects->queue.reset();
-                while (!objects->shown.empty()) s.erase(*objects, uint32_t(objects->shown.size() - 1), a);
+                s.clear(*objects, a);
             } else {
                 Limit part = all;
                 if (plants && now >= plants->next) part.stop *= 0.75;
@@ -258,10 +257,7 @@ struct Sync {
             actors->clear(s, to, cost.actors);
             if (!s.safe) return false;
         }
-        if (objects) {
-            for (auto& e : objects->shown) s.drop(e.twin.own);
-            objects->shown.clear();
-        }
+        if (objects) s.clear(*objects, cost.objects);
         return s.safe;
     }
 };
