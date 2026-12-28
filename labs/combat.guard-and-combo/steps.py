@@ -13,6 +13,7 @@ from lab import seen
 MOD = "guard-combo-lab"
 SIDE = [4, 0]                     # where the blows come from, and where the guard is held
 BLOWS, CREATURE = 3, 3            # Kiln's blows at the guard, and a creature's
+CREATURES = 4                     # so many creatures get their chance
 
 
 # ---- steps ----
@@ -60,14 +61,19 @@ def guard(lab, who):
 
 
 def creature(lab, who):
-    """A creature strikes at the guard until three of its blows were blocked."""
-    enemy = _told(lab, who, "gcl enemy")["ENEMY"]["entity"]
-    since = lab.mark_here()
-    lab.ask("block", id=who.bot.id, on=True, target=enemy)
-    lab.came("block.done", where=f"bot == {who.bot.id}", count=CREATURE, within_s=45, since=since)
-    lab.ask("block", id=who.bot.id, on=False)
-    _told(lab, who, "gcl away")
-    return dict(enemy=enemy, bot=who.bot.entity, heard=_heard(lab, since))
+    """A creature strikes at the guard until three of its blows were blocked. Whether it fights is its own mind: one that does nothing makes room for another."""
+    since, enemies = lab.mark_here(), []
+    for _ in range(CREATURES):
+        enemies.append(_told(lab, who, "gcl enemy")["ENEMY"]["entity"])
+        lab.ask("block", seconds=45, id=who.bot.id, on=True, target=enemies[-1])
+        came = lab.came("block.done", where=f"bot == {who.bot.id}", within_s=12, since=since)
+        if came:
+            lab.came("block.done", where=f"bot == {who.bot.id}", count=CREATURE, within_s=20, since=since)
+        lab.ask("block", id=who.bot.id, on=False)
+        _told(lab, who, "gcl away")
+        if came:
+            break
+    return dict(enemies=enemies, bot=who.bot.entity, heard=_heard(lab, since))
 
 
 def reload_mod(lab):
@@ -153,7 +159,7 @@ def creature_once(record, got):
         j.fact(f"the creature's blows were not blocked: {got}", None)
         return j
     j.same("heard", len(heard["blocks"]), len(heard["game"]))
-    j.same("by whom", {b["attacker"] for b in heard["blocks"]}, {got["enemy"]})
+    j.fact(f"by whom: {[b['attacker'] for b in heard['blocks']]} of {got['enemies']}", {b["attacker"] for b in heard["blocks"]} <= set(got["enemies"]))
     j.same("stamina", [b["stamina"] for b in heard["blocks"]], [abs(g["stamina"]) for g in heard["game"]])
     return j
 

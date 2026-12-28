@@ -14,7 +14,7 @@ limit_s = 600
 [server]
 new  = true
 mods = ["lab-agent", "circle-orders-lab"]
-rows = ["kiln.labbot", "labbot.join", "spawn.create", "creatures.aggro_hold", "creatures.rouse"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "creatures.ready", "creatures.commands"]
 
 [[player]]
 name  = "Ada"

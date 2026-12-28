@@ -6,8 +6,8 @@
         "system",
         "hostOnly"
       ],
-      "read": [
-        "Health"
+      "eventsIn": [
+        "EnemyAttackStartedEvent"
       ]
     }
   }

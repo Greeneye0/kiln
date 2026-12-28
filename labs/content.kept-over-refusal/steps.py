@@ -6,6 +6,7 @@ import os
 from lab import seen
 
 MOD = "kept-content-lab"
+PERK = "c10e3342-0000-4000-8000-000000000001"  # what Kiln calls a perk that code defined
 
 
 def repair(lab):
@@ -35,6 +36,8 @@ def copies(record, *looks):
             j.fact(f"look {n}: not seen: {got}", None)
             continue
         base = x["base_events"]
+        for which in ("without", "with"):
+            j.fact(f"look {n}: the copy {which} the added event: {x[which]}", bool(x[which] and x[which]["state"] == "registered"))
         j.same(f"look {n}: events of the plain copy", x["without_events"], base)
         j.same(f"look {n}: events of the copy with one more", x["with_events"], base + 1)
         j.same(f"look {n}: more of the added kind", x["added"]["of_the_kind"], x["added"]["of_the_kind_in_the_base"] + 1)
@@ -84,5 +87,5 @@ def works(record, *looks):
         for what in ("perk", "buff"):
             j.fact(f"look {n}: {what}: {x[what]}", bool(x[what] and x[what]["state"] == "registered" and not x[what]["placeholder"]))
         j.fact(f"look {n}: the buff is saved again", x["buff_saved"])
-        j.same(f"look {n}: the perk of the armour", x["armour_perk"], "KeptContentLab_Perk")
+        j.same(f"look {n}: the perk of the armour", x["armour_perk"], PERK)
     return j

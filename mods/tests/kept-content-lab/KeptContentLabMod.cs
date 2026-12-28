@@ -75,7 +75,7 @@ public sealed class KeptContentLabMod : Mod
         var given = await Items.Give(player, type, 1, new Gear(Rarity: ItemRarity.Legendary) { Unlocked = 1 }, GiveOptions.NoMerge);
         if (!given.Ok || given.Changes.Count != 1 || given.Changes[0].Ref.IsNone) throw new InvalidOperationException($"no armour: {given.Status} {given.Message}");
         await Context.Scheduler.NextTick();
-        var set = await Items.SetPerk(given.Changes[0].Ref, 0, PerkName);
+        var set = await Items.SetPerk(given.Changes[0].Ref, 0, PerkGuid.ToString());  // a clone defined in code goes by its GUID here, not by its name
         if (!set.Ok) throw new InvalidOperationException($"the perk is not on the armour: {set.Status} {set.Reason}");
         Log.Info($"{Me}: GAVE {new JsonObject { ["buff"] = buff.ToString(), ["perk_kept"] = set.Kept }.ToJsonString()}");
     }
@@ -94,7 +94,7 @@ public sealed class KeptContentLabMod : Mod
         Log.Info($"{Me}: LOOK {new JsonObject
         {
             ["broken"] = _broken,
-            ["perk"] = Entry(PerkGuid), ["buff"] = Entry(BuffGuid),
+            ["perk"] = Entry(PerkGuid), ["buff"] = Entry(BuffGuid), ["with"] = Entry(WithGuid), ["without"] = Entry(WithoutGuid),
             ["base_events"] = Count(Daggers), ["with_events"] = Count(With), ["without_events"] = Count(Without), ["added"] = AddedOne(),
             ["buff_id"] = id, ["buff_on"] = on is not null, ["buff_left"] = Math.Round(on?.Remaining?.TotalSeconds ?? -1, 1), ["buff_slot"] = on?.Slot,
             ["buff_name"] = on?.DisplayName, ["buff_saved"] = Abilities.IsBuffSaved(id),
