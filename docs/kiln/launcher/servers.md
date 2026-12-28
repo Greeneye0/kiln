@@ -120,7 +120,8 @@ one on this PC, to try mods on. The same game files, Kiln version, mods, their s
 folder of its own.
 - Its own: name, id, folder, ports, backup folder, Wine prefix (made at its first start), install id, server id, control
   key, and a new password for every player group that had one. If the first server uses a launcher profile, the copy
-  gets a copy of that profile; where that can't be made, the result says so.
+  gets a copy of that profile; where that can't be made, the result says so. Tokens, keys, passwords and the fixed server
+  id in that profile's settings are emptied too and named (`profile config/<file> <key>`).
 - Left out, and named in the result: the data folders of Kiln.Admin, Kiln.Network and Kilnwarden, and any token, key or
   password in a settings file (the value is empty in the copy). Kilnwarden has to be set up again there. A secret a mod
   keeps inside its own folder under `kiln/mods` is not looked for.

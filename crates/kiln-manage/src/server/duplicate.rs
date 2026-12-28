@@ -319,6 +319,31 @@ fn clean(json: bool, text: &str, paths: &Move, emptied: &mut Vec<String>) -> Opt
     changed.then_some(out)
 }
 
+/// Cleans one file of the copy when it is a settings file ([`clean`]); `shown` names it in `left_out`. `network`: it is
+/// Kiln.Network's, whose fixed `serverId` goes too (without the key the copy makes its own at its first start).
+fn clean_file(file: &Path, bytes: u64, paths: &Move, shown: &str, network: bool, left_out: &mut Vec<String>) -> Result<()> {
+    let ext = shown.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    if bytes > TEXT_MAX || !matches!(ext.as_str(), "json" | "jsonc" | "ini" | "toml" | "cfg" | "conf" | "yaml" | "yml" | "env" | "properties" | "txt") {
+        return Ok(());
+    }
+    let Ok(text) = std::fs::read_to_string(file) else { return Ok(()) };
+    let mut emptied = Vec::new();
+    let mut new = clean(ext.starts_with("json"), &text, paths, &mut emptied);
+    if network {
+        let now = new.as_deref().unwrap_or(&text);
+        let had = crate::jsonc::parse_tree(now.trim_start_matches('\u{feff}')).is_ok_and(|t| t.get("serverId").is_some());
+        if had {
+            new = Some(crate::jsonc::remove_value(now, &[crate::jsonc::PathSeg::Key("serverId".into())])?);
+            emptied.push("serverId".into());
+        }
+    }
+    if let Some(new) = new {
+        std::fs::write(file, new).map_err(io_at(file, "writing"))?;
+    }
+    left_out.extend(emptied.into_iter().map(|k| format!("{shown} {k}")));
+    Ok(())
+}
+
 /// Cleans every settings file of the copy: Kiln's own (`kiln/*.json`), the mods' (`kiln/config`) and, with the world, the
 /// records mods keep (`kiln/data`; Kiln's own worlds are no text).
 fn clean_settings(copy: &Path, paths: &Move, left_out: &mut Vec<String>) -> Result<()> {
@@ -334,26 +359,7 @@ fn clean_settings(copy: &Path, paths: &Move, left_out: &mut Vec<String>) -> Resu
     }, &mut Vec::new(), &mut files)?;
     for i in files.items {
         let rel = slashed(&i.rel);
-        let ext = rel.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
-        if i.bytes > TEXT_MAX || !matches!(ext.as_str(), "json" | "jsonc" | "ini" | "toml" | "cfg" | "conf" | "yaml" | "yml" | "env" | "properties" | "txt") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&i.from) else { continue };
-        let mut emptied = Vec::new();
-        let mut new = clean(ext.starts_with("json"), &text, paths, &mut emptied);
-        // the first server's fixed id: without the key the copy makes its own at its first start
-        if rel.eq_ignore_ascii_case("kiln/config/network.json") {
-            let now = new.as_deref().unwrap_or(&text);
-            let had = crate::jsonc::parse_tree(now.trim_start_matches('\u{feff}')).is_ok_and(|t| t.get("serverId").is_some());
-            if had {
-                new = Some(crate::jsonc::remove_value(now, &[crate::jsonc::PathSeg::Key("serverId".into())])?);
-                emptied.push("serverId".into());
-            }
-        }
-        if let Some(new) = new {
-            std::fs::write(&i.from, new).map_err(io_at(&i.from, "writing"))?;
-        }
-        left_out.extend(emptied.into_iter().map(|k| format!("{rel} {k}")));
+        clean_file(&i.from, i.bytes, paths, &rel, rel.eq_ignore_ascii_case("kiln/config/network.json"), left_out)?;
     }
     Ok(())
 }
@@ -767,20 +773,21 @@ pub fn duplicate(dirs: &DataDirs, spec: &DuplicateSpec, progress: &mut dyn Progr
     let dir = local(&src)?.to_path_buf();
     let _operation = super::run::lock_operation(&dir)?;
     let mut done = build(&src, &servers, spec, &mut || instance::register_copy(&src, &spec.id, spec.name.trim(), &spec.dir, spec.port), progress)?;
-    if let Some(note) = own_profile(dirs, &src, &done.server) {
-        done.warnings.push(note);
-    }
+    own_profile(dirs, &src, &mut done);
     progress.report(Some(1.0), &format!("{} is ready in {}", done.server.name, spec.dir.display()));
     Ok(done)
 }
 
 /// A server whose mods come from a launcher profile (`kiln/profile.json`): the copy gets a profile of its own with the same
-/// mods and settings, so trying things on one server never changes the other. A note when that did not work out: the copy
-/// is whole, but without that profile's mods.
-fn own_profile(dirs: &DataDirs, src: &ServerInstance, copy: &ServerInstance) -> Option<String> {
+/// mods and settings, so trying things on one server never changes the other. What its settings lose is named in
+/// `left_out` (`profile config/<file> <key>`). A warning when that did not work out: the copy is whole, but without that
+/// profile's mods.
+fn own_profile(dirs: &DataDirs, src: &ServerInstance, done: &mut Duplicated) {
     use crate::profile::{self, GameProfileOwner};
-    let (from, to) = (src.dir.as_deref()?, copy.dir.as_deref()?);
-    let file = profile::read_game_profile(from).ok().flatten()?;
+    let copy = &done.server;
+    let (Some(from), Some(to)) = (src.dir.as_deref(), copy.dir.as_deref()) else { return };
+    let Some(file) = profile::read_game_profile(from).ok().flatten() else { return };
+    let mut left_out = Vec::new();
     let made = (|| -> Result<()> {
         let install = crate::game::inspect(from)?;
         if !matches!(profile::game_profile_owner(dirs, &install)?, GameProfileOwner::Here { .. }) {
@@ -793,11 +800,10 @@ fn own_profile(dirs: &DataDirs, src: &ServerInstance, copy: &ServerInstance) -> 
             if config.is_dir() {
                 walk(&config, Path::new(""), &|_| false, &mut Vec::new(), &mut files)?;
             }
-            for i in files.items.iter().filter(|i| i.bytes <= TEXT_MAX) {
-                let Ok(text) = std::fs::read_to_string(&i.from) else { continue };
-                if let Some(new) = clean(slashed(&i.rel).to_lowercase().ends_with(".json"), &text, &Move::new(from, to), &mut Vec::new()) {
-                    std::fs::write(&i.from, new).map_err(io_at(&i.from, "writing"))?;
-                }
+            let paths = Move::new(from, to);
+            for i in &files.items {
+                let rel = slashed(&i.rel);
+                clean_file(&i.from, i.bytes, &paths, &format!("profile config/{rel}"), rel.eq_ignore_ascii_case("network.json"), &mut left_out)?;
             }
             profile::activate(dirs, &own.id, &crate::game::inspect(to)?).map(|_| ())
         })();
@@ -806,7 +812,10 @@ fn own_profile(dirs: &DataDirs, src: &ServerInstance, copy: &ServerInstance) -> 
         }
         ready
     })();
-    made.err().map(|e| format!("The mods of the profile {} are not on the copy: {}", file.name.as_deref().unwrap_or(&file.id), e.message))
+    match made {
+        Ok(()) => done.left_out.extend(left_out),
+        Err(e) => done.warnings.push(format!("The mods of the profile {} are not on the copy: {}", file.name.as_deref().unwrap_or(&file.id), e.message)),
+    }
 }
 
 #[cfg(test)]

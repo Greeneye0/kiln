@@ -258,6 +258,81 @@ fn the_plan_names_free_things_and_what_it_takes() {
     assert_eq!(plan(&remote, &[]).unwrap_err().code, ErrorCode::Unsupported);
 }
 
+impl Fx {
+    /// `lab` with a launcher profile active: one mod from the library, and settings that hold logins and a path.
+    fn with_profile(&self) -> (DataDirs, crate::profile::Profile) {
+        use crate::profile::{self, ProfileMod};
+        let dirs = DataDirs::at(self.0.join("data"));
+        put(&self.0, "src/new-items/kiln.mod.json", r#"{ "id": "new-items", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both" }"#);
+        put(&self.0, "src/new-items/M.dll", "a mod");
+        let r = crate::library::import(&dirs, &[self.0.join("src/new-items")], &mut Quiet).unwrap();
+        let m = &r.imported[0];
+        let mut p = profile::create(&dirs, "Lab mods", None).unwrap();
+        p.mods.kiln = vec![ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), enabled: true }];
+        let p = profile::save(&dirs, &p).unwrap();
+        let config = dirs.profile(&p.id).join("config");
+        put(&config, "new-items.json", format!("{{ \"size\": 3, \"apiKey\": \"PROFILE-SECRET\", \"icons\": {} }}",
+            serde_json::to_string(&self.0.join("lab").join("icons").display().to_string()).unwrap()));
+        put(&config, "network.json", r#"{ "serverId": "srv-aaaabbbbcccc", "port": 0 }"#);
+        profile::activate(&dirs, &p.id, &crate::game::inspect(&self.0.join("lab")).unwrap()).unwrap();
+        (dirs, p)
+    }
+}
+
+#[test]
+fn a_server_with_a_launcher_profile_gives_its_copy_a_profile_of_its_own() {
+    use crate::profile;
+    let fx = Fx::new();
+    let (dirs, first) = fx.with_profile();
+    let its = format!("data/profiles/{}", first.id);
+    let before = (fx.tree("lab"), fx.tree(&its));
+    let mut done = fx.run(&fx.spec(false)).unwrap();
+    own_profile(&dirs, &fx.lab(), &mut done);
+    assert!(done.warnings.is_empty(), "{:?}", done.warnings);
+    assert_eq!((fx.tree("lab"), fx.tree(&its)), before, "the first server and its profile, bytes and times");
+
+    let file = profile::read_game_profile(&fx.0.join("lab-copy")).unwrap().expect("a profile is active on the copy");
+    assert_ne!(file.id, first.id);
+    let own = profile::get(&dirs, &file.id).unwrap();
+    assert_eq!((own.mods.clone(), own.name.as_str()), (first.mods.clone(), "Lab mods (lab-copy)"));
+    assert_eq!(file.mods.kiln.len(), 1);
+    let config = dirs.profile(&own.id).join("config");
+    let read = |f: &str| crate::jsonc::parse(&std::fs::read_to_string(config.join(f)).unwrap()).unwrap();
+    assert_eq!(read("new-items.json"), serde_json::json!({ "size": 3, "apiKey": "", "icons": fx.0.join("lab-copy").join("icons").display().to_string() }));
+    assert_eq!(read("network.json"), serde_json::json!({ "port": 0 }), "the copy makes its own server id");
+    for named in ["profile config/new-items.json apiKey", "profile config/network.json serverId"] {
+        assert_eq!(done.left_out.iter().filter(|x| *x == named).count(), 1, "{named}: {:?}", done.left_out);
+    }
+    // in copy mode the game folder has these settings too
+    for tree in ["lab-copy".to_string(), format!("data/profiles/{}", own.id)] {
+        for (name, (bytes, _)) in fx.tree(&tree) {
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("PROFILE-SECRET") && !text.contains("srv-aaaabbbbcccc"), "{tree}/{name}");
+        }
+    }
+}
+
+#[test]
+fn a_profile_that_cannot_be_activated_leaves_the_copy_and_no_half_made_profile() {
+    let fx = Fx::new();
+    let (dirs, first) = fx.with_profile();
+    let its = format!("data/profiles/{}", first.id);
+    let before = (fx.tree("lab"), fx.tree(&its));
+    let mut done = fx.run(&fx.spec(false)).unwrap();
+    // activating refuses a folder in this place
+    std::fs::create_dir(fx.0.join("lab-copy/kiln/profile.json.tmp")).unwrap();
+    let (copy, left_out) = (fx.tree("lab-copy"), done.left_out.clone());
+    own_profile(&dirs, &fx.lab(), &mut done);
+    assert_eq!(done.warnings.len(), 1);
+    assert!(done.warnings[0].starts_with("The mods of the profile Lab mods are not on the copy: "), "{}", done.warnings[0]);
+    assert_eq!(done.left_out, left_out, "nothing of a profile that is gone is named");
+    let profiles: Vec<String> = std::fs::read_dir(fx.0.join("data/profiles")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| fx.0.join("data/profiles").join(n).is_dir()).collect();
+    assert_eq!(profiles, [first.id.clone()]);
+    assert_eq!(fx.tree("lab-copy"), copy, "the copy stays as it was made");
+    assert_eq!((fx.tree("lab"), fx.tree(&its)), before);
+}
+
 #[test]
 fn paths_move_only_when_they_are_the_first_servers() {
     let m = Move(vec![("/srv/lab".into(), "/srv/new".into())]);
