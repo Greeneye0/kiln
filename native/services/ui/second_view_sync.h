@@ -3,7 +3,10 @@
 // gate: binder localRender (right before the step of an owned scene)
 // gate: raw-function typed, checked targets inside this renderer sync point only
 #pragma once
-#include "second_view_plants.h"
+#include "second_view_actors.h"
+#include "services/kiln_client.h"
+#include "services/kiln_world.h"
+#include "kiln_game_enum.hpp"
 #include "game_functions/render.g.h"
 
 namespace kui::wview::content {
@@ -29,23 +32,121 @@ inline Calls resolve(const KilnApi& api) {
         c.zones = reinterpret_cast<decltype(c.zones)>(r::plantZones::address());
         c.plant = reinterpret_cast<decltype(c.plant)>(setter);
     }
+    if (c.objects() && feature("render.view_actors") && offset("outline/inst.binding", offsetof(Instance, group)) &&
+        offset("anim/pose.count", offsetof(Pose, count)) && offset("anim/pose.start", offsetof(Pose, start)) &&
+        offset("anim/scene.entry_pose", 8)) {
+        c.make_group = reinterpret_cast<decltype(c.make_group)>(r::groupCreate::address());
+        c.destroy = reinterpret_cast<decltype(c.destroy)>(r::groupDestroy::address());
+        c.bind = reinterpret_cast<decltype(c.bind)>(r::instanceBind::address());
+        c.pose = reinterpret_cast<decltype(c.pose)>(r::groupPose::address());
+    }
     return c;
 }
+
+// For the optional exclusion only. Resolve the one local entity on its first appearance or replacement.
+// The stable ECS snapshot can allocate, so cache its group for the lifetime of that generation in this scene.
+struct Local {
+    Id group = 0;
+    KilnEntity player = 0;
+    uint32_t generation = 0;
+    uint64_t retry = 0;
+    Id find(const KilnApi& api, KilnOwner owner, Mem& m, const Groups& from, uint64_t now) {
+        if (!api.service || now < retry) return 0;
+        auto get = [&](const char* key, uint32_t v) { return api.service({key, std::strlen(key)}, v); };
+        auto* client = static_cast<const KilnClientApi*>(get(KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION));
+        KilnClientState state{};
+        state.size = sizeof state;
+        if (!client || client->header.size < offsetof(KilnClientApi, state) + sizeof(void*) ||
+            !client->state || client->state(&state) != KILN_OK || !state.local_player) return 0;
+        if (player == state.local_player && generation == state.generation && group && from.entry(m, group)) return group;
+        group = 0;
+        retry = now + 500;
+        auto* world = static_cast<const KilnWorldApi*>(get(KILN_WORLD_SERVICE, 4));
+        uint64_t at;
+        uint32_t size;
+        if (!world || world->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(void*) || !world->entity_open ||
+            !world->component_hash || !world->ecs_snapshot ||
+            !kiln::game_enum::field(kiln::game_enum::types(&api), "keen::ecs::AnimationGraphComponent2",
+                                    "renderPoseHandle", &at, &size) || size != sizeof(Id)) return 0;
+        KilnObjectRef ref{};
+        ref.size = sizeof ref;
+        uint8_t data[4096];
+        const auto hash = world->component_hash({"AnimationGraphComponent2", 24});
+        if (!hash || world->entity_open(owner, 1, KILN_WORLD_CLIENT, 0, state.local_player, &ref) != KILN_OK ||
+            world->ecs_snapshot(owner, &ref, hash, data, sizeof data, &size) != KILN_OK || size > sizeof data ||
+            at > size || size - at < sizeof(Id)) return 0;
+        Id id;
+        std::memcpy(&id, data + at, sizeof id);
+        KilnClientState after{};
+        after.size = sizeof after;
+        if (!from.entry(m, id) || client->state(&after) != KILN_OK || after.generation != state.generation ||
+            after.local_player != state.local_player) return 0;
+        player = state.local_player;
+        generation = state.generation;
+        retry = 0;
+        return group = id;
+    }
+};
 
 struct Sync {
     Calls calls;
     std::unique_ptr<Objects> objects;
     std::unique_ptr<Plants> plants;
+    std::unique_ptr<Actors> actors;
     KilnRenderViewContents cost{};
     Address scene = 0;
-    void prepare(const KilnApi& api) {
+    const KilnApi* services = nullptr;
+    KilnOwner owner = 0;
+    Local local;
+    void prepare(const KilnApi& api, KilnOwner who) {
+        services = &api;
+        owner = who;
         calls = resolve(api);
         try {
             if (calls.objects()) objects = std::make_unique<Objects>();
         } catch (const std::bad_alloc&) {}
+        try {
+            if (calls.actors()) actors = std::make_unique<Actors>();
+        } catch (const std::bad_alloc&) {}
         if (calls.plants()) plants.reset(new (std::nothrow) Plants);
     }
-    // If the source disappeared, the destination table can still be used to remove our own handles.
+    bool animated(Step& s, Clock clock, uint64_t now, bool tables) {
+        auto& c = cost.actors;
+        if (!actors) {
+            c.reasons = calls.actors() ? KILN_RENDER_VIEW_ALLOCATION : KILN_RENDER_VIEW_MISSING;
+            return true;
+        }
+        Limit limit{clock, clock.now()};
+        Groups from, to;
+        const bool disabled = s.opt.omit & KILN_RENDER_VIEW_NO_ACTORS;
+        if (disabled && actors->live.empty()) {
+            actors->q.reset();
+            actors->page = 0;
+            c.reasons = KILN_RENDER_VIEW_DISABLED;
+            return true;
+        }
+        if (!to.load(s.m, s.to.scene)) {
+            c.reasons = KILN_RENDER_VIEW_INVALID;
+            return actors->live.empty();
+        }
+        if (disabled || !tables || !from.load(s.m, s.from.scene)) {
+            actors->clear(s, to, c);
+            c.reasons = disabled ? KILN_RENDER_VIEW_DISABLED : KILN_RENDER_VIEW_INVALID;
+        } else if (from.pages.pages == to.pages.pages || from.locals == to.locals) {
+            c.reasons = KILN_RENDER_VIEW_INVALID;
+            return actors->live.empty();
+        } else {
+            const bool exclude = s.opt.omit & KILN_RENDER_VIEW_NO_SELF;
+            const Id skip = exclude && services ? local.find(*services, owner, s.m, from, now) : 0;
+            if (exclude && !skip) {
+                actors->clear(s, to, c);
+                c.reasons = KILN_RENDER_VIEW_LOCAL | KILN_RENDER_VIEW_MISSING;
+            } else actors->update(s, from, to, limit, c, skip);
+        }
+        c.ms = limit.elapsed();
+        return true;
+    }
+    // No lock is held here. The source and destination tables are loaded just once for both kinds of models.
     bool update(Mem& m, Clock clock, uint64_t now, Address player, Address owned, const Shot& shot, const Options& opt) {
         if (player == owned || (scene && scene != owned)) return false;
         scene = owned;
@@ -56,16 +157,15 @@ struct Sync {
         Step s{m, calls, {}, {}, shot, opt};
         s.from.scene = player;
         s.to.scene = owned;
+        const bool source = (objects || actors) && s.from.load(m, player);
+        const bool dest = (objects || actors) && s.to.load(m, owned);
+        const bool tables = source && dest && s.from.away(s.to);
+        if (!tables && (!dest || source) && ((objects && !objects->shown.empty()) || (actors && !actors->live.empty()))) return false;
         if (objects) {
-            const bool source = s.from.load(m, player);
-            const bool dest = s.to.load(m, owned);
-            if ((!source || !dest || !s.from.away(s.to))) {
+            if (!tables) {
                 a.reasons = KILN_RENDER_VIEW_INVALID;
                 objects->queue.reset();
-                if (!objects->shown.empty()) {
-                    if (!dest || source) return false;
-                    while (!objects->shown.empty()) s.erase(*objects, uint32_t(objects->shown.size() - 1), a);
-                }
+                while (!objects->shown.empty()) s.erase(*objects, uint32_t(objects->shown.size() - 1), a);
             } else {
                 Limit part = all;
                 if (plants && now >= plants->next) part.stop *= 0.75;
@@ -76,18 +176,47 @@ struct Sync {
         if (plants) plants->update(s, now, all, p);
         else p.reasons = calls.plants() ? KILN_RENDER_VIEW_ALLOCATION : KILN_RENDER_VIEW_MISSING;
         p.ms = all.elapsed() - a.ms;
+        return animated(s, clock, now, tables);
+    }
+
+    // The renderer has already staged its draw lists. A despawn now cancels this one drawing.
+    // Remove it at the next sync point, before the scene is stepped again.
+    bool current(Mem& m, Clock clock, Address player, Address owned) {
+        if (!actors || actors->live.empty()) return true;
+        Limit limit{clock, clock.now()};
+        Groups from, to;
+        Step s{m, calls, {}, {}, {}, {}};
+        if (scene != owned || !s.from.load(m, player) || !s.to.load(m, owned) || !s.from.away(s.to) ||
+            !from.load(m, player) || !to.load(m, owned)) return false;
+        for (const auto& a : actors->live) {
+            Pose p;
+            if (!actors->valid(s, from, to, a, p) || !(p == a.pose)) return false;
+            auto at = p.first;
+            for (uint32_t i = 0; i < a.count; ++i) {
+                const auto& t = actors->parts[a.start + i];
+                Instance x, y;
+                if (at != s.from.at(t.source) || !s.from.read(m, t.source, x) || x.group != a.group.source ||
+                    !s.same(t, x, y) || y.group != a.group.own || !sound(m, y)) return false;
+                at = x.next;
+            }
+            if (at) return false;
+        }
+        cost.actors.ms += limit.elapsed();
         return true;
     }
     bool finish(Mem& m, Address owned) {
-        if (!scene || !objects || objects->shown.empty()) return true;
-        if (owned != scene) return false;
-        Table t;
-        if (!t.load(m, owned)) return false;
-        for (auto& e : objects->shown) {
-            const Span one{&e.twin.own, 1};
-            if (t.live(m, e.twin.own)) calls.remove(reinterpret_cast<void*>(owned), &one);
+        if (!scene || ((!objects || objects->shown.empty()) && (!actors || actors->live.empty()))) return true;
+        Step s{m, calls, {}, {}, {}, {}};
+        if (owned != scene || !s.to.load(m, owned)) return false;
+        if (actors && !actors->live.empty()) {
+            Groups to;
+            if (!to.load(m, owned)) return false;
+            actors->clear(s, to, cost.actors);
         }
-        objects->shown.clear();
+        if (objects) {
+            for (auto& e : objects->shown) s.drop(e.twin.own);
+            objects->shown.clear();
+        }
         return true;
     }
 };

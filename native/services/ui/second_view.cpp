@@ -237,7 +237,7 @@ struct Game final : Machine {
             case Tree::foreign: reason = KILN_RENDER_VIEWS_LAYOUT; break;
         }
         s.committed = scenes().commit(s.ticket);
-        if (s.committed && reason == KILN_RENDER_VIEWS_OK) s.content.prepare(*g_api);
+        if (s.committed && reason == KILN_RENDER_VIEWS_OK) s.content.prepare(*g_api, g_owner);
         discard = reason != KILN_RENDER_VIEWS_OK;
         return reason;
     }
@@ -369,6 +369,7 @@ struct Game final : Machine {
             const work_time::Own time(work_time::Part::views);
             frame.scene = call->view, frame.context = call->context, frame.input = call->input, frame.target = call->target;
             if (!stages::identify(frame) || s.world.epoch != wview::reserve().epoch() || separate(s, own, players)) return;
+            if (!s.content.current(g_mem, {ticks, milliseconds}, players.scene, own.scene)) return;
             ktarget::Target images;
             const char* why = nullptr;
             if (!scene_pictures::target(s.target, frame.graph, frame.number, &images, &why)) return;

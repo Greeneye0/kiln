@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 GreeneyeDS (Town Portals 2.0.14, group tables, model chains and cloth checks)
+// gate: binder localRender (posed copies in the owned scene only)
+#pragma once
+#include "second_view_plants.h"
+
+namespace kui::wview::content {
+struct Pose {
+    Address skeleton;
+    uint32_t start, count, allocation;
+    uint8_t pad[52];
+    Address first;
+    bool operator==(const Pose& other) const {
+        return skeleton == other.skeleton && start == other.start && count == other.count &&
+               allocation == other.allocation && first == other.first;
+    }
+};
+struct Groups {
+    Pages pages{};
+    Address locals{};
+    bool load(Mem& m, Address scene) {
+        // kiln-game-value: sigdb @items/PosePages, @items/Joints
+        return pages.load(m, scene + 0x3c0) && m.get(scene + 0x8c0, &locals) && range(locals, 48);
+    }
+    Address entry(Mem& m, Id id) const {
+        // kiln-game-value: sigdb @items/PoseEntry, anim/scene.entry_pose
+        return pages.entry(m, id, 0x98);
+    }
+    bool read(Mem& m, Id id, Pose& p, Guid& guid) const {
+        const auto e = entry(m, id);
+        return e && m.get(e + 8, &p) && p.allocation && p.count && p.count <= 1024 &&
+               p.start <= UINT32_MAX - p.count && range(locals, (size_t(p.start) + p.count) * 48) &&
+               range(p.skeleton, sizeof guid) && m.get(p.skeleton, &guid) && bool(guid);
+    }
+};
+inline bool sound(Mem& m, const Instance& part) {
+    if (!part.pieces) return true;
+    if (part.pieces > 64 || !range(part.cloth, part.pieces * 104)) return false;
+    for (uint32_t i = 0; i != part.pieces; ++i) {
+        Address simulation;
+        // kiln-game-value: sigdb @items/Cloth, Town Portals OwnedClothSound, one simulation per piece
+        if (!m.get(part.cloth + i * 0x68, &simulation) || !range(simulation, 8)) return false;
+    }
+    return true;
+}
+
+struct Actor {
+    Twin group;
+    double d;
+    uint32_t start, count;
+    Pose pose;
+};
+struct Actors {
+    Queue q;
+    std::vector<Actor> live;
+    std::vector<Twin> parts;
+    std::vector<Id> ids;
+    std::array<Id, capacity> present{};
+    struct Bad { Id group, part; Guid guid; };
+    std::unique_ptr<Bad[]> bad{new Bad[capacity]};
+    std::array<uint64_t, capacity / 64> blocked{};
+    alignas(16) uint8_t joints[1024 * 48];
+    uint32_t page = 0;
+    Actors() {
+        live.reserve(capacity);
+        parts.reserve(capacity);
+        ids.reserve(capacity);
+        q.near.reserve(capacity);
+    }
+    static Id handle(Step& s, Address at) {
+        if (at < s.from.rows || at - s.from.rows >= s.from.size * sizeof(Instance)) return 0;
+        const auto index = uint32_t((at - s.from.rows) / sizeof(Instance));
+        return s.from.at(index) == at ? s.from.id_at(s.m, index) : 0;
+    }
+    static bool near(Step& s, const Pose& p, double& d, double metres) {
+        Instance part;
+        if (!s.from.read(s.m, handle(s, p.first), part)) return false;
+        d = part.transform.distance(s.shot);
+        return d <= squared(metres);
+    }
+    void ban(Id group, const Twin& t) {
+        const auto i = group & 65535;
+        blocked[i / 64] |= uint64_t(1) << (i % 64);
+        bad[i] = {group, t.source, t.guid};
+    }
+    bool banned(Step& s, Id group) {
+        const auto i = group & 65535;
+        auto& word = blocked[i / 64];
+        const auto mask = uint64_t(1) << (i % 64);
+        if (!(word & mask)) return false;
+        Instance a;
+        Guid guid;
+        const auto& e = bad[i];
+        if (e.group == group && s.from.read(s.m, e.part, a) && a.group == group && s.model(a, guid) && e.guid == guid) return true;
+        word &= ~mask;
+        return false;
+    }
+    // Remove all parts before their group, including a partly constructed one.
+    void drop(Step& s, const Groups& to, const Actor& a) {
+        for (uint32_t i = 0; i < a.count; ++i) s.drop(parts[a.start + i].own);
+        if (a.group.own && to.entry(s.m, a.group.own)) s.call.destroy(s.scene(), a.group.own);
+        present[a.group.source & 65535] = 0;
+    }
+    void clear(Step& s, const Groups& to, Count& c) {
+        for (auto& a : live) drop(s, to, a);
+        c.removed += uint32_t(live.size());
+        live.clear();
+        parts.clear();
+        q.reset();
+        page = 0;
+    }
+    bool valid(Step& s, const Groups& from, const Groups& to, const Actor& a, Pose& p) const {
+        Pose other;
+        Guid guid;
+        if (!from.read(s.m, a.group.source, p, guid) || guid != a.group.guid ||
+            !to.read(s.m, a.group.own, other, guid) || guid != a.group.guid || other.count != p.count) return false;
+        const auto size = size_t(p.count) * 48;
+        return separate(from.locals + size_t(p.start) * 48, size, to.locals + size_t(other.start) * 48, size);
+    }
+    // On admission and again every drawing. A changed chain is rebuilt, never posed by a partly matching skeleton.
+    uint32_t pose(Step& s, const Groups& from, const Groups& to, Actor& a, Limit limit) {
+        Pose p;
+        if (!valid(s, from, to, a, p)) return KILN_RENDER_VIEW_POSE;
+        if (!near(s, p, a.d, double(s.opt.actor_range) + 20)) return KILN_RENDER_VIEW_DISTANCE;
+        if (a.count > s.opt.parts) return KILN_RENDER_VIEW_PARTS;
+        Address current = p.first;
+        for (uint32_t i = 0; i < a.count; ++i) {
+            const auto& part = parts[a.start + i];
+            Instance x, y;
+            Guid guid;
+            if (current != s.from.at(part.source) || !s.from.read(s.m, part.source, x) || x.group != a.group.source ||
+                !s.model(x, guid) || part.guid != guid || !s.same(part, x, y) || y.group != a.group.own) return KILN_RENDER_VIEW_INVALID;
+            if (!sound(s.m, y)) { ban(a.group.source, part); return KILN_RENDER_VIEW_CLOTH; }
+            if (!s.follow(part, x, a.group.own)) return KILN_RENDER_VIEW_INVALID;
+            current = x.next;
+            if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
+        }
+        if (current || !a.count) return KILN_RENDER_VIEW_PARTS;
+        // Borrow no source pointer across a game call. A failed read never passes a truncated pose to the renderer.
+        Pose check;
+        if (!s.m.read(joints, from.locals + size_t(p.start) * 48, size_t(p.count) * 48) ||
+            !valid(s, from, to, a, check) || !(check == p)) return KILN_RENDER_VIEW_POSE;
+        const Span span{joints, p.count};
+        s.call.pose(s.scene(), a.group.own, &span);
+        a.pose = p;
+        return 0;
+    }
+    uint32_t create(Step& s, const Groups& from, const Groups& to, Actor& a, Limit limit) {
+        Guid model;
+        Pose p;
+        if (!from.read(s.m, a.group.source, p, a.group.guid)) return KILN_RENDER_VIEW_POSE;
+        if (!near(s, p, a.d, s.opt.actor_range)) return KILN_RENDER_VIEW_DISTANCE;
+        // Validate the complete chain before making anything. The count bounds even a cycle of non-drawable rows.
+        ids.clear();
+        for (auto at = p.first; at;) {
+            if (ids.size() >= s.opt.parts || ids.size() >= s.from.size || parts.size() + ids.size() >= s.to.size)
+                return KILN_RENDER_VIEW_PARTS;
+            Instance x;
+            const auto id = handle(s, at);
+            if (!s.from.read(s.m, id, x) || x.group != a.group.source || !s.model(x, model)) return KILN_RENDER_VIEW_INVALID;
+            ids.push_back(id);
+            at = x.next;
+            if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
+        }
+        if (ids.empty() || !from.entry(s.m, a.group.source)) return KILN_RENDER_VIEW_INVALID;
+        a.group.own = s.call.make_group(s.scene(), &a.group.guid);
+        Pose check;
+        if (!valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
+        for (auto& id : ids) {
+            Instance x, y;
+            if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
+            if (!s.from.read(s.m, id, x) || x.group != a.group.source || !s.model(x, model)) return KILN_RENDER_VIEW_INVALID;
+            const auto made = s.call.create(s.scene(), &model, &x.transform);
+            if (!made) return KILN_RENDER_VIEW_ALLOCATION;
+            parts.push_back({id, made, model});
+            ++a.count;
+            if (!s.same(parts.back(), x, y) || y.group) return KILN_RENDER_VIEW_INVALID;
+            if (!sound(s.m, y)) { ban(a.group.source, parts.back()); return KILN_RENDER_VIEW_CLOTH; }
+            id = made;
+        }
+        for (auto id : ids) if (!s.to.live(s.m, id)) return KILN_RENDER_VIEW_INVALID;
+        if (!to.entry(s.m, a.group.own)) return KILN_RENDER_VIEW_POSE;
+        const Span batch{ids.data(), ids.size()};
+        s.call.bind(s.scene(), &batch, a.group.own);
+        return pose(s, from, to, a, limit);
+    }
+    void discover(Step& s, Groups& from, Limit limit, Count& c, Id local) {
+        while (page < from.pages.count && !limit.spent()) {
+            Address rows;
+            uint64_t slots;
+            if (!from.pages.page(s.m, page, rows, slots)) {
+                fail(c, KILN_RENDER_VIEW_INVALID);
+                ++page;
+                q.cursor = 0;
+                continue;
+            }
+            while (q.cursor < slots) {
+                // kiln-game-value: sigdb @items/PoseEntry, same stride as Groups::entry
+                const Address entry = rows + q.cursor * 0x98;
+                const auto index = (page << from.pages.shift) | q.cursor++;
+                ++c.scanned;
+                uint32_t generation;
+                if (s.m.get(entry, &generation) && generation <= 65535) {
+                    const auto id = Id(generation << 16 | index);
+                    Pose p;
+                    Guid guid;
+                    double d;
+                    if (id && present[index] != id && from.read(s.m, id, p, guid) && p.first) {
+                        if (id == local) omit(c, KILN_RENDER_VIEW_LOCAL);
+                        else if (banned(s, id)) omit(c, KILN_RENDER_VIEW_CLOTH);
+                        else if (near(s, p, d, s.opt.actor_range)) q.push({d, id});
+                        else omit(c, KILN_RENDER_VIEW_DISTANCE);
+                    }
+                }
+                if ((q.cursor & 7) == 0 && limit.spent()) return;
+            }
+            ++page;
+            q.cursor = 0;
+        }
+        q.ready = page >= from.pages.count;
+    }
+    // Compact surviving groups and parts together. There is no per-part allocation, even on rollback.
+    void update(Step& s, Groups& from, Groups& to, Limit limit, Count& c, Id local) {
+        uint32_t n = 0, write = 0;
+        for (auto& a : live) {
+            const auto reason = a.group.source == local ? uint32_t(KILN_RENDER_VIEW_LOCAL) :
+                limit.spent() ? uint32_t(KILN_RENDER_VIEW_BUDGET) : pose(s, from, to, a, limit);
+            if (reason || n >= s.opt.actors) {
+                if (reason == KILN_RENDER_VIEW_BUDGET) { ++c.waiting; c.reasons |= reason; }
+                else if (!reason || reason == KILN_RENDER_VIEW_LOCAL || reason == KILN_RENDER_VIEW_DISTANCE)
+                    omit(c, reason ? reason : uint32_t(KILN_RENDER_VIEW_FULL));
+                else fail(c, reason);
+                drop(s, to, a);
+                ++c.removed;
+                continue;
+            }
+            std::memmove(parts.data() + write, parts.data() + a.start, a.count * sizeof(Twin));
+            a.start = write;
+            write += a.count;
+            live[n++] = a;
+        }
+        parts.resize(write);
+        live.resize(n);
+        if (!q.ready) discover(s, from, limit, c, local);
+        // The nearest new group gets one attempt. Leave the rest in distance order for the next drawing.
+        while (q.ready && !q.near.empty() && !limit.spent()) {
+            Actor a{};
+            a.group.source = q.pop();
+            if (a.group.source == local || present[a.group.source & 65535] || banned(s, a.group.source)) continue;
+            if (live.size() >= s.opt.actors) {
+                auto far = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.d < y.d; });
+                Pose p;
+                Guid guid;
+                if (!from.read(s.m, a.group.source, p, guid) || !near(s, p, a.d, s.opt.actor_range)) continue;
+                if (far == live.end() || far->d <= a.d) {
+                    omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.near.size() + 1));
+                    q.near.clear();
+                    break;
+                }
+                drop(s, to, *far);
+                ++c.removed;
+                parts.erase(parts.begin() + far->start, parts.begin() + far->start + far->count);
+                for (auto i = far + 1; i != live.end(); ++i) i->start -= far->count;
+                live.erase(far);
+            }
+            a.start = uint32_t(parts.size());
+            const auto why = create(s, from, to, a, limit);
+            if (why) {
+                drop(s, to, a);
+                parts.resize(a.start);
+                if (why == KILN_RENDER_VIEW_BUDGET) { ++c.waiting; c.reasons |= why; }
+                else fail(c, why);
+            } else {
+                live.push_back(a);
+                present[a.group.source & 65535] = a.group.source;
+            }
+            break;
+        }
+        c.shown = uint32_t(live.size());
+        q.report(c);
+        if (!q.ready && !q.cursor && q.near.empty() && page >= from.pages.count) page = 0;
+    }
+};
+}  // namespace kui::wview::content

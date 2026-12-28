@@ -54,6 +54,7 @@ const std::map<std::string, int64_t, std::less<>> kPlaces{
     {"region/origin", 0x30}, {"second/source.grid", 0x40},
     {"visuals/inst.transform", 0x38}, {"visuals/inst.model", 0x108}, {"visuals/inst.unanimated", 0x13c},
     {"body/instance.blend_entries", 0x14c}, {"body/instance.blend_count", 0x19c},
+    {"outline/inst.binding", 0x130}, {"anim/pose.count", 12}, {"anim/pose.start", 8}, {"anim/scene.entry_pose", 8},
 };
 
 struct Block {
@@ -473,7 +474,7 @@ unsigned live(KilnHandle h, unsigned most = 4000) {
     return n;
 }
 void nothing_left() {
-    for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants);
+    for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants && !s.content.actors);
     CHECK(g_links.empty() && !g_memory_links && !g_leases && g_fed.empty() && !memory().held() && !scenes().counts().views());
     CHECK(g->views.size() == (g->player ? 1u : 0u));
 }

@@ -49,7 +49,7 @@ static_assert(sizeof(Transform) == 56);
 struct Instance {
     uint8_t previous[56];
     Transform transform;
-    uint8_t skip70[4], colour[5], skip79[3], parameters[28], skip98[8];
+    uint8_t skip70[4], colour[5], skip79[3], visibility[12], parameters[16], skip98[8];
     Address cloth;
     uint64_t pieces;
     uint8_t skipb0[16];
@@ -225,6 +225,7 @@ struct Step {
             return to.live(m, t.own) && m.put(target + offset, src);
         };
         if (!set(offsetof(Instance, colour), a.colour, b.colour) ||
+            (!group && !set(offsetof(Instance, visibility), a.visibility, b.visibility)) ||
             !set(offsetof(Instance, parameters), a.parameters, b.parameters) ||
             !set(offsetof(Instance, tint), a.tint, b.tint) ||
             !set(offsetof(Instance, shapes), a.shapes, b.shapes) ||
