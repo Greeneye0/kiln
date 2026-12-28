@@ -73,7 +73,7 @@ bool parse_hash(const std::string& text, ContentHash* out) {
 }
 
 // A texture cache key in exactly chain_cache_key's syntax, <pixels' hash>-<w>x<h>-f<format>-<encoder>, for this size and format.
-bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format) {
+bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format, uint32_t slot) {
     if (key.empty() || key.size() > kMaxKey) return false;
     size_t dashes = 0, at = 0;
     for (; at < key.size() && dashes < 4; ++at)
@@ -82,7 +82,7 @@ bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format) {
     ContentHash pixels;
     if (!parse_hash(key.substr(0, at - 1), &pixels)) return false;
     const std::string base = chain_cache_key(pixels, w, h, format);
-    return key == base || (format == kFormatBc4Unorm && key == base + kSubsurfaceEncoder);
+    return key == (slot == kPbrTranslucencyMap ? base + kSubsurfaceEncoder : base);
 }
 
 bool what_ok(const std::string& w) { return w == "emissive" || w == "albedo" || w == "normal" || w == "material"; }
@@ -103,7 +103,7 @@ bool record_ok(const MaterialRecord& r) {
     for (const MaterialRecord::Map& m : r.maps) {
         const bool slot_ok = m.slot == kPbrTranslucencyMap ? m.what == "subsurface" && m.format == kFormatBc4Unorm
                                                           : m.slot <= 64 && what_ok(m.what);
-        if (!slot_ok || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
+        if (!slot_ok || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format, m.slot))
             return false;
     }
     return true;

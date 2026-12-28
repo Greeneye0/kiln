@@ -872,6 +872,26 @@ int main(int argc, char** argv) {
         const auto warm = start(skin, cache, &index);
         CHECK(warm.r.errors.empty() && warm.r.used_materials == 1 && warm.r.used_streamed_textures == 4);
         CHECK(warm.r.materials.size() == 2 && warm.r.materials[0].subsurface && warm.r.materials[1].subsurface);
+        // Even with matching file hashes and a matching cache binding, a plain BC4 chain
+        // does not preserve the boundary between mask and thickness.
+        auto old = ojson::parse(index);
+        auto& map = record_json(old, "one")["maps"].back();
+        const std::string key = map["key"], plain = key.substr(0, key.rfind("-skin"));
+        CHECK(plain != key);
+        map["key"] = plain;
+        auto disk = disk_cache(cache);
+        kvb::Bytes chain;
+        CHECK(disk.get(key, &chain) && !chain.empty());
+        chain[0] ^= 1;
+        disk.put(plain, chain);
+        for (const auto& f : fs::directory_iterator(cache)) {
+            auto bind = f.path().stem().string();
+            kvb::Bytes value;
+            if (bind.starts_with("bind-") && disk.get(bind, &value) && std::string(value.begin(), value.end()) == key)
+                disk.put(bind, kvb::Bytes(plain.begin(), plain.end()));
+        }
+        const auto stale = resigned(old);
+        case_("plain BC4 cannot carry a subsurface map", skin, cache, &stale, 0, 2);
     }
     ojson mats = ojson::object();
     mats["m1"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "roughness": 0.5})");
