@@ -606,7 +606,7 @@ static constexpr const char* kStoredHash = "1650-730b4439-180854b4-7c18657a";
 // The same for a material with a tint mask, on its own so that the hash above is still the one from before there were any.
 static constexpr const char* kStoredTintHash = "4a5-c35f72c3-9fb20b35-a15e2b22";
 // And for the maps of hair: height and the direction of the shine.
-static constexpr const char* kStoredHairHash = "?";
+static constexpr const char* kStoredHairHash = "53e-6b4655da-b8b0095f-143d544a";
 
 static std::string records_hash(const fs::path& dir, const fs::path& cache, const ojson& mats) {
     write_blocks(dir, mats);
