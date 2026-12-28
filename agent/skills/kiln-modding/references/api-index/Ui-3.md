@@ -68,13 +68,17 @@ enum: Health, Mana, Stamina, Focus
 - `const FacesCapability = "ui.world_faces" -> string` `0.2.44` — World faces (`Render.CreateFaces`): available on a game client once Kiln's overlay draws with Vulkan on the game's...
 - `static FaceStats { get; } -> WorldFaceStats?` `0.2.44` — Every mod's world faces together, the scene depth's state, and why they are off; null without kiln.render v7.
 - `static FieldOfViewIsHorizontal { get; set; } -> bool` — Calibration: read the camera's field of view as horizontal instead of vertical.
+- `const FrameCostCapability = "render.work_time" -> string` `1.0.0` — The game's own time stamps, for `FrameCost.Graphics`: the sigdb feature that finds them.
 - `static GpuFrames { get; } -> GpuFrameClock` `0.2.45` — The game's GPU frame clock now (`GpuFrameClock`): Available with the game's numbers, or not with the reason in...
 - `static GpuFramesAvailable { get; } -> bool` `0.2.45` — `Render.GpuFramesCapability` is available now.
 - `const GpuFramesCapability = "render.gpu_frames" -> string` `0.2.45` — The game's GPU frame clock (`Render.GpuFrames`): the sigdb feature that finds the game's frame counters on this...
 - `static HandlerBudgetMs { get; set; } -> double` — Milliseconds a `RenderFrameEvent` handler may take per frame (0.1 to 100, default 2).
 - `const MaxFacesPerBatch = 131072 -> int` `0.2.44` — Faces a batch holds at most (131,072).
+- `const MeshTextureCapability = "render.scene_picture" -> string` `1.0.0` — A mesh can show a render texture's picture of the world (`SceneMesh.SetTexture`): the sigdb feature that finds how...
+- `static MeshTexturesAvailable { get; } -> bool` `1.0.0` — `Render.MeshTextureCapability` is available now.
 - `static OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass> edit) -> IDisposable` `0.2.61` — Edits the pass of every scene surface, every mod's, before Kiln hands it to the overlay (since 0.2.0-dev.33.3)...
 - `static ProbeSurface(SceneSurface area) -> SurfaceProbe` `1.0.0` — Measures the visible scene across the proposed picture in a following frame, without drawing or sampling the texture.
+- `static ReadFrameCost() -> FrameCost` `1.0.0` — What the newest finished frame cost: the graphics card's work for the whole frame and Kiln's processor time by part.
 - `static RingsAvailable { get; } -> bool` `0.2.73` — Rings on the scene (`Render.CreateRings`) work on this client: `Render.FacesAvailable` and `Render.FaceDepthAvailable`.
 - `static Stats { get; } -> RenderStats` — Frame diagnostics.
 - `static SurfaceDepthAvailable { get; } -> bool` `0.2.61` — `Render.SurfaceDepthCapability` is available now.
@@ -255,12 +259,15 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 
 ## SceneMesh `1.0.0` — A retained, client-local model.
 - `ClearMaterial() -> string?` — Return to the stock textured model.
+- `ClearTexture() -> string?` — Goes back to the picture the model was drawn with.
 - `DisplayName { get; } -> string` — The mod's name for this model.
 - `Dispose() -> void` — Removes the draw.
 - `Move(Matrix4x4 transform, bool cut = false) -> bool` — Changes the pose while keeping the uploaded picture, geometry and stage.
 - `ProjectLight(Vector3 gain, float reach) -> string?` — Project the model's picture onto nearby visible geometry.
 - `Read() -> MeshReading` — Returns the latest status without waiting for a frame.
+- `ReadTexture() -> MeshTextureReading` — Which picture of the world the model shows, with the camera and the frame it was captured in.
 - `SetMaterial(ReadOnlySpan<MeshUvOp> vertex, ReadOnlySpan<MeshRgbOp> fragment, Vector4 parameters) -> string?` — Cook a vertex and fragment program for just this model.
+- `SetTexture(RenderTexture texture) -> string?` — Shows a texture's picture of the world on this model in place of its own picture.
 - `Update(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform, ReadOnlySpan<byte> picture = default(ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) -> bool` — Replaces this model and its picture and resets the material to stock.
 
 ## SceneSurface `0.2.61` — Where a render texture's picture shows in the world (`Render.DrawSurface`): a flat four-cornered surface around `Center`, `Width` along `Right` and `Height` along `Up`.
@@ -293,11 +300,35 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 ## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
 enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
 
+## ShapeOutline `1.0.0` — A model's shape shown at a place in this player's world (`World.OutlineShape`).
+- `Active { get; } -> bool` — It is still there: `ShapeOutline.State` is below `ShapeOutlineState.Removed`.
+- `Color { get; } -> Color` — Its colour now.
+- `Dispose() -> void` — Takes the shape away.
+- `Model { get; } -> GameModelRef` — The model it shows.
+- `MoveTo(WorldPosition position, Quaternion? rotation = null, float? scale = null) -> bool` — Puts the shape somewhere else, every frame if you like.
+- `Position { get; } -> WorldPosition` — Where the model's origin (usually its foot) is.
+- `Pulse { get; } -> bool` — Whether its colour breathes now.
+- `Rotation { get; } -> Quaternion` — How the model is turned.
+- `Scale { get; } -> float` — How large the model is drawn; 1 is its own size.
+- `SetColor(Color color, bool? pulse = null) -> bool` — Gives the shape another colour, every frame if you like.
+- `State { get; } -> ShapeOutlineState` — Whether it was drawn in the latest frame, and if not, why.
+
+## ShapeOutlineOptions `1.0.0` — How `World.OutlineShape` draws a model's shape.
+- `Color { get; init; } -> Color` — The colour; its alpha must be above 0.
+- `Duration { get; init; } -> TimeSpan?` — How long the shape stays; null (the default) = until you dispose it, your mod unloads or the player leaves the world.
+- `GlowIntensity { get; init; } -> float` — How strongly the shape glows, as a share of `ShapeOutlineOptions.Color`'s alpha: above 0 and at most 1 (the default).
+- `Pulse { get; init; } -> bool` — The colour breathes (a 1.2 s period, 40 % to 100 % brightness).
+- `Rotation { get; init; } -> Quaternion` — How the model is turned; default: not at all.
+- `Scale { get; init; } -> float` — How large the model is drawn: above 0, 1 (the default) is its own size.
+
+## ShapeOutlineState `1.0.0` — Where a shape stands (`ShapeOutline.State`).
+enum: Reading, Shown, NotInView, NoModel, NoShape, SwitchedOff, Unavailable, Removed, WorldEnded, Expired, ModUnloaded
+
 ## SilhouetteReason `0.2.41` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
-enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView
+enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView, CreatureDead `1.0.0`, LiveUnavailable `1.0.0`, NoLiveRoom `1.0.0`
 
 ## SilhouetteShape `0.2.41` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
-enum: Auto, Box, Mesh
+enum: Auto, Box, Mesh, Live `1.0.0`
 
 ## SlotButton `0.2.12` — A mouse button on a slot.
 enum: Left, Right, Pad `0.2.14`
@@ -540,46 +571,3 @@ enum: End, AfterStats
 - `TriggerHandle(ulong Value)`
 - `IsValid { get; } -> bool` — True: an effect was started.
 - `Value { get; init; } -> ulong` — kiln.ui.input's handle, 0 when no effect was started.
-
-## Ui — Kiln's overlay: windows, per-frame drawing, the Kiln menu; the game's screens (`Screens`), entries in its menus (`Menus`), crafting menus (`Crafting`) and full mod...
-- `static AddConfigPage(string modId, Action<UiDraw> draw) -> IDisposable` — Adds a page to the Kiln menu's config tab for `modId` (the seam for the config registry: a config editor registers...
-- `static AddMenuSection(string modId, UiMenuSection section) -> UiMenuSectionHandle` `1.0.0` — Adds a section of `modId` to the Kiln menu's rail, under its "Mods" caption between Conflicts and Developer: a row...
-- `static AddSettingsActions(string modId, UiSettingsActions actions) -> IDisposable` `1.0.0` — Adds a row of action buttons under `modId`'s settings in the Kiln menu (Settings, then the mod): for actions that...
-- `static Available { get; } -> bool` — The overlay exists in this process (a game client with a supported renderer).
-- `static CanConfirm { get; } -> bool` `0.2.35` — The game's own confirmation dialog can ask the player now (capability `ui.confirm`): a game client on the build Kiln...
-- `static CanOpenEntityScreen(EntityScreenKind screen) -> bool` `0.2.35` — True when `Ui.OpenEntityScreen` can ask the game for `screen` now (capability `ui.entity_screens`): a game client on...
-- `const CharacterPreviewCapability = "ui.character_preview" -> string` `0.2.35` — The local-character preview's capability: available on a game client whose build has every engine site the preview...
-- `const CharacterPreviewEntityCapability = "ui.character_preview.entity" -> string` `0.2.63` — Client support for previews of equipped characters.
-- `static Confirm(string title, string body, string yes, string no, CancellationToken cancellationToken = default(CancellationToken)) -> Task<bool>` `0.2.35` — Asks the player a yes/no question in the game's own confirmation dialog (the window the game uses for its...
-- `const ConfirmCapability = "ui.confirm" -> string` `0.2.35` — The game's own confirmation dialog for a mod's question (`Ui.Confirm`).
-- `static ConfirmUnavailableReason { get; } -> string` `0.2.35` — Why `Ui.CanConfirm` is false, in plain words; empty when it is true.
-- `static CreateCharacterPreview(int width, int height) -> UiCharacterPreview` `0.2.35` — Creates a session/local-player-bound character preview (each dimension 1..4096).
-- `static CreateEntityPreview(EntityId subject, int width, int height) -> UiCharacterPreview` `0.2.63` — Preview a live client entity with its resolved equipment.
-- `static EntityScreenNavAvailable { get; } -> bool` `0.2.44` — True when `Ui.OpenEntityScreenSession` can open a session now (capability `ui.entity_screens.nav`): a game client on...
-- `const EntityScreenNavCapability = "ui.entity_screens.nav" -> string` `0.2.44` — The capability of `Ui.OpenEntityScreenSession`: a navigation session over an NPC's or a station's crafting screen.
-- `static EntityScreenNavUnavailableReason { get; } -> string` `0.2.44` — Why `Ui.EntityScreenNavAvailable` is false, in plain words; empty when it is true.
-- `const EntityScreensCapability = "ui.entity_screens" -> string` `0.2.35` — The capability of `Ui.OpenEntityScreen`: the game's screens about an entity.
-- `static EntityScreenUnavailableReason(EntityScreenKind screen) -> string` `0.2.35` — Why `Ui.CanOpenEntityScreen` is false for `screen`, in plain words; empty when it is true.
-- `static FindWindow(string modId, string placementId) -> UiWindowHandle?` `0.2.23` — A window of `modId` that accepts docks (`UiWindowOptions.AcceptDock`), by its `UiWindowOptions.PlacementId` (else...
-- `static Frame -> Action<UiDraw>?` — Every overlay frame (render thread).
-- `static ItemIconsAvailable { get; } -> bool` `0.2.7` — Whether `Ui.ItemImage` draws the game's icons here (a game client whose overlay draws, with this Kiln's kiln.ui and...
-- `static ItemImage(ItemId item) -> UiImage?` `0.2.7` — The game's own icon of `item` as an image for `UiDraw.Image`, `UiDraw.ImageButton` and `RenderDraw.Image` (since...
-- `static ItemImageAsShown(ItemId item) -> UiImage?` `0.2.34` — `Ui.ItemImage` of the item the game shows for `item` (`Items.ShownAs`; since 0.2.0-dev.32.1): for an item as a slot...
-- `static LoadFont(byte[] ttf) -> UiFontFile?` `0.2.8` — A TrueType or OpenType font (TTF or OTF) for your own windows (a theme's `UiThemeSpec.Font`, or `UiDraw.ModFont`).
-- `static LoadFont(string path) -> UiFontFile?` `0.2.8` — A font file (absolute, or relative to the calling mod's folder); null when it is missing (see `Ui.LoadFont`).
-- `static LoadImage(byte[] png) -> UiImage?` — A PNG (8-bit RGBA/RGB/grey, up to 4096x4096) as an image for Kiln windows; null when it is not a PNG or there is no...
-- `static LoadImage(string path) -> UiImage?` — A PNG file (absolute, or relative to the calling mod's folder).
-- `static MenuOpen { get; set; } -> bool` — The Kiln menu (mods, network, keys).
-- `static OpenEntityScreen(EntityId target, EntityScreenKind screen, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenOpenResult>` `0.2.35` — Opens one of the game's own screens about an entity for the local player: `screen` about `target`, the screen the...
-- `static OpenEntityScreenSession(EntityId target, EntityScreenKind screen, IReadOnlyList<EntityScreenNavEntry> entries, int selected = 0, CancellationToken cancellationToken = default(CancellationToken)) -> Task<EntityScreenSessionResult>` `0.2.44` — Opens `screen` about `target` (as `Ui.OpenEntityScreen`) with the mod's own `entries` in the screen's top navigation...
-- `static OpenMenuSection(string modId, string? sectionId = null, string? target = null) -> bool` `1.0.0` — Opens the Kiln menu on a section of `modId` (`Ui.AddMenuSection`): the one with `sectionId`, or with none the mod's...
-- `static OpenScreens { get; } -> IReadOnlyList<UiScreen>` — The screens open now, the top one last.
-- `static OpenServerWindow(string modId, string windowId) -> bool` `1.0.0` — Opens the Kiln menu on its Server section with the offered server window identified by `modId` and `windowId` chosen...
-- `static OpenSettings(string? modId = null) -> bool` `1.0.0` — Opens the Kiln menu on its Settings section: with no `modId` (or a blank one) on the directory of owners, with one...
-- `static OpenWheel(IReadOnlyList<string> entries, Action<int>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` — Opens a radial wheel (`UiWheel`) with `entries`; `onResult` gets the chosen index or -1 (render thread).
-- `static OpenWheelTree(IReadOnlyList<UiWheelEntry> entries, Action<UiWheelPick>? onResult = null, UiWheelOptions? options = null) -> UiWheel?` `1.0.0` — Opens a radial wheel whose entries can have entries of their own (since 1.0): pointing at an entry with...
-- `static Screen(UiText title, Action<UiDraw> draw, UiScreenOptions? options = null) -> UiScreen` — A full screen drawn by `draw` every frame while open (closed at first).
-- `static SelectedServerWindow { get; } -> (string ModId, string WindowId)?` `1.0.0` — The server window currently chosen on the Kiln menu's Server page as `(ModId, WindowId)` (what `Ui.OpenServerWindow`...
-- `static Status { get; } -> UiStatus` — Overlay diagnostics.
-- `static WheelRingsEnabled { get; } -> bool` `1.0.0` — Whether a wheel shows its entries' sub-entries as outer rings: the player's switch (the launcher's Settings...
-- `static Window(string title, Action<UiDraw> draw, UiWindowOptions? options = null) -> UiWindow` — Creates a window drawn by `draw` every frame while open.

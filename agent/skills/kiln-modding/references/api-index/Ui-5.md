@@ -501,19 +501,3 @@ enum: Ascending, Descending
 
 ## UiSound `1.0.0` — One of the game's own UI sounds (`UiGameLook.PlaySound`).
 enum: Hover, Focus, Click, Confirm, Back, Cancel, Error, Open, Close, Tab, Pane, Toggle, Slider, Notice, TextEnter, TextDelete, SideIn, SideOut
-
-## UiStatus — Diagnostics of the overlay (`Ui.Status`).
-- `UiStatus()`
-- `UiStatus(bool Hooked, bool Device, bool Swapchain, bool Window, uint Width, uint Height, uint Format, long Presents, long FramesDrawn, double FrameMs, float Scale, string Error)`
-- `Device { get; init; } -> bool` — The game's Vulkan device has been seen.
-- `Error { get; init; } -> string` — The last overlay error; empty when there is none.
-- `Format { get; init; } -> uint` — The Vulkan format (`VkFormat`) of the swapchain.
-- `FrameMs { get; init; } -> double` — CPU time of the last overlay frame in milliseconds (the UI, the callbacks, recording and submitting).
-- `FramesDrawn { get; init; } -> long` — Presents the overlay drew into.
-- `Height { get; init; } -> uint` — The swapchain's height in pixels.
-- `Hooked { get; init; } -> bool` — The Vulkan hooks are installed.
-- `Presents { get; init; } -> long` — Game presents seen.
-- `Scale { get; init; } -> float` — The UI scale (DPI).
-- `Swapchain { get; init; } -> bool` — A swapchain of the game window exists.
-- `Width { get; init; } -> uint` — The swapchain's width in pixels.
-- `Window { get; init; } -> bool` — The game window's message handling is hooked.

@@ -1,18 +1,5 @@
 # Ui (Kiln.Ui): part 2 of 6
 
-## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
-- `HudPanelLayout()`
-- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
-- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
-- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
-- `Equals(HudPanelLayout other) -> bool`
-- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
-- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
-- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
-- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
-- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.
-
 ## HudPanelOptions `0.2.57` — The default placement and drawing options of a mod's own HUD panel.
 - `Anchor { get; init; } -> HudAnchor` — Where the panel's pivot sits on the viewport before adding the offsets.
 - `Height { get; init; } -> float` — Height at scale 1, in `HudPanelOptions.Units`.
@@ -237,6 +224,22 @@ enum: Multiply, Add, Invert, Grayscale, Mix, Cycle, DepthFade, CancelExposure
 ## MeshStage `1.0.0` — Where an owned model joins the player's frame.
 enum: None, BeforeWater, BeforeEffects, BeforeGlow, BeforeAA, AfterScene, Auto
 
+## MeshTextureReading `1.0.0` — Which picture of the world a mesh shows.
+- `Detail { get; } -> string` — What is missing, in words.
+- `DisplayName { get; } -> string` — A readable name for the state, never null.
+- `Exposure { get; } -> float` — The game's exposure of that frame, or zero when it is not known.
+- `Frame { get; } -> long` — The game's number of the frame the picture was captured in, the count of `Render.GpuFrames`.
+- `Height { get; } -> int` — Pixels down that the picture used, from the image's top edge.
+- `Projection { get; } -> Matrix4x4?` — View to clip matrix the picture was taken with, or null when it is not known.
+- `Session { get; } -> uint` — The client's world number the picture was captured in.
+- `State { get; } -> MeshTextureState` — What the mesh shows.
+- `Texture { get; } -> RenderTexture?` — The texture set with `SceneMesh.SetTexture`, or null for none.
+- `View { get; } -> Matrix4x4?` — World to view matrix the picture was taken with, or null when it is not known.
+- `Width { get; } -> int` — Pixels across that the picture used, from the image's left edge.
+
+## MeshTextureState `1.0.0` — What a mesh shows of the texture set with `SceneMesh.SetTexture`.
+enum: None, Waiting, Shown
+
 ## MeshUvOp `1.0.0` — An operation on the model's UV coordinates before interpolation.
 enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
 
@@ -440,6 +443,15 @@ enum: None, Password, Inline, ReleaseFocus
 
 ## NativeUiWidgetFlags `1.0.0` — State flags for native buttons, sliders and toggles.
 enum: None, Highlighted, Disabled
+
+## OutlineColors `1.0.0` — How many outline colours can show at once now (`World.OutlineColors`).
+- `OutlineColors()`
+- `OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Why)`
+- `Room { get; init; } -> int` — Different colours that can show at once now: up to 4, fewer while other tools use the game's highlight groups, 0...
+- `TakenByOthers { get; init; } -> int` — Highlight groups another tool uses now.
+- `Used { get; init; } -> int` — Colours that show now, of every mod.
+- `Wanted { get; init; } -> int` — Different colours every mod's outlines ask for now.
+- `Why { get; init; } -> string` — Why there are never more than two on this version of the game, or why there are none; empty otherwise.
 
 ## OutlineOptions `0.2.13` — How `World.Outline` outlines an entity.
 - `Color { get; init; } -> Color` — The outline's colour.

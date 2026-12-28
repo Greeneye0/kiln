@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 568 bytes
+### KilnRenderApi — 624 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -74,6 +74,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.terrain_watch` @544 `1.0.0` — 1.0, any thread.
 - kiln_render.h `KilnRenderApi.terrain_read` @552 `1.0.0`
 - kiln_render.h `KilnRenderApi.camera_photo` @560 `1.0.0` — Since 1.0.
+- kiln_render.h `KilnRenderApi.outline_set_color` @568 `1.0.0` — outline_set_color: another colour for a running request, every frame if wanted.
+- kiln_render.h `KilnRenderApi.outline_color` @576 `1.0.0`
+- kiln_render.h `KilnRenderApi.outline_colors` @584 `1.0.0`
+- kiln_render.h `KilnRenderApi.outline_copy` @592 `1.0.0`
+- kiln_render.h `KilnRenderApi.mesh_texture` @600 `1.0.0` — mesh_texture: the mesh shows this render texture's picture of the world (KILN_RENDER_CAPTURE_WORLD, one or...
+- kiln_render.h `KilnRenderApi.mesh_texture_read` @608 `1.0.0`
+- kiln_render.h `KilnRenderApi.work_read` @616 `1.0.0`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes

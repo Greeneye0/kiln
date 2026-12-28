@@ -299,6 +299,19 @@ enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorksho
 - `Reason { get; } -> string?` — Why not, in words; null when `EntityScreenSessionResult.Ok`.
 - `Session { get; } -> EntityScreenSession?` — The open session; null when the screen did not open (or another session is open).
 
+## FrameCost `1.0.0` — What one finished frame of the game cost (`Render.ReadFrameCost`).
+- `FrameCost()`
+- `FrameCost(bool Ready, long Frame, TimeSpan? Graphics, TimeSpan Pictures, TimeSpan Copies, TimeSpan Meshes, TimeSpan Views, string Detail)`
+- `Copies { get; init; } -> TimeSpan` — Processor time in Kiln, recording the copies of those pictures.
+- `Detail { get; init; } -> string` — Why a number is missing, in words; empty when none is.
+- `Frame { get; init; } -> long` — The game's number of that frame, the count of `Render.GpuFrames`.
+- `Graphics { get; init; } -> TimeSpan?` — The whole frame's work on the graphics card, by the game's own time stamps.
+- `KilnTotal { get; } -> TimeSpan` — Kiln's processor time, all four parts together.
+- `Meshes { get; init; } -> TimeSpan` — Processor time in Kiln, drawing mods' meshes (`Render.DrawMesh`).
+- `Pictures { get; init; } -> TimeSpan` — Processor time in Kiln, handing over pictures of the world (`RenderTexture.CaptureWorld`).
+- `Ready { get; init; } -> bool` — A frame has been measured.
+- `Views { get; init; } -> TimeSpan` — Processor time in Kiln, running second views of the world, without the game's own drawing of them.
+
 ## GameBinding `1.0.0` — What one action is bound to in the game's own controls (`GameUserSettings.TryGetBinding`).
 - `GameBinding(GameAction Action, IReadOnlyList<KeyChord>? Keys, PadButtons? Pad)`
 - `Action { get; init; } -> GameAction` — The action, as `GameInput` names it.
@@ -599,3 +612,16 @@ enum: TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft,
 - `Reset() -> void` — Restore this panel's defaults in the active profile and discard its pending edit.
 - `Scale { get; } -> float` — Effective display pixels per authored unit including user scaling and fitting.
 - `Visible { get; set; } -> bool` — Whether the owner has content to show.
+
+## HudPanelLayout `0.2.57` — A player's layout for one panel in the active profile, before fitting to the current display.
+- `HudPanelLayout()`
+- `HudPanelLayout(HudAnchor Anchor, float OffsetX, float OffsetY, float Scale = 1, bool Hidden = false)`
+- `Anchor { get; init; } -> HudAnchor` — Viewport anchor for this panel.
+- `Deconstruct(out HudAnchor Anchor, out float OffsetX, out float OffsetY, out float Scale, out bool Hidden) -> void`
+- `Equals(HudPanelLayout other) -> bool`
+- `Hidden { get; init; } -> bool` — Hide this panel during ordinary play.
+- `OffsetX { get; init; } -> float` — Signed horizontal offset from the anchor, in the panel's units.
+- `OffsetY { get; init; } -> float` — Signed vertical offset from the anchor, in the panel's units.
+- `static operator !=(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `static operator ==(HudPanelLayout left, HudPanelLayout right) -> bool`
+- `Scale { get; init; } -> float` — Uniform multiplier on the panel dimensions.

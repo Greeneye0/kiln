@@ -1,5 +1,21 @@
 # Ui (Kiln.Ui): part 6 of 6
 
+## UiStatus — Diagnostics of the overlay (`Ui.Status`).
+- `UiStatus()`
+- `UiStatus(bool Hooked, bool Device, bool Swapchain, bool Window, uint Width, uint Height, uint Format, long Presents, long FramesDrawn, double FrameMs, float Scale, string Error)`
+- `Device { get; init; } -> bool` — The game's Vulkan device has been seen.
+- `Error { get; init; } -> string` — The last overlay error; empty when there is none.
+- `Format { get; init; } -> uint` — The Vulkan format (`VkFormat`) of the swapchain.
+- `FrameMs { get; init; } -> double` — CPU time of the last overlay frame in milliseconds (the UI, the callbacks, recording and submitting).
+- `FramesDrawn { get; init; } -> long` — Presents the overlay drew into.
+- `Height { get; init; } -> uint` — The swapchain's height in pixels.
+- `Hooked { get; init; } -> bool` — The Vulkan hooks are installed.
+- `Presents { get; init; } -> long` — Game presents seen.
+- `Scale { get; init; } -> float` — The UI scale (DPI).
+- `Swapchain { get; init; } -> bool` — A swapchain of the game window exists.
+- `Width { get; init; } -> uint` — The swapchain's width in pixels.
+- `Window { get; init; } -> bool` — The game window's message handling is hooked.
+
 ## UiStepper `1.0.0` — The stepper's arithmetic (`UiKit.Stepper`), for a mod that steps an amount its own way (a key of its own, a pad shortcut): the next value, whether a way is open, the...
 - `static CanStep(long value, bool up, long min, long max) -> bool` — A step that way changes `value`: false at that end of `min`..`max` (the stepper dims that button).
 - `static Next(long value, bool up, long min, long max, long step = 0, UiStepSize size = UiStepSize.Normal) -> long` — The value one press makes from `value`, kept in `min`..`max`.
@@ -554,13 +570,17 @@ enum: All, Waiting, Hidden, Empty, OutOfView, Budget, NoDepth, NoCamera, Ended, 
 
 ## WorldOutline `0.2.13` — An outline on an entity's model in this player's game (`World.Outline`).
 - `Active { get; } -> bool` — `WorldOutline.State` is not `OutlineState.Ended`: it shows or may show later.
-- `ColorShared { get; } -> bool` — More than two colours are in use at once, and this one shows with the nearest other colour (the game has two...
+- `Color { get; } -> Color` `1.0.0` — The colour it asks for now: the options' colour, or the last `WorldOutline.SetColor`.
+- `ColorShared { get; } -> bool` — More colours are in use than can show at once (`World.OutlineColors`), and this one shows with the nearest other...
 - `Dispose() -> void` — Takes the outline away (kiln.render gives the entity's highlight back at the next client step).
 - `Entity { get; } -> EntityId` — The outlined entity (in the client's world: the server's id of a replicated entity).
-- `Options { get; } -> OutlineOptions` — The options it was asked with.
+- `Options { get; } -> OutlineOptions` — The options it was asked with; `WorldOutline.SetColor` doesn't change them (`WorldOutline.Color` and...
+- `Pulse { get; } -> bool` `1.0.0` — Whether its colour breathes now: the options' `OutlineOptions.Pulse`, or the last `WorldOutline.SetColor`.
 - `Reason { get; } -> OutlineReason` — Why it waits or ended (`OutlineReason.None` while shown).
+- `SetColor(Color color, bool? pulse = null) -> bool` `1.0.0` — Gives the running outline another colour, every frame if you like.
+- `ShownColor { get; } -> Color?` `1.0.0` — The colour its model shows now, null while the outline doesn't show.
 - `SilhouetteReason { get; } -> SilhouetteReason` `0.2.41` — Why the silhouette was not drawn as `OutlineOptions.Silhouette` asks in the latest overlay frame...
-- `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh` or `SilhouetteShape.Box`...
+- `SilhouetteShown { get; } -> SilhouetteShape?` `0.2.41` — The through-walls silhouette drawn in the latest overlay frame: `SilhouetteShape.Mesh`, `SilhouetteShape.Box` or...
 - `State { get; } -> OutlineState` — Where it stands now (asked of kiln.render at each read); `OutlineState.Ended` after `WorldOutline.Dispose`.
 
 ## WorldRing `0.2.73` — One ring of a `WorldRingBatch`: the line where a ball around `WorldRing.Center` meets what the game drew.
