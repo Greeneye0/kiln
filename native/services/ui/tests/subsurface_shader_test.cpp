@@ -395,6 +395,30 @@ const Case cases[]{
         build(l, false);
         assert(last == KILN_VFX_SUBSURFACE_RUNS && mesh_glow_shaders_patched() && fs::is_empty(root));
     }},
+    {"missing-retry-functions", [] {
+        start();
+        VkShaderModuleCreateInfo info{};
+        uint32_t words[]{0, 0, 0, 0, light};
+        info.codeSize = sizeof words;
+        info.pCode = words;
+        VkShaderModule m{};
+        VkResult r{};
+        FogReal no_compute = lighting;
+        no_compute.create_compute_pipelines = nullptr;
+        assert(!skin::create_module(no_compute, device, &info, nullptr, &m, &r));
+        words[4] = model;
+        MeshGlowReal no_cleanup = models;
+        no_cleanup.gdpa = nullptr;
+        assert(mesh_glow_create_shader_module(no_cleanup, device, &info, nullptr, &m, &r));
+        assert(tag(m) == glow && modules.size() == 1 && fs::is_empty(root));
+        assert(last == KILN_VFX_SUBSURFACE_OFF);
+    }},
+    {"incomplete-hooks", [] {
+        start();
+        skin::incomplete_hooks();
+        assert(tag(make(model)) == glow && tag(make(light)) == light);
+        assert(lines == 1 && fs::is_empty(root) && last == KILN_VFX_SUBSURFACE_OFF);
+    }},
     {"unwritable", [] {
         start();
         fs::create_directory(root / marker);

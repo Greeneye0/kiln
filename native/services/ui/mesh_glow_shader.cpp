@@ -566,7 +566,8 @@ bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, c
                                     const VkAllocationCallbacks* allocator, VkShaderModule* module, VkResult* out_result) {
     Entry* const entry = entry_for(info);
     if (!entry || !module) return false;
-    if (entry->marked && entry->marked->allowed()) {
+    if (entry->marked && entry->marked->allowed() &&
+        subsurface::can_retry(subsurface::Part::mark, device, real.gdpa, real.create_graphics_pipelines != nullptr)) {
         auto& m = *entry->marked;
         VkShaderModuleCreateInfo marked = *info;
         marked.codeSize = m.patched.size() * 4;

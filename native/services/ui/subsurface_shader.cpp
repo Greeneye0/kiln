@@ -26,6 +26,7 @@ std::atomic<bool> watch{false};
 namespace {
 enum class Gate { off, waiting, on };
 std::atomic<Gate> gate{Gate::off};
+std::atomic<bool> incomplete{false};
 std::atomic<const KilnVfxSubsurfaceInternalApi*> service{nullptr};
 std::atomic<uint32_t> status{0}, presents{0};
 std::mutex decision;
@@ -229,6 +230,15 @@ void present() {
         off("No matching lighting pipeline was found. The game keeps its own light.");
 }
 
+void incomplete_hooks() { incomplete.store(true); }
+
+bool can_retry(Part part, VkDevice device, PFN_vkGetDeviceProcAddr gdpa, bool pipeline) {
+    if (!incomplete.load() && pipeline && gdpa && gdpa(device, "vkDestroyShaderModule") && gdpa(device, "vkDestroyPipeline"))
+        return true;
+    refused(part, "the Vulkan functions needed to retry with the game's shader are unavailable");
+    return false;
+}
+
 void refused(Part part, const char* why) {
     char b[320];
     std::snprintf(b, sizeof b, "The %s shader was left unchanged (%s).", name(part), *why ? why : "the shader was not recognized");
@@ -280,7 +290,8 @@ bool create_module(const FogReal& real, VkDevice device, const VkShaderModuleCre
         refused(Part::lighting, "could not prepare a copy");
         return false;
     }
-    if (!e || !e->usable.load()) return false;
+    if (!e || !e->usable.load() || !can_retry(Part::lighting, device, real.gdpa, real.create_compute_pipelines != nullptr))
+        return false;
     VkShaderModuleCreateInfo copy = *info;
     copy.pCode = e->changed.data();
     copy.codeSize = e->changed.size() * 4;

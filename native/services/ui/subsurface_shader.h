@@ -13,6 +13,9 @@ struct Shader {
     size_t bytes;
     uint64_t hash;
 };
+// A Wine export can have a trampoline even when enabling its hook failed.
+void incomplete_hooks();
+bool can_retry(Part part, VkDevice device, PFN_vkGetDeviceProcAddr gdpa, bool pipeline);
 void refused(Part part, const char* why);
 void driver_refused(Shader shader, VkResult result);
 void patched();

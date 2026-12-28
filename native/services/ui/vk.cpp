@@ -2348,6 +2348,9 @@ bool vk_install() {
     if (wine_own) prepare_fog_shader_hooks(vulkan.module, attempted, prepared);
     for (const PreparedHook& p : prepared) {
         const bool enabled = enable_hook(p);
+        if (!enabled && (p.state == &h_create_compute_pipelines || p.state == &h_create_graphics_pipelines ||
+                         p.state == &h_destroy_shader_module))
+            subsurface::incomplete_hooks();
         if (p.required) ok &= enabled;
     }
     overlay_guard_stage(overlay_guard::Stage::hooks);
