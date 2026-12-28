@@ -37,34 +37,46 @@ def point(position, normal, thin, lamp, payload):
 
 
 def sun(position, nl, shadow, thin, mark, focal, payload, samples=None, subset=None, offset=(0, 0)):
-    """World positions and reach in mm. The pixel itself has unit weight.
-    For the dense reference, stratify the same truncated Gaussian into 256 annuli.
+    """World positions and reach in mm. Half of the light leaves close by (0.3 of the reach),
+    half over the whole reach, as two bell curves. The pixel itself stands for the innermost disc
+    and each sample for its ring. For the dense reference, use 256 rings.
     """
     color, reach, strength = optics(payload)
     y, x = np.nonzero(mark) if subset is None else subset
     origin = position[y, x]*1000
-    px = focal*max(reach) / -origin[:, 2]
+    mm = -origin[:, 2]/focal
+    px = max(reach)/mm
     energy = shadow * np.maximum(0, nl)
     center = energy[y, x, None]
-    total = np.repeat(center, 3, axis=1).astype(float)
-    weight = np.ones_like(total)
+    curves = 11/reach**2, 1/reach**2
+    last = 1.8*max(reach)
+    first = np.minimum(np.maximum(mm/math.sqrt(math.pi), .075*min(reach)), last/2)
+    weight = sum(.5*(1-np.exp(-first[:, None]**2 * k)) for k in curves)
+    total = weight*center
     turns = np.mod(52.9829189 * np.mod((x+offset[0])*.06711056 + (y+offset[1])*.00583715, 1), 1)
     angles = 2*math.pi*turns
-    count = np.full(len(x), samples) if samples else np.clip((4+1.5*px).astype(int), 6, 16)
-    if np.any(px > .7):
-        for i in range(int(count.max())):
-            r2 = -np.log1p(-.985*(i+.5)/np.maximum(count, i+1))
-            radius = px * np.sqrt(r2)
-            phi = angles + i*2.399963
-            u = x + np.rint(radius*np.cos(phi)).astype(int)
-            v = y + np.rint(radius*np.sin(phi)).astype(int)
-            ok = (i < count) & (u >= 0) & (v >= 0) & (u < mark.shape[1]) & (v < mark.shape[0])
-            u, v = np.where(ok, u, x), np.where(ok, v, y)
-            d2 = ((origin - position[v, u]*1000)**2).sum(axis=-1)
-            w = np.exp(r2[:, None] - d2[:, None]/reach**2) * (ok & mark[v, u])[:, None]
-            weight += w
-            total += w * energy[v, u, None]
-    scatter = center + (total/weight-center)*strength*smooth(px, .7, 1.6)[:, None]
+    count = np.full(len(x), samples) if samples else np.clip((5+1.5*px).astype(int), 6, 20)
+
+    def ring(t):
+        return first + (last-first)*np.minimum(t, 1)**1.5
+
+    for i in range(int(count.max())):
+        radius = ring((i+.5)/count)/mm
+        area = ring((i+1)/count)**2 - ring(i/count)**2
+        phi = angles + i*2.399963
+        u = x + np.rint(radius*np.cos(phi)).astype(int)
+        v = y + np.rint(radius*np.sin(phi)).astype(int)
+        ok = (i < count) & (u >= 0) & (v >= 0) & (u < mark.shape[1]) & (v < mark.shape[0])
+        u, v = np.where(ok, u, x), np.where(ok, v, y)
+        d2 = ((origin - position[v, u]*1000)**2).sum(axis=-1)
+        w = sum(.5*k*np.exp(-d2[:, None]*k) for k in curves) * (area * ok * mark[v, u])[:, None]
+        weight += w
+        total += w * energy[v, u, None]
+    light = total/weight
+    # Colours that travel far get back three quarters of what they lost against the one that travels least.
+    least = light[:, np.argmin(reach)][:, None]
+    light += .75*np.maximum(0, least-light)
+    scatter = center + (light-center)*strength*smooth(px, .7, 1.6)[:, None]
     return scatter + shadow[y, x, None]*transmission(nl[y, x], thin[y, x], color, strength)
 
 

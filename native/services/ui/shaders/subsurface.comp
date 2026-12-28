@@ -6,24 +6,30 @@
 // writes with SSA values. The four textures are already loaded by the game.
 layout(local_size_x = 1) in;
 
-#ifdef PREPARE
-layout(binding=0, std430) readonly buffer Inputs { uint word; float thin; };
-layout(binding=1, std430) writeonly buffer Outputs { vec3 reach; float strength; vec3 transmission; float cutoff; };
-
-void main() {
+// What the fourth target says: kvb::subsurface::read().
+vec3 color;     // how far red, green and blue travel, as a part of the radius
+vec3 reach;     // the same in millimetres
+float strength;
+void unpack(uint word) {
     uint p = (word & 255u) | ((word >> 1) & 0xff00u) | ((word >> 2) & 0xff0000u)
            | ((((word >> 27) - 1u) & 1u) << 24);
-    vec3 color = max(vec3(uvec3(p, p >> 5, p >> 10) & 31u), vec3(1)) / 31.0;
-    float s = float((p >> 15) & 31u) / 31.0;
-    vec3 mm = color * (0.5 * exp2(float(p >> 20) * (7.0 / 31.0)));
-    reach = mm;
-    strength = s;
-    transmission = thin > 0.0 ? exp(-mix(6.0, 0.5, thin) / (1.42 * color)) * (0.36 * s) : vec3(0);
-    cutoff = thin > 0.0 ? -1.01 : -clamp(max(mm.x, max(mm.y, mm.z)) / 32.0, 0.01, 0.35);
+    color = max(vec3(uvec3(p, p >> 5, p >> 10) & 31u), vec3(1)) / 31.0;
+    reach = color * (0.5 * exp2(float(p >> 20) * (7.0 / 31.0)));
+    strength = float((p >> 15) & 31u) / 31.0;
+}
+
+#ifdef PREPARE
+// How far below the horizon a local light still counts, once per pixel.
+layout(binding=0, std430) readonly buffer Inputs { uint word; float thin; };
+layout(binding=1, std430) writeonly buffer Outputs { float cutoff; };
+
+void main() {
+    unpack(word);
+    cutoff = thin > 0.0 ? -1.01 : -clamp(max(reach.x, max(reach.y, reach.z)) / 32.0, 0.01, 0.35);
 }
 #else
 layout(binding=0, std430) readonly buffer Inputs {
-    vec3 reach; float strength; vec3 transmission; float nl;
+    uint word; float thin; float nl;
     vec3 before; vec3 albedo; vec3 light; float factor;
 #ifdef SUN
     vec3 atmosphere; float cloud; float shadow;
@@ -35,6 +41,10 @@ layout(binding=0, std430) readonly buffer Inputs {
 layout(binding=1, std430) writeonly buffer Outputs { vec3 diffuse; };
 
 #ifdef SUN
+// Light that enters at one point leaves around it, half of it close by. A
+// single wide bell curve turns the shadow's edge into a red band.
+const float NEAR_SHARE = 0.5;
+const float NEAR = 11.0;  // 1 / 0.3 squared: the near half travels 0.3 of the reach
 layout(binding=2) uniform texture2D normals;
 layout(binding=3) uniform utexture2D material;
 layout(binding=4) uniform texture2D depth;
@@ -48,6 +58,12 @@ vec3 decode(vec4 v) {
 
 vec3 project(vec4 p) { return vec3(dot(row0, p), dot(row1, p), dot(row2, p)); }
 
+// The part of a point's light that leaves through `area` at this distance.
+vec3 leaves(vec3 wide, float area, float d2) {
+    vec3 near = wide * NEAR;
+    return area * (NEAR_SHARE * near * exp(-d2 * near) + (1.0 - NEAR_SHARE) * wide * exp(-d2 * wide));
+}
+
 vec3 scatter(float e0) {
     float w = dot(row3, vec4(clip, 1));
     if (gather == 0u || !(abs(w) > 1e-12)) return vec3(e0);
@@ -59,16 +75,30 @@ vec3 scatter(float e0) {
     vec3 y = vec3(row0.y, row1.y, row2.y) - pos * row3.y;
     vec2 mm = vec2(length(x), length(y)) * abs(stepXY / w) * 1000.0;
     if (any(isnan(mm))) return vec3(e0);
-    vec2 radius = max(reach.x, max(reach.y, reach.z)) / max(mm, vec2(1e-4));
-    if (radius.y <= 0.7) return vec3(e0);
+    mm = max(mm, vec2(1e-4));
+    float far = max(reach.x, max(reach.y, reach.z));
+    float pixels = far / mm.y;
+    if (pixels <= 0.7) return vec3(e0);
 
+    // The pixel stands for the innermost disc. Rings around it grow outward, so
+    // the colours that travel least get samples of their own.
+    float last = 1.8 * far;
+    float first = max(0.5642 * max(mm.x, mm.y), 0.075 * min(reach.x, min(reach.y, reach.z)));
+    first = min(first, 0.5 * last);
+    float n = floor(clamp(5.0 + 1.5 * pixels, 6.0, 20.0));
+    vec3 wide = 1.0 / (reach * reach);
+    vec3 weights = 1.0 - NEAR_SHARE * exp(-first * first * NEAR * wide) - (1.0 - NEAR_SHARE) * exp(-first * first * wide);
+    vec3 total = weights * e0;
     float turn = 6.2831853 * fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
-    int n = int(clamp(4.0 + 1.5 * radius.y, 6.0, 16.0));
-    vec3 total = vec3(e0), weights = vec3(1);
-    for (int i = 0; i < n; ++i) {
-        float r2 = -log(1.0 - 0.985 * (float(i) + 0.5) / float(n));
-        float a = float(i) * 2.399963 + turn;
-        ivec2 delta = ivec2(roundEven(sqrt(r2) * radius * vec2(cos(a), sin(a))));
+    float inner = first * first;
+    for (float i = 0.0; i < n; i += 1.0) {
+        float t = (i + 0.5) / n, edge = (i + 1.0) / n;
+        float r = first + (last - first) * t * sqrt(t);
+        edge = first + (last - first) * edge * sqrt(edge);
+        float area = edge * edge - inner;
+        inner = edge * edge;
+        float a = i * 2.399963 + turn;
+        ivec2 delta = ivec2(roundEven(r / mm * vec2(cos(a), sin(a))));
         ivec2 q = ivec2(pixel) + delta;
         if (any(greaterThanEqual(uvec2(q), size))) continue;
         if ((texelFetch(material, q, 0).w & 128u) == 0u) continue;
@@ -80,18 +110,26 @@ vec3 scatter(float e0) {
         vec3 d = (project(stepP) - pos * dw) * (1000.0 / (w + dw));
         float d2 = dot(d, d);
         if (!(d2 <= 1e8)) continue;
-        vec3 weight = exp(r2 - d2 / (reach * reach));
+        vec3 weight = leaves(wide, area, d2);
         float e = clamp(dot(decode(texelFetch(normals, q, 0)), sun), 0.0, 1.0) * texelFetch(shadows, q, 0).x;
         total += weight * e;
         weights += weight;
     }
-    return mix(vec3(e0), total / weights, strength * smoothstep(0.7, 1.6, radius.y));
+    vec3 light = total / weights;
+    // Where a colour that travels far lost more than the one that travels
+    // least, the lit side would turn cool. Give most of that back.
+    float least = reach.x <= reach.y ? (reach.x <= reach.z ? light.x : light.z) : (reach.y <= reach.z ? light.y : light.z);
+    light = max(light, mix(light, vec3(least), 0.75));
+    return mix(vec3(e0), light, strength * smoothstep(0.7, 1.6, pixels));
 }
 #endif
 
 void main() {
     float cosine = isnan(nl) ? 0.0 : clamp(nl, -1.0, 1.0);
-    vec3 through = transmission * smoothstep(0.0, 0.45, -cosine);
+    unpack(word);
+    vec3 through = vec3(0);
+    if (thin > 0.0 && cosine < 0.0)
+        through = exp(-mix(6.0, 0.5, thin) / (1.42 * color)) * (0.36 * strength * smoothstep(0.0, 0.45, -cosine));
 #ifdef SUN
     vec3 response = scatter(max(cosine, 0.0) * shadow) + through * shadow;
     vec3 source = light * cloud * atmosphere * factor;

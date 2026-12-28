@@ -273,13 +273,11 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
     Graft g(m);
     Words uses(m.defs.size()), labels(m.defs.size());
     Id marked = 0;
-    std::array<Id, 4> skin{};
+    Id cutoff = 0;
     // 256 cannot match any marker byte. Reserve it for the timing probe.
     Id markBit = g.constant(a.u, mode == ModeOfLight::unmarked ? 256u : kvb::subsurface::kPixelMark);
     Id mask = g.constant(a.u, kvb::subsurface::kPixelMark | kvb::subsurface::kPixelKeepsGameLight);
     Id gather = g.constant(a.u, mode == ModeOfLight::noNeighbours ? 0 : 1);
-    Id black = g.fresh();
-    emit(g.globals, ConstantNull, {a.v, black});
     for (size_t i = m.body; i < m.code.size(); ++i) {
         auto x = m.code[i];
         Id id = x.id();
@@ -287,7 +285,7 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
         if (x.op == OpBranch && (x.block == m[a.sun.diffuse].block || x.block == m[a.point.diffuse].block)) {
             bool sun = x.block == m[a.sun.diffuse].block;
             const Light& l = sun ? a.sun : a.point;
-            Id args[] = {skin[0],  skin[1], skin[2], l.nl,     l.before, l.albedo,  l.source,  l.factor,  a.atmosphere, a.cloud,
+            Id args[] = {a.word,   a.thin,  l.nl,    l.before, l.albedo,  l.source,  l.factor,  a.atmosphere, a.cloud,
                          a.shadow, a.pixel, a.size,  a.sunDir, a.clip,   a.rows[0], a.rows[1], a.rows[2], a.rows[3],    gather};
             Id value = l.diffuse;
             if (!g.block(sun ? std::span<const Id>(kSUN) : std::span<const Id>(kPOINT), args, a.images, {&value, 1}, x.block,
@@ -316,13 +314,13 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
         }
         if (id == a.sunTest) {
             Id args[] = {a.word, a.thin};
-            skin = {black, a.f0, black, a.f0};
-            if (!g.block(kPREPARE, args, {}, skin, x.block, marked)) return false;
+            cutoff = a.f0;
+            if (!g.block(kPREPARE, args, {}, {&cutoff, 1}, x.block, marked)) return false;
             labels[x.block] = g.merge;
             uses[id] = g.fresh();
             emit(g.body, LogicalOr, {a.b, uses[id], id, marked});
         }
-        if (id == a.cutA || id == a.cutB) g.body[start + 4] = skin[3];
+        if (id == a.cutA || id == a.cutB) g.body[start + 4] = cutoff;
     }
     if (!uses[a.sun.diffuse] || !uses[a.point.diffuse]) return false;
     result.insert(result.end(), m.code.front().w - 5, m.code[m.body].w);
