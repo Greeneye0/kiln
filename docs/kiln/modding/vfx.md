@@ -238,9 +238,11 @@ kiln vfx info Explosion_Player_Spell_Fireball_1  # how long it runs, what it tak
 - **Some VFX only have a GUID.** The catalog names every VFX, but entries without `byName` have only a label that nothing finds at run time: write `"game:<guid>"`. `kiln lint` and VS Code do this for you.
 - **In C#,** `<KilnGameIds>Vfx</KilnGameIds>` adds `GameVfx.*` constants: GUIDs, named after what uses them. Without a catalog they don't exist, so a project others build should use strings.
 
-**Parameters.** Some game VFX take named values. Since 0.2.0-dev.32.37 every route but an item's look sets them (a cast, a status, an effect, an area,
-a delivery, a summon's style, a projectile, a prop), with `"tint"` and `"size"` as short forms, on every VFX but one that takes a model, a mesh or
-a joint collection (Kiln writes no block for those on any route: lint KL321 names the parameter):
+**Parameters.** Some game VFX take named values, with `"tint"` and `"size"` as short forms. Since 0.2.0-dev.33.42 you can set them on
+held items and on visible armor and vanity pieces too. Each lit dagger gets its own values. For a worn piece, each viewer starts the
+effect locally. A VFX that takes a model, mesh or joint collection refuses parameters, tint and size on every route.
+Lint names the parameter in [KL321](lint.md#kl321-vfx-parameter).
+
 ```jsonc
 "orange_flash": { "vfx": { "name": "game:VFX_Dummy_Impact", "parameters": { "radius": 2 }, "tint": "#ff9040" } }
 ```
