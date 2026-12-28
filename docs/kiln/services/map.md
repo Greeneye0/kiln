@@ -695,6 +695,8 @@ the selected one (its menu is open). A mod reads and sets both.
 | Selected | `Map.Selection` (the marker or free place, and which menu is open) | `Map.Select(pick)`, `Map.ClearSelection()` |
 
 ```csharp
+if (!Map.MarkerSelectionAvailable) return;  // Map.MarkerSelectionUnavailableReason says why
+
 // the player points at a row of your own list: the map shows that marker's card
 _point?.Dispose();
 _point = Map.PointAt(new MapMarkerPick(row.Position) { Radius = 5 });
@@ -727,6 +729,7 @@ Since 1.0 (kiln#453). `MapFog.SetLook` changes the colour and the opacity of the
 has not explored. It changes the picture only, never the progress (`MapFog.Reveal` does that).
 
 ```csharp
+if (!MapFog.CanSetLook) return;  // MapFog.SetLookUnavailableReason says why
 IDisposable look = MapFog.SetLook(new MapFogLook(new Color(20, 40, 70), 0.6f));  // dark blue, the terrain shines through
 ```
 

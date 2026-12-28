@@ -143,7 +143,7 @@ public sealed unsafe class MapMarkerTypesTests : MapTestBase, IDisposable
     {
         var mod = Mod("kinds.a", 91);
         var h = As(mod, () => MapMarkerTypes.Register(Root));
-        Assert.Contains("not a mod's type", Assert.Throws<ArgumentException>(() =>
+        Assert.Contains("not a mod's own", Assert.Throws<ArgumentException>(() =>
             As(mod, () => MapMarkerTypes.Register(new MapMarkerTypeSpec("other", "Other", h.Icon)))).Message);
         MapRuntime.IsClientOverride = () => true;
         Assert.Contains("marker type", Assert.Throws<ArgumentException>(() =>
