@@ -318,7 +318,7 @@ internal static unsafe partial class VisualsRuntime
     private static readonly HashSet<uint> SyncedClientEntities = new();
     /// <summary>The items the server sent, as it sent them: which of them this client only has a stand-in for changes (the
     /// server's definitions come after its looks).</summary>
-    private static readonly Dictionary<(uint Entity, uint Slot), (VisualsNative.OverrideEntry Entry, VisualsNative.ColorsData Colors)> SyncedItems = new();
+    private static readonly Dictionary<(uint Entity, uint Slot), (VisualsNative.OverrideEntry Entry, VisualsNative.ColorsData Colors, bool Missing)> SyncedItems = new();
     private static int _syncedStandIns;  // StandInItems.Version the synced items were last looked at with
     private static uint _syncClientSession;
 
@@ -1324,7 +1324,12 @@ internal static unsafe partial class VisualsRuntime
             {
                 var e = entries[i];
                 if (e.Mode != VisualsNative.ModeNone) SyncedClientEntities.Add(e.EntityId);
-                if (e.Mode == VisualsNative.ModeItem) SyncedItems[(e.EntityId, e.Slot)] = (e, colors is null ? default : colors[i]);
+                if (e.Mode == VisualsNative.ModeItem)
+                {
+                    var missing = StandInItems.Has(e.ItemId);
+                    SyncedItems[(e.EntityId, e.Slot)] = (e, colors is null ? default : colors[i], missing);
+                    if (missing) entries[i] = WithoutStandIn(e);
+                }
                 else SyncedItems.Remove((e.EntityId, e.Slot));
             }
         }
@@ -1333,18 +1338,17 @@ internal static unsafe partial class VisualsRuntime
 
     /// <summary>An item this client only has a stand-in for (of a world of its own) is not drawn: the entity keeps what it has
     /// there, a hair or beard with the entry's colour.</summary>
-    private static void WithoutStandIn(ref VisualsNative.OverrideEntry e)
+    private static VisualsNative.OverrideEntry WithoutStandIn(VisualsNative.OverrideEntry e)
     {
-        if (e.Mode != VisualsNative.ModeItem || !StandInItems.Has(e.ItemId)) return;
         var tint = VisualsNative.IsBodyStyleSlot(e.Slot) && (e.Flags & VisualsNative.FlagColors) != 0;
         e.Mode = tint ? VisualsNative.ModeKeep : VisualsNative.ModeNone;
         e.Flags = tint ? VisualsNative.FlagColors : 0;
         e.ItemId = e.DyeItemId = 0;
+        return e;
     }
 
     private static void DrawSyncedBatch(ulong syncOwner, List<VisualsNative.OverrideEntry> entries, List<VisualsNative.ColorsData>? colors)
     {
-        foreach (ref var e in CollectionsMarshal.AsSpan(entries)) WithoutStandIn(ref e);
         if (colors is null)
         {
             _host.NativeSetBatch(syncOwner, CollectionsMarshal.AsSpan(entries), default);
@@ -1637,24 +1641,27 @@ internal static unsafe partial class VisualsRuntime
         else if (!hosting) FollowStandIns();
     }
 
-    /// <summary>The synced items again once this client's stand-ins changed: the server's definitions brought an item, or it is
-    /// gone.</summary>
+    /// <summary>Reapply only items that changed between missing and present. A native write, even of the
+    /// same item, rebuilds the table for every character and refreshes the editor figure.</summary>
     private static void FollowStandIns()
     {
-        List<VisualsNative.OverrideEntry> entries;
-        List<VisualsNative.ColorsData> colors;
+        var version = StandInItems.Version;
+        if (version == _syncedStandIns) return;
+        List<VisualsNative.OverrideEntry>? entries = null;
+        List<VisualsNative.ColorsData>? colors = null;
         ulong syncOwner;
         lock (StateLock)
         {
-            var version = StandInItems.Version;
-            if (version == _syncedStandIns) return;
             _syncedStandIns = version;
             syncOwner = _syncOwner;
-            if (SyncedItems.Count == 0 || syncOwner == 0) return;
-            entries = [.. SyncedItems.Values.Select(v => v.Entry)];
-            colors = [.. SyncedItems.Values.Select(v => v.Colors)];
+            foreach (var (entry, color, missing) in SyncedItems.Values)
+            {
+                if (StandInItems.Has(entry.ItemId) == missing) continue;
+                (entries ??= []).Add(entry);
+                (colors ??= []).Add(color);
+            }
         }
-        if (_host.NativeAvailable) DrawSyncedBatch(syncOwner, entries, colors);
+        if (entries is not null && syncOwner != 0 && _host.NativeAvailable) ApplySyncedBatch(syncOwner, entries, colors);
     }
 
     private static void ClearClientSyncedOverrides()

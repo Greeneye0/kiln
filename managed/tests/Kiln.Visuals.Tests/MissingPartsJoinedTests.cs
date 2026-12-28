@@ -50,6 +50,23 @@ public sealed class MissingPartsJoinedTests : IDisposable
     private static ItemId? Shown(VisualSlot slot) => Visuals.Effective(P, slot)?.Item;
 
     [Fact]
+    public void A_change_elsewhere_does_not_redraw_a_present_hairstyle()
+    {
+        var client = JoinedClient();
+        Assert.True(VisualsRuntime.OnWireMessage(false, VisualsWire.MsgSnapshot, Snapshot()));
+        var colored = client.ExCalls;
+        Assert.True(colored > 0);
+        StandInItems.Add(FirstPart);
+        VisualsRuntime.ClientPump();
+        Assert.Null(Shown(VisualSlot.BodyHead));
+        Assert.Equal(colored, client.ExCalls);
+        StandInItems.Set([]);
+        VisualsRuntime.ClientPump();
+        Assert.Equal(new ItemId(FirstPart), Shown(VisualSlot.BodyHead));
+        Assert.Equal(colored, client.ExCalls);
+    }
+
+    [Fact]
     public void The_first_delta_alone_can_be_waiting_for_its_item()
     {
         var client = JoinedClient();
