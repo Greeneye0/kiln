@@ -200,6 +200,9 @@ internal static unsafe class PlatesSettings
         Scene(r, "unified-tweaks", "unified-tweaks/" + inspected, fixture: false);
     }
 
+    internal static string RuntimeLocales([System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", "..", "runtime", "locales"));
+
     // ---- the Settings directory with eighteen mods (the shell scenes settings-directory-many and -large: HadToRegister 12-01,
     // "only around 4-6 mods showing before you have to scroll") ----
 
