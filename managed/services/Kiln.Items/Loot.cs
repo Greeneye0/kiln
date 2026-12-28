@@ -418,6 +418,14 @@ public static unsafe class Loot
         Current is not { } t || t.JudgeContainer(0, container.Value, player.Value, (uint)source, take, yield, out var wanted, out var left) != ItemsNative.Ok ||
         wanted > 0 || left == 0;
 
+    /// <summary>True when a rule in force leaves everything this player could get from the source, whatever it is.</summary>
+    internal static bool LeavesAll(EntityId player, LootSources source)
+    {
+        lock (Gate)
+            return Filtering.Values.Any(f => (f.Player == EntityId.None || f.Player == player) && f.Rules.Any(r => (r.Sources & source) != 0 &&
+                r is { TakeUpTo: 0, BelowLevel: 0, Counted: LootCounted.Any, Items.Count: 0, ExceptItems.Count: 0, Categories.Count: 0, Rarities.Count: 0, LootNodes.Count: 0 }));
+    }
+
     /// <summary>Drops the player filters of a world that went (the native side dropped them with the world).</summary>
     internal static void WorldClosed()
     {

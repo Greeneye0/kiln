@@ -64,8 +64,24 @@ public sealed class LootRulesTests : IDisposable
         public void Accept(EntityId player, EntityId entity, uint offerId)
         {
             Accepts.Add((player, entity));
-            if (AnswersAccept) Accepted[entity] = (offerId, player.Value);
+            if (!AnswersAccept) return;
+            Accepted[entity] = (offerId, player.Value);
+            if (Unrolled.TryGetValue(entity, out var roll)) Rolls[entity] = Millis + roll.After;
         }
+        // containers whose random loot the game rolls so long after somebody opened them, and what it adds
+        public readonly Dictionary<EntityId, (long After, uint Adds, bool Wanted)> Unrolled = [];
+        private readonly Dictionary<EntityId, long> Rolls = [];
+        public bool LeavesAll;
+        public bool ToRoll(EntityId entity)
+        {
+            if (Rolls.TryGetValue(entity, out var at) && Millis >= at && Unrolled.Remove(entity, out var roll))
+            {
+                Holds[entity] += roll.Adds;
+                if (roll.Wanted) Unwanted.Remove(entity);
+            }
+            return Unrolled.ContainsKey(entity);
+        }
+        public bool WantsAny(EntityId player, LootSources source) => !LeavesAll;
         public Func<EntityId, EntityId, ulong, bool>? Refuse;  // asked about every loot request
         public readonly HashSet<EntityId> Gone = [];           // given out, about to go
         public bool Taken(EntityId entity) => Gone.Contains(entity);
@@ -262,6 +278,46 @@ public sealed class LootRulesTests : IDisposable
         _game.Filters++;
         Run(12);
         Assert.Equal((1, 7u), (_game.Loots.Count, _game.Bags[P]));
+    }
+
+    [Theory]
+    [InlineData(250)]
+    [InlineData(1200)]  // later than the half second a container gets
+    public void A_corpse_that_shows_only_unwanted_things_is_opened_when_the_game_has_yet_to_roll_the_rest(long after)
+    {
+        _game.Unwanted.Add(Corpse);
+        _game.Unrolled[Corpse] = (after, 3, true);
+        LootCollector.Set(P, Corpses);
+        Run(20);
+        Assert.Equal((1, 1, 10u), (_game.Accepts.Count, _game.Loots.Count, _game.Bags.GetValueOrDefault(P)));
+    }
+
+    [Theory]
+    [InlineData(250)]
+    [InlineData(long.MaxValue / 2)]  // the roll never comes
+    public void A_corpse_whose_roll_brought_nothing_wanted_is_opened_once_and_left(long after)
+    {
+        _game.Unwanted.Add(Corpse);
+        _game.Unrolled[Corpse] = (after, 3, false);
+        LootCollector.Set(P, Corpses);
+        for (var i = 0; i < 12; i++)
+        {
+            Run(24);  // the bags change all the time: it is looked at again, not opened again
+            _game.Carried[P] = (ulong)i + 1;
+        }
+        Assert.Single(_game.Accepts);
+        Assert.Empty(_game.Loots);
+    }
+
+    [Fact]
+    public void A_corpse_stays_shut_when_the_filters_leave_everything_whatever_the_roll_would_bring()
+    {
+        _game.Unwanted.Add(Corpse);
+        _game.Unrolled[Corpse] = (250, 3, true);
+        _game.LeavesAll = true;
+        LootCollector.Set(P, Corpses);
+        Run(60);
+        Assert.Empty(_game.Accepts);
     }
 
     [Fact]

@@ -153,6 +153,26 @@ public sealed class LootTests : IDisposable
     }
 
     [Fact]
+    public void Only_a_rule_with_no_condition_leaves_everything_and_only_for_its_player_and_source()
+    {
+        var p = new EntityId(7);
+        LootRule[] some =
+        [
+            LootRule.Leave(new ItemId(5)), LootRule.LeaveAllBut(new ItemId(5)), new() { TakeUpTo = 3 }, new() { BelowLevel = 20 },
+            new() { Categories = [ItemCategory.AnimalFood] }, new() { Rarities = [ItemRarity.Common] }, new() { LootNodes = [9] },
+            new() { Counted = LootCounted.Never },
+        ];
+        using (Loot.SetFilter(some)) Assert.False(Loot.LeavesAll(p, LootSources.Corpses));
+        using (Loot.SetFilter([.. some, new LootRule { Sources = LootSources.Corpses }], p))
+        {
+            Assert.True(Loot.LeavesAll(p, LootSources.Corpses));
+            Assert.False(Loot.LeavesAll(p, LootSources.Chests));
+            Assert.False(Loot.LeavesAll(new EntityId(8), LootSources.Corpses));
+        }
+        Assert.False(Loot.LeavesAll(p, LootSources.Corpses));
+    }
+
+    [Fact]
     public void Setting_and_ending_a_filter_says_that_the_filters_changed()
     {
         var before = Loot.FilterChanges;

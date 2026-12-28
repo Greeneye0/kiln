@@ -2189,7 +2189,10 @@ request with its interaction and lock checks on. Other mods' protected zones and
 `LootEvent` handlers, see these requests like a player's (`Injected`).
 
 What the filters leave is judged first. A corpse or chest with nothing in it for the player is not opened; it is tried
-again when its contents, the player's bags or the filters change. The same goes for what full bags left behind.
+again when its contents, the player's bags or the filters change. The same goes for what full bags left behind. Some
+corpses show what that enemy always carries at once, and the game rolls the rest only when somebody opens them. Kiln opens
+such a corpse once even when the filters leave all that shows, and judges it after the roll; only a rule that leaves
+everything keeps it shut.
 
 Kiln's collecting leaves alone:
 
