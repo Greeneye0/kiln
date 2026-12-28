@@ -8802,6 +8802,14 @@
       "saveInstead": "Zapisz zamiast tego jako plik",
       "uploadingTitle": "Udostępnianie {name}",
       "starting": "Przygotowujemy…",
+      "checking": "Crucible sprawdza plik",
+      "unconfirmed": "Crucible nie potwierdził jeszcze dużego pliku. Spróbuj ponownie za kilka minut: wysyłane są tylko pliki, których nadal mu brakuje.",
+      "tooLarge": {
+        "signIn": "Bez logowania Crucible przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Zaloguj się przez Discord, aby ją udostępnić, albo zapisz ją jako plik.",
+        "link": "Ten link powstał bez logowania, więc przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Zapisz ją jako plik albo zaloguj się i udostępnij kopię profilu.",
+        "file": "Jeden plik w tej paczce ma {size}. Crucible przyjmuje pliki do {limit}. Zapisz paczkę jako plik i wyślij ją samodzielnie albo udostępnij mniejszą.",
+        "pack": "Ta paczka ma {size}. Crucible przyjmuje paczki do {limit}. Zapisz ją jako plik i wyślij samodzielnie albo udostępnij mniejszą."
+      },
       "keepsGoing": "Możesz to zamknąć. Wysyłanie trwa dalej.",
       "copied": "Link skopiowany. Wklej go znajomym.",
       "ready": "Twój link jest gotowy",
@@ -11517,21 +11525,20 @@
     "diskSpace": "Za mało wolnego miejsca na dysku: potrzeba {needed}, wolne {free}. Zwolnij miejsce i spróbuj ponownie.",
     "importLimit": {
       "dll": "Pojedynczy plik DLL lub ASI jest za duży (limit: 512 MiB).",
-      "modSize": "Mod jest za duży (limit: poniżej 4 GiB na plik, 4 GiB łącznie).",
-      "zipSize": "Rozpakowane archiwum zip jest za duże (limit: poniżej 4 GiB na plik, 4 GiB łącznie).",
-      "zip64": "Archiwa ZIP64 nie są obsługiwane (limit: poniżej 4 GiB na plik, 4 GiB łącznie, 10 000 wpisów).",
+      "modSize": "Mod jest za duży (limit: 64 GiB na plik, 128 GiB łącznie).",
+      "zipSize": "Rozpakowane archiwum zip jest za duże (limit: {limit} MiB).",
       "zipEntries": "Za dużo plików w tym archiwum zip (limit: 10 000 wpisów).",
       "memoryFile": "Ten plik musi się zmieścić w pamięci (maksymalnie 512 MiB).",
       "zipPassword": "Ten plik ZIP wymaga hasła. Najpierw go rozpakuj, a następnie przeciągnij tu folder.",
       "zipPaths": "Plik ZIP zawiera dowiązanie, plik specjalny lub ścieżkę o głębokości ponad 32 poziomów.",
       "rarTimeout": "Rozpakowywanie archiwum RAR trwało zbyt długo.",
       "zipMismatch": "Plik ZIP jest uszkodzony lub rozmiar jednego z wpisów różni się od podanego.",
-      "sevenzSize": "Rozpakowane archiwum 7z jest za duże (limit: poniżej 4 GiB na plik, 4 GiB łącznie).",
+      "sevenzSize": "Rozpakowane archiwum 7z jest za duże (limit: {limit} MiB).",
       "sevenzMismatch": "Archiwum 7z jest uszkodzone lub rozmiar jednego z wpisów różni się od podanego.",
-      "rarSize": "Rozpakowane archiwum .rar przekracza limity importu (10 000 wpisów, 4 GiB).",
-      "nexusDownload": "Plik przekracza limit pobierania Kiln wynoszący 4 GiB.",
-      "nexusUnpacked": "Rozpakowane archiwum przekracza limit Kiln wynoszący 4 GiB.",
-      "linkSize": "Plik z {host} jest większy niż 4 GiB, czyli maksimum pobierane przez link. Nic nie zostało zainstalowane."
+      "rarSize": "Rozpakowane archiwum .rar przekracza limity importu (10 000 wpisów, {limit} MiB).",
+      "nexusDownload": "Plik przekracza limit pobierania Kiln wynoszący {limit} GiB.",
+      "nexusUnpacked": "Rozpakowane archiwum przekracza limit Kiln wynoszący {limit} MiB.",
+      "linkSize": "Plik z {host} jest większy niż {limit} GiB, czyli maksimum pobierane przez link. Nic nie zostało zainstalowane."
     }
   }
 }

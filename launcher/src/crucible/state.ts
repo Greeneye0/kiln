@@ -8,6 +8,7 @@ import * as api from "../api/commands";
 import type { CrucibleShareResult, GameId, KilnError, ProfileId } from "../api/commands";
 import { invalidateGame, qk } from "../api/hooks";
 import { t } from "../i18n";
+import { errorText, fmtBytes } from "../ui/format";
 
 export const crk = {
   status: ["crucible_status"] as const,
@@ -127,10 +128,28 @@ export const shortLink = (url: string) => url.replace(/^https?:\/\//, "");
 
 // ---------------------------------------------------------------- player wording
 
+/** Why Crucible does not take a pack of this size (kiln_manage crucible over_limit): it needs a sign-in, the link was made
+ *  without one, or a file or the pack is over what it takes at all. Null: another error. */
+export function shareLimitOf(e: KilnError | null | undefined): "signIn" | "link" | "file" | "pack" | null {
+  const why = (e?.detail as { shareLimit?: unknown } | null | undefined)?.shareLimit;
+  return why === "signIn" || why === "link" || why === "file" || why === "pack" ? why : null;
+}
+
+/** A share's progress line: what Crucible does with a large file it was sent, in the player's language. */
+export const shareLine = (message: string | null | undefined): string =>
+  message === "Crucible is checking the file" ? t("crucible.share.checking") : message ?? t("crucible.share.starting");
+
 /** Crucible's errors as a player reads them (DESIGN 1.6). `share`: the player was sharing (offline means their own
  *  connection, not a pack to ask a friend for). */
 export function crucibleError(e: unknown, share = false): string {
   const k = api.toKilnError(e);
+  const why = shareLimitOf(k);
+  const d = (k.detail ?? {}) as { bytes?: unknown; limitBytes?: unknown; fileLimitBytes?: unknown; uploadUnconfirmed?: unknown };
+  if (why && typeof d.bytes === "number" && typeof d.limitBytes === "number") {
+    const fileLimit = typeof d.fileLimitBytes === "number" ? d.fileLimitBytes : d.limitBytes;
+    return t(`crucible.share.tooLarge.${why}`, { size: fmtBytes(d.bytes), limit: fmtBytes(d.limitBytes), fileLimit: fmtBytes(fileLimit) });
+  }
+  if (d.uploadUnconfirmed === true) return t("crucible.share.unconfirmed");
   switch (k.code) {
     case "not_found": return t("crucible.err.notFound");
     case "network": return share ? t("crucible.err.offlineShare") : t("crucible.err.offline");
@@ -139,6 +158,6 @@ export function crucibleError(e: unknown, share = false): string {
     case "game_running": return t("crucible.err.gameRunning");
     case "auth_failed": return t("crucible.share.signInText");
     case "timeout": return share ? t("crucible.err.offlineShare") : t("crucible.err.offline");
-    default: return k.message;
+    default: return errorText(k);  // a full disk says how much is needed, in the player's language
   }
 }

@@ -12,7 +12,6 @@ const REQUIRED_KEYS = [
   "errors.importLimit.dll",
   "errors.importLimit.modSize",
   "errors.importLimit.zipSize",
-  "errors.importLimit.zip64",
   "errors.importLimit.zipEntries",
   "errors.importLimit.zipMismatch",
   "errors.importLimit.memoryFile",
@@ -62,7 +61,7 @@ test("errorText translates structured disk space and import limit refusals in th
   registerLocale("de", de);
 
   const diskErr = {
-    code: "refused",
+    code: "io",
     message: "raw backend fallback",
     detail: { neededBytes: 2 * 1024 * 1024 * 1024, freeBytes: 512 * 1024 * 1024 },
   };
@@ -73,16 +72,21 @@ test("errorText translates structured disk space and import limit refusals in th
   expect(errorText(diskErr)).toContain("2.0 GB");
   expect(errorText(diskErr)).toContain("512 MB");
 
-  expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "modSize" } })).toContain("4 GiB");
+  expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "modSize" } })).toContain("64 GiB");
   expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "modSize" } })).toContain("Die Mod");
   expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "dll" } })).toContain("512 MiB");
-  expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "linkSize", host: "example.org" } }))
+  expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "linkSize", limitGiB: 64, host: "example.org" } }))
     .toContain("example.org");
 
   // ImportReport.skipped has only a reason string, including for a mixed drop.
   expect(errorText({ code: "refused", message: loadLocale("en")["errors.importLimit.dll"] })).toBe(loadLocale("de")["errors.importLimit.dll"]);
-  expect(errorText({ code: "refused", message: "Not enough free disk space: 5.0 GB needed, 0 B free. Free some space and try again." }))
+  expect(errorText({ code: "io", message: "Kiln needs 5.0 GB of free disk space, but only 0 B is free." }))
     .toContain("Nicht genug freier Speicherplatz");
+
+  expect(errorText({ code: "refused", message: "This archive would unpack to more than 8192 MiB, the limit for a download of this size." }))
+    .toBe(loadLocale("de")["errors.importLimit.nexusUnpacked"].replace("{limit}", "8192"));
+  expect(errorText({ code: "refused", message: "raw", detail: { importLimit: "nexusDownload", limitGiB: 128 } }))
+    .toContain("128 GiB");
 
   // Unknown detail falls back cleanly to backend message.
   expect(errorText({ code: "refused", message: "Something else", detail: { importLimit: "unknownKind" } }))
@@ -96,11 +100,15 @@ test("every import refusal selects the right localized limit", () => {
     setLanguage(tag);
     for (const key of REQUIRED_KEYS.slice(1)) {
       const kind = key.split(".").pop()!;
-      const msg = errorText({ code: "refused", message: "raw", detail: { importLimit: kind, host: "example.org" } });
-      expect(msg).toBe(table[key].replace("{host}", "example.org"));
-      if (["modSize", "zipSize", "zip64", "sevenzSize", "rarSize", "nexusDownload", "nexusUnpacked", "linkSize"].includes(kind)) {
-        expect(msg).toMatch(/4\s*GiB/);
+      const download = kind === "nexusDownload" || kind === "linkSize";
+      const msg = errorText({ code: "refused", message: "raw", detail: { importLimit: kind, host: "example.org", limitGiB: 64, limitMiB: 8192 } });
+      expect(msg).toBe(table[key].replace("{host}", "example.org").replace("{limit}", download ? "64" : "8192"));
+      if (kind === "modSize") {
+        expect(msg).toMatch(/64\s*GiB/);
+        expect(msg).toMatch(/128\s*GiB/);
       }
+      if (download) expect(msg).toMatch(/64\s*GiB/);
+      if (["zipSize", "sevenzSize", "rarSize", "nexusUnpacked"].includes(kind)) expect(msg).toMatch(/8192\s*MiB/);
       if (kind === "dll" || kind === "memoryFile") expect(msg).toMatch(/512\s*MiB/);
       if (kind === "zipPaths") expect(msg).toContain("32");
     }

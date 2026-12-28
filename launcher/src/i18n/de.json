@@ -7091,6 +7091,14 @@
       "saveInstead": "Stattdessen als Datei speichern",
       "uploadingTitle": "{name} wird geteilt",
       "starting": "Wird vorbereitet…",
+      "checking": "Crucible prüft die Datei",
+      "unconfirmed": "Crucible hat eine große Datei noch nicht bestätigt. Versuche es in ein paar Minuten noch einmal: Gesendet werden nur die Dateien, die noch fehlen.",
+      "tooLarge": {
+        "signIn": "Ohne Anmeldung nimmt Crucible Packs bis {limit} mit Dateien bis {fileLimit} an. Dieses Pack ist {size} groß. Melde dich mit Discord an, um es zu teilen, oder speichere es als Datei.",
+        "link": "Dieser Link wurde ohne Anmeldung erstellt, deshalb nimmt er Packs bis {limit} mit Dateien bis {fileLimit} an. Dieses Pack ist {size} groß. Speichere es als Datei, oder melde dich an und teile eine Kopie des Profils.",
+        "file": "Eine Datei in diesem Pack ist {size} groß. Crucible nimmt Dateien bis {limit} an. Speichere das Pack als Datei und verschicke es selbst, oder teile ein kleineres.",
+        "pack": "Dieses Pack ist {size} groß. Crucible nimmt Packs bis {limit} an. Speichere es als Datei und verschicke es selbst, oder teile ein kleineres."
+      },
       "keepsGoing": "Du kannst das schließen. Der Upload läuft weiter.",
       "copied": "Link kopiert. Schick ihn deinen Freunden.",
       "ready": "Dein Link ist fertig",
@@ -9630,21 +9638,20 @@
     "diskSpace": "Nicht genug freier Speicherplatz: {needed} erforderlich, {free} frei. Gib etwas Speicherplatz frei und versuche es erneut.",
     "importLimit": {
       "dll": "Einzelne DLL- oder ASI-Datei ist zu groß (Limit: 512 MiB).",
-      "modSize": "Die Mod ist zu groß (Limit: unter 4 GiB pro Datei, 4 GiB insgesamt).",
-      "zipSize": "Entpacktes ZIP ist zu groß (Limit: unter 4 GiB pro Datei, 4 GiB insgesamt).",
-      "zip64": "ZIP64-Archive werden nicht unterstützt (Limit: unter 4 GiB pro Datei, 4 GiB insgesamt, 10.000 Einträge).",
+      "modSize": "Die Mod ist zu groß (Limit: 64 GiB pro Datei, 128 GiB insgesamt).",
+      "zipSize": "Entpacktes ZIP ist zu groß (Limit: {limit} MiB).",
       "zipEntries": "Zu viele Dateien in diesem ZIP (Limit: 10.000 Einträge).",
       "memoryFile": "Diese Datei muss in den Arbeitsspeicher passen (höchstens 512 MiB).",
       "zipPassword": "Diese ZIP-Datei benötigt ein Passwort. Entpacke sie zuerst und ziehe dann den Ordner hierher.",
       "zipPaths": "Die ZIP-Datei enthält eine Verknüpfung, eine Spezialdatei oder einen Pfad mit mehr als 32 Ebenen.",
       "rarTimeout": "Das Entpacken der RAR-Datei hat zu lange gedauert.",
       "zipMismatch": "Die ZIP-Datei ist beschädigt oder ein Eintrag hat eine andere Größe als angegeben.",
-      "sevenzSize": "Entpacktes 7z ist zu groß (Limit: unter 4 GiB pro Datei, 4 GiB insgesamt).",
+      "sevenzSize": "Entpacktes 7z ist zu groß (Limit: {limit} MiB).",
       "sevenzMismatch": "Das 7z-Archiv ist beschädigt oder ein Eintrag hat eine andere Größe als angegeben.",
-      "rarSize": "Entpacktes .rar überschreitet die Importlimits (10.000 Einträge, 4 GiB).",
-      "nexusDownload": "Die Datei überschreitet Kilns Download-Limit von 4 GiB.",
-      "nexusUnpacked": "Das entpackte Archiv überschreitet Kilns Limit von 4 GiB.",
-      "linkSize": "Die Datei von {host} ist größer als 4 GiB, das Maximum für Links. Es wurde nichts installiert."
+      "rarSize": "Entpacktes .rar überschreitet die Importlimits (10.000 Einträge, {limit} MiB).",
+      "nexusDownload": "Die Datei überschreitet Kilns Download-Limit von {limit} GiB.",
+      "nexusUnpacked": "Das entpackte Archiv überschreitet Kilns Limit von {limit} MiB.",
+      "linkSize": "Die Datei von {host} ist größer als {limit} GiB, das Maximum für Links. Es wurde nichts installiert."
     }
   }
 }

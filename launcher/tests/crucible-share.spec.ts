@@ -136,6 +136,27 @@ test("a rejected cached account session shows an actionable sign-in rather than 
   await expect(page.getByTestId("crucible-share-progress")).toHaveCount(0);
 });
 
+for (const [why, detail, text, button] of [
+  ["signIn", { bytes: 1.3 * 2 ** 30, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 },
+    "Without signing in, Crucible takes packs up to 512 MB with files up to 256 MB. This pack is 1.3 GB. Sign in with Discord to share it, or save it as a file.", "Sign in with Discord"],
+  ["pack", { bytes: 6 * 2 ** 30, limitBytes: 4 * 2 ** 30 },
+    "This pack is 6.0 GB. Crucible takes packs up to 4.0 GB. Save it as a file and send it yourself, or share a smaller one.", "Retry"],
+] as const) test(`a pack too large to share says the size and the limit, with Save as file beside it (${why})`, async ({ page }) => {
+  await open(page, "/?mock=1#/");
+  await page.evaluate(([shareLimit, detail]) => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
+    .planCommand("crucible_share", { error: { code: "refused", message: "raw", detail: { shareLimit, ...detail } } }), [why, detail] as const);
+  await page.getByTestId("crucible-share").click();
+  await page.getByTestId("crucible-share-confirm").click();
+  await expect(page.getByTestId("crucible-share-error")).toHaveText(text);
+  await expect(page.getByTestId("crucible-save-file")).toBeVisible();
+  const first = page.getByTestId("crucible-share-pop").getByRole("button", { name: button });
+  await expect(first).toBeVisible();
+  if (why === "signIn") {
+    await first.click();
+    await expect(page.getByTestId("kc-signin-open")).toBeVisible();
+  }
+});
+
 test("Crucible off in this build: no share button", async ({ page }) => {
   await page.goto("/?mock=1&crucible=off#/");
   await page.locator(".k-splash").waitFor({ state: "detached" });
