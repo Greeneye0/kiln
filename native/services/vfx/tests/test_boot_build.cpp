@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
@@ -100,6 +101,14 @@ BindingCheck check_bindings(const BindingLayouts&, uint32_t, const uint8_t*, siz
 }
 static void check_own_data() {}
 static void observe_registry(void*) {}
+// material.cpp is here for its edits. This test builds no map, so nothing of texture.cpp may be called.
+namespace kvb {
+RawImage solid_image(uint8_t, uint8_t, uint8_t, uint8_t) { std::abort(); }
+RawImage resize_image(const RawImage&, uint32_t, uint32_t) { std::abort(); }
+void multiply_srgb(RawImage*, const float[3]) { std::abort(); }
+uint8_t linear_to_srgb_byte(float) { std::abort(); }
+EncodedChain encode_chain(const RawImage&, uint8_t, const TextureCache&) { std::abort(); }
+}  // namespace kvb
 #include "late_check_impl.inc"
 template<class F> bool required_serve(F fn, const kvb::CookResult& r, const kiln::boot::Input& input) {
     if constexpr (std::is_invocable_v<F, const kvb::CookResult&, const kiln::boot::Input*, std::vector<BuildFailure>*>) return fn(r, &input, nullptr);
