@@ -233,9 +233,9 @@ def load(path, given=None, *, extra_looks=True):
             if rest:
                 blocks.append((f, rest))
 
-    W.mark_own_looks([st for st in own_worn if tool_of(doc, st) == TOOL])
+    others = [] if extra_looks else None
+    W.recipe_looks([(i, st) for i, st in own_steps(doc) if st.get("op") == "worn"], others)
     named = {st.get("model") for st in own_worn}
-    others = [] if extra_looks else None  # looks that wear another look's file in their own way
     try:
         looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others)
     except W.WornError as e:
@@ -303,12 +303,6 @@ def _blame(AB, doc, st):
 def tool_of(doc, st):
     """The cooker of a step: its own "tool", else the file's, else modelcook."""
     return st.get("tool", doc.get("tool", TOOL))
-
-
-def _optional(st):
-    """A look of the blocks that wears another look's file in its own way (cook/worn.py). Until 0.2.0-dev.33.42 a cook passed over it without a
-    word, so what is wrong with it is said and stops nothing: it then shows what the first look shows."""
-    return "look" in st and bool(st.get("fromBlocks"))
 
 
 def own_steps(doc):
@@ -628,7 +622,7 @@ def _is_marked(have, cooked):
 
 
 def _why_not(st, inputs, mod_dir, pictures, mod_files):
-    """Why the model of an _optional look can't be made, as far as its step says; None when it can."""
+    """Why the model of an extra look can't be made, as far as its step says; None when it can."""
     try:
         for ref in (st.get("material"), *st.get("materialMap", {}).values()):
             _resolve(ref, inputs)
@@ -644,7 +638,7 @@ def _why_not(st, inputs, mod_dir, pictures, mod_files):
 
 
 def _left_out_look(step, why):
-    """The report of an _optional look whose model is not made."""
+    """The report of an extra look whose model is not made."""
     st = step["own"]
     return {"op": "model", "step": step["i"], "name": st["stem"], "ok": True, "skipped": f"its look shows what {st['first']} shows", "warnings": [
         f"{st['where']}: its look wears {st['file']} as {st['first']} does, with materials, a slot or levels of its own, and no model of its own could be made of it, so it shows the other's: {why}"]}
@@ -653,7 +647,8 @@ def _left_out_look(step, why):
 def _share_own_looks(own, looks, files):
     """The entries of the looks' own models: one whose mesh another model of this cook has names that one's .blob file, and its own copy goes from
     `files`. own: [(entries, report)] of the steps; looks: the ordinary models, placed (cook/shared.py)."""
-    have = [(m.data, m.blob) for m in looks if m.data is not None]
+    # Repeated steps for one file overwrite the same blob. Compare only the bytes that will ship.
+    have = [(files[m.blob], m.blob) for m in looks if m.blob in files]
     out = []
     for (blob, resource), report in own:
         name, data = blob["file"], files[blob["file"]]
@@ -856,7 +851,7 @@ def _make_models(k, t, plan, jobs, say, sources=None, cache=None, exe_sha256=Non
                             *made, read = made
                     except Exception as e:
                         e.blocks = step["blocks"]
-                        if step.get("own", {}).get("optional") and not isinstance(e, (OSError, MemoryError)):
+                        if "own" in step and not isinstance(e, (OSError, MemoryError)):
                             step["skipped"] = [], _left_out_look(step, e)
                         elif not e.blocks or isinstance(e, (OSError, MemoryError)):
                             raise
@@ -965,7 +960,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     # Every step is read first, then made: what a step needs from the recipe and the files beside it, in step order. A step that cannot be read
     # stops there, and is said after the steps before it are made, as it would be if each were read right before it is made.
     plan, unreadable = [], None
-    installed = CP.installed(p)
     sets, player = _bone_sets(doc, p, mod_dir, k, t)
     targets = {name: s.target(player) for name, s in sets.items()}
     clip_numbers = {}
@@ -974,11 +968,11 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             own_look = None
             if st["op"] == "worn":
                 if "look" in st:
-                    own_look = {"optional": _optional(st), "file": st["model"], "where": st.get("where"), "first": st.get("first")}
+                    own_look = {"file": st["model"], "where": st.get("where"), "first": st.get("first")}
                 st = W.as_model_step(st, base_dir.resolve(), mod_dir)
                 if own_look:
                     own_look = {**st, **own_look}
-                    why = _why_not(own_look, inputs, mod_dir, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix(), mod_files) if own_look["optional"] else None
+                    why = _why_not(own_look, inputs, mod_dir, Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix(), mod_files)
                     if why:
                         step = {"i": i, "op": "model", "st": st, "deferred": False, "blocks": [], "own": own_look}
                         plan.append(dict(step, skipped=([], _left_out_look(step, why))))
@@ -1081,22 +1075,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
     own_looks, left_out = {}, []  # models beside the ones assets.json names (cook/worn.py): (entries, report); and what is said of those not made
 
-    def again(step):
-        """In an installed mod's manifest, the entries every older cook writes for a step of the recipe's own that names a file a later one names too."""
-        if installed and not step["own"]["optional"]:
-            st = step["own"]
-            e = S.model_entries(_model_guid(doc, {"name": st["name"], "mode": "new"}, inputs, p), "new", f"{out}/{st['materialsStem']}.bin", f"{out}/{st['materialsStem']}.blob")
-            entries.extend(e)
-            looks.append(SH.Model(e, SH.mesh_key(base_dir, st)))
-
     for step, made in _make_models(k, t, plan, jobs, say, cache=model_cache, exe_sha256=exe_sha256):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
         if made is None:  # a model or region step on a dedicated server
             generated, said = step["skipped"]
             reports.append(said)
             if "own" in step:
-                left_out += said["warnings"] if step["own"]["optional"] else []
-                again(step)
+                left_out += said["warnings"]
                 continue
             entries.extend(generated)
             if op == "region":
@@ -1118,7 +1103,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if op == "model":
             r["warnings"] = r.get("warnings", []) + step["warnings"]
         r["step"] = i
-        if "own" in step and step["own"]["optional"] and any(rel in files for rel in f):
+        if "own" in step and e[1]["file"] not in own_looks and any(rel in files for rel in f):
             said = _left_out_look(step, "another model already has that cooked name")
             reports.append(said)
             left_out += said["warnings"]
@@ -1127,7 +1112,6 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         if "own" in step:
             own_looks[e[1]["file"]] = (e, r)  # repeated recipe steps, last one wins
             reports.append(r)
-            again(step)
             continue
         entries.extend(e)
         if deferred:

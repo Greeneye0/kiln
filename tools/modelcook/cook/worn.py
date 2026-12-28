@@ -81,15 +81,18 @@ def _with_defaults(st, first):
     return extra
 
 
-def mark_own_looks(own):
-    """The worn steps of a recipe that name one file in different ways (looks in code): the last one's model has the file's name, as it always
-    had, and an earlier step that says something else makes a model of its own (its "look")."""
-    for st in own:
+def recipe_looks(own, others):
+    """Leave every explicit worn step in place, including its manifest entry and any material blocks it makes.
+    The last step still writes the plain model. Earlier looks can also draw their own model on a client."""
+    for _, st in own:
         _paths(st)
-    last = {st.get("model"): st for st in own if _reads(st)}
-    for st in own:
-        if _reads(st) and (extra := _with_defaults(st, last[st.get("model")])):
-            st.update(extra)
+    if others is None:
+        return
+    last = {st.get("model"): (i, st) for i, st in own}
+    for i, st in own:
+        j, plain = last[st.get("model")]
+        if i != j and _reads(st) and _reads(plain) and (extra := _with_defaults(st, plain)):
+            others.append(dict(extra, where=f"assets/cook.json step {i}", first=f"assets/cook.json step {j}"))
 
 
 def _files(look):

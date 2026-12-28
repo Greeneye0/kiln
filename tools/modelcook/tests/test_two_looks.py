@@ -201,7 +201,11 @@ class TwoLooks(Base):
         plain = json.loads((root / "assets/cooked/models_hat.model.json").read_text())
         self.assertEqual(plain["materials"], [self.block("blue")])
         self.assertEqual(self.drawn_with(root, look("red")), [self.block("red")])
-        for f in ("assets/assets.json", "assets/cooked/models_hat.bin", "assets/cooked/models_hat.blob", "assets/cooked/models_hat.model.json"):
+        # Earlier cooks list the same resource once for each explicit step, even for an author.
+        entries = json.loads((root / "assets/assets.json").read_text())["entries"]
+        single = json.loads((last / "assets/assets.json").read_text())["entries"]
+        self.assertEqual(entries, [*single, single[-1]])
+        for f in ("assets/cooked/models_hat.bin", "assets/cooked/models_hat.blob", "assets/cooked/models_hat.model.json"):
             self.assertEqual((root / f).read_bytes(), (last / f).read_bytes(), f)
 
     def test_a_players_copy_of_a_recipe_with_two_steps_is_written_as_ever(self):
@@ -333,6 +337,32 @@ class TwoLooks(Base):
         self.cook(root)
         self.assertEqual(self.drawn_with(root, {"materials": {"cloth": "blue", "*": "red"}}), [self.block("blue")])
         self.assertEqual(self.drawn_with(root, look("red")), [self.block("red")])
+
+    def test_repeated_recipe_keeps_its_manifest_and_draws_each_mesh(self):
+        blue = dict(look("blue", lods=["models/hat1.gltf"], pixelSizes=[0, 0.01]), op="worn")
+        red = dict(look("red"), op="worn")
+        root = self.mod("authored", {}, [blue, red])
+        server = self.mod("dedicated", {}, [blue, red])
+        self.cook(root)
+        with mock.patch.object(W, "look_key", side_effect=AssertionError("a server computed a look key")):
+            self.server_cook(server)
+        self.assertEqual(shipped(root), shipped(server))
+        entries = json.loads((root / "assets/assets.json").read_text())["entries"]
+        self.assertEqual([e["kind"] for e in entries], ["blob", "resource", "resource"])
+        (extra,) = self.own_list(root)
+        self.assertNotEqual(extra["patch"][0]["blob"], "cooked/models_hat.blob")
+        self.assertTrue((root / "assets" / extra["patch"][0]["blob"]).is_file())
+
+    def test_extra_recipe_model_cannot_replace_an_ordinary_model(self):
+        other = "models/hat-look-90f17e2b.gltf"
+        steps_ = [dict(v, op="worn") for v in [dict(look("red"), model=other), look("blue"), look("red")]]
+        root = self.mod("taken-recipe", {}, steps_)
+        TW.write_gltf(root / other, {}, material="cloth")
+        report = self.cook(root)
+        self.assertFalse(self.own_list(root))
+        self.assertIn("another model", str(report.get("warnings")))
+        self.assertEqual(self.cooked(root, look("red"), other)["materials"], [self.block("red")])
+        self.assertTrue((root / "assets/cooked/models_hat-look-90f17e2b.blob").is_file())
 
     def test_the_key(self):
         """Kiln.Blocks (OwnLooksTests.cs) and the launcher (modded_looks.rs) work out the same."""
