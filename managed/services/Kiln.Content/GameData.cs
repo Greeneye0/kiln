@@ -1751,16 +1751,35 @@ internal static unsafe partial class GameDataMissing
                     todo.Add((guid, seen));
                 }
                 PlaceAll(todo, refused);  // in the record's order: one may be made from another
-                if (refused.Count > 0 && _placed.Count > 0 && Content.TryGameDataDefinitions(out var now))
+                if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
+                probe = CaptureProbe();
+                if (!Content.TryGameDataDefinitions(out defs))
                 {
-                    // One the game has made and only has no room for is still the mod's own: it got no placeholder, and is not said to have one.
-                    var stands = now.Where(d => d.IsPlaceholder).Select(d => d.Guid).ToHashSet();
-                    foreach (var (guid, seen) in todo)
-                        if (refused.ContainsKey(guid) && !stands.Contains(guid)) _placed.Remove(Text(seen));
+                    if (refused.Count > 0)
+                    {
+                        _placed.Clear();
+                        Log(LogLevel.Warn, RefusedText([.. refused.Values], 0) + ". Could not check registration");
+                    }
+                    if (dirty) Volatile.Write(ref _dirty, 1);
+                    return;
                 }
-                var theirs = todo.Where(t => refused.ContainsKey(t.Guid)).Select(t => Text(t.Seen)).ToHashSet();
-                var gone = _placed.Where(p => !theirs.Contains(p)).ToList();
-                if (refused.Count > 0) Log(LogLevel.Warn, RefusedText([.. refused.Values], _placed.Count - gone.Count));
+                // ApplyJson can accept a request before the batch header is published, or say "defined" for a full registry.
+                // Only a registered placeholder of this GUID counts. Never match a refusal by the shared name alone.
+                var gone = _placed;
+                if (refused.Count > 0)
+                {
+                    var stands = defs.Where(d => d.IsPlaceholder && d.State == "registered" && d.Error is null)
+                                     .Select(d => d.Guid).ToHashSet();
+                    gone = [];
+                    _placed.Clear();
+                    foreach (var (guid, seen) in todo)
+                    {
+                        if (!stands.Contains(guid)) continue;
+                        _placed.Add(Text(seen));
+                        if (!refused.ContainsKey(guid)) gone.Add(Text(seen));
+                    }
+                    Log(LogLevel.Warn, RefusedText([.. refused.Values], _placed.Count - gone.Count));
+                }
                 if (gone.Count > 0)
                 {
                     // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
@@ -1769,22 +1788,17 @@ internal static unsafe partial class GameDataMissing
                     // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
                     // its mod takes it back.
                     var perks = gone.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                    Log(LogLevel.Warn, $"{gone.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+                    var missing = todo.Any(t => !refused.ContainsKey(t.Guid) && t.Seen.Mod is { } mod && Mods.IsLoaded(mod))
+                        ? "without a current definition" : "of mods that are not loaded";
+                    Log(LogLevel.Warn, $"{gone.Count} perk / buff clone(s) {missing} are kept as placeholders " +
                                        $"({perks} perk(s), {gone.Count - perks} buff(s)): items, characters and the world may still " +
                                        "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
                                        "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
                                        "a buff placeholder keeps " +
                                        $"its record of the buff room: {string.Join(", ", gone)}");
                 }
-                else if (rec.Clones.Count > 0 && refused.Count == 0)
+                else if (rec.Clones.Count > 0 && todo.Count == 0 && !defs.Any(d => d.IsPlaceholder))
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
-                if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
-                probe = CaptureProbe();
-                if (!Content.TryGameDataDefinitions(out defs))
-                {
-                    if (dirty) Volatile.Write(ref _dirty, 1);
-                    return;
-                }
             }
             Update(rec, defs);
             _lastProbe = probe.HasSignal ? probe.ToSnapshot() : null;
@@ -2010,10 +2024,9 @@ internal static unsafe partial class GameDataMissing
         }
         foreach (var (g, seen) in todo)
         {
-            var (section, _, label) = Placeholder(g, seen, refused.ContainsKey(g));
-            var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
+            var prefix = $"{seen.Section}.add {seen.Name}: ";
             var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
-            if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
+            if (why != null) Log(LogLevel.Warn, $"{Text(seen)}: no placeholder: {OneLine(why[prefix.Length..])}");
             else _placed.Add(Text(seen));
         }
     }
@@ -2028,8 +2041,7 @@ internal static unsafe partial class GameDataMissing
         const int most = 12;
         return $"{why.Count} perk / buff clone(s) of mods that are here were refused at this start: " +
                string.Join("; ", why.Take(most)) + (why.Count > most ? $"; and {why.Count - most} more" : "") +
-               (kept == 0 ? "" : $". {(kept == why.Count ? "They" : $"{kept} of them")} are kept as placeholders that do nothing, so what names " +
-                                 "them stays, and are the mod's own again at the first start that takes them");
+               (kept == 0 ? "" : $". {(kept == why.Count ? "They" : $"{kept} of them")} are kept as placeholders that do nothing until the mod can define them");
     }
 
     private static (GameDataSection Section, JsonObject Json, string Label) Placeholder(Guid guid, SeenClone seen, bool refused)
