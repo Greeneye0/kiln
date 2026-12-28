@@ -122,7 +122,7 @@ Start with `"subsurface": true` for skin. To control where light comes through, 
 | `radius` | Distance in millimetres, 0.5 to 64 | 6 |
 | `strength` | How much of the light spreads, 0 to 1 | 1 |
 | `thickness` | PNG, red channel. White is thick, black lets light through, as in glTF. | Thick everywhere unless `translucent` says otherwise |
-| `mask` | PNG, red channel. White gives the full effect, grey reduces it, black keeps the game's light. Only full white lets light through. | White everywhere |
+| `mask` | PNG, red channel. White gives the full effect, grey reduces it, black keeps the game's light. Use full white where light should come through. | White everywhere |
 | `comment` | A note to yourself | Empty |
 
 How to paint `thickness`: black is half a radius thick or less, white is six radii or more, and the greys between
@@ -148,7 +148,8 @@ with a warning. Kiln warns and uses the nearest end of the range for other numbe
 
 On a new material, `translucent` sets how thin the whole surface is. A thickness map takes its place, with a warning
 if you wrote both. The two PNGs share one BC4 texture at the larger width and height. Identical textures count once.
-Without either PNG there is no extra texture.
+Without either PNG there is no extra texture. Kiln takes thickness only where the mask is white. Texture
+filtering blends nearby values, so light can still come through at a mask edge. Check the edge from a distance too.
 
 The effect covers characters, items and props drawn by the game's four supported model shaders. Terrain, walls,
 particles, glowing pixels, brushed metal and surfaces using the game's old translucency keep their usual light.
@@ -186,8 +187,10 @@ Blocks.Define("face_light", new MaterialBlock
 ```
 
 Only `subsurface` and an optional `comment` go with `edits`. The original textures and settings stay in place,
-except that a mask or thickness map uses the game's translucency map and strength. To change the surface itself,
-use [`replaces`](#in-place-of-one-of-the-games-materials). Both use the game's GUID and take no new material slot.
+except that a mask or thickness map replaces the game's translucency map and strength for the whole material.
+A black mask or the player's switch turns off the effect without restoring the old translucency. Omit both PNGs
+to keep it. To change the surface itself, use [`replaces`](#in-place-of-one-of-the-games-materials).
+Both use the game's GUID and take no new material slot.
 The [same ownership rules](#it-belongs-to-your-mod) apply to either kind of change. The first mod in load order
 wins and the next stands by. Restart to see the change on a model the game already loaded.
 

@@ -194,5 +194,6 @@ nonzero translucency it tests the shadow there. Light through a thin ear can the
 For marked pixels the lighting shader reads the word and thinness, clears the game's glow and translucency inputs
 and changes the diffuse sum only. Sunlight samples nearby marked pixels with weights from their distance in
 millimetres, separately per colour. Point lights use the angle to the light. The normal for highlights, ambient
-light and the brightness estimate stay as in the game. See [materials.md](../kiln/modding/materials.md#light-under-the-skin)
-for the fields and limits.
+light and the brightness estimate use the game's formulas. At the final half-float writes, only marked pixels
+are limited to 0 through 65504, with NaNs replaced by zero. See
+[materials.md](../kiln/modding/materials.md#light-under-the-skin) for the fields and limits.
