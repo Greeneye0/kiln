@@ -216,6 +216,16 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnBaseRulesApi — 16 bytes
 - kiln_base_rules.h `KilnBaseRulesApi.state` @8 `0.2.17`
 
+## services/kiln_bodies.h — service `kiln.bodies`
+### KilnBodiesApi — 64 bytes
+- kiln_bodies.h `KilnBodiesApi.state` @8 `1.0.0`
+- kiln_bodies.h `KilnBodiesApi.why` @16 `1.0.0` — In plain words why the state is KILN_BODIES_OFF, "" otherwise.
+- kiln_bodies.h `KilnBodiesApi.store` @24 `1.0.0` — world: KILN_WORLD_SERVER, KILN_WORLD_PREDICTION or KILN_WORLD_CLIENT.
+- kiln_bodies.h `KilnBodiesApi.kinds` @32 `1.0.0` — The bodies of that world by animation graph, the largest share first. *out_count is how many graphs there...
+- kiln_bodies.h `KilnBodiesApi.sources_json` @40 `1.0.0` — JSON: [{"mod","what","graph"}], which mods' states and graphs asked.
+- kiln_bodies.h `KilnBodiesApi.want` @48 `1.0.0` — A mod's states or animation graph are served: stores made from now on may grow.
+- kiln_bodies.h `KilnBodiesApi.ask` @56 `1.0.0` — What the limits registry asks for in this process; 0 is "nothing".
+
 ## services/kiln_body_physics.h — service `kiln.internal.body_physics`
 ### KilnBodyPhysicsApi — 24 bytes
 - kiln_body_physics.h `KilnBodyPhysicsApi.set_shapes` @8 `0.2.68` — Sets this owner's body physics rows for 'scope' (KILN_BODY_PHYSICS_SERVER or KILN_BODY_PHYSICS_CLIENT).

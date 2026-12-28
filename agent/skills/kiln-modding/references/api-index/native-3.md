@@ -2,6 +2,21 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_items_client.h — service `kiln.items.client`
+### KilnItemsClientApi — 104 bytes
+- kiln_items_client.h `KilnItemsClientApi.status` @8 `0.2.41` — Any thread.
+- kiln_items_client.h `KilnItemsClientApi.read` @16 `0.2.41` — The reads: the client world's thread.
+- kiln_items_client.h `KilnItemsClientApi.find_inventories` @24 `0.2.41`
+- kiln_items_client.h `KilnItemsClientApi.container_name` @32 `0.2.41` — KILN_OK: the name in buf (NUL-terminated, cut to capacity - 1), *out_len its full length.
+- kiln_items_client.h `KilnItemsClientApi.position` @40 `0.2.41`
+- kiln_items_client.h `KilnItemsClientApi.submit` @48 `0.2.41` — The moves: any thread; none waits for the game.
+- kiln_items_client.h `KilnItemsClientApi.move_status` @56 `0.2.41` — A copy of one of the caller's moves; UNKNOWN for an equip id, an id of another owner or one no longer kept.
+- kiln_items_client.h `KilnItemsClientApi.cancel` @64 `0.2.41` — *cancelled 1 when the caller's move or equip was still QUEUED (now CANCELLED); 0 otherwise (a SENT command...
+- kiln_items_client.h `KilnItemsClientApi.status2` @72 `0.2.52` — v2, since 0.2.0-dev.32.33 (check header.size >= sizeof(KilnItemsClientApi) before reading): equips ----...
+- kiln_items_client.h `KilnItemsClientApi.submit_equip` @80 `0.2.52` — The equips: any thread; none waits for the game.
+- kiln_items_client.h `KilnItemsClientApi.equip_status` @88 `0.2.52` — A copy of one of the caller's equips; UNKNOWN for a move id, another owner's id, or one no longer kept.
+- kiln_items_client.h `KilnItemsClientApi.storage_cells` @96 `0.2.56` — v3, since 0.2.0-dev.32.37 (check header.size >= sizeof(KilnItemsClientApi) before reading) ---- Replaces...
+
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
 - kiln_items_inventory_kinds.h `KilnItemsInventoryKindsApi.find` @8 `0.2.17`
@@ -14,13 +29,14 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_items_layout.h `KilnItemsLayoutApiV1.apply` @16 `0.2.34` — Checks the request now (tick thread, Pre or Post: KILN_ERR_WRONG_THREAD otherwise) against the player's...
 
 ## services/kiln_items_received.h — service `kiln.items.received`
-### KilnItemsReceivedApi — 56 bytes
+### KilnItemsReceivedApi — 64 bytes
 - kiln_items_received.h `KilnItemsReceivedApi.listen` @8 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.end` @16 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.status` @24 `0.2.39`
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v2` @32 `0.2.39` — v2 (0.2.0-dev.32.11; check header.size): listen with KilnItemsReceivedV2 rows. record_size must be...
 - kiln_items_received.h `KilnItemsReceivedApi.listen_v3` @40 `0.2.40` — v3 (0.2.0-dev.32.12; check header.size): listen with KilnItemsReceivedV3 rows (the source's origin)....
 - kiln_items_received.h `KilnItemsReceivedApi.listen_contents` @48 `1.0.0` — v4 (1.0.0; check header.size): listen to what comes into and goes out of everything that is not a player....
+- kiln_items_received.h `KilnItemsReceivedApi.listen_v5` @56 `1.0.0` — v5 (1.0.0; check header.size): listen with KilnItemsReceivedV5 rows (the fresh reward). record_size must...
 
 ## services/kiln_items_storage.h — service `kiln.items.storage`
 ### KilnItemsStorageApi — 136 bytes
@@ -387,7 +403,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_players.h `KilnPlayersApi.character_name` @112 `0.2.47` — Appended for mod API 0.2.47.
 
 ## services/kiln_playerstate.h — service `kiln.playerstate`
-### KilnPlayerStateApi — 264 bytes
+### KilnPlayerStateApi — 272 bytes
 - kiln_playerstate.h `KilnPlayerStateApi.status` @8 `0.2.9`
 - kiln_playerstate.h `KilnPlayerStateApi.source_info` @16 `0.2.9` — The sources (index 1..KILN_PLAYERSTATE_SOURCES-1) and the names of their values, as this build has them.
 - kiln_playerstate.h `KilnPlayerStateApi.enum_entry` @24 `0.2.9`
@@ -420,6 +436,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_playerstate.h `KilnPlayerStateApi.auto_collect` @240 `1.0.0` — The player's own game option "auto-collect loose loot" (PlayerSettingFlags.AutoCollectLooseLoot), which...
 - kiln_playerstate.h `KilnPlayerStateApi.set_auto_collect` @248 `1.0.0`
 - kiln_playerstate.h `KilnPlayerStateApi.updraft` @256 `1.0.0` — The glider's updraft on a player.
+- kiln_playerstate.h `KilnPlayerStateApi.enemies_near` @264 `1.0.0` — The creatures the game's building cursor calls "enemies nearby", around a player instead of the cursor...
 
 ## services/kiln_preview.h — service `kiln.preview`
 ### KilnPreviewApi — 80 bytes

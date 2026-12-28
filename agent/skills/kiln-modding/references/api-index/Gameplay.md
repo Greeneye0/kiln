@@ -328,7 +328,7 @@ enum: None, Container, Door, Station, Altar, Bed, Switch, Portal, Npc, Creature,
 
 ## ItemPickingUpEvent `0.2.4` — The game is about to give a receiver a drop with no interaction offer that it is standing on.
 - `ItemPickingUpEvent(DecisionId id, EventEntityKey receiver, EventEntityKey ground, ItemId item, int amount, WorldPosition? position, ulong exposureEpoch)` — Makes the event (Kiln posts it; a mod has no reason to).
-- `Amount { get; } -> int` — The drop's raw amount (read only).
+- `Amount { get; } -> int` — The drop's raw amount (read only: the game takes the whole drop away once it has given what it read, so another...
 - `ExposureEpoch { get; } -> ulong` — Kiln's number of this sampled exposure (unique in the process): a new one after the receiver left and came back...
 - `GroundEntity { get; } -> EntityId` — The item on the ground (its drop entity).
 - `GroundKey { get; } -> EventEntityKey` — Which life of the item on the ground.

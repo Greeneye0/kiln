@@ -509,6 +509,7 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `static Request() -> Task<SaveResult>` — Asks the game to save the world now (its own save, the one the 30 s timer makes).
 - `static RestoreOnNextStart(string name) -> BackupInfo` — Stages a restore of backup `name` (its folder name or its given name, newest match) for the next server start...
 - `static SaveDirectory { get; } -> string?` — The server's save directory (enshrouded_server.json `saveDirectory`).
+- `static SavingStopped { get; } -> WorldSavingStoppedEvent?` `1.0.0` — The first permanent stop of world saving in this session, or null while no stop is known.
 - `static SnapshotStagingAvailable { get; } -> bool` — The runtime restages WorldData after the request's final simulation and before the game's pending snapshot.
 - `static Status { get; } -> SaveStatus?` — Last save, interval, counters; null when unavailable.
 - `static WorldDataReady { get; } -> bool` — True when `WorldData`, `PlayerData`, `CharacterData` and `EntityData` read this world's data.
@@ -642,3 +643,9 @@ enum: Unknown, Autosave, Shutdown, PlayerLeft, Request, Backup
 - `Step { get; } -> ulong` — The sim step the save request was seen in.
 - `WorldFile { get; } -> string?` — The world file's path; null when it is not known yet.
 - `WorldId { get; } -> string?` — The world's GUID as text; null before a new world's first save.
+
+## WorldSavingStoppedEvent `1.0.0` — Posted once on the server tick thread when Kiln can no longer safely write this world's save.
+- `DisplayName { get; } -> string` — A short label for this warning, never empty.
+- `DisplayNameSource { get; } -> DisplayNameSource` — Kiln supplies the warning's label.
+- `Reason { get; } -> string` — Why the world cannot be saved safely.
+- `Since { get; } -> DateTimeOffset` — When world saving first stopped, in UTC.
