@@ -43,7 +43,7 @@ export const FALLBACK_IDREFS: IdRefs = {
   ],
 };
 
-const KEYWORDS = new Set(["add", "none", "hand", "*", "@where", "format", "comment"]);
+const KEYWORDS = new Set(["add", "none", "hand", "gem-forge", "*", "@where", "format", "comment"]);
 
 export class IdRefIndex {
   private refs: Compiled[];

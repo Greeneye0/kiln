@@ -1,6 +1,6 @@
 {
   "catalog": true,
-  "description": "recipe-menu-keys: the recipe keys kiln.content reads (nc_define): menu, menuGroup (a tab, or a tab and its subcategory), trackCrafted, stationItem (with a \"workshop:<guid>\" station) and props are no unknown keys (no KL103); a menu that is no workshop id, a menuGroup without a tab GUID, a trackCrafted that is no bool, a stationItem at a station that is no workshop of the mod's own (or without a station), a menuGroup whose tab GUID is all zeros and a prop index past 63 are the schema's errors, as kiln.content refuses them; a zero subcategory GUID is fine (the tab's first list); a \"workshop:\" station without a whole GUID is an error, not a recipe kiln lint cannot find.",
+  "description": "recipe-menu-keys: the recipe keys kiln.content reads (nc_define): menu, menuGroup (a tab, or a tab and its subcategory), trackCrafted, stationItem (with a \"workshop:<guid>\" station) and props are no unknown keys (no KL103); a menu that is no workshop id, a menuGroup without a tab GUID, a trackCrafted that is no bool, a stationItem at a station that is no workshop of the mod's own (or without a station), a menuGroup whose tab GUID is all zeros and a prop index past 63 are the schema's errors, as kiln.content refuses them; a zero subcategory GUID is fine (the tab's first list); a \"workshop:\" station without a whole GUID is an error, not a recipe kiln lint cannot find; \"gem-forge\" (since 1.0) is a station of its own, not a recipe's name.",
   "diagnostics": [
     {
       "code": "KL106",
@@ -63,7 +63,7 @@
       "col": 99,
       "file": "content/recipes.json",
       "line": 14,
-      "message": "\"station\" is \"hand\", \"0x<workshop id>\", \"workshop:<guid>\" (a workshop of the mod's own) or a recipe whose station to use",
+      "message": "\"station\" is \"hand\", \"gem-forge\", \"0x<workshop id>\", \"workshop:<guid>\" (a workshop of the mod's own) or a recipe whose station to use",
       "severity": "error"
     }
   ]
