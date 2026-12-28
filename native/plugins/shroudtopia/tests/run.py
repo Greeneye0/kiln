@@ -287,13 +287,15 @@ own = (root / 'native/plugins/shroudtopia/src/own_loader.h').read_text()
 own = own[own.index('inline void blank_build_path('):own.index('inline std::string own_loader_in_process(')]
 pe_test = r'''
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
 #include <random>
 #include <string>
 #include <string_view>
-namespace kcompat { inline std::string lower(std::string_view s) { std::string r(s); for (auto& c : r) c = (char)std::tolower((unsigned char)c); return r; } }
+namespace kcompat { inline std::string lower(std::string_view s) { std::string r(s); for (auto& c : r) c = (char)std::tolower((unsigned char)c); return r; }
+inline std::string to_utf8(const std::wstring& w) { return std::string(w.begin(), w.end()); } }
 namespace kshroud {
 ''' + own + r'''
 }

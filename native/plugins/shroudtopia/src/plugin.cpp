@@ -687,7 +687,7 @@ DWORD WINAPI thread_main(void*) {
     return 0;
 }
 
-std::string own_loader_in_process() { return kshroud::own_loader_in_process(g_game); }
+std::string own_loader_in_process() { return kshroud::own_loader_in_process(g_game, [](const std::string& s) { loader_log(KILN_LOG_WARN, s); }); }
 
 void report_aside() {
     std::set<std::string> registered;
