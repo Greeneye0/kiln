@@ -190,7 +190,10 @@ the client has the same code, a hosted world runs it.
 - **`ItemState` isn't saved.** The mark "new" (`ItemStateFlag.IsNew`, bit 6) is gone after any load, in the game's own chests too; level, rarity and the rest are.
 - **Taking down and breaking.** The server's dismantle tool refuses a thing with something in its inventory. A hit is refused with `InventoryFlags.IndestructibleWhileNotEmpty`. The
   game's undo picks a thing up without looking (`gameplay/PickUpProp`).
-- Not looked at: what the game does with a world file that was cut off while it was written (the `backup/` copy).
+- **When.** A dedicated server names its save in its first steps, has its registries a step or so later, and reads the placed things some 240 steps after that. In a lab a
+  requested save was on disk 117 ms after the request. A server killed 50 ms after the request, the save accepted and not written, came up with the world as it was before
+  the change; one killed after 300 ms with the world after it.
+- Not looked at: a server killed in the moment the file itself is written, and what the game does with a world file that was cut off while it was written (the `backup/` copy).
 
 ## Safety notes
 - Never write into the save folder's root: the game's migration scan moves unknown short file names there
