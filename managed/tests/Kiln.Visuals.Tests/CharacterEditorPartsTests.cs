@@ -2,6 +2,7 @@
 // Which body parts the figure in the game's character preview wears (0.2.0-dev.33.42): the staged draft's or a previewed look's over the
 // character's own, by the rules of Apply; the character's own on its own pages; and that native hears nothing as long as
 // nobody has a mod's part.
+using System.Runtime.InteropServices;
 using Kiln;
 using Xunit;
 
@@ -79,6 +80,16 @@ public sealed class CharacterEditorPartsTests : IDisposable
     {
         game.EncodeComponent(_host.DraftSetup);
         Frame();
+    }
+
+    [Fact]
+    public unsafe void The_figure_follows_the_reserved_wings_pointer()
+    {
+        Assert.Equal(184, sizeof(VisualsNative.TablePlaced));
+        Assert.Equal(192, (int)Marshal.OffsetOf<CharacterEditorPartsNative.Table>(nameof(CharacterEditorPartsNative.Table.Figure)));
+        Assert.Equal(200, sizeof(CharacterEditorPartsNative.Table));
+        Assert.Equal(40, sizeof(CharacterEditorPartsNative.Figure));
+        Assert.Equal(8, sizeof(CharacterEditorPartsNative.Part));
     }
 
     [Theory]
