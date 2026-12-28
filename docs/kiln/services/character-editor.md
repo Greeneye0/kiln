@@ -348,7 +348,7 @@ Events.On<CharacterLookChangingEvent>(e =>
 
 A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` is also a tile in the first tab of the game's
 character creator and barber, after the game's own. Nothing else is needed: no code, no tab of your own. An example with a head
-of its own is in [cosmetics.md](../modding/cosmetics.md#a-face-in-the-games-own-list-since-10).
+of its own is in [cosmetics.md](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
 
 - **Picking it** does what one of the game's tiles does, with the values of the preset's `base`, and the block's own fields over
   them: body type, voice, hair, beard, colours, `parts` and `places`. The figure shows it at once. The tile is marked as chosen, also
