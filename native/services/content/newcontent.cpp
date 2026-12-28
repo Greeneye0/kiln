@@ -56,6 +56,7 @@
 #include "code_frontend.h"  // gate-writes-loops: the menu hook's reads land no Gate write (codefront::Look)
 #include "content.h"
 #include "held_warning.h"  // a kitbash "perks" reference's warning held back while a mod's PerkBlock may still come
+#include "item_find_priority.h"
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "missing_input.h"  // the attack release while the held item is one this client lacks (plain logic)
 #include "missing_item_texts.h"  // the null item's ("Missing mod item") texts in every language Kiln ships
@@ -5034,8 +5035,8 @@ uintptr_t call_itemfind_orig(uint32_t id, uintptr_t reg) {
         Bypass() : prev(t_itemfind_bypass) { t_itemfind_bypass = true; }
         ~Bypass() { t_itemfind_bypass = prev; }
     } b;
-    // Downstream of Kiln's own After (priority 0), as the old hook's original: subscribers above it never see Kiln's probes.
-    const auto r = gf::content::itemRegistryFind::call_downstream(g_owner, 0, id, reinterpret_cast<void*>(reg));
+    // Downstream of Kiln's own After, as the old hook's original: subscribers above it never see Kiln's probes.
+    const auto r = gf::content::itemRegistryFind::call_downstream(g_owner, kItemFindPriority, id, reinterpret_cast<void*>(reg));
     return r.ok() ? reinterpret_cast<uintptr_t>(r.value) : 0u;
 }
 
@@ -5421,7 +5422,7 @@ enum class FindInstall { ok, unchecked, failed };  // unchecked: the checked ins
 FindInstall itemfind_install(bool world_runs, std::string* why) {
     static const char kLabel[] = "content/ItemRegistryFind";
     const uint32_t flags = (world_runs ? KILN_GF_SUB_CHECKED : 0u) | KILN_GF_SUB_NO_CALLER;
-    nc_subs().item_find = gf::content::itemRegistryFind::after<&on_itemfind_after>(g_owner, 0, flags, kLabel);
+    nc_subs().item_find = gf::content::itemRegistryFind::after<&on_itemfind_after>(g_owner, kItemFindPriority, flags, kLabel);
     if (nc_subs().item_find.ok()) return FindInstall::ok;
     const KilnResult rc = nc_subs().item_find.status();
     if (world_runs && rc == KILN_HOOKS_ERR_UNCHECKED) {
@@ -9197,7 +9198,8 @@ void early_boot() {
     bool unknown = !g_no_answers && g_unknown_id && g_itemfind_resolved;
     if (unknown && g_early_test) {
         g_itemfind_tried = true;
-        nc_subs().item_find = gf::content::itemRegistryFind::after<&on_itemfind_after>(g_owner, 0, KILN_GF_SUB_NO_CALLER, "content/ItemRegistryFind");
+        nc_subs().item_find = gf::content::itemRegistryFind::after<&on_itemfind_after>(
+            g_owner, kItemFindPriority, KILN_GF_SUB_NO_CALLER, "content/ItemRegistryFind");
         unknown = nc_subs().item_find.ok();
     }
     LOGI("new content: client worlds: registration at registry load %s, unknown item ids %s", early ? "on" : "OFF (at the first Pre)",
