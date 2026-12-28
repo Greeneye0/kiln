@@ -100,7 +100,7 @@ internal static partial class Compiler
 
     /// <summary>Where a file of a look is and what it should say. A file that isn't there is the author's mistake on any machine. A file that isn't cooked isn't: a dedicated server has no models to
     /// cook, and a player's first start may run before the cook.</summary>
-    private static void CheckWornFile(BlockContext ctx, Lowered low, WornLook look, string owner, string file, string path, CosmeticSlot? slot, bool isModel, bool gameSlot = false)
+    private static void CheckWornFile(BlockContext ctx, Lowered low, WornLook look, string owner, string file, string stem, string path, CosmeticSlot? slot, bool isModel, bool gameSlot = false)
     {
         if (file.Contains("..") || Path.IsPathRooted(file)) throw new BlockError(ctx.Block, path, $"\"{file}\": a file in the mod's folder, with a relative path");
         var dir = BlocksBridge.ModDirectory(owner);
@@ -108,7 +108,7 @@ internal static partial class Compiler
         if (!File.Exists(Path.Combine(dir, file)))
             throw new BlockError(ctx.Block, path, $"\"{file}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         if (!BlocksBridge.IsClient) return;
-        var side = Path.Combine(dir, "assets", "cooked", WornStem(file) + ".model.json");
+        var side = Path.Combine(dir, "assets", "cooked", stem + ".model.json");
         if (!File.Exists(side))
         {
             WarnWorn(ctx, low, $"block {ctx.Block}, {path}: {file} is not cooked, so it shows the look it starts from. Run kiln cook. A look in blocks/*.json is found by itself; one in code needs a line in assets/cook.json's steps: {WornStep(look, file, isModel)}");
@@ -180,8 +180,9 @@ internal static partial class Compiler
         }
         if (!IsGltf(value)) throw new BlockError(ctx.Block, path, $"\"{value}\": a .glb or .gltf file in the mod's folder, item:<name>, or a model's GUID");
         ctx.Need(ClientsLevel.Mod, path, "a model of the mod's own has to be on every player's game: nothing can send it (a look like a game item's asks no more than kiln)");
-        CheckWornFile(ctx, low, look, owner, value, path, slot, isModel, gameSlot);
-        return WornModelGuid(owner, value).ToString();
+        var (cooked, stem) = WornModelOf(ctx, low, look, owner, value, path, isModel);
+        CheckWornFile(ctx, low, look, owner, value, stem, path, slot, isModel, gameSlot);
+        return cooked.ToString();
     }
 
     /// <summary>The models for the character's fits. The client draws the first entry whose mask is exactly the raised flags it looks at, and the plain model when none is, so a female fit alone would
