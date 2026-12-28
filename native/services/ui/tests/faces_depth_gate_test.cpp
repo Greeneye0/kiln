@@ -847,6 +847,11 @@ void run() {
     kui::faces_depth::wanted(true);
     g_copies.clear();
     Chunk* f6 = record_frame();
+    {
+        kui::stages::Borrow secondary(kui::stages::Kind::secondary);
+        for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
+    }
+    check(exec_subs() == 1 && g_window.open(), "a frame's secondary passes cannot expire a pending primary command");
     execute(f6);
     check(exec_subs() == 1 && g_copies.size() == 1, "the next command after it is taken");
 

@@ -491,13 +491,14 @@ void drop_idle_exec() {
 
 void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent& ev) {
     if (!g_installed.load(std::memory_order_acquire)) return;
-    g_window.recorded();
     // only while a batch that draws wants depth: once the last one goes, the game's pass is left as it is (no declare,
     // flush, command or copy) and CmdExecute is unsubscribed once the last command's window has closed.
     // A second view's pass is not the player's: it feeds only the textures bound to that view, and nothing at all unless
     // its owner checked this very call.
     const auto* f = kui::stages::current;
     const bool second = f && f->kind == kui::stages::Kind::secondary;
+    // Several views can belong to one frame. Only the player's passes age outstanding commands.
+    if (!second) g_window.recorded();
     const uint64_t view = second ? f->view : 0;
     const bool depth = !second && g_depth_ok.load(std::memory_order_relaxed) &&
                        (g_wanted.load(std::memory_order_acquire) || g_surfaces.load(std::memory_order_acquire));

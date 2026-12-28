@@ -73,6 +73,10 @@ check('sd.jitter_x, sd.jitter_y, &copy.patch' in glue, 'probe rays must follow t
 check('!surfaces && !probes' in vk and '!surfaces_drawn && !probed' in vk and 'captured || probed' in vk,
       'read alone must submit and wait at TRANSFER')
 swap = pathlib.Path(sys.argv[1]).with_name('upscale.cpp').read_text()
+for hook in ('on_record_before', 'on_record_after', 'on_create_after'):
+    body = swap.split('void ' + hook + '(', 1)[1].split('{', 1)[1].lstrip()
+    check(body.startswith('if (stages::view_kind() == stages::Kind::secondary) return;'),
+          hook + " must leave the player's FSR clock, inputs and setup alone in secondary views")
 swap = swap[swap.index('void on_fsr_override('):]
 check('stages::view_kind() == stages::Kind::secondary' in swap and
       swap.index('stages::view_kind() == stages::Kind::secondary') < swap.index('g_last_fsr_ms.store('),

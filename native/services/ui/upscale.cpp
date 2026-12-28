@@ -798,6 +798,7 @@ bool check_output(uint64_t n) {
 // The hooks
 
 void on_record_before(const kiln::gate::functions::render::passRecord::BeforeEvent& ev) {
+    if (stages::view_kind() == stages::Kind::secondary) return;
     g_window.recorded();
     uint8_t mode = 0;
     copy_guarded(&mode, ev.state, 1);
@@ -808,6 +809,7 @@ void on_record_before(const kiln::gate::functions::render::passRecord::BeforeEve
 }
 
 void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent&) {
+    if (stages::view_kind() == stages::Kind::secondary) return;
     if (t_in_depth > 0) {
         --t_in_depth;
         t_in = t_in_depth < 8 ? t_in_saved[t_in_depth] : nullptr;
@@ -815,6 +817,7 @@ void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent
 }
 
 void on_create_after(const kiln::gate::functions::render::fsr3Create::AfterEvent& ev) {
+    if (stages::view_kind() == stages::Kind::secondary) return;
     // the choice applies at an FSR set-up, as the DLSS settings do
     const uint32_t ch = g_choice.load(), pin = g_pin.load();
     const bool changed = !g_latched_any.load() || g_latched.load() != ch || g_latched_pin.load() != pin;
