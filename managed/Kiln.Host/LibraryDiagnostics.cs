@@ -343,6 +343,8 @@ internal sealed partial class ModManager
 {
     // Immutable snapshots can be read by crash reporting while another tick publishes.
     private volatile Dictionary<string, LibraryReport>? _libraryReports;
+    // Every mod goes (the server stops): each library is inactive then, and that is right. The report says so, the log stays quiet.
+    private bool _unloadingAll;
 
     private void OnLibraryFault(LoadedMod mod, string id, LibraryStatus status)
     {
@@ -367,6 +369,7 @@ internal sealed partial class ModManager
         if (previous is null && !_records.Exists(static r => r.Manifest?.Libraries is not null)) return;
         var next = LibraryRuntime.Reports(_libraries, _records, _apiVersion.ToString(), _options.KilnVersion, _options.Side, clearPending: true);
         _libraryReports = next;
+        if (_unloadingAll) return;
         var remaining = 64;
         foreach (var (key, report) in next)
         {

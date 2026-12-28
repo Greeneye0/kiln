@@ -1420,6 +1420,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     /// out first: that step never comes for these mods (docs/kiln/modding/contract.md, "Change events").</summary>
     public void UnloadAll(string reason)
     {
+        _unloadingAll = true;
+        try { UnloadEverything(reason); }
+        finally { _unloadingAll = false; }
+    }
+
+    private void UnloadEverything(string reason)
+    {
         ChangeNoticeQueue.FlushFinal(reason);
         _afterUnloads.Clear();  // shutdown must never resume a previously queued reload
         _pendingLibraryUpdates?.Clear();
