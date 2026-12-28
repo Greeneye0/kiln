@@ -351,6 +351,10 @@ public sealed unsafe class SurfaceDraw : IDisposable
                 request.Base.Size = (uint)sizeof(RenderNative.LitSurface);
                 request.Base.Flags |= RenderNative.SurfaceLight;
                 request.Light = light;
+                // the native side multiplies by the estimate and never goes over 1
+                request.Base.TintR *= effective.LightGain;
+                request.Base.TintG *= effective.LightGain;
+                request.Base.TintB *= effective.LightGain;
             }
             ulong handle = 0;
             var rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &request.Base, &handle);

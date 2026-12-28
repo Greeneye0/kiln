@@ -165,6 +165,10 @@ there is no estimate. The camera sees a darker wall at night, so the picture dar
 person walking in front can have the same effect. This estimate gives the whole picture one brightness.
 It adds no game material, shadows or highlights.
 
+The estimate holds the wall's own colour too: white paint on brown wood comes out as dark as the wood. `LightGain` takes
+that out again: about 1 divided by how bright the wall is in daylight, 2.2 for brown wood, 1.2 for white plaster.
+The picture never gets brighter than you made it. For text on a thing of your mod, see [signs](placed-texts.md).
+
 ## Draw your model before the HUD (since 1.0)
 
 Use `Render.DrawMesh` for triangles in the player's finished world picture. At

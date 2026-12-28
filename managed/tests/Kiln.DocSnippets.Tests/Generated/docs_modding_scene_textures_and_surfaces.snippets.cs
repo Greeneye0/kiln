@@ -157,7 +157,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_5
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 177 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 181 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 
 static MeshVertex[] Flag() => [
@@ -178,7 +178,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 235 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 239 "docs/kiln/modding/scene-textures-and-surfaces.md"
 public string? AnimateFlag(SceneMesh flag, float seconds)
 {
     float wave = System.MathF.Sin(seconds);
@@ -193,7 +193,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 261 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 265 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _photo;
 
 public PhotoState TakePhoto()
@@ -213,7 +213,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 299 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 303 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
 public SceneMesh? DrawCorner(TerrainRegion watch)
@@ -238,7 +238,7 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 355 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 359 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _portrait;
 private ulong _taking;
 

@@ -2672,3 +2672,5 @@ Kiln.TerrainSnapshot.RefreshRequested.get -> bool
 Kiln.TerrainSnapshot.Refreshed.get -> bool
 Kiln.TerrainSnapshot.Revision.get -> ulong
 static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics.Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> Kiln.TerrainRegion!
+Kiln.SurfacePass.LightGain.get -> float
+Kiln.SurfacePass.LightGain.init -> void
