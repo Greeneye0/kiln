@@ -95,6 +95,7 @@ struct Garden {
     }
 };
 Garden* garden;
+bool shorten_bits;
 void boxes(void* scene, const Span* a, const Span* b) {
     CHECK(uintptr_t(scene) == own->scene.at() && a->size <= 1 && !b->size);
     ++zones;
@@ -106,6 +107,7 @@ void set_plant(void* scene, Id id, uint32_t at, uint8_t on) {
     CHECK(bool(garden->bits[i / 64] & mask) != bool(on));
     garden->bits[i / 64] ^= mask;
     ++plants;
+    if (std::exchange(shorten_bits, false)) garden->chunks.set(0x558, uint64_t(1));
 }
 void run() {
     Models a, b;
@@ -194,6 +196,20 @@ void run() {
     x.entry.set(0xe4, UINT32_MAX);
     draw(3002);
     CHECK(sync.cost.plants.omitted == 1);
+    x.entry.set(0xe4, uint32_t(63));
+    y.chunks.set(0x570, uint64_t(0));
+    x.bits[0] = x.bits[1] = 0;
+    draw(3502);
+    CHECK(plants == 4 && (sync.cost.plants.reasons & KILN_RENDER_VIEW_INVALID));
+    y.chunks.set(0x570, uint64_t(1));
+    y.bits[0] = 22;
+    const auto before = plants;
+    shorten_bits = true;
+    draw(4002);
+    CHECK(plants == before + 1 && (sync.cost.plants.reasons & KILN_RENDER_VIEW_INVALID));
+    y.chunks.set(0x558, uint64_t(128));
+    draw(4502);
+    CHECK(!y.bits[0] && sync.cost.plants.shown == 1);
     a.scene.set(0x1d0, uint64_t(0));
     draw(3100);
     CHECK(removed == created && !b.live);

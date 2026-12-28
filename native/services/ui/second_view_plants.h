@@ -56,14 +56,31 @@ struct Plants {
         Address loader, chunks, cells, bits, marks;
         uint32_t x, y;
         Pages pages;
+        uint64_t bit_count, mark_count;
+        bool operator==(const Grid&) const = default;
+        static uint64_t bytes(uint64_t n) { return ((n + 63) / 64) * 8; }
+        // kiln-game-value: sigdb @items/Cells, the grid has one 72-byte row per cell.
+        bool away(const Grid& b) const {
+            return x == b.x && y == b.y && loader != b.loader && chunks != b.chunks &&
+                   separate(cells, x * y * 0x48, b.cells, x * y * 0x48) &&
+                   (!pages.count || !b.pages.count || separate(pages.pages, pages.count * 64, b.pages.pages, b.pages.count * 64)) &&
+                   separate(bits, bytes(bit_count), b.bits, bytes(b.bit_count)) &&
+                   separate(bits, bytes(bit_count), b.marks, bytes(b.mark_count)) &&
+                   separate(marks, bytes(mark_count), b.bits, bytes(b.bit_count)) &&
+                   separate(marks, bytes(mark_count), b.marks, bytes(b.mark_count));
+        }
         bool load(Mem& m, Address scene) {
             Address back;
             // kiln-game-value: sigdb render/PlantZones, items/SetPlant, @items/Boxes, @items/Cells and @items/Bits
-            return m.get(scene + 0xa90, &loader) && range(loader, 0x2050) && m.get(loader + 0x10, &back) && back == scene &&
+            return range(scene, 0xb00) && m.get(scene + 0xa90, &loader) && range(loader, 0x2050) && m.get(loader + 0x10, &back) && back == scene &&
                    m.get(loader + 0x28, &x) && m.get(loader + 0x2c, &y) && x && y && uint64_t(x) * y <= 16384 &&
                    m.get(loader + 0x20, &cells) && range(cells, x * y * 0x48) && m.get(scene + 0xa30, &chunks) &&
-                   range(chunks, 0x584) && pages.load(m, chunks + 0x18) && m.get(chunks + 0x550, &bits) && range(bits, 8) &&
-                   m.get(chunks + 0x568, &marks) && range(marks, 8);
+                   // kiln-game-value: sigdb @items/PlantStorage and @items/MarkStorage. Both lengths count bits.
+                   range(chunks, 0x584) && pages.load(m, chunks + 0x18) && m.get(chunks + 0x550, &bits) &&
+                   m.get(chunks + 0x558, &bit_count) && bit_count && bit_count <= UINT32_MAX &&
+                   m.get(chunks + 0x568, &marks) && m.get(chunks + 0x570, &mark_count) &&
+                   mark_count >= (bit_count + 127) / 128 && mark_count <= UINT32_MAX &&
+                   separate(bits, bytes(bit_count), marks, bytes(mark_count));
         }
         bool read(Mem& m, uint32_t cell, Chunk& chunk) const {
             // kiln-game-value: sigdb @items/Cells, 256 m cell
@@ -78,9 +95,8 @@ struct Plants {
             const auto e = pages.entry(m, chunk.id, 0x110);
             // kiln-game-value: sigdb @items/Chunk and @items/Bits, fields relative to the entry
             return e && m.get(e + 0xf0, &kind) && kind == 1 && m.get(e + 0xe4, &chunk.first) &&
-                   m.get(e + 0xe8, &chunk.count) && chunk.count <= 200000 && chunk.first <= UINT32_MAX - chunk.count &&
-                   range(bits, ((uint64_t(chunk.first) + chunk.count + 63) / 64) * 8) &&
-                   range(marks, ((uint64_t(chunk.first) + chunk.count + 8191) / 8192) * 8);
+                   m.get(e + 0xe8, &chunk.count) && chunk.count <= 200000 && chunk.first <= bit_count &&
+                   chunk.count <= bit_count - chunk.first;
         }
     };
     Zones build, excluded;
@@ -106,10 +122,7 @@ struct Plants {
         Grid a, b;
         auto& m = s.m;
         auto grids = [&] {
-            return a.load(m, s.from.scene) && b.load(m, s.to.scene) && a.x == b.x && a.y == b.y &&
-                a.loader != b.loader && a.chunks != b.chunks && a.cells != b.cells &&
-                (!a.pages.count || !b.pages.count || a.pages.pages != b.pages.pages) &&
-                a.bits != b.bits && a.bits != b.marks && a.marks != b.marks && a.marks != b.bits;
+            return a.load(m, s.from.scene) && b.load(m, s.to.scene) && a.away(b);
         };
         if (!grids()) {
             cell = bit = matched = last = c.shown = 0;
@@ -174,7 +187,21 @@ struct Plants {
                         fail(c, KILN_RENDER_VIEW_INVALID);
                         break;
                     }
+                    uint64_t mark;
+                    if (!m.get(b.marks + ((j + k) / 8192) * 8, &mark)) {
+                        fail(c, KILN_RENDER_VIEW_INVALID);
+                        break;
+                    }
                     s.call.plant(s.scene(), y.id, bit + k, uint8_t((desired >> k) & 1));
+                    // Reload owner, pages and both bit spans before using any saved word or pointer again.
+                    const Grid old_a = a, old_b = b;
+                    if (!grids() || a != old_a || b != old_b || !a.read(m, cell, from) || from != x ||
+                        !b.read(m, cell, to) || to != y) {
+                        reset();
+                        c.shown = 0;
+                        next = now + 500;
+                        return fail(c, KILN_RENDER_VIEW_INVALID);
+                    }
                     changes &= changes - 1;
                     if (changes && limit.spent()) { c.waiting = cells - cell; c.reasons |= KILN_RENDER_VIEW_BUDGET; return; }
                 }

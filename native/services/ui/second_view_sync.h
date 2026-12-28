@@ -194,6 +194,7 @@ struct Sync {
         a.ms = all.elapsed();
         if (plants) plants->update(s, now, all, p);
         else p.reasons = calls.plants() ? KILN_RENDER_VIEW_ALLOCATION : KILN_RENDER_VIEW_MISSING;
+        if (tables && plants && !s.recheck()) return false;
         p.ms = all.elapsed() - a.ms;
         return animated(s, clock, now, tables);
     }
