@@ -15,8 +15,7 @@
 //  ModelCache  which entities' model handles the client Pre reads again this step (kiln.world's verified reads are
 //          not free): new ones, stale ones, and each one once per kModelRefreshSteps steps, within a budget per step.
 //  palette the colour the renderer gets for one of Kiln's groups this frame (the render thread). Groups 4 and 5 get it at
-//          their conversion calls; 6 and 7 through PaletteKeeper, which writes the game's palette entry before the game
-//          reads it and puts the original back (Quick Deposit and Find sit on those two calls: Kiln does not touch them).
+//          their conversion calls. 6 and 7 get it after conversion, leaving both the calls and the resource intact.
 //  OtherTools  the models other tools gave a group (seen at the renderer's setter while Kiln wants more than two pairs).
 //  Copies  (1.0) the living shape through walls: a second render instance of a creature's model on the same animation,
 //          moved along the view ray to the eye's side of the walls. Host-tested with a fake CopyIo.
@@ -29,6 +28,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -109,45 +109,14 @@ inline uint32_t palette_value(uint64_t word, uint32_t original, uint64_t now_ms)
     return (c & 0xFF000000u) | ch(16) | ch(8) | ch(0);
 }
 
-// The palette entries of groups 6 and 7 while Kiln uses them (the render thread only). step() runs before the game reads
-// the entries, in each palette function: Kiln's colour goes in, the entry's own colour comes back when Kiln stops. An
-// entry somebody else changed meanwhile is theirs: its new colour is the one put back.
-struct PaletteKeeper {
-    struct Io {
-        virtual ~Io() = default;
-        virtual bool read(uintptr_t at, uint32_t* out) = 0;
-        virtual bool write(uintptr_t at, uint32_t value) = 0;
+// ColorConvert's result, before the game's intensity multiply. Only the current XMM3 value changes.
+inline std::array<float, 4> palette_linear(uint32_t c) {
+    auto linear = [](uint32_t b) {
+        const float x = static_cast<float>(b & 255) / 255.f;
+        return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
     };
-    struct Entry {
-        bool ours = false;
-        uint32_t original = 0, written = 0;
-    };
-    uintptr_t base = 0;
-    Entry entries[2];
-    bool idle() const { return !entries[0].ours && !entries[1].ours; }
-    // words: the slot words of groups 6 and 7. False when an entry could not be read or written.
-    bool step(Io& io, uintptr_t palette, const int64_t offsets[2], const uint64_t words[2], uint64_t now_ms) {
-        if (!palette) return true;
-        if (palette != base) {  // another palette resource: the old one is gone, or nobody draws with it
-            *this = {};
-            base = palette;
-        }
-        for (int k = 0; k < 2; ++k) {
-            Entry& e = entries[k];
-            const bool on = (words[k] & kSlotOn) != 0;
-            if (!on && !e.ours) continue;
-            const uintptr_t at = palette + static_cast<uintptr_t>(offsets[k]);
-            uint32_t now = 0;
-            if (!io.read(at, &now)) return false;
-            if (!e.ours || now != e.written) e.original = now;
-            const uint32_t want = on ? palette_value(words[k], e.original, now_ms) : e.original;
-            if (now != want && !io.write(at, want)) return false;
-            e.ours = on;
-            e.written = want;
-        }
-        return true;
-    }
-};
+    return {linear(c), linear(c >> 8), linear(c >> 16), static_cast<float>(c >> 24) / 255.f};
+}
 
 // Which models carry a group another tool set (the renderer's setter, observed while Kiln wants more than two pairs).
 // seen() runs in the setter's thread, tick() in the stage. No allocation: a fixed open table.
@@ -159,24 +128,41 @@ public:
         for (size_t i = 0; i < n; ++i) {
             if (groups[i] < kGroups[0] || groups[i] > kGroups[kSlots - 1] || !models[i]) continue;
             std::lock_guard lk(mu_);
-            put(table_, count_, models[i], groups[i]);
+            ++revision_;
+            if (!put(table_, count_, models[i], groups[i])) overflow_ |= 1u << (groups[i] - kGroups[0]);
             rest_[groups[i] - kGroups[0]] = kCooldown;
+            unavailable_.fetch_or(1u << (groups[i] - kGroups[0]));
         }
     }
     // Once per stage step: forgets the models that no longer carry the tool's group.
     void tick(auto&& group_of) {
-        std::lock_guard lk(mu_);
-        for (uint32_t& r : rest_) r -= r > 0;
-        if (!count_) return;
+        uint64_t revision;
+        {
+            std::lock_guard lk(mu_);
+            if (!unavailable_.load()) return;
+            snapshot_ = table_;
+            revision = revision_;
+        }
+        // Calls through the Gate may run another observer, including a nested setter.
         next_.fill({});
         size_t left = 0;
-        for (const Row& r : table_)
+        uint8_t held = 0;
+        for (const Row& r : snapshot_)
             if (r.model && group_of(r.model) == r.group) {
                 put(next_, left, r.model, r.group);
-                rest_[r.group - kGroups[0]] = kCooldown;
+                held |= 1u << (r.group - kGroups[0]);
             }
+        std::lock_guard lk(mu_);
+        if (revision != revision_) return;  // an intervening setter wins
         table_ = next_;
         count_ = left;
+        uint8_t busy = overflow_;  // untracked tool models reserve their group until reset
+        for (size_t s = 0; s < kSlots; ++s) {
+            if (held & (1u << s)) rest_[s] = kCooldown;
+            else if (rest_[s]) --rest_[s];
+            if (rest_[s]) busy |= 1u << s;
+        }
+        unavailable_.store(busy);
     }
     bool holds(uint32_t model) const {
         std::lock_guard lk(mu_);
@@ -185,17 +171,15 @@ public:
             if (table_[i].model == model) return true;
         return false;
     }
-    uint8_t free_slots() const {  // bit s: no tool uses kGroups[s]
-        std::lock_guard lk(mu_);
-        uint8_t m = 0;
-        for (size_t s = 0; s < kSlots; ++s) m |= static_cast<uint8_t>(rest_[s] ? 0 : 1u << s);
-        return m;
-    }
+    uint8_t free_slots() const { return kAllSlots & ~unavailable_.load(); }
     void clear() {
         std::lock_guard lk(mu_);
         table_.fill({});
         count_ = 0;
         rest_.fill(0);
+        ++revision_;
+        overflow_ = 0;
+        unavailable_.store(0);
     }
 
 private:
@@ -205,22 +189,25 @@ private:
     };
     using Table = std::array<Row, kTable>;
     static size_t home(uint32_t model) { return (model * 2654435761u) >> 22; }
-    static void put(Table& t, size_t& count, uint32_t model, uint8_t group) {
+    static bool put(Table& t, size_t& count, uint32_t model, uint8_t group) {
         for (size_t i = home(model), k = 0; k < kTable; ++k, i = (i + 1) % kTable) {
             if (t[i].model == model) {
                 t[i].group = group;
-                return;
+                return true;
             }
             if (t[i].model) continue;
-            if (count < kMost) {  // full: the group itself stays marked as the tool's
-                t[i] = {model, group};
-                ++count;
-            }
-            return;
+            if (count >= kMost) return false;
+            t[i] = {model, group};
+            ++count;
+            return true;
         }
+        return false;
     }
     mutable std::mutex mu_;
-    Table table_{}, next_{};
+    Table table_{}, next_{}, snapshot_{};
+    uint64_t revision_ = 0;
+    uint8_t overflow_ = 0;
+    std::atomic<uint8_t> unavailable_{0};
     size_t count_ = 0;
     std::array<uint32_t, kSlots> rest_{};
 };
@@ -287,6 +274,7 @@ struct RendererIo {
     virtual ~RendererIo() = default;
     virtual int group(uint32_t model) = 0;  // the instance's group, -1 when the handle names no instance (stale, 0)
     virtual void set(const uint32_t* models, const uint8_t* groups, size_t n) = 0;
+    virtual void foreign(uint32_t, uint8_t) {}
     virtual bool other_tool(uint32_t) { return false; }  // another tool set the group this instance has
 };
 
@@ -331,7 +319,8 @@ inline uint64_t apply(RendererIo& io, uintptr_t renderer, const Plan& plan, Appl
         }
         const auto it = applied.groups.find(t.model);
         const bool ours = it != applied.groups.end() && it->second == g;
-        if (g == t.group) {
+        if (!ours && g >= kGroups[0]) io.foreign(t.model, static_cast<uint8_t>(g));
+        if (ours && g == t.group) {
             applied.groups[t.model] = t.group;
             results[i] = kShown;
         } else if (g == 0 || ours || (mods_first && game_group(g))) {
@@ -530,9 +519,36 @@ inline double copy_nearest(double camera_distance) {
     return std::isfinite(camera_distance) ? std::clamp(camera_distance + kCopyPastPlayer, kCopyNearest, kCopyFarthest) : kCopyNearest;
 }
 
+// Same accepted world bounds as the markers and the through-walls box.
+inline bool world_coordinate(int axis, double v) {
+    return v >= -1000 && v <= (axis == 1 ? 5000 : 12000);
+}
+
+// Validate before creating even a parked instance. Never pass a degenerate world transform to the renderer.
+inline bool copy_source_ok(const ShapeLayout& l, const CopyPose& pose, float radius) {
+    double norm = 0;
+    float most = 0;
+    for (int k = 0; k < 4; ++k) {
+        float q;
+        std::memcpy(&q, pose.data() + l.rot[k], sizeof q);
+        norm += static_cast<double>(q) * q;
+        if (k == 3) continue;
+        int64_t fixed;
+        std::memcpy(&fixed, pose.data() + l.pos[k], sizeof fixed);
+        if (!world_coordinate(k, static_cast<double>(fixed) / 4294967296.0)) return false;
+        float s;
+        std::memcpy(&s, pose.data() + l.scl[k], sizeof s);
+        if (!(s >= 0.001f && s <= 1000.f)) return false;
+        most = std::max(most, s);
+    }
+    const double r = static_cast<double>(radius) * most;
+    return norm > 0.99 && norm < 1.01 && r >= 0.05 && r <= 20;
+}
+
 // 'pose' moved toward the eye so that the model's nearest point is 'nearest' metres in front of it. False: nothing to
 // show (behind the camera, at the camera, nearer than 'nearest' anyway, or a pose or radius that makes no sense).
 inline bool copy_pose(const ShapeLayout& l, const double eye[3], const double forward[3], double nearest, float radius, CopyPose& pose) {
+    if (!copy_source_ok(l, pose, radius) || !std::isfinite(nearest)) return false;
     double at[3], depth = 0;
     float scale[3], most = 0;
     for (int k = 0; k < 3; ++k) {
@@ -548,10 +564,15 @@ inline bool copy_pose(const ShapeLayout& l, const double eye[3], const double fo
     const double r = static_cast<double>(radius) * most;
     if (!std::isfinite(r) || r < 0.05 || r > 20 || !(depth > r + 0.2)) return false;
     const double factor = nearest / (depth - r);
-    if (!(factor > 0 && factor < 1)) return false;
+    if (!(factor >= 0.0001 && factor < 1)) return false;
     for (int k = 0; k < 3; ++k) {
-        const auto fixed = static_cast<int64_t>((eye[k] + (at[k] - eye[k]) * factor) * 4294967296.0);
+        const double position = eye[k] + (at[k] - eye[k]) * factor;
+        if (!world_coordinate(k, position)) return false;
+        const double value = position * 4294967296.0;
+        if (!(value >= -0x1p63 && value < 0x1p63)) return false;
+        const auto fixed = static_cast<int64_t>(value);
         scale[k] = static_cast<float>(scale[k] * factor);
+        if (!(scale[k] >= 0.000001f)) return false;
         std::memcpy(pose.data() + l.pos[k], &fixed, sizeof fixed);
         std::memcpy(pose.data() + l.scl[k], &scale[k], sizeof scale[k]);
     }
@@ -577,6 +598,7 @@ struct CopySource {
 };
 struct CopyIo {
     virtual ~CopyIo() = default;
+    virtual bool failed() const { return false; }
     virtual uintptr_t instance(uint32_t handle) = 0;  // 0: the handle names no instance
     virtual bool source(uintptr_t instance, CopySource& out) = 0;
     virtual uint32_t create(const uint8_t guid[16], const CopyPose& pose) = 0;  // 0: the game made none
@@ -591,7 +613,7 @@ struct CopyMoves {
     void add(uint32_t h, const CopyPose& p) { handles[n] = h, poses[n++] = p; }
 };
 
-// Not locked: outline.cpp holds one mutex around step, place and drop.
+// The world thread takes the batch out of the render hook's reach to step or drop it.
 class Copies {
 public:
     size_t size() const { return items_.size(); }
@@ -612,28 +634,34 @@ public:
             const Target& t = plan.targets[i];
             if (t.copy && results[i] == kShown) states[t.entity] = one(io, l, t);
         }
+        // A refused lookup is different from a stale handle. Keep the batch until a later
+        // world-thread cleanup can revalidate it, including after a partially applied remove.
+        if (io.failed()) return;
         gone_.clear();
-        std::erase_if(items_, [&](const Item& it) {
-            if (it.keep) return false;
-            if (io.instance(it.handle) == it.instance) gone_.push_back(it.handle);
-            return true;
-        });
-        if (!gone_.empty()) io.remove(gone_.data(), gone_.size());
+        for (const Item& it : items_)
+            if (!it.keep && io.instance(it.handle) == it.instance) gone_.push_back(it.handle);
+        if (!io.failed() && !gone_.empty()) io.remove(gone_.data(), gone_.size());
+        if (!io.failed()) std::erase_if(items_, [](const Item& it) { return !it.keep; });
     }
 
     // Right before the frame's instances are packed. moves: placed again; jumps: from or to the parking place (without a
-    // motion trail). A null eye parks them all. instance_of(handle) as CopyIo::instance; pose_of(instance, pose) reads
+    // motion trail). A null eye parks them all. instance_of(handle) as CopyIo::instance; pose_of(instance, resource, binding, pose) reads
     // where the creature stands in this very frame.
     void place(const ShapeLayout& l, const double* eye, const double* forward, double nearest, auto&& instance_of, auto&& pose_of,
                CopyMoves& moves, CopyMoves& jumps) {
         moves.n = jumps.n = 0;
         for (Item& it : items_) {
             const uintptr_t from = instance_of(it.model);
-            const bool there = from && pose_of(from, it.source);
+            CopyPose fresh;
+            const bool there = from && pose_of(from, it.resource, it.binding, fresh) && copy_source_ok(l, fresh, it.radius);
+            if (there) it.source = fresh;
             CopyPose p = it.source;
             const bool out = there && eye && copy_pose(l, eye, forward, nearest, it.radius, p);
             if (!out && !it.out) continue;  // parked already
-            if (!out) park_pose(l, p);
+            if (!out) {
+                p = it.source;  // a refused conversion may already have written one axis
+                park_pose(l, p);
+            }
             if (out && it.out && p == it.placed) continue;
             if (instance_of(it.handle) != it.instance) continue;  // the stage lets go of it
             (out == it.out ? moves : jumps).add(it.handle, p);
@@ -647,8 +675,8 @@ public:
         gone_.clear();
         for (const Item& it : items_)
             if (io.instance(it.handle) == it.instance) gone_.push_back(it.handle);
-        if (!gone_.empty()) io.remove(gone_.data(), gone_.size());
-        forget();
+        if (!io.failed() && !gone_.empty()) io.remove(gone_.data(), gone_.size());
+        if (!io.failed()) forget();
     }
     void forget() {
         items_.clear();
@@ -672,9 +700,11 @@ private:
         const uintptr_t from = io.instance(t.model);
         CopySource s;
         if (!from || !io.source(from, s)) return KILN_RENDER_COPY_WAITING;
+        if (!copy_source_ok(l, s.pose, s.radius)) return KILN_RENDER_COPY_REFUSED;
         auto it = std::find_if(items_.begin(), items_.end(), [&](const Item& x) { return x.entity == t.entity; });
         if (it != items_.end() && (it->model != t.model || it->resource != s.resource || io.instance(it->handle) != it->instance)) {
             if (it->instance && io.instance(it->handle) == it->instance) io.remove(&it->handle, 1);  // another model now
+            if (io.failed()) return KILN_RENDER_COPY_WAITING;
             items_.erase(it);
             it = items_.end();
         }
@@ -697,11 +727,21 @@ private:
             items_.push_back(x);
             it = std::prev(items_.end());
         }
+        // Creation and binding can run other observers. Refresh the source before borrowing the
+        // animation, and recheck the copy after each call before passing it to another setter.
+        if (it->binding != s.binding) {
+            const auto current = io.instance(t.model);
+            if (!current || !io.source(current, s) || s.resource != it->resource || !copy_source_ok(l, s.pose, s.radius) ||
+                io.instance(it->handle) != it->instance) return KILN_RENDER_COPY_WAITING;
+            io.bind(it->handle, it->binding = s.binding);
+        }
+        if (it->group != t.group) {
+            if (io.instance(it->handle) != it->instance) return KILN_RENDER_COPY_WAITING;
+            io.group(it->handle, it->group = t.group);
+        }
         it->keep = true;
         it->source = s.pose;
         it->radius = s.radius;
-        if (it->binding != s.binding) io.bind(it->handle, it->binding = s.binding);
-        if (it->group != t.group) io.group(it->handle, it->group = t.group);
         return it->out ? KILN_RENDER_COPY_SHOWN : KILN_RENDER_COPY_WAITING;
     }
     uintptr_t renderer_ = 0;
@@ -775,8 +815,7 @@ public:
     // range only (x and z in [-1000, 12000], y in [-1000, 5000] metres, as kiln.markers checks): anything else is not ok.
     void set_position(KilnEntity e, bool ok, const double p[3], uint32_t step) {
         std::lock_guard lk(mu_);
-        auto in = [](double v, double lo, double hi) { return v == v && v >= lo && v <= hi; };
-        if (!ok || !in(p[0], -1000, 12000) || !in(p[1], -1000, 5000) || !in(p[2], -1000, 12000)) {
+        if (!ok || !world_coordinate(0, p[0]) || !world_coordinate(1, p[1]) || !world_coordinate(2, p[2])) {
             positions_.erase(e);
             return;
         }
@@ -959,7 +998,7 @@ public:
         if (std::binary_search(dead_.begin(), dead_.end(), r->entity)) *state = KILN_RENDER_COPY_DEAD;
         else if (r->state == KILN_RENDER_OUTLINE_SHOWN) {
             const auto it = copies_.find(r->entity);
-            *state = it == copies_.end() ? KILN_RENDER_COPY_WAITING : it->second;
+            *state = it == copies_.end() ? static_cast<uint32_t>(KILN_RENDER_COPY_WAITING) : it->second;
         }
         return KILN_OK;
     }
@@ -977,7 +1016,7 @@ public:
         p.setting = setting;
         std::fill_n(slots, kSlots, Slot{});
         usable &= kAllSlots;
-        usable_ = usable = usable ? usable : kOwnSlots;
+        usable_ = usable;
         wanted_ = 0;
         plan_entities_.clear();
         plan_generation_ = p.generation;
@@ -988,11 +1027,9 @@ public:
             if (!fresh && better(live_[i], live_[it->second])) it->second = i;
         }
         std::unordered_set<KilnEntity> walls;  // entities a live request that wants a shape names (their shapes are read)
-        std::unordered_set<KilnEntity> copies;  // entities a live request that wants a copy names, the dead ones left out
         for (Request& r : live_) {
             r.group = r.merged = 0;
             if (r.wants_shape()) walls.insert(r.entity);
-            if (r.wants_copy() && !std::binary_search(dead_.begin(), dead_.end(), r.entity)) copies.insert(r.entity);
         }
         if (setting == kOff) {
             for (Request& r : live_) set_state(r, KILN_RENDER_OUTLINE_WAITING, KILN_RENDER_OUTLINE_SWITCHED_OFF);
@@ -1020,12 +1057,29 @@ public:
         std::sort(pairs.begin(), pairs.end(), [&](const Pair& a, const Pair& b) { return better(live_[a.best], live_[b.best]); });
         p.pairs = wanted_ = static_cast<uint32_t>(pairs.size());
         const size_t taken = std::min<size_t>(pairs.size(), static_cast<size_t>(std::popcount(usable)));
+        if (!usable) {
+            std::fill_n(last_, kSlots, Slot{});
+            for (Request& r : live_) {
+                r.slot = -1;
+                set_state(r, KILN_RENDER_OUTLINE_GAME, KILN_RENDER_OUTLINE_OK);
+            }
+            return p;
+        }
         uint8_t left = usable;  // the groups still to give
         auto take = [&](Pair& x, int s) {
             if (x.slot >= 0 || s < 0 || !(left >> s & 1)) return;
             x.slot = s;
             left &= static_cast<uint8_t>(~(1u << s));
         };
+        // Keep an exclusive group's model in place even when two callers swap colours.
+        // For a split, give the unchanged pair first claim on its old slot.
+        std::array<size_t, kSlots> owners{};
+        for (const auto& [e, i] : win)
+            if (live_[i].slot >= 0) ++owners[live_[i].slot];
+        for (size_t k = 0; k < taken; ++k) {
+            const int s = live_[pairs[k].best].slot;
+            if (s >= 0 && owners[s] == 1) take(pairs[k], s);
+        }
         for (size_t k = 0; k < taken; ++k)
             for (int s = 0; s < static_cast<int>(kSlots); ++s)
                 if (last_[s].used && last_[s].rgba == pairs[k].rgba && last_[s].pulse == pairs[k].pulse) take(pairs[k], s);
@@ -1053,7 +1107,8 @@ public:
             const auto m = models.find(e);
             const uint32_t model = m == models.end() ? 0 : m->second;
             p.index.emplace(e, p.targets.size());
-            p.targets.push_back({e, model, kGroups[pf->slot], walls.count(e) > 0, copies.count(e) > 0});
+            p.targets.push_back({e, model, kGroups[pf->slot], walls.count(e) > 0,
+                                 r.wants_copy() && !std::binary_search(dead_.begin(), dead_.end(), e)});
             plan_entities_.push_back(e);
             if (!model) set_state(r, KILN_RENDER_OUTLINE_WAITING, KILN_RENDER_OUTLINE_NO_MODEL);
             else if (r.state != KILN_RENDER_OUTLINE_SHOWN && r.state != KILN_RENDER_OUTLINE_GAME)
@@ -1141,6 +1196,10 @@ private:
         r.group = r.merged = 0;
         r.slot = -1;
         live_.erase(live_.begin() + static_cast<ptrdiff_t>(i));
+        if (live_.empty()) {
+            wanted_ = 0;
+            std::fill_n(last_, kSlots, Slot{});
+        }
         if (r.wants_shape() &&
             std::none_of(live_.begin(), live_.end(), [&](const Request& other) {
                 return other.entity == r.entity && other.wants_shape();

@@ -53,9 +53,6 @@ Kiln.TestKit.HarnessRangedWeapons.Set(Kiln.EntityId player, Kiln.RangedWeapon we
 Kiln.TestKit.KilnHarness.RangedWeapons.get -> Kiln.TestKit.HarnessRangedWeapons!
 Kiln.TestKit.KilnHarness.SupplyTerrainChunk(int x, int y, int z, int sizeX, int sizeY, int sizeZ, System.ReadOnlySpan<ushort> samples) -> void
 Kiln.TestKit.FakeInventory.MoveTo(Kiln.TestKit.FakeInventory! to, Kiln.ItemId item, int count = 1) -> int
-Kiln.TestKit.FakeOutline.Live.get -> bool
-Kiln.TestKit.FakeOutline.Live.init -> void
-Kiln.TestKit.HarnessOutlines.OtherTool(int group, bool on = true) -> void
 Kiln.TestKit.HarnessVisuals.CloseWing(Kiln.EntityId player) -> void
 Kiln.TestKit.HarnessVisuals.OpenWing(Kiln.EntityId player, Kiln.ItemId glider) -> Kiln.EntityId
 Kiln.TestKit.HarnessVisuals.SetReadable(Kiln.EntityId player, bool readable) -> void
@@ -65,3 +62,6 @@ Kiln.TestKit.HarnessCombat.Block(Kiln.EntityId blocker, Kiln.EntityId attacker =
 Kiln.TestKit.HarnessCombat.Parry(Kiln.EntityId parrier, Kiln.EntityId attacker, int staminaDrain = 0) -> void
 Kiln.TestKit.HarnessCombat.SetBodyMaterial(Kiln.EntityId player, Kiln.HitMaterial? material) -> void
 Kiln.TestKit.HarnessItems.SetItemClass(Kiln.ItemId item, Kiln.ItemClass itemClass) -> void
+Kiln.TestKit.FakeOutline.Live.get -> bool
+Kiln.TestKit.FakeOutline.Live.init -> void
+Kiln.TestKit.HarnessOutlines.OtherTool(int group, bool on = true) -> void

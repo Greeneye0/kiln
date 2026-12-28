@@ -803,6 +803,35 @@ int main() {
     // ---- 1.0: up to four colours at once ----
     {
         World w;
+        w.usable = kout::kAllSlots;
+        const uint32_t colours[] = {gold, green, blue, 0xFC0101FF};
+        for (int i = 0; i < 4; ++i) {
+            w.models[i+1] = w.r.make(i+1);
+            w.book.add(i+1, i+1, opts(colours[i], 10-i), 0, i+1);
+        }
+        w.step();
+        const auto calls = w.r.calls;
+        for (int i = 0; i < 4; ++i) w.book.set_color(i+1, colours[(i+1)%4], false);
+        w.step();
+        check(w.r.calls == calls, "rotating four distinct colours does not reshuffle four models");
+        w.usable = 0;
+        w.step();
+        check(w.book.colors().room == 0 && w.book.colors().used == 0 && !w.r.at(w.models[1]),
+              "no free colour means no palette override");
+    }
+    {
+        World w;
+        w.models[1] = w.r.make(1);
+        w.r.inst[1].group = 4;
+        w.book.add(1, 1, opts(gold), 0, 1);
+        w.step();
+        check(info(w.book, 1).state == KILN_RENDER_OUTLINE_GAME, "a matching group predating the watch is not ours");
+        w.book.remove(1);
+        w.step();
+        check(w.r.at(w.models[1]) == 4, "a group predating the watch is never cleared");
+    }
+    {
+        World w;
         const uint32_t red = 0xFF2020FFu, colours[4] = {gold, green, blue, red};
         for (uint32_t i = 0; i < 4; ++i) {
             w.models[1 + i] = w.r.make(10 + i);
@@ -898,39 +927,12 @@ int main() {
         check(w.book.set_color(1, gold, false) == KILN_ERR_NOT_FOUND && w.book.color(1, &c) == KILN_OK && w.book.set_color(99, gold, false) == KILN_ERR_NOT_FOUND,
               "recolour: an ended request keeps its last colour to read and takes no new one");
     }
-    // ---- 1.0: the palette entries of groups 6 and 7 ----
     {
-        struct Entries : kout::PaletteKeeper::Io {
-            std::map<uintptr_t, uint32_t> at;
-            int writes = 0;
-            bool broken = false;
-            bool read(uintptr_t a, uint32_t* out) override { return !broken && (*out = at[a], true); }
-            bool write(uintptr_t a, uint32_t v) override { return !broken && (at[a] = v, ++writes, true); }
-        } io;
-        kout::PaletteKeeper k;
-        const int64_t off[2] = {0x60, 0x64};
-        uint64_t words[2] = {0, 0};
-        io.at[0x1060] = 0x11, io.at[0x1064] = 0x22;
-        check(k.step(io, 0x1000, off, words, 0) && k.idle() && !io.writes, "palette entries: untouched while Kiln needs neither");
-        words[0] = kout::slot_word(0xFF0000FFu, false);
-        k.step(io, 0x1000, off, words, 0);
-        k.step(io, 0x1000, off, words, 0);
-        check(io.at[0x1060] == 0xFF0000FFu && io.at[0x1064] == 0x22 && io.writes == 1 && !k.idle(), "palette entries: Kiln's colour, written once");
-        io.at[0x1060] = 0x33;  // the game or a tool gives the entry another colour meanwhile
-        k.step(io, 0x1000, off, words, 0);
-        words[0] = 0;
-        k.step(io, 0x1000, off, words, 0);
-        check(io.at[0x1060] == 0x33 && k.idle(), "palette entries: the newest foreign colour comes back at the end");
-        words[1] = kout::slot_word(0x00FF00FFu, false);
-        k.step(io, 0x1000, off, words, 0);
-        io.at[0x2064] = 0x44;
-        k.step(io, 0x2000, off, words, 0);
-        words[1] = 0;
-        k.step(io, 0x2000, off, words, 0);
-        check(io.at[0x2064] == 0x44, "palette entries: another palette resource starts afresh");
-        words[1] = kout::slot_word(0x00FF00FFu, false);
-        io.broken = true;
-        check(!k.step(io, 0x2000, off, words, 0), "palette entries: a fault is told");
+        const auto c = kout::palette_linear(0x80FF8000);
+        check(c[0] == 0 && c[2] == 1, "palette: game RGB order");
+        check(std::abs(c[1] - 0.21586f) < 0.00001f, "palette: nonlinear sRGB");
+        check(std::abs(c[3] - 128.f / 255) < 0.00001f, "palette: linear alpha");
+        check(std::abs(kout::palette_linear(1)[0] - 1.f / (255 * 12.92f)) < 0.000001f, "palette: linear part");
     }
     // ---- 1.0: living copies ----
     {
@@ -940,6 +942,8 @@ int main() {
         auto pose_at = [&](double x, double y, double z, float s = 1) {
             kout::CopyPose p{};
             const double at[3] = {x, y, z};
+            const float one = 1;
+            std::memcpy(p.data() + l.rot[3], &one, sizeof one);
             for (int k = 0; k < 3; ++k) {
                 const auto f = static_cast<int64_t>(at[k] * 4294967296.0);
                 std::memcpy(p.data() + l.pos[k], &f, 8);
@@ -966,6 +970,17 @@ int main() {
         check(!kout::copy_pose(l, eye, ahead, 3, 2, p), "copy pose: nothing behind the camera");
         p = pose_at(1000, 50, 1004);
         check(!kout::copy_pose(l, eye, ahead, 3, 2, p), "copy pose: nothing for one nearer than the copy would be");
+        p = pose_at(1000, 50, 1032);
+        const float nan = std::nanf("");
+        std::memcpy(p.data() + l.rot[0], &nan, sizeof nan);
+        check(!kout::copy_pose(l, eye, ahead, 3, 2, p), "copy pose: no NaN quaternion");
+        p = pose_at(1000, 50, 1032);
+        check(!kout::copy_pose(l, eye, ahead, 1.e-90, 2, p), "copy pose: no underflow to zero scale");
+        p = pose_at(1000, 50, 1000);
+        check(!kout::copy_pose(l, eye, ahead, 3, 2, p), "copy pose: nothing at the eye");
+        const double huge[3] = {2147483660., 50, 1000};
+        p = pose_at(2147483647., 50, 1032);
+        check(!kout::copy_pose(l, huge, ahead, 3, 2, p), "copy pose: no overflow into 32.32");
         p = pose_at(1000, 50, 1050);
         check(!kout::copy_pose(l, eye, ahead, 3, std::nanf(""), p) && !kout::copy_pose(l, eye, ahead, 3, 100, p), "copy pose: a radius that makes no sense");
         check(kout::copy_nearest(4) == 4 + kout::kCopyPastPlayer && kout::copy_nearest(0) == kout::kCopyNearest && kout::copy_nearest(99) == kout::kCopyFarthest &&
@@ -1017,7 +1032,7 @@ int main() {
         };
         kout::CopyMoves moves, jumps;
         auto place = [&](const double* e) {
-            copies.place(l, e, ahead, 3, [&](uint32_t h) { return io.instance(h); }, [&](uintptr_t, kout::CopyPose& o) { return o = io.pose, true; }, moves, jumps);
+            copies.place(l, e, ahead, 3, [&](uint32_t h) { return io.instance(h); }, [&](uintptr_t, uintptr_t, uint32_t, kout::CopyPose& o) { return o = io.pose, true; }, moves, jumps);
         };
         auto state = [&](KilnHandle h) {
             uint32_t s = 99;
@@ -1107,6 +1122,29 @@ int main() {
         check(copies.size() == kout::kMaxCopies && state(100 + kout::kMaxCopies + 2) == KILN_RENDER_COPY_NO_ROOM, "copy: at most kMaxCopies, the rest is told");
         place(eye);
         check(jumps.n == kout::kMaxCopies, "copy: all of them are placed at once");
+        w.book.remove(5);
+        step();
+        step();
+        check(copies.size() == kout::kMaxCopies && state(131) == KILN_RENDER_COPY_WAITING, "copy: the 33rd gets a returned place");
+        w.book.clear(12);
+        step();
+        io.pose = pose_at(1000, 50, 1032, nan);
+        w.book.add(13, 1, opts(gold, 0, kCopy), 0, 300);
+        step();
+        check(copies.size() == 0, "copy: no invalid parked pose reaches create");
+        io.pose = pose_at(1000, 9000, 1032);
+        step();
+        check(copies.size() == 0, "copy: a world position outside the game range never reaches create");
+        io.pose = pose_at(1000, 50, 1032);
+        step();
+        place(eye);
+        io.pose = pose_at(1000, 50, 1032, nan);
+        place(eye);
+        check(jumps.n == 1 && std::isfinite(scale(jumps.poses[0])), "copy: a failed read parks with the last valid pose");
+        w.book.add(14, 1, opts(green, 5), 0, 301);
+        io.pose = pose_at(1000, 50, 1032);
+        step();
+        check(!copies.size(), "copy: a live request outshone by a plain outline draws no copy");
         check(io.bad == 0, "copy: no stale handle ever reached the renderer");
     }
     // ---- the player's switch ----

@@ -15,6 +15,7 @@
 
 #include "kiln_api.h"
 #include "map_list.h"
+#include "marker_rules.h"
 #include "services/kiln_markers_map.h"
 
 namespace kmk {
@@ -84,9 +85,13 @@ inline constexpr uint64_t kGameRowsRefused = UINT64_MAX; // Kiln's sentinel, nev
 // get its visibility, RETYPE's their new type; the kept rows are compacted in their order. `tag`: the entry's loca id
 // offset (markers/entry.tag). info (optional): one GameRowInfo per game row. Returns the new total; *kept the game's
 // rows left. kGameRowsRefused: unknown/unresolved visibility; nothing is written (all inputs are preflighted).
+// marks (optional, since v5): the rules for single markers, asked after the type rules for each row those keep, with the
+// type and visibility the game wrote. A HIDE takes the row out, a title goes into the entry's text view (a layout with a
+// label), a colour's nearest scheme into its colour byte (a layout with a colour); the rest is the draw's, which finds it
+// by the slot the row went to (MarkerRulePass::slots).
 uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const MapLayout& l, uint32_t tag,
                           const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept,
-                          std::vector<GameRowInfo>* info);
+                          std::vector<GameRowInfo>* info, MarkerRulePass* marks = nullptr);
 
 // The glue's bounded per-world pass. Remembers original rows only while the list still holds exactly its previous
 // output (the game did not refill it), so retypes never chain and changing/clearing rules restores the game rows.
@@ -95,12 +100,14 @@ uint64_t apply_game_rules(uint8_t* data, uint64_t game, uint64_t total, const Ma
 class GameRowPass {
 public:
     uint64_t apply(uint8_t* data, uint64_t game, uint64_t total, const MapLayout& layout, uint32_t tag,
-                   const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept, bool* changed);
+                   const RuleSet& rules, const GameVisibility& visibility, uint64_t* kept, bool* changed,
+                   MarkerRulePass* marks = nullptr);
     const std::vector<GameRowInfo>& info() const { return info_; }
     void clear();
 private:
     struct Look {
         uint32_t type, visibility, loca;
+        uint64_t title = 0;  // the hash of the text a rule gave it: the map keeps the names it resolved
         bool operator==(const Look&) const = default;
     };
     std::vector<uint8_t> source_, after_;

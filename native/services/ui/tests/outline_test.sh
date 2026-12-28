@@ -13,7 +13,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/../../../core/abi" -I"$here/stubs" -I"$here/.." -I"$here/../../../third_party" "$here/outline_stage_test.cpp" \
     -o "$KILN_OUT/outline_stage_test"
 failed=()
-for scenario in drawn moved_only posed_only stopped colours other_tool copy copy_dies copy_world_end; do
+mkdir -p "$KILN_OUT/outline-off"
+echo '{"ui":{"outlines":"off"}}' > "$KILN_OUT/outline-off/kiln.json"
+(cd "$KILN_OUT/outline-off" && "$KILN_OUT/outline_stage_test" off) || failed+=(off)
+for scenario in drawn moved_only posed_only stopped colours other_tool prelit idle copy copy_dies copy_world_end copy_fault copy_reentry copy_bind_fault copy_remove_fault copy_health_fault; do
     "$KILN_OUT/outline_stage_test" "$scenario" 2>"$KILN_OUT/outline-$scenario.log" || { failed+=("$scenario"); tail -n 4 "$KILN_OUT/outline-$scenario.log"; }
 done
 if ((${#failed[@]})); then echo "outline stage: FAILED: ${failed[*]}"; exit 1; fi

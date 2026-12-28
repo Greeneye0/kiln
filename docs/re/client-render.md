@@ -442,9 +442,14 @@ resource (rbx) and convert each colour with `ColorConvert(float4* out, u32 colou
 call ColorConvert`, then scale by the intensity into the frame's constants (16 bytes per group). Kiln's mid hooks sit on
 the calls for Group1 (`[rbx+0x58]`) and Group2 (`[rbx+0x5c]`) in both functions (`outline/Palette0.Group1` ...
 `outline/Palette1.Group2`) and replace edx with Kiln's colour (pulsed by time) while Kiln uses the group; otherwise the
-game's transparent entry passes. Since 1.0 (client 27410447) there are taps on the calls for Group3 and Group4 as well
-(`outline/Palette0.Group3` ... `outline/Palette1.Group4`, feature `ui.world_outline.colors`), put in only when a third
-colour is wanted; while Kiln doesn't use such a group the value in edx passes unchanged, another tool's colour included.
+game's transparent entry passes. On 27410447 and 27234833 the optional Group3 and Group4 taps
+(`outline/Palette0.Group3` through `outline/Palette1.Group4`, feature `ui.world_outline.colors`) sit after the calls
+to `0x127510`, at RVAs `1263f8`, `126454`, `14250e` and `142571`. The converter takes RCX (output) and EDX (colour).
+The game loads the returned float4 with `movups xmm3,[rax]`. Only XMM3 changes, at `mulss xmm0,xmm3`, before the game
+applies intensity. No stack argument or palette resource changes. This leaves the calls free for other tools.
+A third requested colour starts the taps and the watch on SetGroups. A redirected conversion or observed tool group
+keeps that colour out of use. A tool that lit an unrelated model before the watch and never changes it or redirects a
+conversion cannot be identified from this setter alone.
 
 ### Through walls
 The group is a property of the instance drawn with the model (`RenderInstanceData`), so the highlight is depth-tested

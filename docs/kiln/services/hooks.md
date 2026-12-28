@@ -214,7 +214,7 @@ What a wrapper on a call cannot do:
 [Kiln's repository](https://github.com/Kiln-Team/kiln/issues): the function it is in, the function it calls, and what
 your mod does with it. A function with only one caller needs no name: wrap the function.
 
-The catalog lists 959 functions, with 135 named calls on the client and 42 on the server.
+The catalog lists 962 functions, with 135 named calls on the client and 42 on the server.
 The new calls still need a real game check. Before this service existed, a server lab redirected 32 of these calls.
 The places of the calls in the client were worked out from its exe and have never been compared with a running client.
 

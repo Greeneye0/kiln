@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 624 bytes
+### KilnRenderApi — 600 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -78,9 +78,6 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.outline_color` @576 `1.0.0`
 - kiln_render.h `KilnRenderApi.outline_colors` @584 `1.0.0`
 - kiln_render.h `KilnRenderApi.outline_copy` @592 `1.0.0`
-- kiln_render.h `KilnRenderApi.mesh_texture` @600 `1.0.0` — mesh_texture: the mesh shows this render texture's picture of the world (KILN_RENDER_CAPTURE_WORLD, one or...
-- kiln_render.h `KilnRenderApi.mesh_texture_read` @608 `1.0.0`
-- kiln_render.h `KilnRenderApi.work_read` @616 `1.0.0`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
@@ -615,16 +612,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnUiChestApi — 24 bytes
 - kiln_ui_chest.h `KilnUiChestApi.subscribe` @8 `0.2.17` — OK+out.ok=0: budget (REGISTRATION_BUDGET/TEXT_BUDGET) or duplicate caption (REJECTED).
 - kiln_ui_chest.h `KilnUiChestApi.unsubscribe` @16 `0.2.17`
-
-## services/kiln_ui_chrome.h — service `kiln.ui.chrome`
-### KilnUiChromeApi — 88 bytes
-- kiln_ui_chrome.h `KilnUiChromeApi.begin` @8 `0.2.35` — begin: begins an ImGui window in the game look's frame at the scale of the look in effect (push...
-- kiln_ui_chrome.h `KilnUiChromeApi.end` @16 `0.2.35` — end: the frame over the window, then ImGui's End.
-- kiln_ui_chrome.h `KilnUiChromeApi.toasts` @24 `0.2.35` — toasts: draws this frame's notices ('list' oldest first) at their places, newest nearest the place's edge...
-- kiln_ui_chrome.h `KilnUiChromeApi.hud` @32 `0.2.35` — hud: one box of 'count' lines at a KILN_UI_ANCHOR_*: each its icon, text and bold value (a line with none...
-- kiln_ui_chrome.h `KilnUiChromeApi.set_options` @40 `0.2.35` — set_options: the player's choices (KilnUiChromeOptions).
-- kiln_ui_chrome.h `KilnUiChromeApi.scale_here` @48 `0.2.35` — scale_here: pixels per UI unit of the look in effect here (inside a frame callback: the look pushed now...
-- kiln_ui_chrome.h `KilnUiChromeApi.push_classic` @56 `0.2.35` — push_classic: as kiln.ui's push_style, but KILN_UI_STYLE_GAME is the game look as it was before...
-- kiln_ui_chrome.h `KilnUiChromeApi.toasts_avoiding` @64 `0.2.57` — Optional v1 suffix.
-- kiln_ui_chrome.h `KilnUiChromeApi.hud_layout` @72 `0.2.57` — As hud, measuring this frame's group and optionally placing it.
-- kiln_ui_chrome.h `KilnUiChromeApi.hud_layout_avoiding` @80 `1.0.0` — Since 1.0: as hud_layout, stepping aside from the visible panel rectangles in overlay pixels for just this...

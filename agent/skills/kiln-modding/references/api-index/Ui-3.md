@@ -1,13 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 6
 
-## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
-- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
-- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
-- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
-- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
-- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
-- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
-
 ## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
 - `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
 - `Count { get; } -> int` — The number of rows.

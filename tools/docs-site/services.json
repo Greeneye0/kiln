@@ -1224,12 +1224,20 @@
           "members": 1
         },
         {
+          "name": "markers.game_hidden",
+          "members": 1
+        },
+        {
           "name": "markers.game_rows",
-          "members": 3
+          "members": 6
         },
         {
           "name": "markers.game_rules",
-          "members": 2
+          "members": 3
+        },
+        {
+          "name": "markers.kinds",
+          "members": 1
         },
         {
           "name": "markers.map_pin_size",
