@@ -188,7 +188,7 @@ internal sealed partial class PageHud
         {
             var height = FootRow(d, x0, x1, y, main[..Math.Min(fit, main.Length)], false, false, out _)
                 + (fit > main.Length ? FootRow(d, x0, x1, y, over[..(fit - main.Length)], true, false, out _) : 0);
-            if (y - height - top >= d.U(135)) break;
+            if (y - height - top >= d.U(125)) break;
         }
         rest = all[fit..];
         y -= FootRow(d, x0, x1, y, main[..Math.Min(fit, main.Length)], false, true, out var click);

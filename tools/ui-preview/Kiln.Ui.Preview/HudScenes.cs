@@ -334,10 +334,17 @@ internal static unsafe class HudScenes
             var view = new UiViewport(ui.Width, ui.Height, ui.Height / 1080);
             var width = ui.Width / ui.Height * 1080;
             var inputs = new List<GameHudPartsPlan.Input>();
+            // made on 1920x1080 and called up on this screen, as UiLayouts.Use does it
+            var used = new UiLayoutData
+            {
+                Name = "Building", Width = 1920,
+                Pieces = places.ToDictionary(p => new HudPanelKey("@", p.Key), p => (LayoutPiece?)new LayoutPiece(p.Value,
+                    p.Key switch { "game-vitals" => 0.5f, "game-hotbar" => -0.5f, _ => 0 })),
+            }.For(width);
             foreach (var i in World(false, false, false))
             {
                 if (i.Why != HudNoRect.None) continue;
-                var layout = after && places.TryGetValue(i.Id, out var l) ? l : (HudPanelLayout?)null;
+                var layout = after && used.Pieces.TryGetValue(new("@", i.Id), out var l) ? l?.Layout : null;
                 if (i.Part is { } part)
                 {
                     // the game keeps its parts to their side of the screen
