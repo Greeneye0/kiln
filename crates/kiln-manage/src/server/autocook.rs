@@ -197,7 +197,13 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
     let jobs = cook::jobs_for(install, file, folders, &state, &build, false, crate::mod_package::fast_read::play_workers(), &stop)
         .ok_or_else(canceled)?;
     let mut due = Vec::new();
-    for job in jobs.into_iter().filter(|j| j.reason.is_some()) {
+    for job in jobs {
+        if job.reason.is_none() {
+            if !state.mods.contains_key(&job.id) && let Some(last) = job.last {
+                cook::record_mod(&install.path, job.id, last)?;
+            }
+            continue;
+        }
         if monitor.canceled() { return Err(canceled()); }
         cook::mend(&install.path, &job, &|| cook::used_elsewhere(dirs, install, &job.folder).is_some());
         if job.reason == Some(CookReason::LastFailed)

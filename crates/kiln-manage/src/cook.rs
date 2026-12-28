@@ -1002,7 +1002,8 @@ fn recipe_reports_verified(
     let Ok(recipe_bytes) = crate::quick::read_in_memory(recipe) else { return ActiveReports::Doubt };
     let recipe_sha = crate::hash::sha256_hex(&recipe_bytes);
     let doc = parse_jsonc(&recipe_bytes);
-    let out_str = doc.as_ref().and_then(|d| d["out"].as_str()).unwrap_or("cooked");
+    let default_out = if top_tool == "impact" { "../assets/cooked/impact" } else { "cooked" };
+    let out_str = doc.as_ref().and_then(|d| d["out"].as_str()).unwrap_or(default_out);
     let base_dir = recipe.parent().unwrap_or(mod_dir);
     let Some(out_dir) = resolve_in_mod(mod_dir, base_dir, out_str) else { return ActiveReports::Doubt };
 
@@ -2346,6 +2347,47 @@ fn planned_package_content(
     Ok((c, stamp))
 }
 
+/// Older `kiln cook --game` wrote receipts but no cooked.json. Adopt only a complete set of current reports
+/// for this folder, made since the server data was installed. A receipt alone cannot tell us a source changed.
+/// The regular planner still verifies the receipt hashes and the package folder before accepting this record.
+fn hand_cook(install: &GameInstall, folder: &Path, identity: &str, build: &str, workers: usize, stop: &dyn Fn() -> bool) -> Option<CookedMod> {
+    let receipts = receipts_of(&install.path, folder);
+    if receipts.is_empty() { return None; }
+    let archive = install.path.join("enshrouded_server.kfc");
+    let game_at = std::fs::metadata(if archive.is_file() { archive } else { install.path.join(&install.exe) }).ok()?.modified().ok()?;
+    let mut verified = Verified::new();
+    let recipes = recipes(folder);
+    if recipes.is_empty() { return None; }
+    for recipe in recipes {
+        let rel = recipe.strip_prefix(folder).ok()?.to_str()?.replace('\\', "/");
+        let doc = read_jsonc(&recipe)?;
+        let tool = doc["tool"].as_str().unwrap_or("modelcook");
+        let ActiveReports::Current(reports) = recipe_reports_verified(folder, &recipe, tool, &mut verified, workers, stop)
+            else { return None };
+        if reports.is_empty() { return None; }
+        for report in &reports {
+            let (path, receipt) = receipts.iter().find(|(_, r)| r.recipe == rel && r.tool == report.tool)?;
+            if std::fs::metadata(path).ok()?.modified().ok()? < game_at || receipt.files.is_empty() { return None; }
+        }
+        // A dispatched tool whose report was lost, or whose sources changed, is due even if the top tool is current.
+        if receipts.iter().any(|(_, r)| r.recipe == rel && r.tool != "npc-bodies" && r.tool != "modelcook.looks"
+            && !reports.iter().any(|a| a.tool == r.tool)) { return None; }
+    }
+    let last = receipts.iter().map(|(_, r)| r).max_by_key(|r| &r.at)?;
+    Some(CookedMod { identity: identity.to_owned(), game_build: build.to_owned(), at: last.at.clone(),
+        ok: true, files: true, error: None, kiln: last.kiln.clone(), retry_key: None })
+}
+
+/// `kiln cook --game <server>` just made every recipe successfully (including a manual retry after a
+/// failure). Keep the same record as an automatic cook. A check or a partial cook must not claim a new build.
+pub fn record_server_cook(install: &GameInstall, folder: &Path, kiln: Option<String>) -> Result<()> {
+    let m = crate::manifest::read_kiln(folder)?;
+    let (listed, intact) = check_receipts(&install.path, folder);
+    if !intact || (listed == 0 && has_cooked_files(folder)) { return Ok(()); }
+    record_mod(&install.path, m.id, CookedMod { identity: crate::hash::mod_identity(folder)?, game_build: game_build(install),
+        at: crate::util::now_rfc3339(), ok: true, files: listed > 0, error: None, kiln, retry_key: None })
+}
+
 /// The enabled Kiln mods of the profile the game uses that have something to cook, each with whether it needs a cook
 /// now ([`needs_cook`]) and its last cook. The folders are the ones the game's `kiln/profile.json` names (the Library
 /// entry, or its copy in the game where the game cannot read the Library; for a `.kiln` package the folder its host
@@ -2426,7 +2468,10 @@ pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::Prof
             (folder, identity, manifest.map(|m| m.name), kiln, None)
         };
         let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| id.clone());
-        let last = state.mods.get(&id).cloned();
+        let last = state.mods.get(&id).cloned().or_else(|| {
+            if install.kind != crate::game::GameKind::Server { return None; }
+            hand_cook(install, &folder, &identity, build, workers, stop)
+        });
         // only read when the rule gets that far (the files of a mod that is due anyway are not hashed): a last cook that
         // made files is intact while its receipts list files and every one of them is there as it was made
         let intact = match &last {
