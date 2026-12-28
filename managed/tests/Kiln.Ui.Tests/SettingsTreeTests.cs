@@ -59,6 +59,22 @@ public sealed unsafe partial class SettingsRestoreAndHistoryTests
     }
 
     [Fact]
+    public void Stable_enum_conditions_do_not_allocate_per_frame()
+    {
+        var (page, ctx, _, source, mod) = OpenLamps<LampConfig>();
+        try
+        {
+            LampFrame(page, ctx);
+            var owner = source.Owner();
+            for (var i = 0; i < 20; i++) page.VisibleForTests(owner, ctx);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 100; i++) page.VisibleForTests(owner, ctx);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        finally { CloseLamps(mod); }
+    }
+
+    [Fact]
     public void What_a_setting_controls_opens_under_it_in_the_class_order_and_by_itself()
     {
         var (page, ctx, config, source, mod) = OpenLamps<TreeSection>();

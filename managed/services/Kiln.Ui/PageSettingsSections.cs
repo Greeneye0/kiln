@@ -28,7 +28,9 @@ internal sealed partial class PageSettings
 
     // the open form's fields by config and path, and what of them needs another setting: made again when the owner is read again
     private (IReadOnlyList<SettingField>? Of, Dictionary<(string File, string Path), SettingField>? ByPath, int Captions) _fieldMap;
-    private readonly Dictionary<string, (SettingField Of, SettingField? By, ConfigCondition Needs, SettingField Field)> _unused = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (SettingField Of, SettingField Field, bool Hide, string? By)> _dressed = new(StringComparer.Ordinal);
+    private object? _gesture;
+    private long _conditionsAt;
     private readonly List<SettingField> _drawn = [];
     private IReadOnlyList<SettingField> _visible = [];
     private string? _openFor;  // a setting the form is opened on: its section opens
@@ -50,7 +52,8 @@ internal sealed partial class PageSettings
     {
         _groups = (null, []);
         _fieldMap = default;
-        _unused.Clear();
+        _gesture = null;
+        _dressed.Clear();
         _drawn.Clear();
         _visible = [];
         _shown = (null, "", [], null);
@@ -83,7 +86,7 @@ internal sealed partial class PageSettings
                 captions++;
             }
         _fieldMap = (owner.Fields, byPath, captions);
-        _unused.Clear();
+        _dressed.Clear();
     }
 
     /// <summary>The field as the form shows it now: one whose [ShowWhen] does not hold by the values shown (a drag in progress
@@ -94,17 +97,31 @@ internal sealed partial class PageSettings
         hide = false;
         if (f.Needs is not { } needs) return f;
         MapFields(owner);
-        _valuesOf = (owner.Id, needs.File.Id);
-        if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is not { } unmet) return f;
-        hide = unmet.Hidden && f.Error is null && !f.RestartPending;
-        var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
-        if (hide && by is not null) _hiddenBy[f.Key] = by.Key;
-        if (f.Locked is not null) return f;
-        if (_unused.TryGetValue(f.Key, out var had) && ReferenceEquals(had.Of, f) && ReferenceEquals(had.By, by) && ReferenceEquals(had.Needs, unmet.Needs))
-            return had.Field;
-        var dressed = f with { Locked = SettingsText.Needs(by, unmet.Needs), Unused = true };
-        _unused[f.Key] = (f, by, unmet.Needs, dressed);
-        return dressed;
+        // Parsing an enum or duration from the form's displayed value allocates. The snapshot is immutable
+        // between reads except for an active gesture and a controller omitted from the form (read from Config).
+        var revision = Config.ChangeRevision;
+        if (!ReferenceEquals(_gesture, _editor.Gesture) || _conditionsAt != revision)
+        {
+            _gesture = _editor.Gesture;
+            _conditionsAt = revision;
+            _dressed.Clear();
+        }
+        if (!_dressed.TryGetValue(f.Key, out var row) || !ReferenceEquals(row.Of, f))
+        {
+            _valuesOf = (owner.Id, needs.File.Id);
+            row = (f, f, false, null);
+            if (needs.File.UnmetCondition(needs.Path, _valueOf ??= ShownValue) is { } unmet)
+            {
+                var by = _fieldMap.ByPath!.GetValueOrDefault((needs.File.Id, unmet.Needs.Path));
+                row.Hide = unmet.Hidden && f.Error is null && !f.RestartPending;
+                row.By = by?.Key;
+                if (f.Locked is null) row.Field = f with { Locked = SettingsText.Needs(by, unmet.Needs), Unused = true };
+            }
+            _dressed[f.Key] = row;
+        }
+        hide = row.Hide;
+        if (hide && row.By is not null) _hiddenBy[f.Key] = row.By;
+        return row.Field;
     }
 
     private object? ShownValue(string path) =>
