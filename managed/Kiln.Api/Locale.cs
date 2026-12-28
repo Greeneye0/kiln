@@ -138,19 +138,28 @@ public sealed class ModLocale
         }
     }
 
-    private static string? Clean(Dictionary<string, string> table, string key, bool singleLine)
+    private static string? Clean(Dictionary<string, string> table, string key, bool singleLine) =>
+        table.TryGetValue(key, out var raw) ? CleanSettingText(raw, singleLine) : null;
+
+    // A locale file can be a megabyte. Bound the work of filling, measuring and wrapping one setting, including
+    // repeated wildcard texts. Oversize translations fall through to the next language, like a blank translation.
+    internal static string? CleanSettingText(string raw, bool singleLine)
     {
-        if (!table.TryGetValue(key, out var raw) || raw.Length == 0) return null;
+        if (raw.Length == 0 || raw.Length > (singleLine ? 1024 : 4096)) return null;
+        static bool Direction(char c) => c is '\u061c' or '\u200e' or '\u200f' or >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069';
+        static bool Separator(char c) => c is '\u0085' or '\u2028' or '\u2029';
         var dirty = char.IsWhiteSpace(raw[0]) || char.IsWhiteSpace(raw[^1]);
         if (!dirty)
             for (var i = 0; i < raw.Length; i++)
-                if (char.IsControl(raw[i])) { dirty = true; break; }
+                if (char.IsControl(raw[i]) || Direction(raw[i]) || Separator(raw[i])) { dirty = true; break; }
         if (!dirty) return raw;
         var sb = new StringBuilder(raw.Length);
         var space = false;
         for (var i = 0; i < raw.Length; i++)
         {
             var c = raw[i];
+            if (Direction(c)) continue;
+            if (Separator(c)) c = '\n';
             if (singleLine)
             {
                 if (c is '\r' or '\n' or '\t' or ' ')

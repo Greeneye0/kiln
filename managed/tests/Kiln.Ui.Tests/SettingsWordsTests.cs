@@ -177,6 +177,28 @@ public sealed class SettingsWordsTests : IDisposable
         """;
 
     [Fact]
+    public void Settings_texts_bound_layout_work_and_remove_direction_overrides_without_changing_mod_text()
+    {
+        var longText = new string('界', 10000);
+        Locale("en.json", "{\"config.enabled.name\":\"Valid\",\"config.enabled.description\":\"Short\"}");
+        Locale("de.json", System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["config.enabled.name"] = longText, ["config.enabled.description"] = longText,
+            ["config.radius.name"] = "前\u202e後\u2069\u2028値\u2029{{0}}",
+            ["config.missing\n\u202eother.name"] = "unused",
+        }));
+        Register<LootSettings>();
+        KilnText.Configure("de");
+        var owner = Owner();
+        var enabled = owner.Fields.Single(f => f.Key.EndsWith("/enabled", StringComparison.Ordinal));
+        Assert.Equal("Valid", enabled.Label);
+        Assert.Equal("Short", enabled.Description);
+        Assert.Equal("前後 値 {0}", owner.Fields.Single(f => f.Key.EndsWith("/radius", StringComparison.Ordinal)).Label);
+        Assert.Equal(longText, _mod.Locale.GetIn("de", "config.enabled.name"));
+        Assert.Contains(_backend.Logs, l => l.Contains("config.missing other.name", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Names_descriptions_options_and_captions_are_the_mods_in_the_menus_language()
     {
         Locale("de.json", German);
