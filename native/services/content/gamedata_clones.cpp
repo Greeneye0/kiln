@@ -1120,11 +1120,13 @@ bool ensure_seq(Def& d, uintptr_t world, bool replace = true) {
     }
     if (!put) {
         const std::string users = full && g_creature_users ? g_creature_users(world, KILN_GD_SEQUENCES) : std::string();
+        // one line per world and reason (refuse() compares with the last world's)
+        if (outcome.reason != err) LOGW("gamedata: sequence %s in %s world: %s%s", d.name.c_str(), wname(world), err.c_str(), users.c_str());
         outcome.reason = err;
         // A full map that cannot grow stays full; a taken id stays taken; a missing reflected type cannot appear in this
         // session. Discovery/read failures can recover while a world's registries load. Bound those retries too.
         outcome.permanent = taken || full || err.find("not in the reflection") != std::string::npos || ++outcome.attempts >= 20;
-        refuse(d, std::string(wname(world)) + " world: " + err + users);
+        d.state = "error", d.problem = std::string(wname(world)) + " world: " + err + users;
         return false;
     }
     d.sequence_failures.erase(world);
