@@ -23,6 +23,7 @@ internal static unsafe class StorageNative
 
     // KIS_DEATH_*
     public const uint DeathKeep = 0, DeathGrave = 1, DeathFollowGame = 2;
+    public const uint RefreshGliders = 1; // KIS_DEF_REFRESH_GLIDERS
     // KIS_FILTER_*
     public const uint FilterAmmoArrow = 1, FilterAmmoSpell = 2, FilterNoPide = 4;
     // KIS_STATE_*

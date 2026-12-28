@@ -111,7 +111,7 @@
     "difficultyPresets.fishingDifficulty": "fishing difficulty is no world setting on this build: each player has their own, so a difficulty preset has no place for it"
   },
   "regmap": 1,
-  "regmapDigest": "5f31ea82bf5191d1614c89aaee2a9aa25e88a4f58bd3603c4beb1e871f4fe340",
+  "regmapDigest": "63c8b5946b41bea9e7e9d38e88eff1f3c87d0ec0b4c2a02eb3f989f2cc090c36",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -559,6 +559,7 @@
     "items.glider.yawSpeed": "ok",
     "items.hasArmor": "ok",
     "items.hasDamage": "ok",
+    "items.itemClass": "ok",
     "items.launch.lift": "ok",
     "items.launch.speed": "ok",
     "items.levels.max": "ok",

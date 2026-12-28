@@ -10,10 +10,11 @@ import * as api from "../api/commands";
 import type { BuildCheck, GameInstall, PackNote, RunnerInfo, StartMode, StartSettings } from "../api/commands";
 import { qk, usePoll } from "../api/hooks";
 import { t, useT } from "../i18n";
+import { REPOSITORY } from "../repository";
 import { Banner, Button, Field, Modal, PathPicker, Segmented, Select, toast } from "../ui";
 
 /** The player docs on custom folders (Steam, unknown builds), linked from the launcher. */
-export const CUSTOM_FOLDERS_DOCS = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/custom-game-folders.md";
+export const CUSTOM_FOLDERS_DOCS = `${REPOSITORY}/blob/main/docs/kiln/launcher/custom-game-folders.md`;
 
 export function openStartDocs(): void {
   api.appOpenUrl(CUSTOM_FOLDERS_DOCS).catch((e) => toast.error(e));

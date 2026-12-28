@@ -18,7 +18,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 SAMPLES = "mods/samples"
-REPOSITORY = "https://github.com/frostdev-ops/kiln"
+REPOSITORY = "https://github.com/Kiln-Team/kiln"
 CHAIN = re.compile(r"(?<![\w.@])@?[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*")
 DECLARES = re.compile(r"\b(?:class|struct|enum|interface|record|namespace|delegate)\s+(?:struct\s+|class\s+)?$")
 STRIP = re.compile(

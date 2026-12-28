@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "combat_internal.h"
 #include "factions.h"
@@ -179,6 +180,59 @@ inline bool revived_layout(const KilnTypesApi* T, int64_t max_rec, int64_t* rec,
     if (size > max_rec)
         return *why = "keen::ecs::RevivedPlayerEvent is larger than a queue block of the revives program holds", false;
     *rec = size, *target = t, *source = s;
+    return true;
+}
+
+// keen::ecs::HitEvent, as the blocks program reads it from its events-in queue (engine.cpp walk_blocked_queue, since Kiln
+// 1.0): every field a blocked hit reports, by name (most are BaseHitEvent's; reflected_field looks through the bases), and
+// the two HitEventFlags bits. WasBlocked is the feature itself; without WasBlockBroken blocks are still read and no guard
+// counts as broken. max_rec as died_layout's. False with the reason when a field is missing, has another size or lies
+// outside the record.
+inline bool blocked_layout(const KilnTypesApi* T, int64_t max_rec, BlockedLayout* out, std::string* why) {
+    if (!T) return *why = "kiln.types is not available", false;
+    const char* type = "keen::ecs::HitEvent";
+    BlockedLayout l;
+    l.rec = kiln::game_enum::type_size(T, type);
+    if (l.rec <= 0) return *why = "keen::ecs::HitEvent is not in kiln.types on this build", false;
+    if (l.rec > max_rec) return *why = "keen::ecs::HitEvent is larger than a queue block of the blocks program holds", false;
+    struct Want {
+        const char* name;
+        int64_t* at;
+        uint32_t size;
+    };
+    const Want wants[] = {{"flags", &l.flags, 4},           {"rootTargetId", &l.root_target, 4}, {"targetId", &l.target, 4},
+                          {"rootSourceId", &l.root_source, 4}, {"sourceId", &l.source, 4},       {"staminaChange", &l.stamina, 4},
+                          {"impactId", &l.impact, 4},       {"materialA", &l.material_a, 4},     {"materialB", &l.material_b, 4},
+                          {"weaponCategory", &l.weapon, 4}, {"attackCategory", &l.attack, 1},    {"position", &l.position, 12}};
+    for (const Want& w : wants) {
+        uint32_t n = 0;
+        if (!reflected_field(T, type, w.name, w.at, &n) || n != w.size || *w.at < 0 || *w.at > l.rec - static_cast<int64_t>(n))
+            return *why = std::string("keen::ecs::HitEvent.") + w.name + " is not where Kiln can read it on this build", false;
+    }
+    l.blocked = static_cast<uint32_t>(kiln::game_enum::bit(T, "keen::ecs::HitEventFlags", "WasBlocked"));
+    l.broken = static_cast<uint32_t>(kiln::game_enum::bit(T, "keen::ecs::HitEventFlags", "WasBlockBroken"));
+    if (!l.blocked) return *why = "keen::ecs::HitEventFlags has no WasBlocked on this build", false;
+    *out = l;
+    return true;
+}
+
+// keen::ecs::ParryEvent, as the parries program reads it (engine.cpp walk_parry_queue, since Kiln 1.0): attackerEntityId,
+// blockerEntityId and staminaDrain, 4 bytes each inside the record.
+inline bool parry_layout(const KilnTypesApi* T, int64_t max_rec, ParryLayout* out, std::string* why) {
+    if (!T) return *why = "kiln.types is not available", false;
+    const char* type = "keen::ecs::ParryEvent";
+    ParryLayout l;
+    l.rec = kiln::game_enum::type_size(T, type);
+    if (l.rec <= 0) return *why = "keen::ecs::ParryEvent is not in kiln.types on this build", false;
+    if (l.rec > max_rec) return *why = "keen::ecs::ParryEvent is larger than a queue block of the parries program holds", false;
+    const std::pair<const char*, int64_t*> wants[] = {
+        {"attackerEntityId", &l.attacker}, {"blockerEntityId", &l.blocker}, {"staminaDrain", &l.stamina}};
+    for (const auto& [name, at] : wants) {
+        uint32_t n = 0;
+        if (!reflected_field(T, type, name, at, &n) || n != 4 || *at < 0 || *at > l.rec - 4)
+            return *why = std::string("keen::ecs::ParryEvent.") + name + " is not where Kiln can read it on this build", false;
+    }
+    *out = l;
     return true;
 }
 

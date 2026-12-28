@@ -558,6 +558,7 @@ internal static class RegistryHints
         ("keen::ItemInfo", "impactvalues.timevalue", "items.debuffDuration", false),
         ("keen::ItemInfo", "impactvalues.value", "items.bonus.attribute", false),
         ("keen::ItemInfo", "impactvalues.value1", "items.bonus.attribute", false),
+        ("keen::ItemInfo", "itemclassalignment", "items.itemClass", false),
         ("keen::ItemInfo", "itemlevelrange.maxlevel", "items.levels.max", true),
         ("keen::ItemInfo", "itemlevelrange.minlevel", "items.levels.min", true),
         ("keen::ItemInfo", "maxstacksize", "items.maxStack", true),

@@ -5,7 +5,18 @@ inside another mod's DLL, native plugin rows, typed hooks, closed-source DLL mod
 to yours. Signatures are the common ones; the XML docs and the generated API reference ([docs-map.md](docs-map.md)) have the
 rest.
 
+## Hooks on the player's PC (client hooks, dev.30+)
+A mod may hook `enshrouded.exe` the same way it hooks the server: `Kiln.Sigs`, `Hooks.Detour` / `Hooks.Mid`, on Kiln's
+symbols or on those of its own `sigdb/client.json` (`KilnServices` `Hooks;Sigs`, `"side": "client"`). Look for a Kiln
+API first. The effect stays in that player's game: the server still decides items, damage, loot and positions. A hook
+runs on the thread that calls the function, so call no server-world API from it. Mid hooks have been seen working in a
+real game client (one mod author's report on 33.36); typed client hooks have not been seen yet. Rules and Sample
+`ClientHookSample`: `docs/kiln/modding/client-hooks.md`.
+
 ## Hooks (Native tier only) and other DLL mods
+For a shared C# API use community libraries (33.7+). For a named game function see `GameFunctions.Observe`,
+`Override` and `Before` (32.36+). Since 33.8 neither needs an experimental opt-in. A
+provider publishes `mymod:api.harvest`; others import it without its DLL. `docs/kiln/modding/community-libraries.md`.
 Use these Native APIs when no service covers the job. A call requires a current mod context. Register from
 `OnLoad` or another Kiln callback. For `NativeCall.Bytes`, Kiln uses the mod that registered the handler.
 An unloaded mod can no longer install hooks. Since dev.21 every hook Kiln places on the game exe goes

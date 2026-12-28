@@ -1068,6 +1068,22 @@
       "backend": "none",
       "evidence": "docs/re/content.md section 14 (EMBER #10): ItemInfo.ammunitionType (+0xcd, keen::AmmunitionType Invalid/Arrow/Spell/FishingBait) is the kind an ammunition item is and the kind a weapon or rod shoots (Weapon_T1_2H_Bow_02 Arrow, Weapon_T2_2H_Staff_01 Spell, Ammo_T1_Arrow_Flare_lvl10 Arrow, Material_T1_Fire_Fly_FishingBait FishingBait); read-only here"
     },
+    "itemClass": {
+      "paths": [
+        "itemClassAlignment"
+      ],
+      "conv": "enum",
+      "read": "now",
+      "backend": "live",
+      "values": {
+        "none": "None",
+        "warrior": "Warrior",
+        "mage": "Mage",
+        "ranger": "Ranger"
+      },
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md \"An item's class\": ItemInfo.itemClassAlignment (keen::ItemClassAlignmentType, one byte). The client's item list filter and two screen lookups read it through the loaded ItemInfo at each use; no reader found on the server"
+    },
     "fishingRod.shoeWeightFactor": {
       "paths": [
         "fishingRodItemSetup.shoeWeightFactor"

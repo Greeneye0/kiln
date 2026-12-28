@@ -55,6 +55,10 @@ result in (a field the program reads, or `Scheduler.Post` from the program). Nat
 `entities`, `entities_by` and `entities_with_by` answer `KILN_ERR_WRONG_THREAD` with the reason `InsideProgram`; kiln.world's `in_program()` (0.2.0-dev.28) tells
 kiln.queries where it is, and with an older kiln.world the members behave as before.
 
+`EntitiesInSphere`, `EntitiesInBox` and `EntitiesInSphereWith` still answer inside a world program. Since 0.2.0-dev.33.39
+`kiln.log` says once (`queries: entity positions may change during a world program. Query between world steps when
+possible.`): other programs can move things while you read.
+
 ## Three answers, never two
 
 A ray result (`VoxelRayResult`) is one of:

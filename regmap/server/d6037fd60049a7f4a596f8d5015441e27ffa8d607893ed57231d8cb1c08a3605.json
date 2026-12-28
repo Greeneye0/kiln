@@ -1741,6 +1741,7 @@
     "items.fishingBait.boosts[].weightFactor": "no lab round trip of it on this build yet",
     "items.fishingRod.shoeWeightFactor": "no lab round trip of it on this build yet",
     "items.fishingRod.trashWeightFactor": "no lab round trip of it on this build yet",
+    "items.itemClass": "no lab round trip of it on this build yet",
     "items.overcharge": "no lab round trip of it on this build yet",
     "items.parryPower": "no lab round trip of it on this build yet",
     "items.placedTemplate": "no lab round trip of its write on this build yet",
@@ -1748,7 +1749,7 @@
     "limits.animatedBodyMemory": "Kiln has read and measured the game's store of animated bodies on the newest game builds only, not on this one"
   },
   "regmap": 1,
-  "regmapDigest": "5f31ea82bf5191d1614c89aaee2a9aa25e88a4f58bd3603c4beb1e871f4fe340",
+  "regmapDigest": "63c8b5946b41bea9e7e9d38e88eff1f3c87d0ec0b4c2a02eb3f989f2cc090c36",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -2130,6 +2131,7 @@
     "items.glider.yawSpeed": "ok",
     "items.hasArmor": "ok",
     "items.hasDamage": "ok",
+    "items.itemClass": "unproven",
     "items.launch.lift": "ok",
     "items.launch.speed": "ok",
     "items.levels.max": "ok",

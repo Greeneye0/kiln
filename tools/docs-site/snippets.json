@@ -2,7 +2,7 @@
   "about": "tools/docs-site/snippets.py: how each C# fence of these pages compiles in managed/tests/Kiln.DocSnippets.Tests. Fences count from 1, C# fences only.",
   "pages": {
     "docs/kiln/modding/blast-and-grapple.md": {"cover": "listed", "fences": {"7": {"wrap": "file"}, "8": {"wrap": "file"}}},
-    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}}},
+    "docs/kiln/modding/cosmetics.md": {"cover": "listed", "fences": {"2": {"wrap": "method"}, "3": {"wrap": "method"}}},
     "docs/kiln/modding/vfx.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
@@ -146,8 +146,8 @@
       "3": { "wrap": "method" },
       "4": { "wrap": "method", "stubs": ["bool InTheAir() => false"] }
     } },
-    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "3": { "wrap": "method" }, "4": { "wrap": "method" }, "16": { "wrap": "method" } } },
-    "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": { "3": { "wrap": "method" } } },
+    "docs/kiln/modding/item-blocks.md": { "cover": "listed", "fences": { "3": { "wrap": "method" }, "4": { "wrap": "method" }, "6": { "wrap": "method" }, "17": { "wrap": "method" } } },
+    "docs/kiln/modding/lifecycle.md": { "cover": "listed", "fences": { "3": { "wrap": "method" }, "7": { "wrap": "method", "stubs": ["EntityId player"] } } },
     "docs/kiln/modding/community-libraries.md": { "cover": "listed", "fences": {
       "3": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] },
       "4": { "wrap": "members", "types": ["public static class Sparks { public static class Api { public static LibraryCall<(string effect, float x, float y, float z, uint tint, float size, float speed), bool> Play => default; } }"] }
@@ -180,14 +180,43 @@
       "2": { "wrap": "file", "types": ["public sealed class Settings { public int Level { get; set; } = 1; }"] },
       "3": { "wrap": "method" }
     } },
+    "agent/skills/kiln-modding/references/data-packs.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["Player player"] }
+    } },
+    "agent/skills/kiln-modding/references/blocks.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["string modelGuid"] }
+    } },
+    "agent/skills/kiln-modding/references/quests-talents-sounds.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "nowarn": ["KILN108: The page requires Quests in KilnServices. The snippets project references Kiln.Quests but omits it from KilnServicesList."] },
+      "4": { "wrap": "method", "stubs": ["Task scene"] }
+    } },
+    "agent/skills/kiln-modding/references/api-content.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "method", "stubs": ["ItemInstanceRef copy"] },
+      "3": { "wrap": "method", "stubs": ["EntityId tree", "EntityId creature"] },
+      "4": { "wrap": "members" }
+    } },
+    "agent/skills/kiln-modding/references/api-events.md": { "cover": "listed", "fences": {
+      "2": { "wrap": "members" }
+    } },
     "agent/skills/kiln-modding/references/api-items.md": { "cover": "listed", "fences": {
-      "5": { "wrap": "method", "stubs": ["EntityId player"] }
+      "5": { "wrap": "method", "stubs": ["EntityId player"] },
+      "6": { "wrap": "members", "stubs": ["ItemId charm"] }
+    } },
+    "agent/skills/kiln-modding/references/api-ui.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "members" },
+      "2": { "wrap": "method", "stubs": ["Task scene"] },
+      "3": { "wrap": "method", "stubs": ["void Cast() { }"] }
+    } },
+    "agent/skills/kiln-modding/references/api-world.md": { "cover": "listed", "fences": {
+      "1": { "wrap": "method", "stubs": ["EntityId player", "EntityId reviver", "EntityId target", "EntityId attacker", "EntityId creature", "WorldPosition position", "WorldPosition from", "WorldPosition to"] },
+      "2": { "wrap": "method", "stubs": ["EntityId creature"] }
     } },
     "docs/kiln/config.md": { "cover": "listed", "fences": {
       "2": { "wrap": "file" },
       "3": { "wrap": "file" },
       "4": { "wrap": "file" },
-      "5": { "wrap": "file" }
+      "5": { "wrap": "file" },
+      "6": { "wrap": "file" }
     } },
     "docs/kiln/modding/quests.md": { "cover": "listed", "fences": {
       "4": { "wrap": "method" },
@@ -262,7 +291,9 @@
       "5": { "wrap": "method", "stubs": ["Player actor", "EntityId chest", "SlotId coatSlot", "SlotId bagSlot"] },
       "6": { "wrap": "method", "stubs": ["EntityId player", "ItemId flint"] },
       "10": { "wrap": "members" },
-      "14": { "wrap": "members" }
+      "14": { "wrap": "members" },
+      "17": { "wrap": "method", "stubs": ["ItemId hatItem"] },
+      "18": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": {
       "8": { "wrap": "method", "method": "public override void OnLoad()" },
@@ -541,13 +572,24 @@
       "6": { "wrap": "file" },
       "7": { "wrap": "method", "stubs": ["EntityId player"] },
       "8": { "wrap": "members" },
-      "9": { "wrap": "members" }
+      "9": { "wrap": "members" },
+      "10": { "wrap": "method", "stubs": ["ItemId circletItem"] }
     } },
     "docs/kiln/modding/character-overlay.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId player"] },
       "2": { "wrap": "method", "stubs": ["EntityId player", "int stage"] }
     } },
     "docs/kiln/modding/held-weapon-glow.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/worn-effects.md": {
+      "cover": "all",
+      "fences": {
+        "1": { "wrap": "file" },
+        "2": { "wrap": "method", "stubs": ["EntityId player"] },
+        "3": { "wrap": "method", "stubs": ["Player player"] },
+        "4": { "wrap": "file" },
+        "5": { "wrap": "test", "types": ["public sealed class WornEffects : Mod { }"] }
+      }
+    },
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method", "stubs": ["Player player"] },

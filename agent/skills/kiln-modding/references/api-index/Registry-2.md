@@ -241,6 +241,7 @@ enum: None, VerySmall, Small, Normal, Big, VeryBig, PullSmall, PullNormal
 - `HasArmor { get; } -> bool` — The item gives armour (armor applies).
 - `HasDamage { get; } -> bool` — The item deals damage (power, speed and damage apply).
 - `Id { get; } -> Registry.RegistryId` — The entry's Kiln id (game:\<stable name> or \<mod id>:\<name>).
+- `ItemClass { get; set; } -> Registry.RegistryItemClass` — The class the item is for.
 - `Launch { get; } -> Registry.ItemLaunch` — What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait.
 - `Levels { get; } -> Registry.ItemLevels` — The item's level range.
 - `ManaCost { get; set; } -> double` — The mana a use costs, at the next cast.

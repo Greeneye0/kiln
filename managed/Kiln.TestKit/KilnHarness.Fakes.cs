@@ -75,6 +75,7 @@ public sealed partial class KilnHarness
         Ending(failures, SpawnFake.Ended);
         Ending(failures, () => { AirRuntime.Close(); AirRuntime.FakeClock = null; });
         Ending(failures, () => ItemsFake?.Ended());
+        Ending(failures, ItemsByName.Reset);
     }
 
     /// <summary>One part of the fakes' end: an exception is kept, so the parts after it still run.</summary>

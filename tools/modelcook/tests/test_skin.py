@@ -47,12 +47,12 @@ def write_glb(path, doc, blob):
                            + struct.pack("<II", len(blob), 0x004E4942) + blob)
 
 
-def cook(paths, target=None, pixel_sizes=None, name="figure"):
+def cook(paths, target=None, pixel_sizes=None, name="figure", shaped=False):
     target = target or S.Target.from_skeleton(K.from_gltf(Doc(paths[0])), SKELETON)
     docs = [gltf.read(p) for p in paths]
     warnings = []
     for d in docs:
-        warnings += S.bind(d, target)
+        warnings += S.bind(d, target, shaped)
     lods = []
     for d in docs:
         lod = []
@@ -476,8 +476,8 @@ class _NoGame:
         return []
 
 
-class RecipeTests(unittest.TestCase):
-    """Skinned steps through cook.json against a synthetic game: a made-up material in a synthetic KFC4, the figure from the sample."""
+class RecipeBase(unittest.TestCase):
+    """A synthetic game: a made-up material in a synthetic KFC4; and mods with the figure from the sample."""
 
     @classmethod
     def setUpClass(cls):
@@ -518,6 +518,10 @@ class RecipeTests(unittest.TestCase):
         return p
 
     SKEL = {"tool": "animcook", "op": "skeleton", "name": "figure", "gltf": "src/figure.glb"}
+
+
+class RecipeTests(RecipeBase):
+    """Skinned steps through cook.json."""
 
     def test_model_on_a_skeleton_step(self):
         p = self.mod("a", [self.SKEL, {"op": "model", "gltf": "src/figure.glb", "lods": ["src/lod1.glb"], "pixelSizes": [0, 0.05], "skeleton": "figure", "material": "@mat", "name": "figure", "stem": "figure"}])

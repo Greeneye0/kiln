@@ -220,7 +220,7 @@ public sealed record PetHudPolicy
 /// });
 /// </code></example>
 /// <seealso cref="Pets.Define"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/pets.md">Pets: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/pets.md">Pets: the modder's guide</seealso>
 public sealed record PetDefinition
 {
     /// <summary>The definition's Kiln id, <c>&lt;mod id&gt;:&lt;name&gt;</c> (lower case letters, digits, '-', '_', '.').

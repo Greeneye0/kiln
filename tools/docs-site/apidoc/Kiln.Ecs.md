@@ -9,4 +9,4 @@ build (the dump is named by the SHA-256 of that build's executable). Each struct
 its first use each type is checked against the running game (its live type table, or else that SHA-256), and a type
 that differs reads as nothing (`Supports<T>()` is false, `WhyNot<T>()` says what differs) instead of wrong bytes. Their
 field and enum-value docs come from the game's names and are not written by hand. How they are generated, named and
-checked: [Typed game data (typegen.md)](https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/typegen.md).
+checked: [Typed game data (typegen.md)](https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/typegen.md).

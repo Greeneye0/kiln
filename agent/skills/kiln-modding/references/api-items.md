@@ -6,6 +6,9 @@ upgrades: [api-gear.md](api-gear.md). Signatures are the common ones; the XML do
 ([docs-map.md](docs-map.md)) have the rest.
 
 ## Items
+- dev.33.35+: `Items.Give` by name answers `ItemsStatus.Unavailable` while the game's items are not read yet (the first
+  seconds of a world, and always in a game that joined a server): check it besides `UnknownItem`. dev.33.36+: giving
+  `Token_SkillPoint` gives the player skill points (a chest refuses it).
 - Items: `Items.Lookup(name)`, `Items.Search`, `await Items.Give(target, id, n, gear, options)`,
   `Items.Read(inventory)`, `await Items.Take(...)`, `Items.FindInventories(kinds)`. dev.27+ equip, in
   [Inventory transfers](#inventory-transfers-dev20). A mod item with a model of its own lies on the ground as that model
@@ -301,3 +304,24 @@ in the server mod's `OnLoad`. On the server tick, pass a backpack snapshot from 
 `await slot.Equip(player, from)` or use `await slot.Unequip(player)`. Check the returned `MoveResult`.
 Use `ExtraEquipmentChangedEvent` for changes, including restores, and supply your own effects. The client
 reads `Items.LocalExtraEquipment`. See Extra equipment slots in `docs/kiln/modding/inventory.md`.
+```csharp
+private ExtraEquipmentSlot? _charm;
+
+public override void OnLoad()
+{
+    // charm is the ItemId of your mod's own item, both the icon and the only item the slot takes.
+    if (!PlayerStorage.Available) return;
+    _charm = Items.RegisterEquipmentSlot("charm", "Charm", charm, StorageFilter.Items(charm), group: "Accessories");
+}
+
+private void CheckCharm(EntityId player)  // call on the server tick thread
+{
+    if (_charm?.Equipped(player) is { } worn) Log.Info($"wearing {worn.DisplayName}");
+}
+```
+
+Cosmetic slots (1.0+, `Kiln.Visuals`): `Visuals.SetSlotLook(slot, VisualSlot.Head)` shows the slot's item in place of the worn one,
+with stats unchanged. Read the link with `Visuals.SlotLookOf(slot)`. Any `Visuals.Set` wins over it.
+`Visuals.AddGliderSlot()` in a server mod's `OnLoad` gives players the slot all mods share (`Visuals.GliderSlot`).
+A `CosmeticBlock` with `CosmeticSlot.Glider` requests it automatically. On a joined client these calls have no effect.
+Worn changes: `PlayerEquipmentChangedEvent`; cosmetic changes: `ExtraEquipmentChangedEvent`.

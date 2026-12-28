@@ -229,6 +229,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 - `Class { get; init; } -> PartRef<WeaponClass>?` — How it is held: a class of weapon.
 - `Description { get; init; } -> string?` — The wand's description in its tooltip.
 - `Heavy { get; init; } -> WandAttack?` — The heavy attack.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The wand's name, as players read it in its tooltip.
 - `OnHit { get; init; } -> HitsRef?` — What every hit its wielder lands does to the target, while it is in hand, with no unlock.
@@ -261,6 +262,7 @@ enum: Harvest, Flatten, Glide, Hook, Fish, Light
 ## WeaponBlock — A weapon that is exactly what its recipe tooltip shows (the crafted-item rule is built in).
 - `Class { get; init; } -> PartRef<WeaponClass>` — How it is held and swung: `WeaponClass.Sword`, or your own.
 - `Description { get; init; } -> string?` — The weapon's description in its tooltip.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Moves { get; init; } -> WeaponMoves?` — What its attack slots play: its own motions, timing and chains, slot by slot.
 - `Name { get; init; } -> string` — The weapon's name, as players read it in its tooltip.
@@ -344,6 +346,7 @@ enum: Primary, Heavy, HeavyAir, DodgeAttack, JumpAttack, PlungeAttack, Block, Pa
 - `const Pelvis = "Pelvis" -> string` — The pelvis.
 
 ## WornLook — What something looks like on the body: a model of your own or a game item's, what it hides and how the rest of the character fits around it.
+- `Animated { get; init; } -> AnimatedModel?` `1.0.0` — Only for `CosmeticSlot.Glider`: the wing, a skinned model of the mod's own and the graph that moves it, as...
 - `Attach { get; init; } -> string?` — A rigid model: a mesh with no skin, on this slot (`WornAttach`) or `j<index>`.
 - `Female { get; init; } -> string?` — A second file for a female body, instead of a morph target.
 - `Fits { get; init; } -> Fit?` — What it makes the rest of the character do: `Fit.Hood` gives hair its hood cut.

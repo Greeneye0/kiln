@@ -425,6 +425,30 @@ int main(int argc, char** argv) {
         extra.death = KIS_DEATH_KEEP;
         CHECK(slots.register_def(10, extra, &handle) == KILN_OK && handle);
         CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+        // Updating Kiln's glider list must not queue a park, change a handle or let another owner take over.
+        uint32_t ids[]{23, 42};
+        extra.filter.ids = ids;
+        extra.filter.id_count = 1;
+        extra.flags = KIS_DEF_REFRESH_GLIDERS;
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT); // ordinary slot
+        extra.key = {"kiln:_e1.glider", 15};
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT); // no such registration
+        extra.flags = 0;
+        uint32_t original = 0;
+        CHECK(slots.register_def(10, extra, &original) == KILN_OK && original);
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT); // duplicate
+        extra.flags = KIS_DEF_REFRESH_GLIDERS;
+        extra.filter.id_count = 2;
+        CHECK(slots.register_def(11, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(!slots.registration(10, original)->filter.allows(42, 0, 0, false));
+        CHECK(slots.register_def(10, extra, &handle) == KILN_OK && handle == original);
+        CHECK(slots.registration(10, original)->filter.allows(42, 0, 0, false));
+        extra.filter.id_count = 0;
+        CHECK(slots.register_def(10, extra, &handle) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(!slots.registration(10, original)->filter.allows(99, 0, 0, false));
+        extra.filter.id_count = 1;
+        CHECK(slots.register_def(10, extra, &handle) == KILN_OK && handle == original);
+        CHECK(!slots.registration(10, original)->filter.allows(42, 0, 0, false));
     }
     CHECK(m.register_def(10, def, &handle) == KILN_OK && handle);
     CHECK(m.register_def(11, def, &handle) == KILN_ERR_INVALID_ARGUMENT);

@@ -6,7 +6,7 @@ cannot change it there. When they leave, their own value is back. It is the serv
 setting of every Kiln mod config, also settings the mod's author meant for each player (a mod's client config, such as
 Kiln Auto Loot's personal settings).
 
-Requested by Pawz (#suggestions, 2026-12-10): players joining with Kiln Auto Loot had their own looting settings, not the
+Why it exists: players joining with Kiln Auto Loot had their own looting settings, not the
 server's.
 
 ## Doing it

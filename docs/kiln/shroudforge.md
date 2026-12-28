@@ -265,7 +265,7 @@ ShroudForge's own World Editor works this way (`mods/world-editor/src/p2p.lua` i
 Under Kiln's hosted ShroudForge (bundled or installed; kiln mode aside), both sides run ShroudForge's own runtime and
 its own Steam transport; Kiln adds nothing between them. What
 has been checked: ShroudForge's network service starts under Kiln in a game client (`[network] Network service is
-ready ... role=client`, netjunk's report from a client joined to a dedicated server, Kiln 0.2.0-dev.31.19) and on a Kiln
+ready ... role=client`, a report from a client joined to a dedicated server, Kiln 0.2.0-dev.31.19) and on a Kiln
 dedicated server (a Linux lab server, 0.2.0-dev.31.19: role `server`, `available`, the server's Steam ID, and
 `send_mod`, `receive_mod`, `connected_peers` and `player_permissions` answering, with no player joined). A message from a joined game to a Kiln
 dedicated server has not been seen yet: that needs a real game client. Kiln's repository has a test mod for it,

@@ -327,14 +327,14 @@ fn a_pin_names_one_release_and_one_runtime_and_only_their_addresses() {
     assert_eq!((good.release.as_str(), good.version.as_str(), good.kiln()), (KILN, "0.2.0-dev.99.1+20261220.abc1234", KILN));
     assert_eq!(good.pack.urls, [
         "https://frostdev.io/kiln/downloads/0.2.0-dev.99.1/runtime/kiln-runtime-0.2.0-dev.99.1.tar.zst",
-        "https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.99.1/kiln-runtime-0.2.0-dev.99.1.tar.zst",
+        "https://github.com/Kiln-Team/kiln/releases/download/v0.2.0-dev.99.1/kiln-runtime-0.2.0-dev.99.1.tar.zst",
     ]);
     // a test build: its own folder and tag, the same file names (tools/release/release.sh, publish.sh, github-draft.sh)
     let beta = release("0.2.0-dev.99.1-beta.3", KILN, "abc1234", 0).pin;
     assert_eq!(beta.version, good.version);
     assert_eq!(beta.zip.urls, [
         "https://frostdev.io/kiln/downloads/0.2.0-dev.99.1-beta.3/runtime/kiln-runtime-0.2.0-dev.99.1.zip",
-        "https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.99.1-beta.3/kiln-runtime-0.2.0-dev.99.1.zip",
+        "https://github.com/Kiln-Team/kiln/releases/download/v0.2.0-dev.99.1-beta.3/kiln-runtime-0.2.0-dev.99.1.zip",
     ]);
 
     let cases: Vec<(&str, fn(&mut serde_json::Value))> = vec![
