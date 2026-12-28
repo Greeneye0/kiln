@@ -321,7 +321,12 @@
           "render.surface_pass"
         ]
       },
-      "writes": [],
+      "writes": [
+        {
+          "what": "with InteractBlock.Write only: the interaction on the mod's own template opens nothing of the game's (InteractionOfferRuntime.defaultSequence), as for an upgrade station",
+          "at": "managed/services/Kiln.Blocks/World/FurnitureCompiler.cs#Compiler.ApplyInteract"
+        }
+      ],
       "api": [
         "PropBlock.Texts",
         "InteractBlock.Write",
@@ -335,7 +340,7 @@
         "managed/services/Kiln.Blocks/World/Texts/PlacedTextRules.cs#PlacedTextRules.Set"
       ],
       "confidence": "checked",
-      "note": "no game write: the texts are Kiln's own, kept through kiln.saves, and drawn on a client's scene surfaces."
+      "note": "no write into a running world: the texts are Kiln's own, kept through kiln.saves, and drawn on a client's scene surfaces."
     },
     "blocks.upgrade_station": {
       "kind": "managed-row",

@@ -38,6 +38,7 @@ internal static class TextLayout
 {
     /// <summary>Pixels to the em in which letters are read; a smaller picture is averaged down from it.</summary>
     internal const int EmPixels = 96;
+    // kiln-game-value: not a game value: Unicode's "horizontal ellipsis"
     internal const int Ellipsis = 0x2026;
     private const float Shrink = 0.94f;
 
