@@ -398,7 +398,7 @@ class PatchTests(unittest.TestCase):
         dself_pc = [i.pc for i in ins if i.code == 29][0]
         gload_pc = [i.pc for i in ins if i.code == 22][0]  # loop head: gload $count
         # Insert before loop head a check that branches straight to dself (base pc), plus an unconditional
-        # skip variant (Goose pattern: insert before X ending in br @Y), plus another insert before dself
+        # skip variant (insert before X ending in br @Y), plus another insert before dself
         # to verify relocation of the snippet's branch target.
         q = patch.clone(self.p, CAT, self.new, [
             {"insert": f"gload $flag\nbrt @{dself_pc}", "before": {"pc": gload_pc}},
