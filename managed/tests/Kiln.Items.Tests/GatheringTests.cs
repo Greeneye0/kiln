@@ -87,7 +87,7 @@ public sealed unsafe class GatheringTests : IDisposable
         _table->GetStatus = &Status;
         Kiln.Backend.Current = _backend;
         GatherNative.T = _table;
-        Gathering.TemplateItem = t => t == Loose ? (Wood, 3, 0, 0) : default;
+        Gathering.TemplateItem = t => t == Loose ? (Wood, 3, (byte)0, (byte)0) : default;
         Listeners.Clear();
         (_available, _reason) = (1, "");
         HostAccess.Current = _a;
@@ -136,7 +136,8 @@ public sealed unsafe class GatheringTests : IDisposable
                     (r.Position[0], r.Position[1], r.Position[2]) = (1.5, 2.5, 3.5);
                     ((delegate* unmanaged[Cdecl]<GatherNative.Reward*, void*, void>)l.Fn)(&r, (void*)l.User);
                 }
-                if (_set is { } set) lines = set;
+                // as set_lines does in gather_core.h: an untouched line is the game's own again, whatever else its record says
+                if (_set is { } set) lines = set.ConvertAll(l => l.Change == GatherNative.ChangeKeep ? game[l.Origin] : l);
             }
         return lines;
     }
@@ -256,6 +257,36 @@ public sealed unsafe class GatheringTests : IDisposable
         Assert.Equal([(Wood.Value, 6u, 0, GatherNative.ChangeAmount), (0u, 0u, 1, GatherNative.ChangeKeep)], Short(lines));
         var flame = lines[1];
         Assert.Equal(Flame, new Guid(new ReadOnlySpan<byte>(flame.Template, 16)));
+    }
+
+    [Fact]
+    public void Setting_the_amount_of_a_line_that_is_no_item_does_not_take_it_away()
+    {
+        Action<GatherLine> what = _ => { };
+        using var sub = Gathering.OnReward(r => { foreach (var line in r.Lines) what(line); });
+        (uint, uint, int, uint)[] With(Action<GatherLine> w) { what = w; return Short(Run([TemplateLine(Loose, 0), TemplateLine(Flame, 1)], GatherSource.Node)); }
+
+        Assert.Equal([(Wood.Value, 4u, 0, GatherNative.ChangeAmount), (0u, 0u, 1, GatherNative.ChangeKeep)], With(l => l.Amount += 1));  // one more of each
+        Assert.Equal([(Wood.Value, 1u, 0, GatherNative.ChangeAmount), (0u, 0u, 1, GatherNative.ChangeKeep)], With(l => l.Amount = 1));
+        Assert.Equal([(0u, 0u, 1, GatherNative.ChangeKeep)], With(l => l.Amount = -1));
+        Assert.Equal([(Resin.Value, 2u, 0, GatherNative.ChangeItem), (Resin.Value, 2u, 1, GatherNative.ChangeItem)],
+            With(l => (l.Item, l.Amount) = (Resin, 2)));  // an item in its place is still what the mod asked for
+
+        // the game's own again after another mod put an item there
+        using var before = Gathering.OnReward(r => (r.Lines[1].Item, r.Lines[1].Amount) = (Resin, 2), 9);
+        Assert.Equal((0u, 0u, 1, GatherNative.ChangeKeep), With(l => { if (l.GameItem.IsNone) l.Item = l.GameItem; })[1]);
+        Assert.Single(With(l => { if (l.GameItem.IsNone) l.Amount = 0; }));
+    }
+
+    [Fact]
+    public void One_blow_with_many_drops_of_a_kind_reads_their_template_once()
+    {
+        var reads = 0;
+        Gathering.TemplateItem = t => { reads++; return t == Loose ? (Wood, 3, (byte)0, (byte)0) : default; };
+        using var sub = Gathering.OnReward(r => { foreach (var line in r.Lines) line.Amount *= 2; });
+        var lines = Run([TemplateLine(Loose, 0), TemplateLine(Flame, 1), TemplateLine(Loose, 2), TemplateLine(Loose, 3)], GatherSource.Node);
+        Assert.Equal([6u, 0u, 6u, 6u], lines.Select(l => l.Amount));
+        Assert.Equal(2, reads);
     }
 
     [Fact]

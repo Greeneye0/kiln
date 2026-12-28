@@ -58,7 +58,8 @@ public sealed class GatherLine
 
     /// <summary>The item. Setting it gives another item in this one's place; one this server does not know is not given (the
     /// game's own goes out instead, and kiln.log says so). None when the game names something that is no item, such as the
-    /// flame a node gives back: leave such a line alone or take it out with <see cref="GatherReward.Remove"/>.</summary>
+    /// flame a node gives back: such a line stays as it is, whatever <see cref="Amount"/> is set to, until you give it an item
+    /// or take it out with <see cref="GatherReward.Remove"/>.</summary>
     public ItemId Item
     {
         get => _item;
@@ -224,7 +225,10 @@ public sealed class GatherReward
         foreach (var line in _lines)
         {
             var n = line.Native;
-            if (line.Changed || line.Added)
+            // What the game gives here is no item (a node's flame). An amount says nothing about it, so the game's own stays:
+            // "one more of everything" must not take it away.
+            if (!line.Added && line.Item.IsNone && line.GameItem.IsNone) n.Change = GatherNative.ChangeKeep;
+            else if (line.Changed || line.Added)
             {
                 if (line.Amount <= 0 || line.Item.IsNone) continue;
                 var game = !line.Added && line.Item == line.GameItem;
@@ -306,12 +310,13 @@ public static unsafe class Gathering
         var reward = new GatherReward(r->Id, source, new EntityId(r->Causer), new EntityId(r->Root), new EntityId(r->Entity), r->Flags,
             new Guid(new ReadOnlySpan<byte>(r->Template, 16)),
             r->HasPosition != 0 ? new WorldPosition(r->Position[0], r->Position[1], r->Position[2]) : null);
+        Dictionary<Guid, (ItemId, int, byte, byte)>? templates = null;  // a tree drops the same log several times in one blow
         for (var i = 0u; i < r->Count; i++)
         {
             var line = r->Lines[i];
-            var current = What(line);
+            var current = What(line, ref templates);
             var game = line.Origin < 0 || (uint)line.Origin >= r->GameCount ? default
-                : line.Change == GatherNative.ChangeKeep ? current : What(r->Game[line.Origin]);
+                : line.Change == GatherNative.ChangeKeep ? current : What(r->Game[line.Origin], ref templates);
             // A dynamic amount replaces the whole template component, including its level and rarity.
             line.PickupLevel = game.Level;
             line.PickupRarity = game.Rarity;
@@ -321,11 +326,15 @@ public static unsafe class Gathering
     }
 
     // a node may name a loose item's template instead of an item
-    private static (ItemId Item, int Amount, byte Level, byte Rarity) What(GatherNative.Line line)
+    private static (ItemId Item, int Amount, byte Level, byte Rarity) What(GatherNative.Line line,
+        ref Dictionary<Guid, (ItemId, int, byte, byte)>? templates)
     {
         if (line.Item != 0) return (new ItemId(line.Item), (int)Math.Min(line.Amount, int.MaxValue), 0, 0);
         var template = new Guid(new ReadOnlySpan<byte>(line.Template, 16));
-        return template == Guid.Empty ? default : TemplateItem(template);
+        if (template == Guid.Empty) return default;
+        templates ??= [];
+        if (!templates.TryGetValue(template, out var item)) templates[template] = item = TemplateItem(template);
+        return item;
     }
 
     private static (ItemId, int, byte, byte) ReadTemplateItem(Guid template)
@@ -333,17 +342,33 @@ public static unsafe class Gathering
         try
         {
             if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return default;
-            var count = resource.Count("components");
-            for (var i = 0; i < count; i++)
+            // One copy for the whole walk: nearly every tree and rock names its drops so, and such a template has about thirty
+            // parts. ReflectedResource copies it for every field it is asked for.
+            var bytes = resource.Bytes;
+            try { return PickupIn(bytes, resource.Type); }
+            catch (InvalidDataException)
             {
-                if (resource.VariantType($"components[{i}]")?.QualifiedName != "keen::ecs::RuntimePickupItem") continue;
-                return ReadPickup(i, path => resource[path]);
+                // a data pack made a list longer: it lies outside the template's own bytes
+                if (ReflectedResource.TryReadWhole(resource.Id, resource.Type, bytes.Length, out var whole, out _, out _))
+                    return PickupIn(whole!, resource.Type);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException or InvalidCastException
                                       or FormatException or OverflowException or ResourcePathMiss or InvalidOperationException or NotSupportedException)
         {
             // no item can be named: the line stays the game's
+        }
+        return default;
+    }
+
+    private static (ItemId, int, byte, byte) PickupIn(byte[] bytes, GameType type)
+    {
+        var count = ResourceLayout.Count(bytes, ResourceLayout.Locate(bytes, type, "components"), "components");
+        for (var i = 0; i < count; i++)
+        {
+            var part = $"components[{i}]";
+            if (ResourceLayout.VariantOf(bytes, ResourceLayout.Locate(bytes, type, part), part)?.QualifiedName != "keen::ecs::RuntimePickupItem") continue;
+            return ReadPickup(i, path => ResourceLayout.Read(bytes, ResourceLayout.Locate(bytes, type, path), path));
         }
         return default;
     }
