@@ -169,6 +169,27 @@ int main() {
         CHECK(kc::walk_blocked_queue(raw(none), out, 64, &n) && n == 0);
     }
 
+    // The last page may point back to the first in a pool. Only follow as many links as count needs.
+    // A repeated page *inside* that range would deliver a hit twice (even a cycle after a valid prefix).
+    {
+        set_engine(8);
+        FakeQueue q;
+        auto mem = fill(&q, 8, {record({kBlocked, 1, 1, 3, 3, 0, -1}), record({kBlocked, 2, 2, 3, 3, 0, -2}),
+                                record({kBlocked, 3, 3, 4, 4, 0, -3})});
+        put(mem, 512, uint16_t{2});
+        CHECK(kc::walk_blocked_queue(raw(q), out, 64, &n) && n == 3);
+        q.count = 4;
+        CHECK(!kc::walk_blocked_queue(raw(q), out, 64, &n));
+        q.count = 2;
+        put(mem, 0, uint16_t{1});
+        CHECK(!kc::walk_blocked_queue(raw(q), out, 64, &n));
+        q.count = 100001;
+        CHECK(!kc::walk_blocked_queue(raw(q), out, 64, &n));
+        q.count = 1;
+        q.blocks = nullptr;
+        CHECK(!kc::walk_blocked_queue(raw(q), out, 64, &n));
+    }
+
     // parries: every record, ids and the drain as the game wrote them
     {
         set_engine(8);

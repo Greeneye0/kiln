@@ -213,9 +213,30 @@ bool copy_bytes(void* dst, const void* src, size_t n) {
 // trigger_knowledge_on_kill): u32 count at +evq_count, blocks of 1 << evq_shift bytes at *(+evq_blocks), first block
 // index (1-based, u16) at +evq_first, next index at block+evq_next; records packed from block+8, a record never
 // crossing the block end. Calls visit(record) for each; it runs under the guard, so it only reads and copies.
+// Only a queue spanning several blocks needs the visited set. A block's index is a nonzero u16. Its
+// last link is unspecified: a link back around is harmless unless count would make us follow it.
+// Called inside walk_queue's fault guard, with no allocation or object needing unwinding.
+template <class Visit>
+static bool walk_blocks(const uint8_t* base, uint16_t idx, uint32_t n, uint32_t rec, uint32_t per_block,
+                        uint64_t block_size, Visit visit) {
+    uint64_t seen[1024] = {};
+    for (;;) {
+        const uint64_t bit = uint64_t{1} << (idx % 64);
+        if (!idx || (seen[idx / 64] & bit)) return false;
+        seen[idx / 64] |= bit;
+        const uint8_t* block = base + (idx - 1) * block_size;
+        const uint32_t take = n < per_block ? n : per_block;
+        for (uint32_t i = 0; i < take; ++i) visit(block + 8 + i * rec);
+        n -= take;
+        if (!n) return true;
+        std::memcpy(&idx, block + E.evq_next, sizeof idx);
+    }
+}
+
 template <class Visit>
 static bool walk_queue(const uint8_t* q, int64_t rec_size, Visit visit) {
-    if (!q || E.evq_count < 0 || E.evq_shift < 3 || E.evq_shift > 20 || rec_size <= 0) return false;
+    if (!q || E.evq_count < 0 || E.evq_blocks < 0 || E.evq_first < 0 || E.evq_next < 0 || E.evq_next > 6 ||
+        E.evq_shift < 3 || E.evq_shift > 20 || rec_size <= 0) return false;
     const uint64_t block_size = 1ull << E.evq_shift;
     if (static_cast<uint64_t>(rec_size) > block_size - 8 || rec_size < 4) return false;  // a record inside a block
     const uint32_t rec = static_cast<uint32_t>(rec_size);
@@ -225,18 +246,11 @@ static bool walk_queue(const uint8_t* q, int64_t rec_size, Visit visit) {
         if (n > 100000) return false;
         const uint8_t* base = *reinterpret_cast<uint8_t* const*>(q + E.evq_blocks);
         uint16_t idx = *reinterpret_cast<const uint16_t*>(q + E.evq_first);
-        const uint8_t* block = idx ? base + (idx - 1) * block_size : nullptr;
-        uint32_t off = 0;
-        for (uint32_t i = 0; i < n; ++i) {
-            if (off + rec > block_size - 8) {
-                idx = block ? *reinterpret_cast<const uint16_t*>(block + E.evq_next) : 0;
-                block = idx ? base + (idx - 1) * block_size : nullptr;
-                off = 0;
-            }
-            if (!block) return false;
-            visit(block + 8 + off);
-            off += rec;
-        }
+        if (!base || !idx) return false;
+        const uint32_t per_block = static_cast<uint32_t>((block_size - 8) / rec);
+        if (n > per_block) return walk_blocks(base, idx, n, rec, per_block, block_size, visit);
+        const uint8_t* first = base + (idx - 1) * block_size + 8;
+        for (uint32_t i = 0; i < n; ++i) visit(first + i * rec);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
