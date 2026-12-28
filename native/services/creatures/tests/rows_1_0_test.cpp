@@ -59,7 +59,9 @@ int main() {
     CHECK(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624);
     CHECK(offsetof(KilnCreaturesApi, rouse) == 632);
     CHECK(offsetof(KilnCreaturesApi, rouse_ready) == 640);
-    CHECK(sizeof(KilnCreaturesApi) == 648);
+    CHECK(offsetof(KilnCreaturesApi, aggro_hold) == 648);
+    CHECK(offsetof(KilnCreaturesApi, aggro_hold_ready) == 656);
+    CHECK(sizeof(KilnCreaturesApi) == 664);
 
     KilnCreatureControlTarget target;
     std::memset(&target, 0xEE, sizeof target);

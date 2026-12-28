@@ -83,6 +83,7 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
         auto old = std::find_if(orders_.begin(), orders_.end(), [&](const Order& o) { return o.enemy == r.enemy; });
         if (old == orders_.end() && orders_.size() >= kOrdersMax) return no("too many orders (256)");
         Order o;
+        if (d_.watch_target) o.check_target = d_.watch_target(r.target);
         // As upstream, all refusals precede replacement. Even a renewal needs a free shared rule slot before its
         // old rule is removed; damage 0 needs none (and still works when the pool or native seam is unavailable).
         if (r.damage > 0) {
@@ -109,6 +110,13 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
                 o.asserted = old->asserted;  // still held (with the old target until the next step writes this one)
                 o.roused = old->roused;      // and what the old order wrote is this one's to undo
                 o.renewed = true;
+                // A renewal can arrive every step. Keep the same caller's entry and its first threat across it.
+                if (old->tag == r.tag && old->target == r.target &&
+                    (!old->check_target || old->check_target() == TargetState::Same)) {
+                    o.threatened = old->threatened;
+                    o.held = old->held;
+                    old->held = false;
+                }
                 old->lease = 0;
                 old->asserted = 0;
             }
@@ -131,6 +139,8 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
 void Orders::end_order(Order& o) {
     if (o.rule) d_.finish_rule(o.rule, 0);
     o.rule = 0;
+    if (o.held && d_.hold) d_.hold(o.enemy, o.target, false, o.tag);  // only the entry this order wrote
+    o.held = false;
     if (o.asserted) d_.prefer(o.enemy, 0, 0);
     // this order put it in Combat: back to Idle if no target is left (a fight the game found itself goes on)
     if (o.asserted && o.roused && d_.rouse) d_.rouse(o.enemy, false, o.tag);
@@ -167,7 +177,8 @@ bool Orders::order_cancel(uint32_t id, bool now) {
 
 int Orders::tick_order(Order& o, uint64_t now) {
     if (o.cancelled || !d_.tag_alive(o.tag) || (o.until && now >= o.until)) return 1;
-    if (!alive(o.target)) return 1;  // the target is gone or dead
+    const auto target = o.check_target ? o.check_target() : TargetState::Same;
+    if (target == TargetState::Gone || !alive(o.target)) return 1;  // the target is gone or dead
     Creature c;
     if (!d_.creature(o.enemy, &c) || !c.ai || c.dead || d_.player(o.enemy)) return 1;
     if (is_ally(c, n_) && !(o.flags & EMF_ORDER_ALLIES)) return 1;  // it became a player's ally
@@ -175,21 +186,31 @@ int Orders::tick_order(Order& o, uint64_t now) {
     if (v.state != LeaseState::Active) o.roused = false;  // whoever drives it now owns its state
     if (v.state == LeaseState::Ended) return 1;
     if (v.state != LeaseState::Active) {  // preempted (a ride) or not yet granted: nothing is held meanwhile
+        if (o.held && d_.hold) d_.hold(o.enemy, o.target, false, o.tag);
+        o.held = o.threatened = false;
         if (o.asserted) d_.prefer(o.enemy, 0, 0);
         o.asserted = 0;
         return 0;
     }
-    if (o.asserted != v.sequence || o.renewed) {
+    if (target == TargetState::Unreadable) return 0;
+    const bool refresh = o.threatened && o.asserted == v.sequence;
+    const bool first = o.asserted != v.sequence || o.renewed;  // the threat goes out at this step
+    if (first) {
         o.renewed = false;
         const double left = o.until ? static_cast<double>(o.until - now) / 1000.0 : 24.0 * 3600.0;
         d_.prefer(o.enemy, o.target, left);
         d_.threat(o.enemy, o.target);
         o.asserted = v.sequence;
         o.last_threat = now;
+        o.threatened = true;
     } else if (!(fighting(c, n_) && c.target == o.target) && now - o.last_threat >= kThreatResendMs) {
         d_.threat(o.enemy, o.target);  // out of its fight with the target: the threat puts it back in Combat
         o.last_threat = now;
     }
+    // A target without a faction (a door, a dummy) gets no entry in its threat memory from the threat, and the game
+    // drops a pick that has none at the next step (#501). From the step after the threat, so that a target with a
+    // faction has the game's own entry by then and nothing is written for it: the order's entry, at every step.
+    if (refresh && d_.hold) o.held = d_.hold(o.enemy, o.target, true, o.tag);
     // At rest (idle, roaming, at home, asleep, ...) a threat alone does not start a fight with a target that has no
     // faction (a dummy, a door): while its pick is the order's target, its fight state, at every step (the game may put
     // it back). Another mod's target_prefer that won keeps the creature that mod's.

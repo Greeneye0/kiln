@@ -76,7 +76,12 @@ struct LeaseView {
     std::string reason;
 };
 
+// An older world may have no entity references. Keep its position/death checks in that case.
+enum class TargetState { Same, Gone, Unreadable };
+using CheckTarget = std::function<TargetState()>;
+
 struct Deps {
+    std::function<CheckTarget(uint32_t entity)> watch_target;
     std::function<uint64_t()> now_ms;
     std::function<bool(uint32_t entity, Creature* out)> creature;  // false: no such entity (or not readable now)
     std::function<bool(uint32_t entity)> player;
@@ -101,6 +106,9 @@ struct Deps {
     // kiln.creatures rouse (#500): fight: at rest with a pick -> Combat; else Combat with no pick left -> Idle. true: it
     // wrote the state (false: left as it was, or an older kiln.creatures without rouse). May be empty.
     std::function<bool(uint32_t enemy, bool fight, const void* tag)> rouse;
+    // kiln.creatures aggro_hold (#501): on: an entry for the target in its threat memory, written by this order unless the
+    // target has one of its own; true while the order's entry is there. off: the order's entry cleared. May be empty.
+    std::function<bool(uint32_t enemy, uint32_t target, bool on, const void* tag)> hold;
     // kiln.spawn: the hidden waypoint (0 when it could not be spawned), and its removal
     std::function<uint32_t(const Vec& at, const void* tag)> spawn_waypoint;
     std::function<void(uint32_t entity)> destroy;
@@ -159,6 +167,9 @@ private:
         bool cancelled = false;
         bool renewed = false;  // took over the lease of the order it replaced: its target is written at the next step
         bool roused = false;   // this order put it in Combat (while it held the lease): its end may put it back to Idle
+        CheckTarget check_target;
+        bool threatened = false;  // this target has had a step to receive the game's own entry
+        bool held = false;     // an entry this order wrote in its threat memory: every end clears it
     };
     struct Move {
         uint32_t id = 0, enemy = 0, flags = 0, waypoint = 0, old_waypoint = 0, prior_guard = 0, replaced = 0;

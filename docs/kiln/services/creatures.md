@@ -787,6 +787,31 @@ again, as EMF's `enemy_order` does at every step. A creature without the enemy A
 reason. Capability report: `creatures.rouse` (readiness and calls, coalesced to the next Pre as `calm`'s). Host test:
 `tests/motion_test.cpp` (renumbered states, every rest state, a missing name, refused Gate writes).
 
+**A target held in a creature's threat memory (since 0.2.0-dev.33.42).** Appended after `rouse_ready`; `header.size`
+>= 664: `aggro_hold(owner, entity, target, mode, &out)` (offset 648) and `aggro_hold_ready(&reason)` (offset 656). The
+game keeps a creature's pick only while its threat memory (`DynamicAggro`, six slots) has an entry for it, and a threat
+makes none for a target without a faction: a wolf sent at a door with the threat, the held pick and `rouse` went into
+Combat and out to ReturnHome at every step and never swung (kiln#501). `KILN_CREATURE_AGGRO_HOLD` writes that entry, as
+EMF's enemy orders did. For a live target with no entry, HOLD puts its `entityId`, state Alarmed and aggro 100
+in an empty slot (entity id 0). No named slot is evicted, even in state Unknown. A full list or an existing entry
+from the game or another caller gives `KILN_OK` with `out.held` 0 and a reason. Call HOLD every step to refresh a
+decaying entry. An unchanged entry costs no write. If HOLD or RELEASE sees aggro above 100, it leaves the entry
+to the game even if the value falls again later. A change to a threat pool's last gain time also ends ownership
+where the build exposes that field. A replacement indistinguishable from ordinary decay cannot be detected.
+
+Call `KILN_CREATURE_AGGRO_RELEASE` once after the series of HOLDs, including after an error with `out.held` set.
+It clears the caller's entry (Unknown, aggro 0, no entity) only in the original slot. A missing target also ends
+HOLD. A recycled creature or target id ends ownership without writing. Pre retries an unfinished release under
+the caller, or under kiln.creatures after retirement. A permanent Gate refusal can leave the entry in place.
+A stopping world forgets all claims. The server tick thread must call between steps. `aggro_hold_ready` checks
+cleanup, entity lifetime tracking, synchronous Gate and the reflected layout. It cannot predict a particular
+write's receipt. Writes use `Creature.AggroHold` and mark the threat memory for replication.
+
+EMF's `enemy_order` should hold the entry from the step after its first threat. Renewing the same order keeps
+it. Preemption releases it until the lease resumes. A different order, cancellation, timeout, loss of the target
+or creature, or the mod stopping ends it. This code has not yet been seen in a real game. The successful door
+test in kiln#501 used a separate test mod. See `creatures.aggro_hold` and `tests/motion_test.cpp`.
+
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
 (MaxHealth's growth per level, `(1 + level x growth)^4`; a player's expected attribute points per level in an attack's

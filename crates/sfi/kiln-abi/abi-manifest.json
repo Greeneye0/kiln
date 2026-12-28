@@ -4069,6 +4069,17 @@
           },
           "size": 16
         },
+        "KilnCreatureAggroResult": {
+          "align": 8,
+          "fields": {
+            "changed": 4,
+            "held": 12,
+            "reason": 16,
+            "size": 0,
+            "slot": 8
+          },
+          "size": 32
+        },
         "KilnCreatureCalmResult": {
           "align": 8,
           "fields": {
@@ -4285,6 +4296,8 @@
         "KilnCreaturesApi": {
           "align": 8,
           "fields": {
+            "aggro_hold": 648,
+            "aggro_hold_ready": 656,
             "ai_fields": 112,
             "ai_get": 88,
             "ai_refresh": 104,
@@ -4367,7 +4380,7 @@
             "villager_brains_status": 328,
             "villager_return_to_post": 416
           },
-          "size": 648
+          "size": 664
         },
         "KilnCreaturesStatus": {
           "align": 8,
@@ -4559,7 +4572,7 @@
           "size": 216
         }
       },
-      "sha256": "fb82d98cea3a2f8eb0448b62f9d638cb31b3e61190e3c3c0bc6ff2bfe248243a"
+      "sha256": "2e880fab473b35e892409b0a48b5d84512b25ede72e300a4b02f936ea32c130c"
     },
     "native/core/abi/services/kiln_decisions.h": {
       "function_macros": [],
@@ -17946,7 +17959,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "68a14a8109661cc77ec813e753760143f4e8edcd980742faf7120e0a33530d4e",
+    "src/layout.rs": "c625a997d1abec4994a291747a4389aaf69cf003c7178ef73d2783bbb6e77027",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -17984,7 +17997,7 @@
     "src/services/kiln_content.rs": "3d22d58cb509a46d863070f8ab85165a8ef4867909bed91a688b0c323ce02d4d",
     "src/services/kiln_creature_control.rs": "57d08ea82986fda5e282222056a4f8eea9667ae8c219c186e2f04cc87b56941d",
     "src/services/kiln_creature_model.rs": "90c7e23ad249d4891c460a5207663c6e95e153d9eac7bfb61d4fd2d59cd7e997",
-    "src/services/kiln_creatures.rs": "070e9827aa0139ba10654ad987d2bbc1bdc6ca4e9139fbf9835bac4a7b6219cc",
+    "src/services/kiln_creatures.rs": "f319a51bb86dc1ca2d71f44dff1500648f1efdbf4292961c5cc47bda768e208c",
     "src/services/kiln_decisions.rs": "f9d377e84fd02ce4eed6cb8e7c0120eeac441fc710a60c5fcff008998db8b6ab",
     "src/services/kiln_eml.rs": "f14dcf2521847e30d61ed8d7e8bce6dbcb4196b6155f09e89702df3c9c8e194b",
     "src/services/kiln_eml_archive.rs": "60b3c01d20c6bfd91ed2c85f9e0fd5fcadf2564fc1e91204f93fb8387ba2970e",
