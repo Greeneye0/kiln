@@ -1635,6 +1635,52 @@ static void combo_handover() {
     CHECK(t.replace(&ones, 1, &any) && !any && !t.scaling() && t.size() == 0);
 }
 
+// The hook sits in the follow-up store of every player. Without a rule (none ever, or only factors of 1) it returns before it
+// reads the mark, the frame or the follow-up (all bad addresses here): no register changes and nothing is counted.
+static void combo_handover_without_a_rule() {
+    ComboHandoverTable t;
+    ItemKinds items;
+    ComboCounters c;
+    ComboEnv env{};
+    env.table = &t;
+    env.items = &items;
+    env.entity_of = [](uintptr_t) -> uint32_t { CHECK(!"asked for the entity"); return 5; };
+    env.local_player = 5;
+    Layout L{};
+    L.seq_trigger = 0x18;
+    L.seq_item = 0x38;
+    L.fu_actor = -0x58;
+    L.fu_ctx = 0x340;
+    L.fu_ready = true;
+    L.routes = kRoutes;
+    const auto untouched = [&] {
+        for (const Mark mark : {Mark{}, Mark{kAuthority, kProgBasics, 1}, Mark{kPrediction, kProgBasics, 1}}) {
+            env.mark = mark;
+            KilnRegisters r;
+            std::memset(&r, 0, sizeof r);
+            r.rax = 500'000'000;
+            r.rbx = r.rbp = 1;
+            const KilnRegisters before = r;
+            follow_up_time(r, L, env, c);
+            CHECK(std::memcmp(&r, &before, sizeof r) == 0);
+        }
+        CHECK(c.scaled.load() == 0 && c.unmarked.load() == 0);
+    };
+    CHECK(!t.scaling());
+    untouched();
+    const KilnComboHandoverRule ones[] = {
+        {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_ALL, 0, 1.0f},
+        {5, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_ALL, 0, 1.0f},
+    };
+    bool any = true;
+    CHECK(t.replace(ones, 2, &any) && !any && !t.scaling() && t.size() == 0);
+    untouched();
+    const KilnComboHandoverRule half = {0, 0, KILN_COMBO_RULE_PLAYER, 0, KILN_COMBO_TRIGGER_ALL, 0, 0.5f};
+    CHECK(t.replace(&half, 1, &any) && any && t.scaling());
+    CHECK(t.replace(nullptr, 0, &any) && !any && !t.scaling());  // the last rule went
+    untouched();
+}
+
 int main() {
     rate_table();
     rate_table_cast();
@@ -1656,6 +1702,7 @@ int main() {
     class_parser();
     combo_read();
     combo_handover();
+    combo_handover_without_a_rule();
     if (g_fail) {
         std::printf("speed: %d check(s) failed\n", g_fail);
         return 1;
