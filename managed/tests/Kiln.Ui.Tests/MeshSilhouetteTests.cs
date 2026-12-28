@@ -13,7 +13,7 @@ public sealed class MeshSilhouetteTests
     // keen::RenderModel 352 B: positionScale 64, positionOffset 76, meshes 108, lods 116, renderData 272 (hash +0),
     // vertexData 320 (start +0); RenderModelMesh 56 B: vertexCount 20, vertexDataByteOffset 40, positionQuantization 55;
     // RenderModelLod 12 B: meshOffset 0, meshCount 4; x21y21z21_unorm = 1
-    private static readonly MeshLayout L = new(352, 64, 68, 72, 76, 80, 84, 108, 116, 272, 16, 320, 56, 20, 40, 55, 1, 12, 0, 4);
+    internal static readonly MeshLayout L = new(352, 64, 68, 72, 76, 80, 84, 108, 116, 272, 16, 320, 56, 20, 40, 55, 1, 12, 0, 4);
 
     private static void Encode(Span<byte> at, uint x, uint y, uint z)
     {
@@ -25,7 +25,7 @@ public sealed class MeshSilhouetteTests
 
     // A model whose box is [-1, 1] x [0, 2] x [-0.5, 0.5]: the 8 corners and a point inside, in one vertex group shared
     // by the two meshes of LOD 0, plus a third mesh (LOD 1) far away that must not count.
-    private static (byte[] Head, byte[] Blob) Model(byte quantization = 1)
+    internal static (byte[] Head, byte[] Blob) Model(byte quantization = 1)
     {
         var head = new byte[352 + 3 * 56 + 2 * 12];
         void F(int at, float v) => BinaryPrimitives.WriteSingleLittleEndian(head.AsSpan(at), v);

@@ -167,7 +167,7 @@ public sealed class MapGameMarkerDetail
 /// <para>Guided by Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT).</para>
 /// </remarks>
 [ClientOnly]
-public static class MapGameMarkers
+public static partial class MapGameMarkers
 {
     /// <summary>The most rules one mod may set.</summary>
     public const int MaxRules = MapNative.MarkersRulesMax;

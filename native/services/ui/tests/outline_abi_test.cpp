@@ -10,6 +10,7 @@ const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 void logf(int, const char*, ...) {}
 KilnHandle next_handle() { return 1; }
+bool render_frame_camera(double[3], double[3], double*) { return false; }
 }
 
 struct ReleasedOutlineInfo013 {

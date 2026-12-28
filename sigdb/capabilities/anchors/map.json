@@ -21,6 +21,9 @@
     "managed/services/Kiln.Map/MenuRoutes.cs#MenuRoutes.Request": [
       "var result = await MapControl"
     ],
+    "native/core/src/services/ui_map.cpp#install_map": [
+      "bool install_map(uint32_t"
+    ],
     "native/core/src/services/ui_map_canvas.cpp#CanvasBindings::restore": [
       "bool restore() const"
     ],
@@ -56,6 +59,39 @@
     "native/core/src/services/ui_map_canvas.cpp#on_terrain_submitted": [
       "void KILN_CALL on_terrain_submitted"
     ],
+    "native/core/src/services/ui_map_hold.cpp#hk_texts": [
+      "void hk_texts(const void"
+    ],
+    "native/core/src/services/ui_map_hold.cpp#hk_viewport": [
+      "void hk_viewport(void"
+    ],
+    "native/core/src/services/ui_map_hold.cpp#map_hold_frame": [
+      "void map_hold_frame("
+    ],
+    "native/core/src/services/ui_map_hold.cpp#map_hold_tick": [
+      "void map_hold_tick()"
+    ],
+    "native/core/src/services/ui_map_hold.cpp#map_select": [
+      "KilnResult KILN_CALL map_select("
+    ],
+    "native/core/src/services/ui_map_hold.cpp#point_now": [
+      "bool point_now(uintptr_t"
+    ],
+    "native/core/src/services/ui_map_look.cpp#map_look_tick": [
+      "void map_look_tick()"
+    ],
+    "native/core/src/services/ui_map_look.cpp#on_arrow": [
+      "void KILN_CALL on_arrow"
+    ],
+    "native/core/src/services/ui_map_look.cpp#on_fog_colour": [
+      "void KILN_CALL on_fog_colour"
+    ],
+    "native/core/src/services/ui_map_look.cpp#on_fog_quad": [
+      "void KILN_CALL on_fog_quad"
+    ],
+    "native/core/src/services/ui_map_look.cpp#on_terrain": [
+      "void KILN_CALL on_terrain"
+    ],
     "native/core/src/services/ui_map_pan.cpp#map_pan_hook": [
       "env().hook_mid ? env"
     ],
@@ -69,12 +105,21 @@
       "void on_pan_merge_impl",
       "wrote = env().write &&"
     ],
+    "native/core/src/services/ui_map_reads.cpp#map_filters": [
+      "KilnResult KILN_CALL map_filters"
+    ],
+    "native/core/src/services/ui_map_reads.cpp#map_players": [
+      "KilnResult KILN_CALL map_players"
+    ],
     "native/core/tests/map_canvas_pan_sigdb_test.py#TURN": [
       "TURN = {'map/turn.angle"
     ],
     "native/core/tests/map_canvas_pan_sigdb_test.py#run": [
       "# 2. canvases",
       "# 3. pan limits"
+    ],
+    "native/core/tests/map_hold_look_sigdb_test.py#run": [
+      "def run(exe, h):"
     ],
     "native/core/tests/ui_map_canvas_test.inc#draws": [
       "void draws() {"
@@ -85,14 +130,59 @@
     "native/core/tests/ui_map_canvas_test.inc#turned": [
       "void turned() {"
     ],
+    "native/core/tests/ui_map_hold_test.inc#filters_and_players": [
+      "void filters_and_players"
+    ],
+    "native/core/tests/ui_map_hold_test.inc#hold_the_map": [
+      "void hold_the_map() {"
+    ],
+    "native/core/tests/ui_map_hold_test.inc#looks_of_the_map": [
+      "void looks_of_the_map"
+    ],
+    "native/core/tests/ui_map_hold_test.inc#no_terrain_under_a_layer": [
+      "void no_terrain_under_a_layer"
+    ],
+    "native/core/tests/ui_map_hold_test.inc#point_at_a_marker": [
+      "void point_at_a_marker"
+    ],
+    "native/core/tests/ui_map_hold_test.inc#read_the_card": [
+      "void read_the_card()"
+    ],
+    "native/core/tests/ui_map_hold_test.inc#select_a_marker": [
+      "void select_a_marker"
+    ],
     "sigdb/symbols/client.d/map-canvas.json#map.canvas": [
       "\"map.canvas\": {"
     ],
     "sigdb/symbols/client.d/map-canvas.json#ui/MapQuadTurn": [
       "\"ui/MapQuadTurn\": {"
     ],
+    "sigdb/symbols/client.d/map-hold.json#map.card": [
+      "\"map.card\": {"
+    ],
+    "sigdb/symbols/client.d/map-hold.json#map.hold": [
+      "\"map.hold\": {"
+    ],
+    "sigdb/symbols/client.d/map-hold.json#map.select": [
+      "\"map.select\": {"
+    ],
+    "sigdb/symbols/client.d/map-look.json#map.arrow_tint": [
+      "\"map.arrow_tint\": {"
+    ],
+    "sigdb/symbols/client.d/map-look.json#map.fog_look": [
+      "\"map.fog_look\": {"
+    ],
+    "sigdb/symbols/client.d/map-look.json#map.hide_terrain": [
+      "\"map.hide_terrain\": {"
+    ],
     "sigdb/symbols/client.d/map-pan.json#map.pan_bounds": [
       "\"map.pan_bounds\": {"
+    ],
+    "sigdb/symbols/client.d/map-reads.json#map.filters": [
+      "\"map.filters\": {"
+    ],
+    "sigdb/symbols/client.d/map-reads.json#map.players": [
+      "\"map.players\": {"
     ]
   }
 }

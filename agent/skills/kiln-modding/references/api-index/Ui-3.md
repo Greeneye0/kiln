@@ -1,13 +1,5 @@
 # Ui (Kiln.Ui): part 3 of 6
 
-## PlayDisplayState `0.2.80` — Current state of the whole play-display hold (`GameHud.PlayDisplay`).
-- `PlayDisplayState(bool IsHidden, bool KilnOverlayHidden, DateTimeOffset? HiddenUntil, IReadOnlyList<PlayDisplayHolder> Holders)`
-- `HiddenUntil { get; init; } -> DateTimeOffset?` — UTC wall time when the last hold expires if every active hold has a timeout; null when visible or when any active...
-- `Holders { get; init; } -> IReadOnlyList<PlayDisplayHolder>` — The active holds in acquisition order.
-- `IsHidden { get; init; } -> bool` — True while at least one live hold is hiding the game's play display.
-- `KilnOverlayHidden { get; init; } -> bool` — True while at least one live hold also asked for `PlayDisplayHoldOptions.HideKilnOverlay`.
-- `static readonly Visible -> PlayDisplayState` — Empty state: nothing is hiding the play display.
-
 ## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
 - `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
 - `Count { get; } -> int` — The number of rows.
@@ -293,11 +285,35 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 ## ScreenKind — What kind of screen the player looks at (a summary of `GameUiState` and `HudScreen`).
 enum: None, Title, MainMenu, Loading, Cinematic, Credits, InGame, PauseMenu, Settings, Inventory, Map, Journal, Character, Crafting, SkillTree, Storage, Dialog, Chat, Other
 
+## ShapeOutline `1.0.0` — A model's shape shown at a place in this player's world (`World.OutlineShape`).
+- `Active { get; } -> bool` — It is still there: `ShapeOutline.State` is below `ShapeOutlineState.Removed`.
+- `Color { get; } -> Color` — Its colour now.
+- `Dispose() -> void` — Takes the shape away.
+- `Model { get; } -> GameModelRef` — The model it shows.
+- `MoveTo(WorldPosition position, Quaternion? rotation = null, float? scale = null) -> bool` — Puts the shape somewhere else, every frame if you like.
+- `Position { get; } -> WorldPosition` — Where the model's origin (usually its foot) is.
+- `Pulse { get; } -> bool` — Whether its colour breathes now.
+- `Rotation { get; } -> Quaternion` — How the model is turned.
+- `Scale { get; } -> float` — How large the model is drawn; 1 is its own size.
+- `SetColor(Color color, bool? pulse = null) -> bool` — Gives the shape another colour, every frame if you like.
+- `State { get; } -> ShapeOutlineState` — Whether it was drawn in the latest frame, and if not, why.
+
+## ShapeOutlineOptions `1.0.0` — How `World.OutlineShape` draws a model's shape.
+- `Color { get; init; } -> Color` — The colour; its alpha must be above 0.
+- `Duration { get; init; } -> TimeSpan?` — How long the shape stays; null (the default) = until you dispose it, your mod unloads or the player leaves the world.
+- `GlowIntensity { get; init; } -> float` — How strongly the shape glows, as a share of `ShapeOutlineOptions.Color`'s alpha: above 0 and at most 1 (the default).
+- `Pulse { get; init; } -> bool` — The colour breathes (a 1.2 s period, 40 % to 100 % brightness).
+- `Rotation { get; init; } -> Quaternion` — How the model is turned; default: not at all.
+- `Scale { get; init; } -> float` — How large the model is drawn: above 0, 1 (the default) is its own size.
+
+## ShapeOutlineState `1.0.0` — Where a shape stands (`ShapeOutline.State`).
+enum: Reading, Shown, NotInView, NoModel, NoShape, SwitchedOff, Unavailable, Removed, WorldEnded, Expired, ModUnloaded
+
 ## SilhouetteReason `0.2.41` — Why a through-walls silhouette was not drawn as asked in the latest overlay frame (`WorldOutline.SilhouetteReason`).
-enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView
+enum: None, NotThroughWalls, OutlineNotShown, ShapePending, NoMeshShape, MeshUnavailable, NotInView, CreatureDead `1.0.0`, LiveUnavailable `1.0.0`, NoLiveRoom `1.0.0`
 
 ## SilhouetteShape `0.2.41` — The shape of a through-walls silhouette (`OutlineOptions.Silhouette`, `WorldOutline.SilhouetteShown`).
-enum: Auto, Box, Mesh
+enum: Auto, Box, Mesh, Live `1.0.0`
 
 ## SlotButton `0.2.12` — A mouse button on a slot.
 enum: Left, Right, Pad `0.2.14`

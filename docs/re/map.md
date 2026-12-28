@@ -552,7 +552,7 @@ at two cold sites instead **[dis] [emf]**.
 |---|---|
 | `+0x10` | zoom: UI units per metre (interpolated between zoom steps; `+0x238` the target) |
 | `+0x20/+0x24` | the gamepad cursor on the map (metres, y down), used while the pad drives the UI (`0xa4dc00`) |
-| `+0x28/+0x2c` | the mouse cursor on the map (metres, y down) |
+| `+0x28/+0x2c` | the place of the last right-click on the map (metres, y down; 0 after a marker click), not the cursor (corrected in section 17) |
 | `+0x38/+0x3c` | the map's size in metres (from G38UiPlayData `+0x36e9d0/+0x36e9d4`; the map menu returns at once while either is 0) |
 | `+0x40…`, count byte `+0x54` | zoom steps; `+0x58` = the fit scale (a constant / min(size)); the step index at `*(+0x258)` |
 | `+0x18c/+0x190` | the zoom pivot (mouseZoomPivot's place) |
@@ -852,9 +852,9 @@ room with every hidden marker listed.
 
 ### Not covered (Worst Map shows them, Kiln does not have them yet)
 Drawing into the map's own layer under its icons (its canvas sub-layers), a minimap on the map's renderer, the map's
-texture budget at closer zooms (`RaiseMapTextureBudget`), the pan clamp (Worst Map's pattern matches client 26430625
-only), the terrain-draw skip, the explored map's colour and alpha (its two mid sites were found on the three builds but
-need a colour API first), and the game's other marker lists (labels, special markers).
+texture budget at closer zooms (`RaiseMapTextureBudget`) and the game's other marker lists (labels, special markers). The
+minimap and the pan clamp came with kiln.map v5; the terrain-draw skip and the explored map's colour and alpha with 1.0
+(section 17).
 
 ## 12. The game's delete of a custom pin (0.2.0-dev.32.16, GitHub issue 163; clients 26430625, 27054636, 27063612, 27093864, static only)
 
@@ -1228,6 +1228,80 @@ the six clients) and `native/services/markers/tests/pin_size_test.cpp`.
   state per thread).
 - Running alongside Worst Map when both hook `MapIconDraw` (both scales multiply).
 
+## One marker's look
+
+Kiln 1.0 (GitHub issue 453; clients 26430625, 27054636, 27063612, 27093864, 27234833, 27410447; static only; addresses
+below are 27410447's). Guided by **Worst Map** (GreeneyeDS, `worst-map-mod-enshrouded`, MIT). Kiln's use: `kiln.markers.map`
+v5 (`native/services/markers/marker_rules.cpp`, `marker_looks.cpp`), `Kiln.Map.MapGameMarkers.SetMarkerRules`
+(experimental), sigdb feature `markers.marker_looks` (`sigdb/symbols/client.d/marker-looks.json`). Proofs:
+`tools/sigport/tests/test_markers_map_rules.py` (6 checks on each of the six clients),
+`native/services/markers/tests/marker_rules_test.cpp` and `marker_looks_test.cpp`.
+
+### The entry and the type's record **[dis]**
+- **Entry** (0xa0 bytes): entity +0x00, the marker's id (its name tag) +0x08, position +0x10, +0x18, +0x20 (32.32 fixed),
+  type +0x30, visibility +0x34, name tag +0x38, text view +0x50 with its length +0x58, the text's hash +0x60, colour
+  scheme byte +0x80, own-pin byte +0x88.
+- **Type record** (`keen::MapMarkerType`, 0x50 bytes): name tag +0x00, id +0x10, category +0x14, filterable +0x17, fast
+  travel +0x18, custom pin type +0x19, picture +0x1c, muted picture +0x2c, display size (float) +0x3c, above the fog +0x40,
+  shows its label +0x41 and range +0x42, minimized above a zoom +0x43, hidden above a zoom +0x44, the minimized dot's
+  colour +0x48 (AABBGGRR), scales with the zoom +0x4c.
+- **A picture is a reference.** Both picture fields are the 16-byte id of a `keen::UiTextureResource`; the UI's image draw
+  (`0xa528d0`) looks it up in the content by type `0xf9e86997`. So every UI texture the game or a mod's content has can be
+  a marker's picture, and a PNG handed over at run time cannot.
+- **Who picks the record.** `TypeRecord` (`0xeb7180`) answers a type's record; it is called about 3,700 times a frame with
+  the map open. `0xd4be30` picks the type for an entry and swaps it for a quest's or a rumour's; `0xd4bd60` caches that
+  answer by the marker's id in the map state (+0x542f0), and the map clears the cache when it opens (`0xc43cdc`).
+- **The draw.** `MapIconDraw` (`0xd941f0`) takes the map state, the entry and an item: record pointer +0x00, scope pointer
+  +0x08, picture reference +0x30, size +0x40, icon scale +0x44, blend +0x50. A normal type's picture is drawn white, so there is no
+  free tint: only a custom pin type takes a colour, through the entry's scheme byte. A completed marker gets a check mark
+  on top.
+
+### What Kiln does with it
+- After the client step Kiln matches the rules to the game's rows, a row again only when it or the rules changed. A hidden
+  marker leaves the list, a title goes into the entry's text view, a colour into its scheme byte.
+- Everything else is worked out into a native table by the entry's address. A before and after pair on
+  `markers.mapIconDraw` looks the entry up there, gives the draw a copy of the record and other item values, wraps it in the
+  game's own opacity push and pop, and puts the item back after the draw, also when the draw unwinds. No lock, no
+  allocation, no managed call.
+- With `KEEP_ICON` the draw gets the picture of the type the entry has, whatever `0xd4be30` picked.
+
+### Not proven without a game client
+- That a changed picture, size and fade look right at every zoom, and what a completed marker's check mark does then.
+- That the marker entries' addresses the table is keyed by are the ones the draw gets in every map view.
+
+## The map filter's list
+
+Same builds, same issue; `kiln.markers.map` v5 (`native/services/markers/marker_kinds.cpp`), `Kiln.Map.MapMarkerKinds`
+(experimental), sigdb feature `markers.kinds`. Proofs: the same sigport test and `marker_kinds_test.cpp`.
+
+### The list and its switches **[dis]**
+- **Where.** In the UI's play data at +0x412070 (26430625: +0x40eaa0): 40 entries of 8 bytes, `{u32 type, u8 category, u8 on}`,
+  then the count byte, 0x140 after the list. `0xeb71a0` fills it inside `SimStep` when its generation changes, from every
+  registry type with the filterable byte, and stops the game when a 41st would go in; `0x2f9940` sorts it by category.
+- **What it does.** `0xd7e600` answers whether a marker's type is on: a type that is not in the list is drawn. The rows
+  (`0xc45840`) show the type's picture and a check box, no name. The section loop (`0xbc8480`) asks for the type's record and
+  takes a null answer.
+- **The switches.** A left click on a row runs `0xed4710` (target, type, hidden), a right click `0xed4460` (only this type) or
+  `0xe9b600` (all). Each has one caller, the interface's command switch. They write the hidden types to the target's set at
+  +0x130 (the personal pins registry), and `0xec6c30` loads that set with the character: **what goes in there is saved.**
+
+### What Kiln does with it
+- A kind is a type id Kiln makes from the mod's key (FNV-1a-32, advancing past zero, all registry ids including types
+  without images, and previously assigned kinds). An after hook on
+  `markers.typeRecord` answers for it with a copy of the base type's record that carries the kind's id, picture, size, dot,
+  fog and filter fields. Records are never freed, as the map keeps pointers to them.
+- After each client step the kinds are put into the list after the last entry of their category, as long as there is room.
+  A count above 40 refuses the write.
+- A click on a kind never reaches `0xed4710`: Kiln takes it and keeps the choice itself, so the character's save never holds
+  a type the game does not know. A late solo for a removed kind stops before the game's clear. For a current row,
+  the player's explicit solo walks the game's own registry at `0xed4510` and adds only those ids. Kiln follows
+  solo and reset for the kinds that fit in the visible filter list.
+- A kind that is off is left out of the rows Kiln adds to the map.
+
+### Not proven without a game client
+- That the filter window draws a kind's row in the frame after it was added, and that sorting never drops it.
+- How often `TypeRecord` runs with the hook in, and what that costs in a frame.
+
 ## 16. Custom pin types in `MapMarkerRegistryResource` and personal pin fields (client 27410447, static only)
 
 Static disassembly of client `27410447` (`enshrouded.exe` sha256 `189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478`)
@@ -1257,3 +1331,53 @@ and whether personal pins carry a note field separate from their name (`kiln#330
 - Character save load (`0x3b0430`) and `pins/Create` (`0xe8f470`, writing into `0xc0`-byte runtime nodes) confirm that
   a personal pin record stores **only one text field** (`name`, `char[128]` + `u8 name_len`, up to 128 UTF-8 bytes) and
   no separate note field. `Markers.Pins.CreateAsync(new PinSpec(..., Name: "..."))` already writes this field.
+
+## 17. The held map, the selected marker, the map's look, filters and player arrows (kiln#453; client 27410447, checked on 27234833, static only)
+
+C `189a2b13…` (27410447); RVAs are that build's. Capstone over the exe read as a file; nothing of it was run. Kiln's use:
+kiln.map's slots since 1.0 (`ui_map_hold.cpp`, `ui_map_look.cpp`, `ui_map_reads.cpp`; `sigdb/symbols/client.d/map-hold.json`,
+`map-look.json`, `map-reads.json`). Proofs: `native/core/tests/map_hold_look_sigdb_test.py`. The terrain skip and the two fog
+sites follow GreeneyeDS's The Worst Map Mod (MIT), found again here per build.
+
+### The map's input **[dis]**
+- **MapInput** `0xc3d410(widget, screen)` runs before the map draws. It calls **MapViewportUpdate**
+  `0xd67e20(view, u16* action, r8b suppress)` at `0xc3d4af` (one of four callers; the skill tree is among them). That
+  function pans, zooms and glides, and answers the frame's action. With `suppress` set it does none of it: this is what
+  the game itself uses while a menu of the map is open, and what a hold uses.
+- The mouse handler `0xd68920` sets the view's press flags `+0x64/+0x65` only on the press edge and pans while they are
+  set, so a hold that starts in the middle of a drag clears them. `+0x158` is the glide after a drag.
+- Action 5 with no tooltip entry (screen `+0x28` 0) selects the free place at screen `+0x38`.
+- The view's `+0x28/+0x2c` is the last right-click place, not the cursor; section 8's table said otherwise.
+
+### The selected marker and the card **[dis]**
+- A click on a marker (CanvasItem.draw `0xc421a0`) writes the entry to screen `+0x542e8` and zeroes view `+0x28`; the next
+  MapInput opens its menu (screen `+0xf8` = 3). Sub-menus: 0 none, 1 marker list, 2 filters, 3 the marker's menu, 4 the pin
+  editor. `Map.Select` writes what the click writes.
+- The hover card reads screen `+0x28` and stands at screen `+0xe0`, which `0xdb42e0` writes for the entry it draws hovered.
+  MapCanvas `0xc43c20` zeroes `+0x28/+0x20` each frame before the hit test, so a pointed marker is set again each frame.
+- **TooltipTexts** `0xd367d0(entry, title*, text*, colour*)` writes the card's title and text; for a quest pin the title is
+  the name on the quest card (map/030). Callers: the card `0xc3cdc7`, the marker menu's head `0xc3d62f` and three others.
+
+### The look **[dis]**
+- **Terrain:** MapCanvasDraw tests two gates right before the terrain, and both jump to `0xd97643` behind it. A mid before
+  the terrain takes the same jump. The map's frame art is drawn elsewhere and stays.
+- **Fog:** the draw command's colour is stored as three floats, the constant `0x3e2cacad` (43/255), right before Kiln's colour
+  mid, which finds the command in `rax`; its alpha comes from the fog quad's vertex colour, a u32 (red in the low byte, alpha
+  in the high one) at `[rbp + 0x1710]`, read at `0xd978ba`.
+- **Arrows:** the arrow's colour is a u32 at `[rbp + 0x34]` before `0xc45269`; the row's own byte tells this player's arrow
+  from the others.
+
+### Filters and player arrows **[dis]**
+- **Filters:** a count at `+0x4121b0` and up to 40 rows of 8 bytes at `+0x412070` of the client's UI data:
+  `{u32 type, u8 category, u8 on, u16}`.
+- **MapPlayers** `0xd40d20(list {rows*, count, capacity, grow})` has one caller, `0xc44e52`. The caller also passes the map
+  state in `rdx`, but the function overwrites `rdx` (`0xd40da9`) before it reads it, so Kiln calls it with 0. `grow` is called
+  as `(list, -count, 0)`; answering false skips the row. Rows are 0x40 bytes: `+0` this player's, `+8` the position in 32.32
+  (0 beside a marker), `+0x20` the position in metres as floats, `+0x30` the offset beside a marker, `+0x38` "beside a marker".
+  A row has no heading, name or player id.
+
+### Not proven without a game client
+That a held map feels still with mouse and controller and that letting go clicks nothing; that a pointed marker's card
+stands at the marker; that a selected marker's menu opens as after a click; how a coloured or see-through unexplored area
+looks at its soft edges; what shows at the map's edge without the terrain; the arrows' tint; the filters after the player
+changed them.

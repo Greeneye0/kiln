@@ -367,6 +367,7 @@ void map_layers_frame() {
     if (g_session_seen.exchange(true) && was != now.session) layers().next_generation("a world change");
 }
 
+bool map_layers_hide_terrain() { return g_planned.load() && layers().hides_terrain(); }
 bool map_layers_drawing() { return g_planned.load() && layers().state() == maplayers::State::on && layers().any_visible(); }
 
 void map_layers_draw(const MapLayerDraw& d) {
@@ -441,7 +442,9 @@ KilnResult KILN_CALL map_layer_create(KilnOwner owner, const KilnMapLayerDesc* d
                                       KilnMapLayerReleaseFn release, void* user, KilnHandle* out) {
     try {
         if (!ensure()) return KILN_ERR_UNAVAILABLE;
-        return layers().create(owner, desc, draw, release, user, out);
+        const KilnResult rc = layers().create(owner, desc, draw, release, user, out);
+        if (rc == KILN_OK && (desc->flags & KILN_MAP_LAYER_HIDE_TERRAIN)) map_look_want_terrain();
+        return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -450,7 +453,9 @@ KilnResult KILN_CALL map_layer_create(KilnOwner owner, const KilnMapLayerDesc* d
 KilnResult KILN_CALL map_layer_update(KilnHandle layer, const KilnMapLayerDesc* desc) {
     try {
         if (!ensure()) return KILN_ERR_UNAVAILABLE;
-        return layers().update(layer, desc);
+        const KilnResult rc = layers().update(layer, desc);
+        if (rc == KILN_OK && (desc->flags & KILN_MAP_LAYER_HIDE_TERRAIN)) map_look_want_terrain();
+        return rc;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }

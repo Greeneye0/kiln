@@ -2,21 +2,6 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
-## services/kiln_items_client.h — service `kiln.items.client`
-### KilnItemsClientApi — 104 bytes
-- kiln_items_client.h `KilnItemsClientApi.status` @8 `0.2.41` — Any thread.
-- kiln_items_client.h `KilnItemsClientApi.read` @16 `0.2.41` — The reads: the client world's thread.
-- kiln_items_client.h `KilnItemsClientApi.find_inventories` @24 `0.2.41`
-- kiln_items_client.h `KilnItemsClientApi.container_name` @32 `0.2.41` — KILN_OK: the name in buf (NUL-terminated, cut to capacity - 1), *out_len its full length.
-- kiln_items_client.h `KilnItemsClientApi.position` @40 `0.2.41`
-- kiln_items_client.h `KilnItemsClientApi.submit` @48 `0.2.41` — The moves: any thread; none waits for the game.
-- kiln_items_client.h `KilnItemsClientApi.move_status` @56 `0.2.41` — A copy of one of the caller's moves; UNKNOWN for an equip id, an id of another owner or one no longer kept.
-- kiln_items_client.h `KilnItemsClientApi.cancel` @64 `0.2.41` — *cancelled 1 when the caller's move or equip was still QUEUED (now CANCELLED); 0 otherwise (a SENT command...
-- kiln_items_client.h `KilnItemsClientApi.status2` @72 `0.2.52` — v2, since 0.2.0-dev.32.33 (check header.size >= sizeof(KilnItemsClientApi) before reading): equips ----...
-- kiln_items_client.h `KilnItemsClientApi.submit_equip` @80 `0.2.52` — The equips: any thread; none waits for the game.
-- kiln_items_client.h `KilnItemsClientApi.equip_status` @88 `0.2.52` — A copy of one of the caller's equips; UNKNOWN for a move id, another owner's id, or one no longer kept.
-- kiln_items_client.h `KilnItemsClientApi.storage_cells` @96 `0.2.56` — v3, since 0.2.0-dev.32.37 (check header.size >= sizeof(KilnItemsClientApi) before reading) ---- Replaces...
-
 ## services/kiln_items_inventory_kinds.h — service `kiln.items.inventory_kinds`
 ### KilnItemsInventoryKindsApi — 16 bytes
 - kiln_items_inventory_kinds.h `KilnItemsInventoryKindsApi.find` @8 `0.2.17`
@@ -90,7 +75,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_loot.h `KilnLootApi.status` @24 `0.2.35`
 
 ## services/kiln_map.h — service `kiln.map`
-### KilnMapApi — 224 bytes
+### KilnMapApi — 312 bytes
 - kiln_map.h `KilnMapApi.view` @8 `0.2.33` — The view of the last completed UI frame (out->size set first).
 - kiln_map.h `KilnMapApi.state` @16 `0.2.39` — v2 (0.2.0-dev.32.11): check header.size >= offsetof(KilnMapApi, request) + sizeof(void*) ---- The screen...
 - kiln_map.h `KilnMapApi.request` @24 `0.2.39` — Asks for 'req' (above).
@@ -118,6 +103,17 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_map.h `KilnMapApi.pan_limit_remove` @200 `0.2.61` — Ends a limit: the map moves freely again from the next frame unless other limits remain.
 - kiln_map.h `KilnMapApi.pan_info` @208 `0.2.61` — The limits in force.
 - kiln_map.h `KilnMapApi.pan_limit_info` @216 `1.0.0` — One pan limit as kiln.map holds it now: its owner, bounds and flags.
+- kiln_map.h `KilnMapApi.hold` @224 `1.0.0` — Holds the open world map for 'owner' (pick NULL), or points it at the marker 'pick' names.
+- kiln_map.h `KilnMapApi.hold_remove` @232 `1.0.0` — Ends a hold or point.
+- kiln_map.h `KilnMapApi.hold_info` @240 `1.0.0` — One hold or point (NOT_FOUND once it ended), or with handle 0 what applies now for out->kind.
+- kiln_map.h `KilnMapApi.selected` @248 `1.0.0` — The marker (or free place) whose menu the map shows and which of its menus is open, read now from the open...
+- kiln_map.h `KilnMapApi.select` @256 `1.0.0` — Selects the marker 'pick' names, as a click on it does: the map opens its menu in the next frame. pick...
+- kiln_map.h `KilnMapApi.card` @264 `1.0.0` — The texts of the map's hover card in the last completed map frame, in the player's language (a name a mod...
+- kiln_map.h `KilnMapApi.look_set` @272 `1.0.0` — Adds a look for 'owner'.
+- kiln_map.h `KilnMapApi.look_remove` @280 `1.0.0` — Takes a look away: the next newest one or the game's shows from the next frame.
+- kiln_map.h `KilnMapApi.look_info` @288 `1.0.0` — A look as set, or with handle 0 what shows now.
+- kiln_map.h `KilnMapApi.filters` @296 `1.0.0` — The map's marker filters as they stand (at most KILN_MAP_FILTERS). *count: how many there are; 'cap' rows...
+- kiln_map.h `KilnMapApi.players` @304 `1.0.0` — The player arrows the world map draws, built now by the game's own function (also with the map closed).
 
 ## services/kiln_map_actions.h — service `kiln.map.actions`
 ### KilnMapActionsApi — 40 bytes
@@ -168,13 +164,21 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers_lab.h `KilnMarkersLabApi.create_raw` @24 `0.2.17` — The game's immediate create on the server world with requested_id (0: the engine picks one), the template...
 
 ## services/kiln_markers_map.h — service `kiln.markers.map`
-### KilnMarkersMapApi — 56 bytes
+### KilnMarkersMapApi — 120 bytes
 - kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.33`
 - kiln_markers_map.h `KilnMarkersMapApi.set_game_rules` @16 `0.2.41` — v2 (0.2.0-dev.32.13): check header.size >= offsetof(KilnMarkersMapApi, game_rows) + sizeof(void*) ----...
 - kiln_markers_map.h `KilnMarkersMapApi.game_rows` @24 `0.2.41` — The game's rows of the normal map list at the last client step, as the game wrote them, with what the...
 - kiln_markers_map.h `KilnMarkersMapApi.game_rows_detail` @32 `0.2.47` — v3 (upcoming mod API): check header.size before calling.
 - kiln_markers_map.h `KilnMarkersMapApi.set_pin_scale` @40 `1.0.0` — 'owner''s size for the player's own map pins (1: the game's size), in place of the one it set before; 0...
 - kiln_markers_map.h `KilnMarkersMapApi.pin_scale` @48 `1.0.0` — The scale in force.
+- kiln_markers_map.h `KilnMarkersMapApi.set_marker_rules` @56 `1.0.0` — Replaces the rules 'owner' set as 'group' (count 0: none); its other groups stay.
+- kiln_markers_map.h `KilnMarkersMapApi.marker_rule_hits` @64 `1.0.0` — The rules that change a marker of the map now, marker by marker in the list's order, the first rule first.
+- kiln_markers_map.h `KilnMarkersMapApi.watch_hidden` @72 `1.0.0` — on 1: game_rows and game_rows_detail also list the markers this character has not found (visibility...
+- kiln_markers_map.h `KilnMarkersMapApi.add_kind` @80 `1.0.0` — Adds a kind, or changes the owner's kind of that key (its type and the player's choice in the filter stay).
+- kiln_markers_map.h `KilnMarkersMapApi.remove_kind` @88 `1.0.0` — NOT_FOUND: no such kind of the owner's.
+- kiln_markers_map.h `KilnMarkersMapApi.kinds` @96 `1.0.0` — Every kind, oldest first.
+- kiln_markers_map.h `KilnMarkersMapApi.set_kind_on` @104 `1.0.0` — Turns a kind on or off in the filter, as the player's click does.
+- kiln_markers_map.h `KilnMarkersMapApi.subscribe_kind_filter` @112 `1.0.0` — fn null: none.
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes

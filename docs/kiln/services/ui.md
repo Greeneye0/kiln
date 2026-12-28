@@ -437,7 +437,9 @@ No table change. Player side: [ui.md](../ui.md#frame-generation-mods-and-drawing
 `outline_info`, `outline_remove`, `outline_clear`, `outline_status`; the version is 2. A reader checks
 `header.size >= offsetof(KilnRenderApi, outline_status) + sizeof(void*)`. They outline an entity's model with the
 game's highlight groups Group1 and Group2, which Kiln colours itself. Managed: `Ui.World.Outline`, `WorldOutline`,
-`OutlineOptions` (Kiln.Ui). Capability `ui.world_outline`. Usage and the C table: [../render.md](../render.md#outlines-since-020-dev303);
+`OutlineOptions` (Kiln.Ui). Since 1.0 the table goes on after `camera_photo` with `outline_set_color`, `outline_color`,
+`outline_colors` and `outline_copy` (600 bytes in all), and Group3 and Group4 are used too while no other tool has them.
+Capability `ui.world_outline`. Usage and the C table: [../render.md](../render.md#outlines-since-020-dev303);
 RE: [../../re/client-render.md](../../re/client-render.md#highlight-groups-outlines).
 
 ## kiln.ui.ammo: the HUD's ammunition and spell lists (0.2.0-dev.30.6)

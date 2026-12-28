@@ -23,6 +23,12 @@ public static partial class Map
     [AnyThread]
     public static string LayersUnavailableReason => MapLayersRuntime.Available(out var why) ? "" : why;
 
+    /// <summary>A layer's <see cref="MapLayerOptions.HidesTerrain"/> works on this client and game version (capability
+    /// <c>map.hide_terrain</c>). Since 1.0.</summary>
+    /// <seealso cref="MapLayer.HidesTerrain"/>
+    [AnyThread, CapabilityGuard("map.hide_terrain")]
+    public static bool CanHideTerrain => MapLookRuntime.Can(MapHoldNative.LookTerrain, out _);
+
     /// <summary>Adds a layer owned by the calling mod: Kiln calls <paramref name="draw"/> each frame the map shows it. The
     /// layer exists while the map is closed, before a world is loaded and while map layers are still starting; it starts
     /// drawing on its own once they work, so add it at load. Where map layers can never draw here (a dedicated server, an
@@ -74,6 +80,11 @@ public sealed record MapLayerOptions(string DisplayName)
     /// <summary>0 (invisible) to 1 (the default: the pixels' own alpha): multiplies every pixel's alpha. Clamped to
     /// 0..1.</summary>
     public float Opacity { get; init; } = 1f;
+
+    /// <summary>While the layer is visible the map draws no terrain picture under it, for a map of another place (a
+    /// dungeon's own). Markers, the unexplored area and other mods' layers stay. Off by default. Does nothing where
+    /// <see cref="Map.CanHideTerrain"/> is false. Since 1.0.</summary>
+    public bool HidesTerrain { get; init; }
 }
 
 /// <summary>A map layer's draw handler: on the game's main thread, in its UI frame, each time the map draws while it shows
@@ -190,10 +201,11 @@ public sealed class MapLayer : IDisposable
     private int _sort;
     private bool _visible;
     private float _opacity;
+    private bool _hidesTerrain;
     private volatile bool _disposed;
 
     internal MapLayer(ModContext? mod, string name, MapFogPlacement fog, int sortOrder, bool visible, float opacity,
-        MapLayerDrawHandler draw)
+        MapLayerDrawHandler draw, bool hidesTerrain = false)
     {
         Mod = mod;
         _name = name;
@@ -201,6 +213,7 @@ public sealed class MapLayer : IDisposable
         _sort = sortOrder;
         _visible = visible;
         _opacity = opacity;
+        _hidesTerrain = hidesTerrain;
         Draw = draw;
         Frame = new MapLayerFrame(this);
         CallDraw = () => Draw(Frame);
@@ -252,6 +265,15 @@ public sealed class MapLayer : IDisposable
     {
         get => _opacity;
         set => Change(() => _opacity = MapLayersRuntime.CheckOpacity(value, nameof(value)));
+    }
+
+    /// <summary>The map draws no terrain picture while this layer is visible (<see cref="MapLayerOptions.HidesTerrain"/>).
+    /// Since 1.0.</summary>
+    /// <seealso cref="Map.CanHideTerrain"/>
+    public bool HidesTerrain
+    {
+        get => _hidesTerrain;
+        set => Change(() => _hidesTerrain = value);
     }
 
     /// <summary>The layer is gone: disposed, or its mod unloaded. Its handler is never called again and every call on it
