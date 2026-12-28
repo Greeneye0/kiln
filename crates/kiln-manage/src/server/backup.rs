@@ -1229,7 +1229,8 @@ pub fn settle_restore_checked(
             if !real_dir(&m.aside) {
                 return Err(Error::not_found(format!("the restore of the backup {} was cut short, and what it put aside is in {}, \
                     but the backup folder {} is not there (is its disk connected?). Nothing was changed: connect it and start \
-                    again", m.backup, m.aside.display(), backups.display())));
+                    again. If that disk is gone for good, delete {} to use the world as it is now", m.backup, m.aside.display(),
+                    backups.display(), path.display())));
             }
         }
     }

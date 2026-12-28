@@ -1320,7 +1320,8 @@ fn a_restore_whose_backup_folder_is_unplugged_refuses_the_start_and_names_the_fo
     std::fs::rename(&backups, &unplugged).unwrap();
     let before = s.everything();
     let e = s.start().unwrap_err();
-    for says in ["was not started", "cut short", &name, &backups.display().to_string(), "is its disk connected"] {
+    let record = s.dir.join(MARKER).display().to_string();  // the way out when the disk never comes back
+    for says in ["was not started", "cut short", &name, &backups.display().to_string(), "is its disk connected", &record] {
         assert!(e.message.contains(says), "{says:?} not in {:?}", e.message);
     }
     assert_eq!(s.everything(), before, "{}", e.message);
