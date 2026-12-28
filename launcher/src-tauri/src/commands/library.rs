@@ -52,8 +52,7 @@ mod icon_tests {
 pub async fn library_detect(path: String) -> Result<Detected, Error> {
     blocking(move || {
         let path = std::path::Path::new(&path);
-        kiln_manage::quick::validate_import_path(path)?;
-        library::detect(path)
+        library::detect_in(path, &dirs()?.library())
     }).await
 }
 
@@ -70,7 +69,7 @@ pub async fn library_import(app: AppHandle, paths: Vec<String>) -> Result<TaskId
     Ok(spawn_task(&app, "library_import", title, move |p| {
         // a file still downloading or being scanned: waited for a few seconds, then said so (as library_add does)
         kiln_manage::quick::wait_until_ready(&paths, p)?;
-        for path in &paths { kiln_manage::quick::validate_import_path(path)?; }
+        for path in &paths { kiln_manage::quick::preflight_import_path(path)?; }
         let r = library::import(&dirs()?, &paths, p)?;
         log_import("library_import", &r);
         to_value(r)
