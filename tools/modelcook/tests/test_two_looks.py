@@ -4,6 +4,8 @@
     python3 -m unittest discover -s tools/modelcook/tests -p test_two_looks.py
 """
 import json
+import os
+import subprocess
 import sys
 import unittest
 import uuid
@@ -293,6 +295,49 @@ class TwoLooks(Base):
             report = self.server_cook(root)
         self.assertEqual(len(report["steps"]), 1)
         self.assertNotIn("../models/hat1.gltf", report["sources"])
+
+    def test_private_server_cook_skips_the_looks_and_stamps_only_its_report(self):
+        import fakegame
+        room = Path(self.tmp.name) / "closed"
+        looks = cosmetics(a=look("red"), b=look("blue", lods=["models/hat1.gltf"]))
+        root = self.mod("closed/work", looks, [])
+        client = self.mod("open", looks, [])
+        self.cook(client)
+        fakegame.build(room / "game", "server", kiln_out=room / "out").close()
+        (room / "game/kiln").mkdir()
+        (room / "receipts").mkdir()
+        keep = {k: v for k, v in os.environ.items() if not k.startswith("KILN_")}
+        env = dict(keep, KILN_COOK_JOBS="1", KILN_COOK_PLAY="1", KILN_MODEL_CACHE="0", KILN_OUT=str(room / "out"), PYTHONUTF8="1",
+                   KILN_SERVER_COOK="1", KILN_SERVER_GAME=str(room / "game"), KILN_SERVER_WORK=str(root), KILN_SERVER_MOD=str(room / "mod"),
+                   KILN_SERVER_RECEIPTS=str(room / "receipts"), KILN_COOK_RECEIPT="1", KILN_COOK_REPLACED=str(room / "replaced"), KILN_COOK_PLACES=str(room / "places"))
+        cmd = [sys.executable, "-B", "-I", "-X", "utf8", str(HERE.parent / "modelcook.py"), "--game", str(room / "game"), "recipe", str(root / "assets/cook.json"), "--update-manifest"]
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(shipped(root), shipped(client))
+        report_path = root / "assets/cooked/cook-report.json"
+        report = json.loads(report_path.read_text())
+        (step,) = report["steps"]
+        self.assertIn("skipped", step)
+        self.assertNotIn("../models/hat1.gltf", report["sources"])
+        self.assertEqual(list(report_path.parent.iterdir()), [report_path])
+        (receipt,) = (room / "receipts").glob("*.json")
+        stamp = json.loads(receipt.read_text())
+        self.assertEqual(stamp["mod"], str(room / "mod"))
+        self.assertEqual(stamp["files"], {"cooked/cook-report.json": recipe.CP.file_sha256(report_path)})
+
+    def test_an_extra_uses_the_plain_models_gltf_blocks_once(self):
+        root = self.mod("own-defaults", cosmetics(a=look(), b=look(materials={"other": "blue"})))
+        with mock.patch.object(steps, "gltf_blocks", wraps=steps.gltf_blocks) as make:
+            self.cook(root)
+        self.assertEqual(len(self.own_list(root)), 1)
+        self.assertEqual(self.drawn_with(root, look()), self.drawn_with(root, look(materials={"other": "blue"})))
+        self.assertEqual(make.call_count, 1)
+
+    def test_an_authors_look_field_cannot_turn_a_worn_step_into_an_extra(self):
+        root = self.mod("field", {}, [dict(look("red"), op="worn", look="red")])
+        self.cook(root)
+        self.assertEqual(self.own_list(root), [])
+        self.assertEqual(self.drawn_with(root, look("red")), [self.block("red")])
 
     def test_extra_looks_never_write_material_blocks_into_the_mod(self):
         for installed in (False, True):
