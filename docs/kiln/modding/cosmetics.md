@@ -138,7 +138,7 @@ BodyPlaces.Set(player.Entity, "my-mod:braids", "my-mod:iron-braids", new PartCol
 | `hiddenBy` | Equipment slots: not drawn while one of them draws something |
 | `hiddenFor` | Fits: not drawn while one is raised (`hat`, `hood`, ...) |
 | `hideInFirstPerson` | Not drawn on your own character in first person |
-| `gradient` | `hair` or `beard`: takes that colour's gradient |
+| `gradient` | `hair` or `beard`: takes that colour's gradient, where the material has one: some of the game's do, and since 0.2.0-dev.33.42 a material of your own with [`"gradient": true`](materials.md#hair) |
 
 Nothing given, the part is always drawn. The look is a `WornLook` as everywhere: `model` or `like`, `female`, `variants`,
 `materials`, `hides`, `hidesRegions`, `bones`, `attach`. A `bones` set may be any skeleton for a part in a place; in one
@@ -152,7 +152,8 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   from the look's own `hides` and `fits` only.
 - **Colours:** the character's skin, eyebrow and eye colour, or three of the part's own (`PartColors`). They show
   where the part's material has a tint mask: a game material (its GUID in `materials`), or since 0.2.0-dev.33.42 a material of your own
-  with [`tintMask`](materials.md#skin-and-dyes). Without a mask it keeps its own colours.
+  with [`tintMask`](materials.md#skin-and-dyes). Without a mask it keeps its own colours. Strands take the hair or beard colour instead:
+  `gradient` on the part and [`gradient` on the material](materials.md#hair).
 - **What players need:** a part with files of your own asks `clients: mod`; one like a game item's asks `kiln`. A region
   always asks `mod`: the cook on each player's PC makes its shape from their own game files.
 - **Regions** (`bodyRegions`): `of` is the body slot, and at least one of `volumes` (ellipsoids, metres in the rest pose of

@@ -107,7 +107,7 @@ C#. With `was`, the old name decides the id.
 | `keen::VfxResource` | a block | Two entries per particle block (emitter, sprite), one for a light. Parameters live in Kiln's own blocks, `native/services/vfx/shaders/kiln_vfx_params.h` |
 | `keen::VfxMeshResource` | `quad`, `quad-xz` | Kiln's, shared by all mods. GUIDs from `kiln:vfx-mesh:<name>` |
 | `keen::RenderTextureResource` | a PNG | BC7 with a full mip chain, cached in `kiln/data/vfx/cache`. GUID from `<mod>:vfx-texture:<path>` |
-| `keen::RenderMaterialResource` | a block of the `materials` section | [materials.md](../modding/materials.md). GUID from `<mod>:material:<name>`. Its textures are inline, as the game's are: BC7, BC5, BC4 (`tintMask`, one for each painted channel), BC1, a blob for the chain and one for the mip tail |
+| `keen::RenderMaterialResource` | a block of the `materials` section | [materials.md](../modding/materials.md). GUID from `<mod>:material:<name>`. Its textures are inline, as the game's are: BC7 (colour, and `anisotropy`), BC5, BC4 (`tintMask`, one for each painted channel, and `height`), BC1, a blob for the chain and one for the mip tail |
 
 Every blob, shader or not, is served under its real `ContentHash`, so the output is a pure function of the input.
 

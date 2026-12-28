@@ -8,13 +8,32 @@ namespace DocSnippets.docs_modding_materials_2
     {
         public async Task Run()
         {
-#line 105 "docs/kiln/modding/materials.md"
+#line 110 "docs/kiln/modding/materials.md"
 Blocks.Define("coat-cloth", new MaterialBlock { Kind = MaterialKind.Cloth, Albedo = "textures/coat.png", TintMask = "textures/coat_mask.png" });
 Blocks.Define("coat", new CosmeticBlock
 {
     Name = "Coat", Slot = CosmeticSlot.UpperBody, Dyes = true,
     Look = new WornLook { Model = "models/coat.glb", Materials = { ["*"] = "coat-cloth" } },
 });
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_materials_3
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 149 "docs/kiln/modding/materials.md"
+Blocks.Define("strands", new MaterialBlock
+{
+    Kind = MaterialKind.Dithered, Albedo = "textures/strands.png", Normal = "textures/strands_n.png", Roughness = 0.45f,
+    Gradient = true, Anisotropy = new() { Map = "textures/strands_d.png", Strength = 0.5f },
+    DoubleSided = true, FlipBackNormals = false,
+});
+Blocks.Define("long-braid", new HairBlock { Name = "Long Braid", Look = new WornLook { Model = "models/braid.glb", Materials = { ["*"] = "strands" } } });
 #line default
         }
     }
