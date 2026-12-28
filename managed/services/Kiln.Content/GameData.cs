@@ -1756,7 +1756,8 @@ internal static unsafe partial class GameDataMissing
                     }
                     todo.Add((guid, seen));
                 }
-                PlaceAll(todo, refused);  // in the record's order: one may be made from another
+                var failures = new Dictionary<Guid, string>();
+                PlaceAll(todo, refused, failures);  // in the record's order: one may be made from another
                 if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
                 probe = CaptureProbe();
                 if (!Content.TryGameDataDefinitions(out defs))
@@ -1780,7 +1781,11 @@ internal static unsafe partial class GameDataMissing
                     _placed.Clear();
                     foreach (var (guid, seen) in todo)
                     {
-                        if (!stands.Contains(guid)) continue;
+                        if (!stands.Contains(guid))
+                        {
+                            if (failures.TryGetValue(guid, out var reason)) refused[guid] += $" (no placeholder: {reason})";
+                            continue;
+                        }
                         _placed.Add(Text(seen));
                         if (!refused.ContainsKey(guid)) gone.Add(Text(seen));
                     }
@@ -1983,13 +1988,13 @@ internal static unsafe partial class GameDataMissing
     // Every placeholder of a world's load in one data-pack document: kiln.gamedata registers the list as one batch and
     // publishes one buff collection header for it. A define each publishes a header per buff clone, and none of them can be
     // freed (a lab: 2,096 placeholders, 2,097 headers, 167 MB of near memory). Without kiln.content's table: one by one.
-    private static void PlaceAll(List<(Guid Guid, SeenClone Seen)> todo, Dictionary<Guid, string> refused)
+    private static void PlaceAll(List<(Guid Guid, SeenClone Seen)> todo, Dictionary<Guid, string> refused, Dictionary<Guid, string> failures)
     {
         if (todo.Count == 0) return;
         var t = Content.T;
         if (t == null)
         {
-            foreach (var (g, seen) in todo) Place(g, seen, refused.ContainsKey(g));
+            foreach (var (g, seen) in todo) Place(g, seen, refused.ContainsKey(g), failures);
             return;
         }
         var lists = new Dictionary<string, JsonArray>();
@@ -2021,7 +2026,7 @@ internal static unsafe partial class GameDataMissing
         if (rc != ContentNative.Ok && rc != ContentNative.InvalidArgument)
         {
             Log(LogLevel.Warn, $"placeholders as one document: {ContentNative.Message(rc)}; one by one");
-            foreach (var (g, seen) in todo) Place(g, seen, refused.ContainsKey(g));
+            foreach (var (g, seen) in todo) Place(g, seen, refused.ContainsKey(g), failures);
             return;
         }
         var errors = new List<string>();
@@ -2036,8 +2041,9 @@ internal static unsafe partial class GameDataMissing
         {
             var prefix = $"{seen.Section}.add {seen.Name}: ";
             var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
-            if (why != null) Log(LogLevel.Warn, $"{Text(seen)}: no placeholder: {OneLine(why[prefix.Length..])}");
-            else _placed.Add(Text(seen));
+            if (why == null) _placed.Add(Text(seen));
+            else if (refused.ContainsKey(g)) failures[g] = OneLine(why[prefix.Length..]);
+            else Log(LogLevel.Warn, $"{Text(seen)}: no placeholder: {OneLine(why[prefix.Length..])}");
         }
     }
 
@@ -2096,7 +2102,7 @@ internal static unsafe partial class GameDataMissing
         return kept;
     }
 
-    private static void Place(Guid guid, SeenClone seen, bool refused)
+    private static void Place(Guid guid, SeenClone seen, bool refused, Dictionary<Guid, string> failures)
     {
         var (section, ph, label) = Placeholder(guid, seen, refused);
         try
@@ -2108,7 +2114,8 @@ internal static unsafe partial class GameDataMissing
         }
         catch (Exception e)
         {
-            Log(LogLevel.Warn, $"{seen.Section} {label} ({guid}): no placeholder: {e.Message}");
+            if (refused) failures[guid] = OneLine(e.Message);
+            else Log(LogLevel.Warn, $"{seen.Section} {label} ({guid}): no placeholder: {OneLine(e.Message)}");
         }
     }
 }
