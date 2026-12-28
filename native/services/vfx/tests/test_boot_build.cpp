@@ -230,6 +230,15 @@ int main() {
         check(kvb::apply_material_edit(original, swap, &served, &why), "can replace an existing thickness image");
         modified.images.back().texture.debug_name = "swap";
         check(served == kvb::write_material(modified), "no duplicate image");
+        auto full = base;
+        full.images.resize(8);
+        full.feedbacks[0].images = {0, 1, 2, 3, 4, 5, 6, 7};
+        check(kvb::apply_material_edit(kvb::write_material(full), swap, &served, &why) &&
+              kvb::read_material(served.data(), served.size(), &mapped, &why) && mapped.images.size() == 9 &&
+              mapped.feedbacks[0].images == full.feedbacks[0].images, "the ninth image adds nothing to a full feedback list");
+        full.feedbacks[0].images.push_back(0);
+        check(!kvb::apply_material_edit(kvb::write_material(full), swap, &served, &why) && why.find("8") != std::string::npos,
+              "never forward a surface with more than eight feedback entries");
         modified.effect = 9;
         check(!kvb::apply_material_edit(kvb::write_material(modified), swap, &served, &why) && !why.empty(), "non-Pbr keeps the original");
         base.data[0xf0] |= 64;

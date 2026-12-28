@@ -297,6 +297,12 @@ bool apply_material_edit(const Bytes& original, const MaterialEdit& edit, Bytes*
         *warning = "the game's material layout has changed";
         return false;
     }
+    for (const auto& feedback : m.feedbacks) {
+        if (feedback.images.size() > kMaxFeedbackImages) {
+            *warning = "a texture feedback list exceeds the game's limit of " + std::to_string(kMaxFeedbackImages) + " images";
+            return false;
+        }
+    }
     const uint32_t flags = rd32(m.data.data() + kPbrFlags);
     constexpr uint32_t anisotropic = 1u << 6, legacy = 1u << 13;
     if ((flags & (anisotropic | legacy)) || std::any_of(m.images.begin(), m.images.end(), [](const MaterialImage& i) {
