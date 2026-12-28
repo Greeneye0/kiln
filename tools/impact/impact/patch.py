@@ -127,9 +127,14 @@ def _fmt_pc(pc, node_by_pc):
 def _fmt_path(edges, end_pc, node_by_pc):
     if not edges:
         return f"0 -> {_fmt_pc(end_pc, node_by_pc)}" if end_pc != 0 else "0"
+    # Share prefixes while checking the program. Only materialize a path for a diagnostic.
+    path = []
+    while edges:
+        edges, edge = edges
+        path.append(edge)
     parts = []
     cur = 0
-    for frm, kind, to in edges:
+    for frm, kind, to in reversed(path):
         if not parts:
             parts.append(_fmt_pc(0, node_by_pc) if frm == 0 else f"{_fmt_pc(0, node_by_pc)}..{_fmt_pc(frm, node_by_pc)}")
         elif frm != cur:
@@ -551,11 +556,11 @@ class Editor:
                 continue
             if o.flow == ops.JUMP:
                 t = insn.args[0]
-                q.append((t, nd, edges + ((pc, o.name.lower(), t),)))
+                q.append((t, nd, (edges, (pc, o.name.lower(), t))))
             elif o.flow == ops.CJUMP:
                 t = insn.args[0]
-                q.append((nxt, nd, edges + ((pc, "fall", nxt),)))
-                q.append((t, nd, edges + ((pc, o.name.lower(), t),)))
+                q.append((nxt, nd, (edges, (pc, "fall", nxt))))
+                q.append((t, nd, (edges, (pc, o.name.lower(), t))))
             else:
                 q.append((nxt, nd, edges))
 
