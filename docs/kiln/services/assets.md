@@ -80,7 +80,9 @@ subfolders are allowed; absolute paths and `..` are rejected.
   copy in a warning: it is another file than the players').
 - **`assets/cooked/looks.v1.json`** is a second list, which only a cook writes and only a player's game reads: the models of
   worn looks that name another look's file in their own way ([cosmetics.md](../modding/cosmetics.md#the-cook)). Its entries
-  are written as in `assets.json`, and only `resource` entries of mode `new` with a file in `cooked/` count. It is apart
+  are new `keen::RenderModel` resources. Each names a cooked model, its SHA-256 and one cooked mesh. The model must
+  still match that digest and the mesh must match the model's stored content hash. The list is limited to 4 MiB and
+  4096 entries. It is separate
   because `assets.json` is part of the mod, the same file for every player and for a Kiln that makes no such models. An
   error in it is logged and refuses no mod. Checked in host tests, not yet seen in a real game.
 - **Every file is read from the mod's own `assets` folder** (`contained.cpp`, its portable half `scan.cpp` with the host

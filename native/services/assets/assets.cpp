@@ -12,6 +12,7 @@
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <set>
 #include <type_traits>
@@ -334,7 +335,7 @@ bool base64_decode(const std::string& in, std::vector<uint8_t>* out) {
 // (tests/test_patch_resource.cpp).
 template <class Read, class MadeHere, class Fail, class AddBlob>
 bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>* bytes, Read&& read, MadeHere&& made_here,
-                    Fail&& fail, AddBlob&& add_blob) {
+                    Fail&& fail, AddBlob&& add_blob, std::map<std::string, HashK>* look_meshes = nullptr) {
     std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
     std::string why;
     if (list.is_null()) return true;  // older manifests can omit the optional list or leave it null
@@ -349,9 +350,24 @@ bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>
         if (off > bytes->size() || bytes->size() - off < 16) return fail("patch blob " + bf + ": offset past resource end"), false;
         fs::path bp;
         if (!safe_path(base, bf, &bp, &why)) return fail("patch blob " + bf + ": " + why), false;
+        // A look's one patch already holds the cook's ContentHash. A stale index must never
+        // redirect it to different geometry. Reuse only a mesh served during this manifest load.
+        if (look_meshes) {
+            if (const auto it = look_meshes->find(bf); it != look_meshes->end()) {
+                if (std::memcmp(bytes->data() + off, &it->second, 16) != 0) return fail("patch blob " + bf + ": stale look mesh"), false;
+                return true;
+            }
+        }
         std::vector<uint8_t> bb;
         if (!read(bp, &bb, &why)) return fail("patch blob " + bf + ": " + why), false;
         if (!made_here(bp, bb)) return false;
+        if (look_meshes) {
+            const HashK h = content_hash_of(bb.data(), bb.size());
+            if (bb.empty() || std::memcmp(bytes->data() + off, &h, 16) != 0) return fail("patch blob " + bf + ": stale look mesh"), false;
+            if (!add_blob(bb)) return fail("patch blob: Kiln could not serve it"), false;
+            look_meshes->emplace(bf, h);
+            return true;
+        }
         patches.emplace_back(off, std::move(bb));
     }
     for (auto& [off, bb] : patches) {
@@ -374,16 +390,28 @@ std::string append_own_looks(const fs::path& base, json* entries, Exists&& exist
     std::vector<uint8_t> text;
     std::string why;
     if (!read(file, &text, &why)) return "cooked/looks.v1.json: " + why;
+    if (text.size() > (4u << 20)) return "cooked/looks.v1.json exceeds 4 MiB";
     if (!made_here(file, text)) return {};  // said there
     const json doc = json::parse(text.begin(), text.end(), nullptr, false);
-    if (!doc.is_object() || !doc.contains("entries") || !doc["entries"].is_array()) return "cooked/looks.v1.json is not a list of entries";
+    if (!doc.is_object() || !doc.contains("format") || doc["format"] != 1 || !doc.contains("entries") || !doc["entries"].is_array())
+        return "cooked/looks.v1.json is not a version 1 list of entries";
+    if (doc["entries"].size() > 4096) return "cooked/looks.v1.json exceeds 4096 models";
     auto text_of = [](const json& e, const char* key) {
         const auto it = e.is_object() ? e.find(key) : e.end();
         return it != e.end() && it->is_string() ? it->template get<std::string>() : std::string();
     };
+    auto cooked = [](const std::string& path, const char* ext) {
+        return path.starts_with("cooked/") && path.ends_with(ext) && path.find_first_of(":\\") == std::string::npos &&
+               path.find('\0') == std::string::npos && path.find("/../") == std::string::npos && path.find("//") == std::string::npos;
+    };
     int other = 0;
     for (const json& e : doc["entries"]) {
-        if (text_of(e, "kind") == "resource" && text_of(e, "mode") == "new" && text_of(e, "file").rfind("cooked/", 0) == 0) entries->push_back(e);
+        const auto patch = e.is_object() ? e.find("patch") : e.end();
+        if (text_of(e, "kind") == "resource" && text_of(e, "mode") == "new" && text_of(e, "type") == "keen::RenderModel" &&
+            text_of(e, "guid").size() == 36 && e.contains("part") && e["part"] == 0 && text_of(e, "sha256").size() == 64 &&
+            cooked(text_of(e, "file"), ".bin") && patch != e.end() && patch->is_array() && patch->size() == 1 &&
+            cooked(text_of((*patch)[0], "blob"), ".blob") && (*patch)[0].contains("offset") && (*patch)[0]["offset"] == 272)
+            entries->push_back(e);  // RenderModel.renderData, tools/modelcook/cook/rendermodel.py RENDER_DATA_OFFSET
         else ++other;
     }
     return other ? "cooked/looks.v1.json: " + std::to_string(other) + " entries that name no new cooked resource are left out" : std::string();
@@ -494,7 +522,10 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     if (g_client && !doc_in) {  // a dedicated server draws nothing
         own_look = true;
         auto exists = [&](const fs::path& f) { return fs::exists(f, ec); };
-        if (const std::string bad = append_own_looks(base, &entries, exists, read, made_here); !bad.empty()) fail(bad);
+        auto read_list = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w) {
+            return read_contained(base, fp, out, w, cooked_ids, trust().policy, nullptr, follow_links, 4ll << 20);
+        };
+        if (const std::string bad = append_own_looks(base, &entries, exists, read_list, made_here); !bad.empty()) fail(bad);
         own_look = false;
     }
     // What only a game client uses, by what the entry is (a model and its render data): a dedicated server skips it. The manifest is
@@ -521,6 +552,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         }
         clients_only = client_only_entries(items);
     }
+    std::map<std::string, HashK> look_meshes;
     size_t index = 0;
     for (const json& e : entries) {
         const size_t i = index++;
@@ -613,13 +645,18 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 if (!read(fp, &bytes, &why)) { fail("resource " + file + ": " + why); continue; }
                 if (!made_here(fp, bytes)) continue;
             }
+            if (own_look && (bytes.empty() || sha256_hex(bytes.data(), bytes.size()) != e["sha256"])) {
+                fail("skipped resource " + file + ": cooked model does not match looks.v1.json");
+                continue;
+            }
             // patch: write a referenced blob's ContentHash at the given offset (patch_resource): any patch that cannot be
             // made leaves the resource out whole
             auto patch_failed = [&](const std::string& reason) {
                 fail("skipped resource " + (inline_data ? e.value("guid", "") : file) + ": " + reason);
             };
             if (!patch_resource(e.value("patch", json::array()), base, &bytes, read, made_here, patch_failed,
-                                [&](const std::vector<uint8_t>& bb) { return op_blob_add(owner, bb.data(), bb.size(), nullptr) == KILN_OK; }))
+                                [&](const std::vector<uint8_t>& bb) { return op_blob_add(owner, bb.data(), bb.size(), nullptr) == KILN_OK; },
+                                own_look ? &look_meshes : nullptr))
                 continue;
             KilnAssetKey k{};
             std::memcpy(k.guid, g, 16);

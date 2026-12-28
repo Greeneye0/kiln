@@ -663,7 +663,7 @@ def _share_own_looks(own, looks, files):
         else:
             del files[name]
             report["sharedBlob"] = name = shared
-        out.append(dict(resource, patch=[dict(resource["patch"][0], blob=name)]))
+        out.append(dict(resource, sha256=S.sha256(files[resource["file"]]), patch=[dict(resource["patch"][0], blob=name)]))
     return out
 
 

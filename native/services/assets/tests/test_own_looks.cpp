@@ -45,8 +45,8 @@ struct List {
 
 int main() {
     const char* good =
-        R"({"format": 1, "entries": [{"kind": "resource", "guid": "g", "type": "keen::RenderModel", "part": 0, "file": "cooked/hat-look-90f17e2b.bin",
-            "mode": "new", "patch": [{"offset": 8, "blob": "cooked/hat.blob"}]}]})";
+        R"({"format": 1, "entries": [{"kind": "resource", "guid": "d953dfb1-dfc3-5ab1-a2ed-9784ede1f9c1", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "type": "keen::RenderModel", "part": 0, "file": "cooked/hat-look-90f17e2b.bin",
+            "mode": "new", "patch": [{"offset": 272, "blob": "cooked/hat.blob"}]}]})";
     List a(good);
     check(a.added() == 1 && a.said.empty(), "the list's model is one more entry");
     check(a.entries[1]["file"] == "cooked/hat-look-90f17e2b.bin" && a.entries[1]["patch"][0]["blob"] == "cooked/hat.blob", "as the cook wrote it, after the manifest's");
@@ -64,7 +64,28 @@ int main() {
     }
     List odd(R"({"entries": [1, null, "x", {"kind": 5}, {"kind": "icon", "mode": "new", "file": "cooked/a.png"}, {"kind": "resource", "mode": "override", "file": "cooked/a.bin"},
                              {"kind": "resource", "mode": "new", "file": "../a.bin"}, {"kind": "resource", "mode": "new", "file": "cooked/a.bin"}]})");
-    check(odd.added() == 1 && odd.said.find("7 entries") != std::string::npos, "only new cooked resources are taken, the rest is said");
+    check(odd.added() == 0 && !odd.said.empty(), "only complete new models are taken");
+    for (auto field : {"file", "blob"}) {
+        for (auto path : {"../hat.bin", "/hat.bin", "cooked/../hat.bin", "cooked/../../hat.blob", "cooked/C:/hat.bin", "cooked/hat.txt"}) {
+            auto doc = json::parse(good);
+            auto& entry = doc["entries"][0];
+            if (std::string(field) == "file") entry[field] = path;
+            else entry["patch"][0][field] = path;
+            auto bad = doc.dump();
+            List item(bad.c_str());
+            check(item.added() == 0 && !item.said.empty(), "a model and its mesh must both be inside cooked");
+        }
+    }
+    for (auto key : {"sha256", "type", "patch", "guid", "mode"}) {
+        auto doc = json::parse(good);
+        doc["entries"][0].erase(key);
+        auto bad = doc.dump();
+        List item(bad.c_str());
+        check(item.added() == 0 && !item.said.empty(), "a partial list entry is ignored");
+    }
+    const std::string huge = std::string(5u << 20, ' ') + good;
+    List large(huge.c_str());
+    check(large.added() == 0 && !large.said.empty(), "a list over 4 MiB is ignored");
     std::printf("%s\n", g_fail ? "FAILED" : "all passed");
     return g_fail != 0;
 }

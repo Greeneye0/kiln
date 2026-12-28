@@ -120,6 +120,7 @@ class TwoLooks(Base):
         (blue,) = self.own_list(root)
         self.assertEqual(blue["patch"][0]["blob"], "cooked/models_hat.blob")
         self.assertEqual(blue["guid"], self.cooked(root, look("blue"))["guid"])
+        self.assertEqual(blue["sha256"], recipe.CP.file_sha256(root / "assets" / blue["file"]))
         key = W.look_key(look("blue"))
         self.assertEqual(blue["guid"], str(uuid.uuid5(NAMESPACE, f"two-looks:model:models/hat-look-{key}")))
         self.assertEqual(self.cooked(root, look("blue"))["name"], "models/hat", "an older launcher finds the glTF by it")
