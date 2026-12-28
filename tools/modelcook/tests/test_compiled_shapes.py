@@ -98,6 +98,28 @@ class Shapes(L.Models, P.Models, M.Base):
                 self.assertRaisesRegex(W.RM.CookError, "primitive with 4294967295 vertices: split it"):
             self.make([job])
 
+    def test_a_changed_file_is_not_cached_under_the_old_contents(self):
+        from cook import cache, native
+        job = self.small("changing", target=W.target_with(), attach="j2")
+        path = Path(job[0][0][0])
+        original = path.read_bytes()
+        models = cache.ModelCache(self.root / "cache-changing")
+        start = native.start
+
+        def replace(*args):
+            # The recipe has taken its keys but has not read the model into a batch yet.
+            W.write_gltf(path, {"Hood": W.QUAD})
+            return start(*args)
+
+        with L.CM.python_only():
+            reference = self.make([job])
+            with mock.patch.object(native, "start", replace):
+                self.assertNotEqual(self.make([job], cache=models), reference)
+            path.write_bytes(original)
+            restored = self.make([job], cache=models)
+            self.assertEqual(models.last_hits, 0)
+            self.assertEqual(restored, reference)
+
     @L.needs_kiln
     def test_ignored_targets_still_have_to_be_readable(self):
         for name, kw in (("Hat", {}), ("unknown", dict(target=W.target_with(), attach="j2"))):
