@@ -429,7 +429,8 @@
       "5": { "wrap": "test", "stubs": ["EntityId npc", "EntityId player"], "before": ["using var h = new KilnHarness();"] }
     } },
     "docs/kiln/modding/materials.md": { "cover": "listed", "fences": {
-      "2": { "wrap": "method" }
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method" }
     } },
     "docs/kiln/modding/registries/README.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },

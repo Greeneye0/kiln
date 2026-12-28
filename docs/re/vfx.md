@@ -882,7 +882,7 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 
 The rules of a texture in a material, all holding for 13,207 of 13,207 images: a full chain, largest first; `content` holds it all; one range per level with more than 4 KiB left, each to the end; the levels no range starts at are the tail, a second blob, the end of the chain, or the chain itself with no ranges; both blobs under their real `ContentHash`. `content.category` 1840640251, `bundleId` the material GUID's first field, `sortKey` the image's index. Tail category 1185060183, `bundleId` 0, `sortKey` its `hash2`. What reads `bundleId` wasn't followed. 9 images aren't a power of two, so the game takes those.
 
-Image order in vanilla: emissive, albedo, normal, params, height, then the second layer, then anisotropy, tint masks, translucency. A feedback list names a layer's images, without anisotropy or translucency.
+Image order in vanilla: emissive, albedo, normal, params, height, then the second layer, then tint masks, anisotropy, translucency. A feedback list names a layer's images, height and tint masks too, without anisotropy or translucency. Kiln's names the anisotropy map as well while there is room (eight): what isn't listed asks for no finer level.
 
 Tint masks (`albedoTintShaderData[0].maskMaps`, 0x70, 0x74, 0x78) in the installed client **[data]**: 579 Pbr materials have some, 1,630 masks, all BC4 unorm. All 579 name every one of them in the first layer's feedback list, in image order, and `enableLayerBitMask` (0x6c) has bit *i* exactly where mask *i* has an image. The second layer's are never used. All three on 503 materials, two on 45, one on 31. 1,586 masks are as wide as the albedo, the others from 1/2 down to 1/128 of it. The longest feedback list has 8 images, the loader's limit (15 materials: emissive, four maps, three masks).
 
@@ -904,6 +904,19 @@ Tint masks (`albedoTintShaderData[0].maskMaps`, 0x70, 0x74, 0x78) in the install
 | Vertex colour | `multiplyAlbedoVertexColorChannelSwizzle` 0 multiplies albedo by linear vertex rgb; 255 is none |
 
 For each bit *i* of `enableLayerBitMask`, mask *i* (R) weighs the instance's colour *i*, its bytes over 255 with no conversion: `T = sum((colour, 1) * mask)`, and where `T.w > 0` the linear albedo becomes `albedo * (saturate(1 - T.w) + T.rgb)`. A body part's colours are the skin, eyebrow and eye colour, armour's the dye's or the item's. A `MaterialBlock` writes the masks from `tintMask`.
+
+What hair adds **[spv]**, in the shader's order. 23 Pbr materials have `EnableGradientMap` and 22 of those `EnableAnisotropicSpecular`: the hair and beards, and a few props of one cairn that are drawn with no gradient at all.
+
+| Field | Use |
+|---|---|
+| `EnableGradientMap` (bit 2) | After the tint masks, the dissolve, the instance's tint and the vertex colour: if the instance has a gradient (its `+0x24`, a texture handle), `albedo = gradient.Sample(float2(albedo.r, 0.5)).rgb`, the whole colour. With handle 0 the albedo stays. So the place is the red in linear light, and a tint or a mask before it only moves the place |
+| `EnableAnisotropicSpecular` (bit 6) | `d = anisotropyMap × 2 − 1`, `direction = normalize(T·d.x + B·d.y + N·d.z)`, `strength = anisotropyStrength (+0x54) × anisotropyMap.a`. With map handle 0 the strength is 0, so a constant map is needed for a plain one. Direction (octahedral, 8 bits) and strength (8 bits) go to the target that otherwise holds the emissive colour: such a surface has no glow and no dissolve rim |
+| `MultiplyAlphaByVertexAlpha` (bit 8) | In the `_Discard` and `_HashedAlpha` visibility shaders: alpha × the vertex colour's alpha, before the cut |
+| `heightMap` (+0x34, R) | With one layer only for the film of rain: it collects by `1 − height²`. No map counts as 1 |
+
+`DeferredLighting` takes the direction as the strand: `T = cross(direction, N)`, `at = max(α(1 + s), 0.04)` along T, `ab = max(α(1 − s), 0.04)` along the direction. The highlight is wide across the strands and narrow along them. glTF's `anisotropyTexture` holds the wide direction, a quarter turn from the game's, and scales it another way (`at = mix(α, 1, s²)`): the cook turns the direction and hands the strength on as it is. The game's maps are close to (0, 1, 0) in tangent space, strands along V, BC1 or BC7, with alpha 1; strengths on hair 0.29 to 1, on furs 0.05 to 0.5 **[data]**. Only the light of the sun and of lamps uses it, not reflections of the surroundings.
+
+The gradient of the instance is there by slot (hair 1, beard 3, `docs/re/character-editor-body.md` 2.1), whatever the material is.
 
 There is **no tint in the block**: `albedoTintShaderData` masks tint with colours from the instance (player dyes), and a material has no constant colour, roughness or metallic. All of that comes from textures. So a block's plain values are built into constant 16 × 16 textures, as the game's own constant maps are.
 

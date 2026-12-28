@@ -95,6 +95,7 @@ What it means for the proposal:
 - Hair needs a gradient texture for a free colour. Three colours alone change only what the hair shader takes from parameters
   0..2; the gradient handle at +0x1a0 is separate. An arbitrary hair colour means a Kiln-made gradient texture registered in
   the gradient registry (or returned by a hook on `GradientLookup`).
+- What the hair shader does with the gradient, and what the albedo has to hold for it: `docs/re/vfx.md` 5.4.
 
 ### 2.2 The preview path **[read, C 27410447]**
 
