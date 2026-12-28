@@ -706,7 +706,7 @@ esac
         channels = ["beta"] if beta else ["dev", "beta"]
         for ch in channels + ["github"]:
             base = (
-                f"https://github.com/frostdev-ops/kiln/releases/download/v{name}"
+                f"https://github.com/Kiln-Team/kiln/releases/download/v{name}"
                 if ch == "github"
                 else f"https://frostdev.io/kiln/downloads/{name}"
             )
@@ -798,7 +798,7 @@ esac
         for e in ("tar.zst", "zip"):
             f = f"kiln-runtime-0.2.0-dev.34.{e}"
             site = at(lambda c: c.startswith("curl") and c.endswith(f"https://frostdev.io/kiln/downloads/0.2.0-dev.34/runtime/{f}"))
-            github = at(lambda c: c.startswith("curl") and c.endswith(f"https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.34/{f}"))
+            github = at(lambda c: c.startswith("curl") and c.endswith(f"https://github.com/Kiln-Team/kiln/releases/download/v0.2.0-dev.34/{f}"))
             self.assertTrue(None not in (site, published, github) and site < published < github < first_move < pointer, log)
         draft = at(lambda c: c.startswith("gh release view v0.2.0-dev.34 ") and "--json assets" in c)
         self.assertTrue(draft is not None and draft < at(lambda c: c.startswith("rsync")), log)

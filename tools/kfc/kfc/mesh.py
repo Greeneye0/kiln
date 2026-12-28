@@ -470,19 +470,17 @@ def write_obj(tri, path):
     path.write_text("\n".join(lines) + "\n")
 
 
-def write_gltf(tri, path, name="model", skeleton=None, joint_names=None):
+def write_gltf(tri, path, name="model", skeleton=None, joint_names=None, beside=(), animations=()):
     """glTF 2.0 with an embedded buffer (data URI; a .glb path gets the binary container): positions, normals, tangents, uv0, colour, u32 indices, morph targets;
     one primitive per submesh. `tri` must already be right-handed (to_rh). With `skeleton` (skeleton_rh()), the joints become nodes "j<index>" (or joint_names[index]) and a skin; submeshes
-    with joints get JOINTS_0 / WEIGHTS_0."""
+    with joints get JOINTS_0 / WEIGHTS_0. beside: [(node name, right-handed Tris)], meshes that stand there without a skin. animations: [(name, frames a second, [[(translation, rotation,
+    scale) per joint] per frame])] of the skeleton, right-handed and parent-relative."""
     import base64
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     blob = bytearray()
-    views, accessors, prims, materials = [], [], [], []
+    views, accessors, materials = [], [], []
     mat_index = {}
-    morph_names = []
-    for s in tri.submeshes:
-        morph_names += [k for k in s.get("morphs", {}) if k not in morph_names]
 
     def add(data, target, comp, typ, count, mn=None, mx=None):
         while len(blob) % 4:
@@ -495,41 +493,48 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None):
         accessors.append(a)
         return len(accessors) - 1
 
-    for s in tri.submeshes:
-        P = s["positions"]
-        attrs = {"POSITION": add(b"".join(struct.pack("<3f", *p) for p in P), 34962, 5126, "VEC3", len(P),
-                                 [min(p[i] for p in P) for i in range(3)], [max(p[i] for p in P) for i in range(3)])}
-        if s.get("normals"):
-            ns = []
-            for n in s["normals"]:
-                ln = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
-                ns.append(struct.pack("<3f", n[0] / ln, n[1] / ln, n[2] / ln))
-            attrs["NORMAL"] = add(b"".join(ns), 34962, 5126, "VEC3", len(P))
-        if s.get("tangents"):
-            attrs["TANGENT"] = add(b"".join(struct.pack("<4f", *t) for t in s["tangents"]), 34962, 5126, "VEC4", len(P))
-        if s.get("colors") and any(c != (1.0, 1.0, 1.0, 1.0) for c in s["colors"]):
-            attrs["COLOR_0"] = add(b"".join(struct.pack("<4f", *c) for c in s["colors"]), 34962, 5126, "VEC4", len(P))
-        if s.get("uvs"):
-            attrs["TEXCOORD_0"] = add(b"".join(struct.pack("<2f", *uv) for uv in s["uvs"]), 34962, 5126, "VEC2", len(P))
-        if skeleton and s.get("joints"):
-            attrs["JOINTS_0"] = add(b"".join(struct.pack("<4H", *j) for j in s["joints"]), 34962, 5123, "VEC4", len(P))
-            attrs["WEIGHTS_0"] = add(b"".join(struct.pack("<4f", *w) for w in s["weights"]), 34962, 5126, "VEC4", len(P))
-        I = s["indices"]
-        ia = add(struct.pack(f"<{len(I)}I", *I), 34963, 5125, "SCALAR", len(I))
-        key = s.get("material")
-        if key not in mat_index:
-            mat_index[key] = len(materials)
-            materials.append({"name": f"keen:{key}", "pbrMetallicRoughness": {"baseColorFactor": [0.7, 0.6, 0.45, 1.0],
-                                                                             "metallicFactor": 0.6, "roughnessFactor": 0.5}})
-        prim = {"attributes": attrs, "indices": ia, "material": mat_index[key]}
-        if morph_names:  # every primitive of a mesh has the same targets; one with no data for a shape gets zeros
-            targets = []
-            for k in morph_names:
-                deltas = s.get("morphs", {}).get(k) or [(0.0, 0.0, 0.0)] * len(P)
-                targets.append({"POSITION": add(b"".join(struct.pack("<3f", *v) for v in deltas), 34962, 5126, "VEC3", len(P),
-                                                [min(v[i] for v in deltas) for i in range(3)], [max(v[i] for v in deltas) for i in range(3)])})
-            prim["targets"] = targets
-        prims.append(prim)
+    def mesh_of(tri, name, skinned):
+        prims, morph_names = [], []
+        for s in tri.submeshes:
+            morph_names += [k for k in s.get("morphs", {}) if k not in morph_names]
+        for s in tri.submeshes:
+            P = s["positions"]
+            attrs = {"POSITION": add(b"".join(struct.pack("<3f", *p) for p in P), 34962, 5126, "VEC3", len(P),
+                                     [min(p[i] for p in P) for i in range(3)], [max(p[i] for p in P) for i in range(3)])}
+            if s.get("normals"):
+                ns = []
+                for n in s["normals"]:
+                    ln = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
+                    ns.append(struct.pack("<3f", n[0] / ln, n[1] / ln, n[2] / ln))
+                attrs["NORMAL"] = add(b"".join(ns), 34962, 5126, "VEC3", len(P))
+            if s.get("tangents"):
+                attrs["TANGENT"] = add(b"".join(struct.pack("<4f", *t) for t in s["tangents"]), 34962, 5126, "VEC4", len(P))
+            if s.get("colors") and any(c != (1.0, 1.0, 1.0, 1.0) for c in s["colors"]):
+                attrs["COLOR_0"] = add(b"".join(struct.pack("<4f", *c) for c in s["colors"]), 34962, 5126, "VEC4", len(P))
+            if s.get("uvs"):
+                attrs["TEXCOORD_0"] = add(b"".join(struct.pack("<2f", *uv) for uv in s["uvs"]), 34962, 5126, "VEC2", len(P))
+            if skinned and s.get("joints"):
+                attrs["JOINTS_0"] = add(b"".join(struct.pack("<4H", *j) for j in s["joints"]), 34962, 5123, "VEC4", len(P))
+                attrs["WEIGHTS_0"] = add(b"".join(struct.pack("<4f", *w) for w in s["weights"]), 34962, 5126, "VEC4", len(P))
+            I = s["indices"]
+            ia = add(struct.pack(f"<{len(I)}I", *I), 34963, 5125, "SCALAR", len(I))
+            key = s.get("material")
+            if key not in mat_index:
+                mat_index[key] = len(materials)
+                materials.append({"name": f"keen:{key}", "pbrMetallicRoughness": {"baseColorFactor": [0.7, 0.6, 0.45, 1.0],
+                                                                                 "metallicFactor": 0.6, "roughnessFactor": 0.5}})
+            prim = {"attributes": attrs, "indices": ia, "material": mat_index[key]}
+            if morph_names:  # every primitive of a mesh has the same targets; one with no data for a shape gets zeros
+                targets = []
+                for k in morph_names:
+                    deltas = s.get("morphs", {}).get(k) or [(0.0, 0.0, 0.0)] * len(P)
+                    targets.append({"POSITION": add(b"".join(struct.pack("<3f", *v) for v in deltas), 34962, 5126, "VEC3", len(P),
+                                                    [min(v[i] for v in deltas) for i in range(3)], [max(v[i] for v in deltas) for i in range(3)])})
+                prim["targets"] = targets
+            prims.append(prim)
+        return {"name": name, "primitives": prims, **({"extras": {"targetNames": morph_names}} if morph_names else {})}
+
+    meshes = [mesh_of(tri, name, bool(skeleton))]
     nodes = [{"mesh": 0, "name": name}]
     roots = [0]
     skins = []
@@ -549,16 +554,40 @@ def write_gltf(tri, path, name="model", skeleton=None, joint_names=None):
                       "inverseBindMatrices": add(ibm, None, 5126, "MAT4", len(skeleton))})
         views[-1].pop("target", None)
         nodes[0]["skin"] = 0
+    for label, still in beside:
+        roots.append(len(nodes))
+        nodes.append({"mesh": len(meshes), "name": label})
+        meshes.append(mesh_of(still, label, False))
+    played = []
+    for label, fps, frames in animations:
+        samplers, channels = [], []
+        times = add(struct.pack(f"<{len(frames)}f", *[f / fps for f in range(len(frames))]), None, 5126, "SCALAR", len(frames), [0.0], [(len(frames) - 1) / fps])
+        views[-1].pop("target", None)
+        for i in range(len(skeleton)):
+            for part, (key, kind) in enumerate((("translation", "VEC3"), ("rotation", "VEC4"), ("scale", "VEC3"))):
+                rows = [pose[i][part] for pose in frames]
+                if key == "scale" and all(abs(c - 1.0) < 1e-4 for r in rows for c in r):
+                    continue  # nothing is scaled
+                if key == "rotation":  # the short way round between two frames
+                    for f in range(1, len(rows)):
+                        if sum(x * y for x, y in zip(rows[f - 1], rows[f])) < 0:
+                            rows[f] = tuple(-x for x in rows[f])
+                samplers.append({"input": times, "output": add(b"".join(struct.pack(f"<{len(r)}f", *r) for r in rows), None, 5126, kind, len(rows)), "interpolation": "LINEAR"})
+                views[-1].pop("target", None)
+                channels.append({"sampler": len(samplers) - 1, "target": {"node": first + i, "path": key}})
+        played.append({"name": label, "samplers": samplers, "channels": channels})
     doc = {
         "asset": {"version": "2.0", "generator": "kiln tools/kfc"},
         "scene": 0, "scenes": [{"nodes": roots}], "nodes": nodes,
-        "meshes": [{"name": name, "primitives": prims, **({"extras": {"targetNames": morph_names}} if morph_names else {})}], "materials": materials,
+        "meshes": meshes, "materials": materials,
         "buffers": [{"byteLength": len(blob),
                      "uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(blob)).decode()}],
         "bufferViews": views, "accessors": accessors,
     }
     if skins:
         doc["skins"] = skins
+    if played:
+        doc["animations"] = played
     if path.suffix.lower() == ".glb":
         doc["buffers"] = [{"byteLength": len(blob)}]
         js = json.dumps(doc).encode()

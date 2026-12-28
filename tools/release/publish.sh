@@ -56,7 +56,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo_dir=$(cd "$here/../.." && pwd)
-dir="" gh_repo=frostdev-ops/kiln host=${KILN_RELEASE_HOST:-} yes=0 dev_channel=1 beta_channel=1 nexus=0 sdk_site=0 docker_img=0 docker_ghcr=0 dry=0 force_beta=0 published=0
+dir="" gh_repo=Kiln-Team/kiln host=${KILN_RELEASE_HOST:-} yes=0 dev_channel=1 beta_channel=1 nexus=0 sdk_site=0 docker_img=0 docker_ghcr=0 dry=0 force_beta=0 published=0
 while (($#)); do
   case $1 in
     --repo) gh_repo=$2; shift 2 ;;

@@ -15,7 +15,7 @@ cargo build                         # kilnctl, kiln-manage, the launcher backend
 | cargo-xwin (downloads the MSVC CRT + Windows SDK to `~/.cache/cargo-xwin/xwin`) | `cargo install cargo-xwin` |
 | clang-cl, lld-link, llvm-rc, llvm-lib, llvm-mt, llvm-readobj | `clang lld llvm` |
 | CMake + Ninja | `cmake ninja` |
-| Node + npm (modloader/updater frontend, vite) | `nodejs npm` |
+| Node + bun (the launcher's frontend, vite) | `nodejs`, and [bun](https://bun.sh) |
 | .NET SDK 10 (managed side) | `dotnet-sdk` |
 
 Make sure `llvm-readobj` is also on `PATH` (used by `sigdb` and Linux build scripts).

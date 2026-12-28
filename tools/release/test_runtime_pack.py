@@ -125,7 +125,7 @@ class Pack(Scratch):
             self.pin[part]["urls"] = rp.urls(VERSION + "-beta.2", self.pin[part]["name"])
         self.write_pin()
         pin, _ = self.check(release=VERSION + "-beta.2", version=VERSION)
-        self.assertEqual(pin["pack"]["urls"][1], f"https://github.com/frostdev-ops/kiln/releases/download/v{VERSION}-beta.2/{PACK}")
+        self.assertEqual(pin["pack"]["urls"][1], f"https://github.com/Kiln-Team/kiln/releases/download/v{VERSION}-beta.2/{PACK}")
         self.refused("of release", release=VERSION)
         for other in ("0.2.0-dev.99", VERSION + "-rc.1", VERSION + "-beta."):
             self.pin["release"] = other
@@ -218,7 +218,7 @@ class Scans(Scratch):
         self.assertIn("does not carry", self.problems(self.launcher("nexus", files=files), True, runtime=sha(b"another"))[0])
         self.assertTrue(self.problems(self.launcher("direct", files=files), True, runtime=sha(bundle)))
         for left in (b"Kiln's runtime downloads", (FIXTURE / PIN).read_bytes(), release.RUNTIME_MARKERS["direct"],
-                     b"https://github.com/frostdev-ops/kiln/releases/download/v"):
+                     b"https://github.com/Kiln-Team/kiln/releases/download/v"):
             self.assertTrue(self.problems(self.launcher("nexus", left, files), True, runtime=sha(bundle)), left[:40])
 
     def test_an_installed_exe_alone_has_no_runtime_inside(self):

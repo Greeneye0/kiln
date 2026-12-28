@@ -47,6 +47,7 @@ parking, travel and trust limits.
 For a visible slot on the Character tab, use [`Items.RegisterEquipmentSlot`](../modding/inventory.md#extra-equipment-slots).
 The server moves one item at a time and raises `ExtraEquipmentChangedEvent`. A game client reads its own
 copy with `Items.LocalExtraEquipment`. Extra slots share the storage budget and grant no automatic effects.
+Since 1.0 [`Visuals.SetSlotLook`](visuals.md#show-an-extra-slots-item-since-10) shows a slot's item on the player.
 
 ## Give straight into equipment (since 0.2.0-dev.30.6)
 
@@ -113,7 +114,7 @@ else Log.Info($"replaced {result.ReplacedCount} x {result.ReplacedItem}");
   bait (eternal ones included) follow the backpack-cell rules above in the kit's fake backpack.
 
 Changelog: added atomic give-and-equip into empty or occupied equipment slots, with replacement policies and dry-run;
-thanks to **Fuzen777** for [#126](https://github.com/frostdev-ops/kiln/issues/126).
+thanks to **Fuzen777** for [#126](https://github.com/Kiln-Team/kiln/issues/126).
 
 ## C#
 
@@ -229,6 +230,15 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   registry.json), and the catalog is read again at each registry generation, so a live `Registry.Change` shows too (a tick or
   two after the change, when the registry's report moved on); a write the registry reports later within the same
   generation (another loader's, code over the registry's layer) shows within about 10 s.
+- **By name or id on every side** (since 1.0, any thread, never waits; also on a joined client, where `Get` and `Lookup` find
+  nothing): `item.Is("Armor_T0_Fur_Chest")` on an `ItemId` or a `PlayerItem` (and `seen.Is(...)` on a
+  [`SeenGear`](visuals.md#what-a-player-is-seen-in-since-10)) says whether it is that item. `Items.IdsOf(nameOrId)` gives every item
+  called so, and `Items.NameOf(id)` the internal name (`""` when Kiln knows none). A name is an id (`"0x45458b76"`, decimal), a Kiln id
+  (`"game:..."`, `"my-mod:frost_crown"`), the internal name, a mod's own name for its item, or the name players see: in English
+  everywhere, in the player's language on a game client. Capitals don't matter; the first kind that fits decides, and items that
+  share the name players see all match. A name is resolved once and again when the item list changes, so asking at every step is
+  fine. `Is` with a name no item has is one warning, once the items are read. Example:
+  [one piece, its own effect](../modding/worn-effects.md#one-piece-its-own-effect).
 - `Items.DisplayName(item)` (since 0.2.0-dev.29.15, any side, any thread, never waits): the item's name for players. On a game
   client in the game's text language, read from the game's own texts (its loca table of that language), also on a joined
   client and in the main menu; a new item of kiln.content: its definition's text for that language (`Texts`, then
@@ -306,6 +316,25 @@ if (r.Dropped > 0) Log.Info($"{r.Dropped} fell at {player}'s feet");
 - Lab (`mods/tests/aim-effects-test`): 60,000 logs to a lab bot gave 9,997 (`Partial`) and dropped 50,003 as one
   pickup at its feet.
 - Blocks give items from an effect with `gives: { item, count }` ([blocks.md](../modding/blocks.md)).
+
+## The class of an item (since Kiln 1.0)
+
+`ItemInfo.Class` is the class the game names for an item: `ItemClass.Warrior`, `Mage`, `Ranger`, or `None` when it names none.
+`Items.ClassOf(id)` answers it on every side, so from an equipment event it is one line: `Items.ClassOf(new ItemId(e.Now.Id))`.
+`DisplayName()` gives the word to show.
+
+- **On a joined client** `ItemInfo` isn't there (`Items.Get` is null). `Items.ClassOf` reads the class from that game's own data, with
+  what the mods on that machine changed; a class only the server changed isn't in it. `null` says Kiln can't tell (yet): the data is
+  read in the first seconds after the start.
+- **`None` is not "for everybody".** The game names no class for its vanity pieces, gliders and weapons, for some shields and
+  for some armour sets. A mod that wants those too keeps a list of items, by id.
+- **It gives nobody anything.** The game uses it for item lists and for what the screen shows. We found nothing on the server that
+  reads it.
+- A value the game adds later reads as `None`, as it does on a version of the game where Kiln doesn't find the field.
+- To set it: `ItemClass` on [a mod's own item](../modding/item-blocks.md#the-class-of-an-item-since-kiln-10), or `items.itemClass`
+  in the [registry](../modding/registries/items.md) for any item.
+- **Not a skill's numbers.** `SkillNode.ClassAlignment` counts from 0 for the warrior. `ItemClassNames.FromSkillNode` turns it into
+  an `ItemClass`.
 
 ## Water in containers (`Items.Fuel`)
 Watering cans, water pouches, the water pump, barrels and wells hold water in the game's `Fuel` attribute. The default is 64 units per
@@ -679,7 +708,6 @@ using System.Collections.Concurrent;
 
 public sealed class GreenThumb : Mod
 {
-    private static readonly ItemId Wheat = new(2435149273);   // Material_T3_Wheat_Grains
     private readonly ConcurrentDictionary<EntityId, bool> _farmers = new();
 
     public override void OnLoad()
@@ -696,7 +724,7 @@ public sealed class GreenThumb : Mod
             if (reward.Source != GatherSource.Plant || reward.Planted != true) return;   // planted by a player, not wild
             if (!_farmers.GetValueOrDefault(reward.Player)) return;
             foreach (var line in reward.Lines)
-                if (line.Item == Wheat) line.Amount *= 2;
+                if (line.Item.Is("Material_T3_Wheat_Grains")) line.Amount *= 2;
         });
     }
 }
@@ -1667,7 +1695,7 @@ A player's worn gear **and** the player's own backpack and [PlayerStorage](playe
 **one inventory transaction**: a saved loadout swapped in one action, also with a full backpack, every removed piece
 going to an exact cell you name, the same item entities (gems, durability, level, perks) moving. Either every slot and
 cell is as the layout says, or nothing changed; the one exception is `Indeterminate` (below). Thanks **Enhok**
-([#168](https://github.com/frostdev-ops/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
+([#168](https://github.com/Kiln-Team/kiln/issues/168), on top of #128's storage). Capability `items.equip_layouts`
 (Kiln.Items' row: `items.equip_sets` plus the layout table; the game's selection removal and slot transfer, feature
 `items.give_equip`). C: `native/core/abi/services/kiln_items_layout.h` (`kiln.items.layout` v1, `apply`, `status`).
 

@@ -528,11 +528,16 @@ public static unsafe partial class WorldConcurrent
     /// <exception cref="ArgumentException">A <c>default</c> query, or a <see cref="EntityQuery.Center"/> that is not finite
     /// or has no finite radius above 0.</exception>
     /// <exception cref="InvalidOperationException">Not inside a Kiln task or on the tick.</exception>
-    public static ConcurrentQueryResult Query(in EntityQuery query, Span<ConcurrentEntity> into) => Query(query, into, true);
+    public static ConcurrentQueryResult Query(in EntityQuery query, Span<ConcurrentEntity> into) =>
+        QueryForService(Caller("WorldConcurrent.Query"), query, into);
 
-    private static ConcurrentQueryResult Query(in EntityQuery query, Span<ConcurrentEntity> into, bool firstTry)
+    /// <summary><see cref="Query(in EntityQuery, Span{ConcurrentEntity})"/> for a Kiln service under its own owner (since 1.0: an
+    /// open wing, <c>Visuals.Seen</c>).</summary>
+    internal static ConcurrentQueryResult QueryForService(ulong owner, in EntityQuery query, Span<ConcurrentEntity> into) =>
+        Query(owner, query, into, true);
+
+    private static ConcurrentQueryResult Query(ulong owner, in EntityQuery query, Span<ConcurrentEntity> into, bool firstTry)
     {
-        var owner = Caller("WorldConcurrent.Query");
         if (query.Hashes is not { Length: > 0 } hashes) throw new ArgumentException("a default EntityQuery: use new EntityQuery(world, components)", nameof(query));
         if ((uint)query.World > 2) throw new ArgumentException($"{query.World} is not a world kind", nameof(query));
         if (query.Center is { } centre && (!(query.Radius > 0) || !double.IsFinite(query.Radius * query.Radius) ||
@@ -572,7 +577,7 @@ public static unsafe partial class WorldConcurrent
                     // a query ref from before a reload would still hold after it.
                     EcsObjectRefNative scratch;
                     _ = t->EntityOpen(owner, owner, (uint)WorldKind.Prediction, 0, 1, &scratch);
-                    return Query(query, into, false);
+                    return Query(owner, query, into, false);
                 }
                 for (var i = 0; i < count; i++) into[i] = new ConcurrentEntity(o[i]);
                 return new(ReadStatus.Ok, count, count);

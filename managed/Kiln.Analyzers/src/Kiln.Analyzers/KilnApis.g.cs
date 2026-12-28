@@ -1398,6 +1398,7 @@ internal static partial class KilnApis
         "M:Kiln.Visuals.InvisibleOutlineOf(Kiln.EntityId)", // Visuals.InvisibleOutlineOf(EntityId): via VisualsRuntime.RequireServerTick(string)
         "M:Kiln.Visuals.ItemColors(Kiln.ItemInstanceRef)", // Visuals.ItemColors(ItemInstanceRef): via VisualsItemColors.Get(ItemInstanceRef)
         "M:Kiln.Visuals.ItemTint(Kiln.ItemInstanceRef)", // Visuals.ItemTint(ItemInstanceRef): via VisualsItemColors.ReadTint(ItemInstanceRef)
+        "M:Kiln.Visuals.Seen(Kiln.EntityId,Kiln.VisualSlot)", // Visuals.Seen(EntityId, VisualSlot): Services.RequireTickThread
         "M:Kiln.Visuals.Set(Kiln.EntityId,Kiln.VisualOverride)", // Visuals.Set(EntityId, VisualOverride): via VisualsRuntime.Set(EntityId, VisualOverride)
         "M:Kiln.Visuals.Set(Kiln.EntityId,System.ReadOnlySpan{Kiln.VisualOverride})", // Visuals.Set(EntityId, ReadOnlySpan<VisualOverride>): via VisualsRuntime.SetBatch(EntityId, ReadOnlySpan<VisualOverride>)
         "M:Kiln.Visuals.SetHeldGlow(Kiln.EntityId,Kiln.WeaponGlow)", // Visuals.SetHeldGlow(EntityId, WeaponGlow): via VisualsRuntime.SetHeldGlow(EntityId, WeaponGlow)

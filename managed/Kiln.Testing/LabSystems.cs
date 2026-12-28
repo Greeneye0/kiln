@@ -13,7 +13,7 @@ namespace Kiln.Testing;
 /// player, so a test that has to run where a player's server runs (a hook inside a game program) turns the parallel
 /// path on here for a bounded window. Works only when <c>kiln/control/systems.parallel</c> existed when the server
 /// started; never on a player's server.</summary>
-[Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+[Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static unsafe class LabSystems
 {

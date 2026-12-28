@@ -572,8 +572,9 @@ save editor that shows a character's look puts the layer's set fields over the b
 - The game's barber and character screen lists show a mod hairstyle with its base style's preview and offer it to
   everyone: its `Preview` and `Unlock` are for Kiln's pickers, and the server puts back a refused barber pick (a refused
   one a character joins with gets its base).
-- No picker of Kiln's shows `Preview`s or asks `Unlock` yet: today only mods read them, through `CharacterCatalog` (a
-  mod's `EditorTab` can show them).
+- In the game, no picker of Kiln's shows `Preview`s or asks `Unlock` yet: there only mods read them, through
+  `CharacterCatalog` (a mod's `EditorTab` can show them). The launcher's save editor shows a mod look's `Preview` and
+  a lock that names its rule (since 0.2.0-dev.33.18); it does not run the rule.
 - A preset's `Parts` draw once the preset is applied, but the creator's and barber's 3D preview
   ([CharacterEditor](character-editor.md)) doesn't draw body parts yet, and the launcher's race pick clears them (its
   `editor-assets/modded/looks.json` names them; it doesn't apply them). Eyebrows are no preset part (`parts.eyeBrow` is

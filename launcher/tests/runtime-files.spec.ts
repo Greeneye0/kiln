@@ -32,7 +32,7 @@ test("a DLL an antivirus removed: Runtime names it, links the antivirus docs and
   await expect(banner(page, "Changed")).toHaveCount(0);
   await missing.getByRole("button", { name: "Antivirus help" }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as Mock).__kilnMock.opened()))
-    .toContain("https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
+    .toContain("https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/launcher/app.md#antivirus");
   // the installed bundle's row offers Repair for damaged files too
   const row = page.getByRole("row").filter({ hasText: "0.2.0-dev+20261104.0f1ffa6" });
   await expect(row.getByRole("button", { name: "Repair" })).toBeEnabled();

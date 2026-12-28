@@ -223,7 +223,7 @@ public sealed record NativeStepResult(bool Ok, string? Reason) : IKilnResult
 /// </code></example>
 /// <seealso cref="NativeStep"/>
 /// <seealso cref="Taming"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
 [ServerOnly]
 public static class NativeTaming
 {
@@ -289,7 +289,7 @@ public static class NativeTaming
     /// a pickup, none left after a restart. Shown in a real game that hosts its world, with wild dogs: chosen, eaten, a petting
     /// step on it; one dog that had made a step then ignored five baits, cause unknown. Not tried live yet: other animals,
     /// several players, many baits.</remarks>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     [RequiresCapability("taming.native_bait")]

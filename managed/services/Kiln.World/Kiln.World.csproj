@@ -31,6 +31,8 @@
     <!-- Harvest's production adapter is tested against distinct entity/template component tables. -->
     <InternalsVisibleTo Include="Kiln.Abilities.Tests" />
     <!-- since 0.2.0-dev.31.33: Villager.SetHome's tracked write under kiln.creatures' own declared name (WorldWrites.Submit's who) -->
+    <!-- since Kiln 1.0: Combat.BodyMaterial reads a player's Equipment under kiln.combat's own name (OpenForService) -->
+    <InternalsVisibleTo Include="Kiln.Combat" />
     <InternalsVisibleTo Include="Kiln.Creatures" />
     <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
     <!-- since 0.2.0-dev.33.37: CreatureBlock.VisibilityRange installs per-template relevance ranges through World.SetTemplateVisibilityRange -->

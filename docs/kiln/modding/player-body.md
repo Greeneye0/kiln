@@ -156,7 +156,7 @@ created before the first watch. Never treat two zeroes as a match.
 
 ## Turn a glider
 
-Since 1.0. The wing has no joints. On each server tick of a trick, give it a turn around the same mount as the
+Since 1.0. The turn applies to the whole wing. On each server tick of a trick, give it a turn around the same mount as the
 player's hands. The game still controls where the player flies and when the wing opens.
 
 ```csharp

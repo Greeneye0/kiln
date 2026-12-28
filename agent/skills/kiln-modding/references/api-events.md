@@ -31,6 +31,16 @@ with `OwnerPlayer` and `Spawner` resolved. All `Kiln.Combat` events and `EntityS
 co-op host only; joined clients receive none of them (use `Kiln.Network`, `Ui.DamageNumbers`, `Ui.Values`, or
 `Gems.EnableClientDamageAttribution`). `GemDamageEvent` fires on the server / co-op host and on subscribed joined Kiln
 clients over `kiln:gemdmg`.
+dev.33+ events: `PlayerDownedEvent`, `PlayerRevivedEvent`, `PlayerGaveUpEvent` (33.23+), `PlayerSelectingAmmoEvent`
+(33.23+, cancel to stop a choice of arrow, spell or bait), `SequenceCostEvent` (33.3+, cancelable),
+`VillagerTargetChangedEvent` (33.2+), `SurvivorSummoningEvent` (33.7+), `PetOrderStateChangedEvent`,
+`CreatureModelChangedEvent`, `PlayerSettingChangedEvent`, `GameSoundEvent` (33.28+). A hit you cancel is offered again
+in every step the swing stays on the target: since 33.31 `EntityHurtEvent.IsRepeat` marks those.
+```csharp
+private int _hits;
+[Subscribe] private void OnDown(PlayerDownedEvent e) => Log.Info($"{e.Player} is down");
+[Subscribe] private void OnHit(EntityHurtEvent e) { if (!e.IsRepeat) _hits++; }
+```
 Since 0.2.0-dev.32.37 (kiln#244), `EntityDropsEvent.LootLevel` / `LootNode` / `LootTier` (with `LootTiers`) set what a death
 container fills with while `Filled` is false (most enemy containers fill when first opened; the event comes before that open):
 the item level of its drop-table items, and the loot node, or by number the tier group, of its drop table that drops (the game
@@ -52,6 +62,8 @@ var n = _cfg.Value.MaxHomes;                   // always current
 `[Range(0, 1, 0.1, SoftMax = true)]` (API 0.2.26): slider 0..1 in 0.1 steps, a typed or file value above 1 is kept
 (`SoftMin` likewise); the step is the third argument (`Step = 0.1` does not compile).
 Commented JSONC, validated, clamped, hot-reloaded on edit. Never build the config path yourself: `Config.Directory`.
+**Settings page** (dev.32.2+): a registered config is a form in Kiln's menu with no code. Don't draw your own for it
+([api-ui.md](api-ui.md#mod-windows-in-the-games-look-and-uikit-dev322-uikit-dev329), "Your mod in Kiln's menu").
 dev.28+: `ConfigFile.TrySet` returns false with the reason when the file cannot be written (`ConfigFile.LastWriteError`);
 before, it returned true. `Config.Register<T>()` and `.Value` also work in `OnBoot`.
 **dev.20+:** `Config.RegisterWorld<T>()` keeps one config per world in its sidecar; values switch before `WorldLoadedEvent`
@@ -106,7 +118,8 @@ mod's prefix in front of its rich lines (null removes it; the server's `chat.jso
 
 ## Players and progression
 `Players.Available`, `Players.All`, `Players.Find(name | EntityId)`, `FindBySteamId`, `PositionOf`,
-`Players.Joined/Left` (`Action<Player>`). Progression: `player.Progression.Read()`, `AddExperience(n, source)`,
+`Players.Joined/Left` (`Action<Player>`). Keep what you save for a player under `player.SteamId`.
+`Players.LanguageOf(entity)` (33.23+) is the player's language, null when not known. Progression: `player.Progression.Read()`, `AddExperience(n, source)`,
 `SetLevel`, `GiveSkillPoints(n)` (up to the game's givable flags), `Unlock(node)`, `Lock`, `Respec()`;
 `PlayerLevelChangedEvent`, `PlayerSkillsChangedEvent`. Changes return `Task<ProgressionResult>`; game refusals come
 back as `Ok = false`, not exceptions. Level cap 50. New nodes and trees: [talents](quests-talents-sounds.md). A client asking the
@@ -120,7 +133,7 @@ login); `PlayerBannedEvent`, `PlayerUnbannedEvent`. Capabilities `players.kick`,
 comes once per connection when it names its player (`Name`, `SteamId`, `HasKiln`): set `Reason` and `Cancel()` to
 refuse it. A player with Kiln reads the reason; one without gets the game's own "could not join".
 
-Player state (any of 350 states from the game's own enums, `docs/kiln/modding/player-states.md`): `player.Is(PlayerStateId.Soaked)`, `player.IsGliding`, `IsSwimming`, `IsAttacking`..., `player.Snapshot()` (`Health`, `Mana`, `Stamina`, `ShroudTimeLeft`, `Action`, `Active`), `player.Equipment`, `player.Buffs`. Live on the tick thread. Events: `PlayerStateChangedEvent` (any state), `PlayerActionEvent` (any action sequence, `Cancel` stops it), `PlayerConsumeEvent` (`e.Item == GameItems.Food_...`, `Cancel`: item stays), `PlayerConsumedEvent`, `PlayerClientActionEvent` (any client command), `PlayerJumpEvent`, `PlayerGlideEvent`, `PlayerEquipmentChangedEvent`, `PlayerHotbarChangedEvent`. Buffs of any entity (dev.32.37+): `BuffGainedEvent` / `BuffEndedEvent` (`Reason`: Expired, Removed, TargetGone), players always, others via `Abilities.WatchBuffs(entity)`. Check the dated wiki status for player-facing verification.
+Player state (any of 350 states from the game's own enums, `docs/kiln/modding/player-states.md`): `player.Is(PlayerStateId.Soaked)`, `player.IsGliding`, `IsSwimming`, `IsAttacking`..., `player.Snapshot()` (`Health`, `Mana`, `Stamina`, `ShroudTimeLeft`, `Action`, `Active`), `player.Equipment`, `player.Buffs`. Live on the tick thread. Events: `PlayerStateChangedEvent` (any state), `PlayerActionEvent` (any action sequence, `Cancel` stops it), `PlayerConsumeEvent` (`e.Item == GameItems.Food_...`, `Cancel`: item stays), `PlayerConsumedEvent`, `PlayerClientActionEvent` (any client command), `PlayerJumpEvent`, `PlayerGlideEvent` (`Glider` is worn, `ShownGlider` is seen, 1.0+), `PlayerEquipmentChangedEvent`, `PlayerHotbarChangedEvent`. Buffs of any entity (dev.32.37+): `BuffGainedEvent` / `BuffEndedEvent` (`Reason`: Expired, Removed, TargetGone), players always, others via `Abilities.WatchBuffs(entity)`. Check the dated wiki status for player-facing verification.
 dev.27+: `PlayerStates.AimOf(player)` → `PlayerAim?` (`Origin`, `Direction`, `At(metres)`; null before the player's game
 sent a camera; capability `players.aim`). It is the camera, behind the character: a "what does the player look at"
 ray starts at `Origin`.

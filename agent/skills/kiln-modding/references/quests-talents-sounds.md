@@ -123,6 +123,17 @@ Comments and trailing commas allowed.
   Events: `QuestStartedEvent`, `QuestStepEvent`, `QuestCompletedEvent`, `QuestFailedEvent` (cancelable), `QuestStateChangedEvent`.
 - Test without a player: `QuestHolder.Synthetic("name")`; `/questadmin reload | state | start | step | advance`. `QuestInput` is a
   lab helper: dev.26+ marks it `[Experimental("KILNX001")]` and hides it (a lab-only project adds `KILNX001` to `NoWarn`).
+- dev.33.7+: `Quests.DefineNpcCopies(id, template, count)` makes several copies of one villager:
+  `copies.Spawn(count, at, wanderRadius)`, `List()`, `Remove(slot)` (keep the slot numbers to find one after a restart).
+  Add `Quests` to `KilnServices`. On the tick thread, read the last binding by full NPC id (33.23+).
+  The entity may have left since it was bound.
+  ```csharp
+  var npc = Quests.BoundNpc("mymod:ilse");
+  if (npc.IsNone) return;
+  ```
+- `SurvivorSummoningEvent` /
+  `SurvivorSummonAcceptedEvent` (33.7+): a player's Summoning Staff is about to place, move or assign a survivor (cancel
+  the first to stop it; server job thread).
 
 ## Quest and dialogue blocks (dev.20+)
 Use `QuestBlock` / `DialogueBlock` or `quests` / `dialogues` inside `blocks/*.json`; `kiln new quest MyQuest` scaffolds one.
@@ -243,6 +254,16 @@ Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") // rows afte
 - `Audio.OnGameSound(e => ...)` (0.2.0-dev.33.28+, client only): every sound the game is about to start, with `e.Entity`
   (whose), `e.Sound` (cue), `e.FromAnimation`; set `e.Volume` (0 silences). Decide at once, no game calls.
 - `Sound.Replace` isn't any-thread: call it from `Client.Post` or mod code.
+- dev.33.37+: turn the game's music down on the client until a scene ends (`scene` is its task):
+  ```csharp
+  IDisposable? hold = null;
+  try { hold = Audio.HoldGameMusic(0.2f); }
+  catch (KilnUnavailableException e) { Log.Warn(e.Message); }
+  using (hold) { await scene; }
+  ```
+  On the server, `Audio.HoldGameMusicFor(player, ...)` asks one player's game to do this.
+  `Audio.PlayGroup(layers)` starts several sounds in the same moment or none.
+  `Audio.Preload(cue)` loads a sound before it is needed.
 - The game's vibration sounds (dev.32.37+, mod API 0.2.56, client only): Enshrouded vibrates a pad by sending some sounds
   (412 of 7,019 containers) to a "gamepad vibration" output PC never creates. `Audio.OnGamepadVibration(e => PadRumble.Play(
   e.Controller, 0.5f * e.Intensity, 0.2f * e.Intensity, TimeSpan.FromMilliseconds(150), fade: true))` returns an

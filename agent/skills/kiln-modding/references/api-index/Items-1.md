@@ -554,3 +554,10 @@ enum: Code, Upgrade, Game
 - `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
 - `Source { get; init; } -> SlotId` — Where `Incoming` is now.
 - `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
+
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
+## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
+- `From { get; } -> ItemRarity` — The rarity before.
+- `To { get; } -> ItemRarity` — The rarity now.

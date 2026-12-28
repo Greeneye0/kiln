@@ -65,3 +65,4 @@ static Kiln.SendRange.operator !=(Kiln.SendRange left, Kiln.SendRange right) -> 
 static Kiln.SendRange.operator ==(Kiln.SendRange left, Kiln.SendRange right) -> bool
 static Kiln.Players.ResendWorld(Kiln.EntityId player) -> bool
 static Kiln.Players.SendRangeOf(Kiln.EntityId player) -> Kiln.SendRange?
+Kiln.PlayerGlideEvent.ShownGlider.get -> Kiln.PlayerItem

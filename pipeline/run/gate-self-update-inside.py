@@ -25,7 +25,8 @@ import time
 from urllib.parse import urlsplit
 
 HOSTS = ("frostdev.io", "github.com")
-GITHUB = "https://github.com/frostdev-ops/kiln/releases/"
+# Kiln's releases on GitHub: where they are, and where they were. The launcher that updates itself here may be older than the move, and GitHub answers at both.
+GITHUB = ("https://github.com/Kiln-Team/kiln/releases/", "https://github.com/frostdev-ops/kiln/releases/")
 GAME = "/player/steam/steamapps/common/Enshrouded"
 LOG = "/player/data/logs/launcher.log"
 BUTTON = "Update"
@@ -37,7 +38,8 @@ PATIENCE = 120   # s for one thing that the launcher does by itself. It has seco
 def feeds(root, channel, pin):
     """{address: file} of what is published: the manifests where launchers look for them, and the files that they name."""
     out = {f"https://frostdev.io/kiln/updates/{d}/latest.json": f"{root}/updates/frostdev.io/{d}/latest.json" for d in os.listdir(f"{root}/updates/frostdev.io")}
-    out[GITHUB + ("latest/download/latest.json" if channel == "stable" else f"download/updates-{channel}/latest.json")] = f"{root}/updates/github/latest.json"
+    for at in GITHUB:
+        out[at + ("latest/download/latest.json" if channel == "stable" else f"download/updates-{channel}/latest.json")] = f"{root}/updates/github/latest.json"
     have = {os.path.basename(p): p for d in ("linux", "windows") for p in glob.glob(f"{root}/{d}/*")}
     for f in list(out.values()):
         with open(f, encoding="utf-8") as text:

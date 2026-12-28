@@ -343,7 +343,7 @@ window says so. Close the pause menu and open Kiln's menu with its key (**Insert
 
 Since Kiln 0.2.0-dev.32.4, while you are in a world, **Commands** follows Server: the chat commands the server
 lets you use, of Kiln and its mods (other loaders' commands are not listed), with how each is typed. The command browser
-is by bisdat ([pull request 169](https://github.com/frostdev-ops/kiln/pull/169), idea #44).
+is by bisdat ([pull request 169](https://github.com/Kiln-Team/kiln/pull/169), idea #44).
 
 - **Search** names, aliases, descriptions and mod names as you type (**Ctrl+F** or **Y** jumps to the box); the selector
   beside it shows all commands or one mod's, with their counts.

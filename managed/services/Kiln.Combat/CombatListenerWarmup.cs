@@ -25,6 +25,8 @@ internal static class CombatListenerWarmup
         typeof(PlayerRevivedEvent),
         typeof(PlayerGaveUpEvent),
         typeof(EntityDropsEvent),
+        typeof(HitBlockedEvent),
+        typeof(AttackParriedEvent),
     ];
 
     private static int _started;

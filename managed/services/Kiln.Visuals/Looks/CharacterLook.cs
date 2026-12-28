@@ -17,7 +17,7 @@ namespace Kiln;
 internal static class LookApi
 {
     internal const string Id = "KILNX037";
-    internal const string Url = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx037";
+    internal const string Url = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx037";
 
     /// <summary>The game's id of a GUID reference: FNV-1a-32 of its 16 bytes as stored; 0 for <see cref="Guid.Empty"/>.</summary>
     internal static uint IdOf(Guid guid)

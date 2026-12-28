@@ -197,7 +197,7 @@ class SelfUpdate(unittest.TestCase):
                 (dict(file="b" * 64), "the file is the one that the manifest names"), (dict(runs=False, updated=False), "this release's launcher runs after it"),
                 (dict(game_after="0.2.0-dev.9.1+x"), "this release's Kiln is in the game"),
                 (dict(settings={"savesKeep": 3, "updateCheck": True, "updateChannel": "dev"}), "the player's settings are kept"),
-                (dict(source="github", asked=[[1, "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
+                (dict(source="github", asked=[[1, "https://github.com/Kiln-Team/kiln/releases/download/updates-dev/latest.json", 200]]), "it comes from GitHub")):
             with self.subTest(words):
                 verdict, message, _ = self.judged(**changes)
                 self.assertEqual(("FAIL", True), (verdict, words in message), message)
@@ -227,11 +227,11 @@ class SelfUpdate(unittest.TestCase):
             inside = module("gate-self-update-inside")
             found = inside.feeds(tmp, "dev")
             self.assertEqual({"https://frostdev.io/kiln/updates/dev/latest.json", "https://frostdev.io/kiln/updates/beta/latest.json",
-                              "https://github.com/frostdev-ops/kiln/releases/download/updates-dev/latest.json", url}, set(found))
-            self.assertIn("https://github.com/frostdev-ops/kiln/releases/latest/download/latest.json", inside.feeds(tmp, "stable"))
+                              *(at + "download/updates-dev/latest.json" for at in inside.GITHUB), url}, set(found))
+            self.assertLess({at + "latest/download/latest.json" for at in inside.GITHUB}, set(inside.feeds(tmp, "stable")))
         feed = (REPO / "launcher/src-tauri/src/selfupdate/feed.rs").read_text(encoding="utf-8")
-        for address in ("https://frostdev.io/kiln/updates/{channel}/latest.json", inside.GITHUB + "latest/download/latest.json", inside.GITHUB + "download/updates-dev/latest.json"):
-            self.assertIn(f'"{address}"', feed)
+        self.assertIn('"https://frostdev.io/kiln/updates/{channel}/latest.json"', feed)
+        self.assertTrue(any(all(f'"{at}{rest}"' in feed for rest in ("latest/download/latest.json", "download/updates-dev/latest.json")) for at in inside.GITHUB))
 
 
 class ServerUpdate(Folder):

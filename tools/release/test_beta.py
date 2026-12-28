@@ -171,7 +171,7 @@ class Folders(unittest.TestCase):
             (d / f).write_bytes(b"x")
         channels = ["beta"] if beta else ["dev", "beta"]
         for ch in channels + ["github"]:
-            base = f"https://github.com/frostdev-ops/kiln/releases/download/v{name}" if ch == "github" else f"https://frostdev.io/kiln/downloads/{name}"
+            base = f"https://github.com/Kiln-Team/kiln/releases/download/v{name}" if ch == "github" else f"https://frostdev.io/kiln/downloads/{name}"
             out = d / "updates" / ("github" if ch == "github" else f"frostdev.io/{ch}") / "latest.json"
             mch = "beta" if beta else ("beta" if ch == "beta" else "dev")
             args = ["--beta", str(beta)] if beta else []
@@ -301,10 +301,10 @@ class Scripts(Folders):
             self.assertIn(asked, out)
             self.assertLess(out.index(asked), out.index("gh release edit v0.2.0-dev.29-beta.3"))
             # then at the tag it was just published under
-            asked = f"would check: https://github.com/frostdev-ops/kiln/releases/download/v0.2.0-dev.29-beta.3/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
+            asked = f"would check: https://github.com/Kiln-Team/kiln/releases/download/v0.2.0-dev.29-beta.3/kiln-runtime-0.2.0-dev.29.{e} answers with 1 bytes"
             self.assertLess(out.index("gh release edit v0.2.0-dev.29-beta.3"), out.index(asked))
             self.assertLess(out.index(asked), out.index("updates/beta/.latest.json.new"))
-        self.assertIn("gh release edit v0.2.0-dev.29-beta.3 --repo frostdev-ops/kiln --draft=false --prerelease", out)
+        self.assertIn("gh release edit v0.2.0-dev.29-beta.3 --repo Kiln-Team/kiln --draft=false --prerelease", out)
         self.assertIn("gh release upload updates-beta", out)
         self.assertIn("--exclude /sdk/", out)
         for never in ("updates/dev", "updates/stable", "updates-dev", "--latest", "nexus.py", "roadmap.py"):

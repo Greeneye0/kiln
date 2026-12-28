@@ -49,6 +49,24 @@ internal static unsafe class ItemDefinitions
         return Known(kilnId);
     }
 
+    /// <summary>The newest version whose changes are here (since 1.0, ItemMatcher's cache): copies what changed since the last ask, and
+    /// stays where it is when that copy failed. Any thread; never waits.</summary>
+    internal static ulong Changes()
+    {
+        ulong version;
+        var seen = Volatile.Read(ref _seen);
+        if (Content.T->ItemDefinitionVersion(0, &version) != ContentNative.Ok || version <= seen) return seen;
+        Copy(0, seen);
+        return Volatile.Read(ref _seen);
+    }
+
+    /// <summary>Every new item's definition as of <see cref="Changes"/>.</summary>
+    internal static IEnumerable<ContentNames.Def> All()
+    {
+        Changes();
+        return Items.Values.Select(static r => r.Def).OfType<ContentNames.Def>();
+    }
+
     // The id may have gone to another item, or its item may be gone, since it was noted: the item itself says
     private static uint? Known(string kilnId) =>
         ByRegistryId.TryGetValue(kilnId, out var id) && Find(id)?.RegistryId == kilnId ? id : null;

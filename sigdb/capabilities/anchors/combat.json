@@ -20,8 +20,8 @@
       "var attributesReady =",
       "if (t != null && CombatNative.V7"
     ],
-    "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportRevives": [
-      "private static void ReportRevives"
+    "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportEventReaders": [
+      "private static void ReportEventReaders"
     ],
     "managed/services/Kiln.Combat/CostRegen.cs#Combat.OnCost": [
       "public static IDisposable OnCost"
@@ -169,6 +169,9 @@
     ],
     "native/services/combat/combat.cpp#on_ready": [
       "g_inline_layout = kc::inlinehit::resolve("
+    ],
+    "native/services/combat/combat.cpp#register_blocks_and_parries": [
+      "void register_blocks_and_parries"
     ],
     "native/services/combat/combat.cpp#register_revives": [
       "// The revives program",

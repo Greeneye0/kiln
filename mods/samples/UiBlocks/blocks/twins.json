@@ -1,6 +1,6 @@
 {
   // The same kind of blocks as data, with every kind of row. A window can open another before it is defined: names are looked at when the file is read.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "windows": {
     "tour": {

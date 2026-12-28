@@ -467,7 +467,10 @@ Commands.Register("time", ctx =>
   Kiln's own commands, registered with no mod, did not subscribe, so on a server where no mod asked they were not in the
   chat (only the console folder ran them). Since 0.2.0-dev.32.16 Kiln subscribes for `/build` in every world, but until
   a mod asks it takes only the lines that name `/build`: every other line, Kiln's other commands (`/help`, `/types`,
-  `/component`, `/quests`, `/kick` ...) among them, goes on to the game untouched, as before.
+  `/component`, `/quests`, `/kick` ...) among them, goes on to the game untouched, as before. The same holds for
+  `/creature`, which names only itself. A command a native owner declares through `kiln.chat.commands` counts as
+  asking: kiln-emf declares its mods' commands this way, and since 0.2.0-dev.33.28 kiln.content declares
+  `/kiln.templates` on a build where it can count creature templates. In such a world Kiln.Chat takes every line.
 - Handlers run on the tick thread in their mod's context (Scheduler, `await`, services attribute work to that mod).
 
 ### Sensitive commands (since 0.2.0-dev.32.24)
