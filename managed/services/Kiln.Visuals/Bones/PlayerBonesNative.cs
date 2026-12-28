@@ -225,6 +225,9 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
     internal static bool PreviewDrawn => Instance.PreviewTable != null &&
         Capabilities.Get(CharacterEditor.PreviewShapeCapability).State == CapabilityState.Available;
 
+    /// <summary>Whether the bone layer's table is here, and whether it has the preview's shape.</summary>
+    internal static (bool Here, bool Preview) Served => (Instance.T != null, Instance.PreviewTable != null);
+
     private Table* PreviewTable => T is var t && t != null && t->Header.Size >= (uint)sizeof(Table) && t->Preview != null ? t : null;
 
     internal bool Preview(float height, IReadOnlyList<BoneSizeRow> rows)

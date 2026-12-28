@@ -242,7 +242,7 @@ So a slider needs no more than `SetDraft`:
 ```csharp
 void SetLegs(float length)
 {
-    if (CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
     var parts = look.Shape.Proportions ?? new BodyProportions();
     CharacterEditor.SetDraft(look with { Shape = look.Shape with { Proportions = parts with { Legs = new(length, 1f) } } });
 }

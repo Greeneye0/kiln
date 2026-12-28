@@ -123,7 +123,7 @@ namespace DocSnippets.docs_services_character_editor_6
 #line 243 "docs/kiln/services/character-editor.md"
 void SetLegs(float length)
 {
-    if (CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
     var parts = look.Shape.Proportions ?? new BodyProportions();
     CharacterEditor.SetDraft(look with { Shape = look.Shape with { Proportions = parts with { Legs = new(length, 1f) } } });
 }
