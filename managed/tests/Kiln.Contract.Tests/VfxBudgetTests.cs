@@ -184,6 +184,36 @@ public sealed unsafe class VfxBudgetTests : FakeTableTest
         Swap(typeof(VfxNative), "_looked", 0);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientTable
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<uint*, int> State;
+        public nint SubscribeTick, Unsubscribe, Post, OnClientThread, ClientWorld;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ServerState(uint* state)
+    {
+        state[1] = 2;
+        return 0;
+    }
+
+    [Fact]
+    public void Dedicated_server_reports_light_under_the_skin_as_client_only()
+    {
+        var client = Alloc<ClientTable>();
+        client->Header = new ServiceHeader { Size = (uint)sizeof(ClientTable), Version = 1 };
+        client->State = &ServerState;
+        var field = typeof(Client).GetField("_table", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Swap(typeof(Client), "_table", System.Reflection.Pointer.Box(null, field.FieldType));
+        Backend.Tables["kiln.client"] = (nint)client;
+        StartRows(typeof(Vfx).Assembly);
+        var row = Capabilities.Get("vfx.subsurface");
+        Assert.Equal(CapabilityState.Unavailable, row.State);
+        Assert.Equal(CapabilityReason.WrongSide, row.Reason);
+    }
+
     private static string Name() => "spark-" + Guid.NewGuid().ToString("N")[..8];
 
     [Fact]
