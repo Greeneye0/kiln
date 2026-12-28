@@ -280,6 +280,7 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
     Id gather = g.constant(a.u, mode == ModeOfLight::noNeighbours ? 0 : 1);
     // Guard the actual half-float stores, after exposure, highlights and the second view's
     // brightness add. NMax takes the numeric operand for NaN. Never clamp the game's side.
+    // kiln-game-value: not a game value: the largest finite IEEE 754 binary16 value
     Id high = g.constant(a.f, bits(65504.0f)), high4 = g.fresh(), zero4 = g.fresh();
     emit(g.globals, Composite, {a.v4, high4, high, high, high, high});
     emit(g.globals, Composite, {a.v4, zero4, a.f0, a.f0, a.f0, a.f0});
