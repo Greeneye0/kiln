@@ -18,7 +18,7 @@ using namespace spirv::op_use;
 constexpr uint32_t normals = 5, material = 6, glow = 7, view = 24, shadows = 29, depth = 33;
 constexpr uint32_t bindings[] = {normals, material, glow, view, shadows, depth};
 constexpr uint32_t model = 5, localSize = 17;           // GLCompute, LocalSize
-constexpr uint32_t mix = 46, normalize = 69, nmax = 80; // GLSL.std.450
+constexpr uint32_t mix = 46, normalize = 69, nmin = 79, nmax = 80; // GLSL.std.450
 constexpr uint32_t bits(float f) { return std::bit_cast<uint32_t>(f); }
 
 struct Light {
@@ -278,9 +278,29 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
     Id markBit = g.constant(a.u, mode == ModeOfLight::unmarked ? 256u : kvb::subsurface::kPixelMark);
     Id mask = g.constant(a.u, kvb::subsurface::kPixelMark | kvb::subsurface::kPixelKeepsGameLight);
     Id gather = g.constant(a.u, mode == ModeOfLight::noNeighbours ? 0 : 1);
+    // Guard the actual half-float stores, after exposure, highlights and the second view's
+    // brightness add. NMax takes the numeric operand for NaN. Never clamp the game's side.
+    Id high = g.constant(a.f, bits(65504.0f)), high4 = g.fresh(), zero4 = g.fresh();
+    emit(g.globals, Composite, {a.v4, high4, high, high, high, high});
+    emit(g.globals, Composite, {a.v4, zero4, a.f0, a.f0, a.f0, a.f0});
     for (size_t i = m.body; i < m.code.size(); ++i) {
         auto x = m.code[i];
         Id id = x.id();
+        Id store = 0;
+        if (marked && x.op == OpImageWrite) {
+            constexpr uint32_t rgba16f = 2, r16f = 9;  // SPIR-V Image Format
+            auto image = m[m[x[1]].type()];
+            if (image.is(TypeImage, 9) && (image[8] == rgba16f || image[8] == r16f)) {
+                const bool rgba = image[8] == rgba16f;
+                Id type = rgba ? a.v4 : a.f;
+                if (x[2] != a.pixel || m[x[3]].type() != type) return false;
+                Id positive = g.fresh(), finite = g.fresh();
+                store = g.fresh();
+                emit(g.body, OpExtInst, {type, positive, g.glsl, nmax, x[3], rgba ? zero4 : a.f0});
+                emit(g.body, OpExtInst, {type, finite, g.glsl, nmin, positive, rgba ? high4 : high});
+                emit(g.body, Select, {type, store, marked, finite, x[3]});
+            }
+        }
         // Split these two blocks just before their branch, after all the game's phis.
         if (x.op == OpBranch && (x.block == m[a.sun.diffuse].block || x.block == m[a.point.diffuse].block)) {
             bool sun = x.block == m[a.sun.diffuse].block;
@@ -299,6 +319,7 @@ bool rewrite(const Match& a, Words& result, ModeOfLight mode) {
         spirv::for_each_ssa_use_slot(x.op, x.wc, [&](uint32_t k) {
             if (x[k] < uses.size() && uses[x[k]]) g.body[start + k] = uses[x[k]];
         });
+        if (store) g.body[start + 3] = store;
         if (x.op == OpPhi)
             for (uint32_t k = 4; k < x.wc; k += 2)
                 if (x[k] < labels.size() && labels[x[k]]) g.body[start + k] = labels[x[k]];

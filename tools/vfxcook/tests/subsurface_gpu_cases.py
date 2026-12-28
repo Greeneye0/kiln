@@ -194,5 +194,37 @@ def check(r, differences, controls):
                                         "shadow", "spot", "picture", "many", "water+", "water-", "fog+", "fog-",
                                         "ao+", "ao-", "ambient+", "ambient-"))
         assert controls or changed, "no effect on any marked pixel"
+    if not controls:
+        extremes(r, differences)
     if failures:
         raise AssertionError(f"{len(failures)} differing frames, first three {failures[:3]}")
+
+
+def extremes(r, differences):
+    """Odd-sized second view, mixed flags and exceptional data in half-float outputs."""
+    w, h = 37, 23
+    y, x = np.indices((h, w))
+    tags = np.take(np.array([128, 0, 130, 160, 162, 128, 4], np.uint8), (x+y) % 7)
+    mark = tags == 128
+    material = np.zeros((h, w, 4), np.uint8)
+    material[..., 3] = tags
+    normal = np.zeros((h, w, 3))
+    normal[..., 2] = 1
+    r.image("sceneDepth", np.full((h, w), .1))
+    r.image("shadowMask", np.ones((h, w)))
+    r.image("gbuffer0", np.ones((h, w, 4)), RGBA32F)
+    r.image("gbuffer1", encode(normal), RGBA32F)
+    r.image("gbuffer2", material, RGBA8UI)
+    r.image("gbuffer3", np.where(mark, pixel_word(DEFAULT), 0), R32UI)
+    r.image("visibilityBufferA", np.zeros((h, w)), R32UI)
+    for rgb in ((1., 2., 3.), (3e6, -1., 2.), (np.nan, np.inf, -np.inf)):
+        r.setup(w, h, 512, (0, 0, 1), rgb)
+        for v, (game, patch) in r.pipes.items():
+            a, b = r.draw(game), r.draw(patch)
+            diff = differences(a, b, ~mark)
+            assert not diff, (v, rgb, diff)
+            for name in ("sceneColor", "sceneBrightness"):
+                got = b[name][mark]
+                assert np.isfinite(got).all() and got.min() >= 0, (v, rgb, name, got[0])
+            assert (b["sceneColor"][..., 3] == 1).all()
+    print(f"second view {w}x{h}: finite marked output, {3*(~mark).sum()} identical unmarked per variant")
