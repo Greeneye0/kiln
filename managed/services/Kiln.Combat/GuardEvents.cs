@@ -19,7 +19,7 @@ namespace Kiln;
 /// <example><code>
 /// Events.On&lt;HitBlockedEvent&gt;(e =&gt;
 /// {
-///     if (e.IsPlayer) Vfx.Play(e.GuardBroken ? "mymod:guard_break" : "mymod:block_flash", e.Position);
+///     if (e.IsPlayer) Vfx.PlayAt(e.GuardBroken ? guardBreak : blockFlash, e.Position);
 /// });
 /// </code></example>
 public sealed class HitBlockedEvent : KilnEvent, IEntityEvent
