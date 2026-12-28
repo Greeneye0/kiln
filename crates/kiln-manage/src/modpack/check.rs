@@ -491,15 +491,13 @@ fn read_for_check(zip: &Path, root: &Path, out: &mut Out) -> Option<ReadPack> {
 
 /// The index of a .kilnpack without the other checks (for a report on a pack that fails them).
 fn peek_index(p: &Path) -> Option<PackIndex> {
-    use std::io::Read;
     if claimed_entries(p).is_some_and(|n| n > MAX_ENTRIES as u64) {
         return None;
     }
     let f = std::fs::File::open(p).ok()?;
     let mut a = zip::ZipArchive::new(f).ok()?;
     let e = a.by_name(super::MANIFEST).ok()?;
-    let mut b = Vec::new();
-    e.take(4 << 20).read_to_end(&mut b).ok()?;
+    let b = super::read_manifest(e).ok()?;
     serde_json::from_slice(&b).ok()
 }
 

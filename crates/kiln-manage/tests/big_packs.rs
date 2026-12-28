@@ -162,3 +162,24 @@ fn a_save_that_is_cancelled_or_has_no_room_keeps_the_earlier_pack() {
     assert_ne!(again.sha256, first.sha256);
     assert_eq!(names(&out), before);
 }
+
+#[test]
+fn pack_review_rejects_an_index_cut_off_after_valid_json() {
+    let t = tmp("cut-index");
+    let dirs = DataDirs { root: t.0.join("data") };
+    let p = creator(&dirs, &t.0, "1.0.0", 0);
+    let first = pack::build(&dirs, &request(&p, "1.0.0"), &t.0, &mut NoProgress).unwrap();
+    let mut old = zip::ZipArchive::new(std::fs::File::open(&first.file).unwrap()).unwrap();
+    let bad = t.0.join("truncated.kilnpack");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&bad).unwrap());
+    z.start_file("kiln-modpack.json", zip::write::SimpleFileOptions::default()).unwrap();
+    let mut index = serde_json::to_vec(&first.index).unwrap();
+    index.resize(4 << 20, b' ');
+    index.push(b'!');
+    z.write_all(&index).unwrap();
+    for i in 1..old.len() { z.raw_copy_file(old.by_index(i).unwrap()).unwrap(); }
+    z.finish().unwrap();
+    let error = pack::verify(&bad, None).unwrap_err();
+    assert!(error.message.contains("4 MiB"), "{error}");
+    assert!(pack::peek_format(&bad).is_err());
+}

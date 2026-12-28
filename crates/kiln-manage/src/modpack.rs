@@ -476,6 +476,18 @@ pub(crate) fn engine_identity(server_dir: &Path, kind: ModKind, dir: &Path) -> R
     Ok(EngineIdentity { advertised: crate::hash::of_mod_records(kind, records(&counted)?)?, files })
 }
 
+// A complete manifest must fit. Stopping at the limit can turn a longer, broken entry into valid JSON.
+#[cfg(feature = "zip")]
+fn read_manifest(e: zip::read::ZipFile<'_, std::fs::File>) -> Result<Vec<u8>> {
+    let size = e.size();
+    if size > 4 << 20 {
+        return Err(err(ErrorCode::Refused, format!("{MANIFEST} is larger than 4 MiB.")));
+    }
+    let mut bytes = Vec::new();
+    crate::quick::copy_zip_entry(e, &mut bytes, size, &mut crate::task::NoProgress, "Reading manifest")?;
+    Ok(bytes)
+}
+
 // Before compression we only know the source sizes. Budget an uncompressed copy and the usual margin.
 #[cfg(feature = "zip")]
 fn writer_room(out: &Path, mut sizes: impl Iterator<Item = std::io::Result<u64>>, manifest: u64) -> Result<()> {
@@ -954,8 +966,7 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
     let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
     let manifest: ModpackManifest = {
         let e = a.by_name(MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {MANIFEST}", zip_file.display())))?;
-        let mut b = Vec::new();
-        e.take(4 << 20).read_to_end(&mut b)?;
+        let b = read_manifest(e)?;
         let v: serde_json::Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?;
         if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT)) {
             return Err(err(ErrorCode::Unsupported, "this is a Crucible pack (format 2), not a server modpack: install it as a pack"));

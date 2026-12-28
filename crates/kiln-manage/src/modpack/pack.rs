@@ -557,9 +557,12 @@ fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
         return Err(many());
     }
     let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
     if a.len() > MAX_ENTRIES {
         return Err(many());
+    }
+    if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
+        return Err(err(ErrorCode::Refused, "The pack has duplicate or overlapping entries."));
     }
     Ok(a)
 }
@@ -567,13 +570,11 @@ fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
 /// The format of the kiln-modpack.json at a zip's root (1: a server modpack, 2: a Crucible pack).
 #[cfg(feature = "zip")]
 pub fn peek_format(zip_file: &Path) -> Result<u32> {
-    use std::io::Read;
     let mut a = open_pack_zip(zip_file)?;
     let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
-    let mut b = Vec::new();
-    e.take(4 << 20).read_to_end(&mut b)?;
+    let b = super::read_manifest(e)?;
     let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
-    v.get("format").and_then(Value::as_u64).map(|f| f as u32).ok_or_else(|| err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST)))
+    v.get("format").and_then(Value::as_u64).and_then(|f| u32::try_from(f).ok()).ok_or_else(|| err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST)))
 }
 
 /// A pack's index (its rules checked) and the mods (kind and id) its zip carries files of, without unpacking or hashing:
@@ -581,12 +582,10 @@ pub fn peek_format(zip_file: &Path) -> Result<u32> {
 /// game clients lacks the mods only a server uses). The entry limit is [`read`]'s.
 #[cfg(feature = "zip")]
 pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKind, String)>)> {
-    use std::io::Read;
     let mut a = open_pack_zip(zip_file)?;
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
-        let mut b = Vec::new();
-        e.take(4 << 20).read_to_end(&mut b)?;
+        let b = super::read_manifest(e)?;
         let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
         match v.get("format").and_then(Value::as_u64) {
             Some(2) => {}
@@ -663,8 +662,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
     let mut a = open_pack_zip(zip_file)?;
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
-        let mut b = Vec::new();
-        e.take(4 << 20).read_to_end(&mut b)?;
+        let b = super::read_manifest(e)?;
         let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
         match v.get("format").and_then(Value::as_u64) {
             Some(2) => {}
@@ -719,9 +717,12 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err(err(ErrorCode::Refused, format!("{}: entry {name} is a symlink", zip_file.display())));
         }
-        if e.is_dir() || name == super::MANIFEST {
+        if e.is_dir() {
+            if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Checking pack")?;
             continue;
         }
+        if name == super::MANIFEST { continue; }
         if let Some((side, o)) = listed.get(&name) {
             let mut b = Vec::new();
             (&mut e).take(MAX_OVERRIDE + 1).read_to_end(&mut b)?;
@@ -729,6 +730,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
             if b.len() as u64 > MAX_OVERRIDE || override_bytes > MAX_OVERRIDES {
                 return Err(err(ErrorCode::Refused, format!("{}: override {} is too large (64 KiB a file, 1 MiB in all)", zip_file.display(), o.path)));
             }
+            if b.len() as u64 != e.size() { return Err(crate::quick::zip_mismatch()); }
             if crate::hash::sha256_hex(&b) != o.sha256 {
                 return Err(err(ErrorCode::HashMismatch, format!("override {} does not match its sha256", o.path)));
             }
