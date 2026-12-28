@@ -322,7 +322,9 @@ inline bool top_frame(const uint8_t* stack, const Layout& at, Pose* out, uint16_
     if (!depth || stride < kJoints || stride > kMaxJoints) return fail();
     if (!hierarchy || !buffer || h_joints != kJoints) return fail();
     if (frame < stride * 3 * kFloats * sizeof(float)) return fail();
-    if (!rel) return fail();
+    // initPoseStack gives the buffer as a byte span. Check the whole frame before forming its address.
+    const uint64_t room = read<uint64_t>(stack + at.stack_buffer + sizeof buffer);
+    if (depth > room / frame || !rel) return fail();
     std::memcpy(parents, hierarchy + at.hierarchy_parents + rel, sizeof(uint16_t) * kJoints);
     uint8_t* top = buffer + (depth - 1) * frame;
     out->turns = reinterpret_cast<float*>(top);
@@ -403,19 +405,24 @@ inline Posed on_matrices(void* const* out_span, void* const* in_span, const uint
         },
              &read_key))
         return Posed::Faulted;
+    if (!read_key.locals) return Posed::NotThisPose;
     const auto thickness = table.find(read_key.locals);
     if (!thickness) return Posed::NotOurs;
     struct Call {
         void* const* out_span;
+        void* const* in_span;
         const uint8_t* hierarchy;
         const Thickness& thickness;
         const Layout& at;
         Posed result;
-    } call{out_span, hierarchy, *thickness, at, Posed::Faulted};
+    } call{out_span, in_span, hierarchy, *thickness, at, Posed::Faulted};
     const bool ran = run(
         [](void* context) {
             Call& c = *static_cast<Call*>(context);
-            if (!*c.out_span || read<uint32_t>(c.hierarchy + c.at.hierarchy_count) != c.thickness.joints) {
+            // Both spans count joints. A matching hierarchy alone says nothing about the space in this call.
+            const auto count = [](void* const* span) { return read<uint64_t>(reinterpret_cast<const uint8_t*>(span + 1)); };
+            if (!*c.out_span || count(c.out_span) < c.thickness.joints || count(c.in_span) < c.thickness.joints ||
+                read<uint32_t>(c.hierarchy + c.at.hierarchy_count) != c.thickness.joints) {
                 c.result = Posed::NotThisPose;
                 return;
             }
