@@ -299,6 +299,10 @@ public sealed record ContentDefinition(ContentKind Kind, Guid Guid, uint Id, str
     /// <summary>A placeholder "[Missing: mod:item]" that keeps saved stacks of an item whose mod is gone.</summary>
     public bool IsPlaceholder { get; init; }
 
+    /// <summary>The item's mod is here, but the world that keeps the saves did not take the item (<see cref="Problem"/> says why).
+    /// With <see cref="IsPlaceholder"/> its stand-in is there, and this is the stand-in's entry.</summary>
+    internal bool Refused { get; init; }
+
     /// <summary>Parts of the definition that were skipped (a kitbash reference that is not loaded, ...).</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
@@ -515,6 +519,7 @@ public static unsafe class NewContent
             {
                 Mod = e.TryGetProperty("mod", out var m) && m.GetString() is { Length: > 0 } ms ? ms : null,
                 IsPlaceholder = e.TryGetProperty("placeholder", out var ph) && ph.ValueKind == JsonValueKind.True,
+                Refused = e.TryGetProperty("refused", out var re) && re.ValueKind == JsonValueKind.True,
                 Warnings = e.TryGetProperty("warnings", out var ws) ? ws.EnumerateArray().Select(x => x.GetString() ?? "").ToList() : [],
                 DefinitionJson = e.TryGetProperty("definition", out var dj) ? dj.GetRawText() : null,
             });
