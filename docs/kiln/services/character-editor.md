@@ -27,6 +27,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
 | `visuals.body_preview` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
+| `visuals.preview_parts` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
 
 ## Lifecycle events
 
@@ -144,7 +145,8 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     applies. A copied pick can instead end on the game style it is based on, when the game's own update for it arrives
     after Kiln applied the draft; the refused style is never given. A mod gives a style by setting it in its draft
     (`look with { Hair = style }`). A server the player only joined takes the
-    whole draft too, since 0.2.0-dev.33.42 ([below](#a-draft-on-a-server-the-player-joined)).
+    whole draft too, since 0.2.0-dev.33.42 ([below](#a-draft-on-a-server-the-player-joined)). The figure wears the draft's
+    parts ([since 0.2.0-dev.33.42](#body-parts-in-the-preview-since-020-dev3342)).
 
 ### Body shape in the preview (since 0.2.0-dev.33.42)
 
@@ -178,6 +180,36 @@ void SetLegs(float length)
 - Kiln accepts every positive finite factor. The preview tests cover ordinary sizes around 0.5 to 2 times the game's.
   Beyond that, the figure can leave the picture or its joints can look wrong. Kiln logs a warning. The bone renderer
   skips factors above 1,000 and the preview uses the game's height above 1,000. These drawing limits leave the saved size intact.
+
+### Body parts in the preview (since 0.2.0-dev.33.42)
+
+[Tests only; not yet seen in the game]
+
+The figure wears the parts of the staged draft: the body's slots, [parts in places](../modding/cosmetics.md) and hidden
+regions. A slider that swaps a part needs only `SetDraft`. To show one without staging it, preview a look:
+
+```csharp
+void Hover(LookItemRef? chest)
+{
+    if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewPartsAvailable) return;  // the figure keeps the game's body here
+    if (chest is { } part) CharacterEditor.SetPreview(look.WithPart(BodyPartSlot.Chest, part));
+    else CharacterEditor.ClearPreview();
+}
+```
+
+- The figure shows `SetPreview(look)` or the draft over what the character wears now. A staged preset or another body
+  picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
+- **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages always do.
+- **Same rules as in the world:** a worn helmet or chestpiece hides what it hides there, and sizes, fits, materials and skin
+  colours apply. Until a model is loaded, the game's own part shows. A model made for
+  another skeleton is turned away as in the world.
+- Reloading a mod clears its temporary preview and keeps the player's draft. Closing the screen ends the preview.
+- **It is a picture on this player's screen.** Nothing is sent, and Kiln has no rule about what may be shown. The server
+  decides on Apply, as before.
+- **Not covered:** parts bound to bones of a mod's own, the journal's figure and the character list of the main menu. A free
+  hair colour shows the game's nearest one. On client 26430625 `PreviewPartsAvailable` is `false`.
+- On an older Kiln the figure keeps the game's body; the parts show in the world once applied.
 
 ### A draft on a server the player joined
 
@@ -235,6 +267,8 @@ tests; it has not yet run in a live client. Until it has:
   after 60 frames without its page (when the game's finish or cancel was not seen).
 - The body shape on the preview: its look on the figure, the hands and feet at the edge of the picture, and how fast it
   follows a slider.
+- Body parts on the preview: how soon a part's model is there, the seams beside the game's own parts, and the change
+  between the creator's characters.
 - A whole draft on a joined server, with a real connection between the two.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).

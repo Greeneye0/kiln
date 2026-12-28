@@ -295,7 +295,9 @@ if (Visuals.Available && Visuals.BodyAvailable)
   (records 0..`body/slot.body_last`), each colour the entity sets and no other. Each preview keeps its own copy. A hair
   colour's gradient is not shown there yet (the preview binds it in `preview/Update`), and the creator's and the
   character select screen's previews (other `AppearancePrefix` callers with no resolve) show the saved look. Body-part
-  slots are drawn in the world only (a local `SetLocalPreview` on them rides `ResolveEquipmentVisuals`).
+  slots show on the barber's, the creator's and the player's own figure since 0.2.0-dev.33.42 (`visuals.preview_parts`,
+  [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local `SetLocalPreview` on them rides
+  `ResolveEquipmentVisuals` and shows in the world and on the player's own pages.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`

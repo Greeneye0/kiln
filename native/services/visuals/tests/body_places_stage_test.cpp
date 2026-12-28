@@ -26,6 +26,7 @@
 #include "body_regions.h"
 #include "body_regions_core.h"
 #include "own_pose.h"
+#include "preview_parts.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_types.h"
@@ -42,6 +43,11 @@ static int failures = 0;
             ++failures;                                             \
         }                                                           \
     } while (0)
+
+namespace kpp {
+static bool preview_failed = false;
+void parts_fault(const char* why) { preview_failed = why && std::strstr(why, "AcquireModel"); }
+}  // namespace kpp
 
 namespace kvis::seh {
 bool copy_in(uintptr_t addr, void* dst, size_t n) {
@@ -1012,7 +1018,19 @@ static void eight_characters() {
         spawn(e);
         set_list(e, {{kPlaceA, 100}});
     }
+    // A preview between world slices must not reset the world's per-step count.
+    kpp::Loads loads;
+    g_slice = 4;
+    g_before_stage = [&] {
+        kpl::PreviewFigure f;
+        f.scene = &g_scene;
+        kpl::PreviewMasks masks;
+        CHECK(kpl::preview_step(f, loads, &masks));
+        CHECK(kpl::preview_drop(f.scene, loads));
+    };
     step();
+    g_before_stage = {};
+    g_slice = 16;
     CHECK(parts_up() == 4);
     step();
     CHECK(parts_up() == 8);
@@ -1129,6 +1147,66 @@ static void owner_gone() {
     CHECK(quiet());
 }
 
+static void preview_cleanup() {
+    set_defs({{100, kPlaceA, kPartA}, {101, kPlaceB, kPartB}});
+    set_list(12, {{kPlaceA, 100}});
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    alignas(16) kpl::Transform transform{};
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    f.pose = g_renderer->make_pose();
+    f.transform = &transform;
+    f.list = 12;
+    f.sequence = kpl::preview_sequence(f.list);
+    kpl::PreviewMasks masks;
+    kpp::Loads loads;
+    CHECK(!loads.want(kPartB));
+    g_scene_full = true;
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(model_of(kPartA).refs == 1 && model_of(kPartB).refs == 1);
+    g_scene_full = false;
+    // Device reset between Update and emptying the page. No live scene until the next update.
+    kpl::preview_drop(nullptr, loads);
+    kpl::preview_drop(&g_scene, loads);
+    CHECK(!loads.any() && !kpl::preview_has());
+    CHECK(model_of(kPartA).refs == 0 && model_of(kPartB).refs == 0);
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(part_of(kPartA) && part_of(kPartA)->pose == f.pose);
+    // Managed fills the same list for another creator slot, then names the new
+    // figure. An Update already in flight still belongs to the old slot.
+    set_list(12, {{kPlaceB, 101}});
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
+    f.sequence = kpl::preview_sequence(f.list);
+    CHECK(kpl::preview_step(f, loads, &masks));
+    CHECK(part_of(kPartB) && model_of(kPartB).refs == 1);
+    kpl::preview_drop(&g_scene, loads);
+    CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
+    CHECK(!part_of(kPartA) && !model_of(kPartA).refs);
+    g_in_program = false;
+    set_list(12, {});
+}
+
+static void preview_fault() {
+    g_scene.renderer = g_renderer.get();
+    g_in_program = true;
+    kpl::PreviewFigure f;
+    f.scene = &g_scene;
+    kpl::PreviewMasks masks;
+    kpp::Loads loads;
+    CHECK(!loads.want(kPartA));
+    g_fault_in = "AcquireModel";
+    CHECK(!kpl::preview_step(f, loads, &masks));
+    g_fault_in = {};
+    kpl::preview_drop(&g_scene, loads);
+    g_in_program = false;
+    CHECK(kpp::preview_failed);
+    CHECK(kpl::places_drawn() && kbr::regions_active());
+}
+
 static void ready() {
     kpl::places_ready(&g_caps, &g_world);
     kbr::regions_ready(&g_caps, kpl::places_drawn());
@@ -1215,6 +1293,8 @@ int main(int argc, char** argv) {
     many_late_models();
     off_thread_slice();
     owner_gone();
+    preview_cleanup();
+    preview_fault();
 
     new_world();
     for (const char* call : {"AcquireModel", "ReleaseModel", "CreateInstance", "InstanceBindPose", "InstanceSetTransforms",

@@ -477,9 +477,9 @@ save editor that shows a character's look puts the layer's set fields over the b
 - Previews: the equipment screen's paper doll and `Ui.CreateCharacterPreview` show the local player's skin, eyebrow and
   eye tints (body slot colours, when `visuals.colors_preview` and `visuals.body_colors` are both on), each preview with
   its own copy; a mod hairstyle or beard should show there too, as the preview takes the same resolved slots the world
-  draws. They do not show the body shape (the
-  preview has no size of its own yet) or a free hair colour's gradient (the preview binds its gradient in `preview/Update`,
-  not hooked). Not seen in a real client. The character creator's and barber's 3D preview draws a draft's mod hairstyles,
+  draws. The paper doll shows the body shape since 0.2.0-dev.33.42
+  ([the preview](character-editor.md#body-shape-in-the-preview-since-020-dev3342)). They do not show a free hair colour's
+  gradient (the preview binds its gradient in `preview/Update`, not hooked). Not seen in a real client. The character creator's and barber's 3D preview draws a draft's mod hairstyles,
   beards and body tints through [CharacterEditor](character-editor.md).
 - Preset preview tiles drawn from a look, body shape in presets and body shape sliders in the creator are later phases;
   creator and barber tabs are mods' own ([CharacterEditor](character-editor.md), `EditorTab`).
@@ -492,8 +492,8 @@ save editor that shows a character's look puts the layer's set fields over the b
   `CharacterCatalog` (a mod's `EditorTab` can show them). The launcher's save editor shows a mod look's `Preview` and
   a lock that names its rule (since 0.2.0-dev.33.18); it does not run the rule.
 - A preset's `Parts` are kept, not drawn (its `Places` are).
-- Parts in mods' places and hidden regions are drawn in the world only: the equipment screen's paper doll,
-  `Ui.CreateCharacterPreview`, the character creator and the barber show the character without them.
+- Parts in mods' places and hidden regions are drawn in the world and, since 0.2.0-dev.33.42, on the figure at the barber, in the creator
+  and on the player's own pages. `Ui.CreateCharacterPreview` and the journal show the character without them.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 
 RE: [character-editor-body.md](../../re/character-editor-body.md) (body colours, scale),

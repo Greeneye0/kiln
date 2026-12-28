@@ -37,6 +37,9 @@ public static class CharacterEditor
     /// <summary>Capability name for a body shape on the figure in the game's character previews. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     public const string PreviewShapeCapability = "visuals.body_preview";
 
+    /// <summary>Capability name for mods' body parts on the figure in the game's character previews. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public const string PreviewPartsCapability = "visuals.preview_parts";
+
     /// <summary>True on a game client when character editor lifecycle hooks are active.</summary>
     [AnyThread, CapabilityGuard(Capability)]
     public static bool Available => CharacterEditorRuntime.IsAvailable();
@@ -54,6 +57,12 @@ public static class CharacterEditor
     /// running game. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     [AnyThread, CapabilityGuard(PreviewShapeCapability)]
     public static bool PreviewShapeAvailable => CharacterEditorRuntime.IsPreviewShapeAvailable();
+
+    /// <summary>True on a game client when the figure in the game's character previews (the creator, the barber, the inventory
+    /// and character pages) wears mods' body parts: a look a mod shows with <see cref="SetPreview(CharacterLook)"/>, the draft's,
+    /// or what the character wears in the world. Not yet seen in a running game. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    [AnyThread, CapabilityGuard(PreviewPartsCapability)]
+    public static bool PreviewPartsAvailable => CharacterEditorRuntime.IsPreviewPartsAvailable();
 
     /// <summary>True while either the main-menu character creator or the in-game barber is open on this client.</summary>
     [AnyThread]

@@ -2,7 +2,6 @@
 // gate: binder visuals (the figure in the game's own character preview: before and after preview.update and the pose tap
 // combat.graphEval.poseReady, client drawing only)
 // gate: raw-function hooks anim/PoseMatrices via kiln.hooks raw_detour (no gameFunctions id)
-// gate: raw-function resolves return-address anchors preview/LocalAppearancePrefixRet, ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet via api->symbol
 // kiln.visuals preview shape (KilnBoneLayerApi.preview; docs/re/bone-layer.md, "The character preview"):
 //  - The game updates its preview on one thread: it evaluates the figure's graph, hands the joints to the figure's pose and
 //    has the models drawn from it. While such a call runs, the tap lays the shape's lengths and height over that graph's
@@ -22,12 +21,12 @@
 #include "game_functions/combat.g.h"
 #include "game_functions/preview.g.h"
 #include "kiln_hook.hpp"
-#include "services/kiln_character_editor.h"
 #ifdef _WIN32
 #include "kiln_call_site.hpp"
 #endif
 #include "../owner_retire.h"
 #include "preview_shape.h"
+#include "preview_subject.h"
 
 namespace kps {
 namespace {
@@ -47,11 +46,8 @@ constexpr char kRow[] = "visuals.body_preview";
 
 Shared g_with;  // written once, before anything can be linked
 const KilnCapsApi* g_caps = nullptr;
-const KilnCharacterEditorApi* g_editor = nullptr;
 struct At {
     uint32_t graph = 0, pose = 0, scene = 0, valid = 0;  // in a preview; in its options
-    uint32_t stride = 0, records = 0, slot = 0;
-    uintptr_t local = 0, barber = 0, selection = 0;
 } g_at;
 uintptr_t g_game_from = 0, g_game_to = 0;  // the game's own code
 
@@ -77,7 +73,6 @@ Mesh& g_mesh = *new Mesh();
 
 std::mutex g_arm_mu;  // the links; taken before g_mu
 gf::Subscription& g_before = *new gf::Subscription();
-gf::Subscription& g_prefix = *new gf::Subscription();
 gf::Subscription& g_after = *new gf::Subscription();
 gf::Subscription& g_tap = *new gf::Subscription();
 KilnHandle g_link = 0;
@@ -124,64 +119,17 @@ void publish_mesh(const uint8_t* preview, const std::shared_ptr<const Layer>& sh
     g_thickness.publish(rows);
 }
 
-// The game copies the appearance, sometimes through several buffers. Even identical outfits on the same preview
-// can belong to different characters. Carry the producer through those copies in two bytes of padding after the
-// last (one-byte) flag in each of six records. No setup, item, save or pointer is changed. See docs/re/bone-layer.md.
-constexpr char kMark[] = "Kiln";
-uint64_t subject(const KilnCharEditorState& state, uint32_t round) {
-    const uint16_t slot = state.mode == KILN_CHAR_EDITOR_MODE_CREATOR ? state.slot : 0;
-    return (uint64_t{round} << 32) | (state.mode << 16) | slot;
-}
-bool marked(const uint8_t* records) {
-    return !std::memcmp(records + 5 * g_at.stride - 2, kMark, 2) && !std::memcmp(records + 6 * g_at.stride - 2, kMark + 2, 2);
-}
-uint64_t marker(const uint8_t* records) {
-    uint64_t value = 0;
-    for (unsigned i = 1; i <= 4; ++i)
-        value = (value << 16) | read<uint16_t>(records + i * g_at.stride - sizeof(uint16_t));
-    return value;
-}
-bool current(KilnCharEditorState& state) {
-    state.size = sizeof state;
-    return g_editor->state(&state) == KILN_OK;
-}
-void on_prefix(gf::preview::appearancePrefix::AfterEvent& ev) {
-    const uint32_t round = g_round.load();
-    if (!g_on.load() || !ev.out || ev.cancelled() || ev.unwinding() || ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
-    KilnCharEditorState state{};
-    if (!current(state)) return;
-    if (!guarded([&] {
-            auto* records = static_cast<uint8_t*>(ev.out);
-            bool own = (ev.caller() == g_at.local && state.mode == KILN_CHAR_EDITOR_MODE_NONE) ||
-                       (ev.caller() == g_at.barber && state.mode == KILN_CHAR_EDITOR_MODE_BARBER);
-            if (ev.caller() == g_at.selection && state.mode == KILN_CHAR_EDITOR_MODE_CREATOR && state.slot != UINT16_MAX)
-                own = read<uint16_t>(records - g_at.records + g_at.slot) == state.slot;
-            uint64_t value = own ? subject(state, round) : 0;
-            // The producer can reuse a buffer without clearing its padding.
-            if (!own && !marked(records)) return;
-            std::memcpy(records + 5 * g_at.stride - 2, own ? kMark : "\0\0", 2);
-            std::memcpy(records + 6 * g_at.stride - 2, own ? kMark + 2 : "\0\0", 2);
-            for (unsigned i = 4; i; --i, value >>= 16) {
-                const auto part = static_cast<uint16_t>(value);
-                std::memcpy(records + i * g_at.stride - sizeof part, &part, sizeof part);
-            }
-        }))
-        faulted();
-}
-
 // ---- the links (the thread the game updates its preview on; the matrices: any) ----
 void on_update(Update& ev) {
     t_preview = nullptr;
     t_round = g_round.load();
     if (!g_on.load(std::memory_order_acquire) || !ev.preview) return;
-    KilnCharEditorState state{};
-    if (ev.options && !ev.cancelled() && ev.caller() >= g_game_from && ev.caller() < g_game_to && current(state)) {
-        if (!guarded([&] {
-                auto* options = static_cast<const uint8_t*>(ev.options);
-                if (read<uint8_t>(options + g_at.valid) && marked(options) && marker(options) == subject(state, t_round))
-                    t_preview = static_cast<const uint8_t*>(ev.preview);
-            }))
-            return faulted();
+    if (ev.options && !ev.cancelled() && ev.caller() >= g_game_from && ev.caller() < g_game_to) {
+        uint8_t valid = 0;
+        bool fault = !guarded([&] { valid = read<uint8_t>(static_cast<const uint8_t*>(ev.options) + g_at.valid); });
+        KilnCharEditorState state;
+        if (valid && kpw::shows(ev.options, &state, &fault)) t_preview = static_cast<const uint8_t*>(ev.preview);
+        if (fault) return faulted();
     }
     // Invalid options release the pose. A new subject may also reuse it without changing the pose handle.
     if (!t_preview) {
@@ -228,7 +176,7 @@ void hk_pose_matrices(void* out_span, void* in_span, const void* hierarchy) {
 void disarm() {
     g_on.store(false, std::memory_order_release);
     g_round.fetch_add(1);
-    g_prefix.reset();
+    (void)kpw::use(kpw::kShape, false, nullptr);
     g_tap.reset();
     g_before.reset();
     g_after.reset();
@@ -241,9 +189,9 @@ KilnResult arm(bool thickness) {
         g_after = gf::preview::update::after<&on_updated>(g_with.owner, 0, 0, "visuals/PreviewUpdated", &link_disabled);
         g_before = gf::preview::update::before<&on_update>(g_with.owner, 0, 0, "visuals/PreviewUpdate", &link_disabled);
         g_tap = PoseTap::observe<&on_pose_ready>(g_with.owner, 0, 0, "visuals/PreviewPose", &link_disabled);
-        g_prefix = gf::preview::appearancePrefix::after<&on_prefix>(g_with.owner, 0, 0, "visuals/PreviewSubject", &link_disabled);
-        if (!g_after || !g_before || !g_tap || !g_prefix) {
-            const int rc = !g_after ? g_after.status() : !g_before ? g_before.status() : !g_tap ? g_tap.status() : g_prefix.status();
+        const KilnResult subject = kpw::use(kpw::kShape, true, &faulted);
+        if (!g_after || !g_before || !g_tap || subject != KILN_OK) {
+            const int rc = !g_after ? g_after.status() : !g_before ? g_before.status() : !g_tap ? g_tap.status() : subject;
             disarm();
             fail("the preview's update could not be linked (rc=" + std::to_string(rc) + ")");
             return KILN_ERR_UNAVAILABLE;
@@ -292,22 +240,6 @@ bool cst(const char* name, uint32_t* out) {
     return true;
 }
 
-bool subjects(const KilnApi* api) {
-    auto address = [api](const char* name, uintptr_t& out) {
-        return api->symbol && api->symbol(ks(name), &out) == KILN_OK && out;
-    };
-    if (!api->service) return false;
-    g_editor = static_cast<const KilnCharacterEditorApi*>(api->service(ks(KILN_CHARACTER_EDITOR_SERVICE), KILN_CHARACTER_EDITOR_VERSION));
-    uint32_t base, flag, bytes;
-    return g_editor && g_editor->header.size >= offsetof(KilnCharacterEditorApi, state) + sizeof g_editor->state && g_editor->state &&
-           gf::preview::appearancePrefix::is_resolved() && address("preview/LocalAppearancePrefixRet", g_at.local) &&
-           address("ui/BarberAppearancePrefixRet", g_at.barber) && address("ui/CharSelAppearancePrefixRet", g_at.selection) &&
-           cst("ui/selection_preview.records", &g_at.records) && cst("ui/selection_preview.slot", &g_at.slot) &&
-           cst("preview/prefix.stride", &g_at.stride) && cst("preview/prefix.base", &base) && cst("preview/prefix.flag_disp", &flag) &&
-           cst("preview/play.prefix_bytes", &bytes) && uint64_t{base} + flag + 4 == g_at.stride &&
-           g_at.stride <= bytes / 6 && bytes <= g_at.valid;
-}
-
 }  // namespace
 
 KilnResult KILN_CALL preview_set(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count, uint32_t row_size) {
@@ -350,7 +282,7 @@ void preview_ready(const KilnCapsApi* caps, const Shared& shared) {
     if (caps && kiln_caps_held(caps, ks(kRow))) return report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
     if (!shared.api->feature || !shared.api->feature(ks(kRow)) || !gf::preview::update::is_resolved() ||
         !cst("preview/figure.graph", &g_at.graph) || !cst("preview/figure.pose", &g_at.pose) ||
-        !cst("preview/figure.scene", &g_at.scene) || !cst("preview/options.valid", &g_at.valid) || !subjects(shared.api))
+        !cst("preview/figure.scene", &g_at.scene) || !cst("preview/options.valid", &g_at.valid) || !kpw::ready(shared.api, shared.owner))
         return report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING, "sigdb feature visuals.body_preview is off on this build");
 #ifdef _WIN32
     kiln::game_image(&g_game_from, &g_game_to);

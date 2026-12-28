@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_character_editor_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 35 "docs/kiln/services/character-editor.md"
+#line 38 "docs/kiln/services/character-editor.md"
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
 {
@@ -28,7 +28,7 @@ namespace DocSnippets.docs_services_character_editor_2
     {
         public async Task Run()
         {
-#line 64 "docs/kiln/services/character-editor.md"
+#line 67 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.NativeTabsAvailable)
 {
     var icon = EditorImage.FromSolid(24, 24, Color.Orange);
@@ -64,7 +64,7 @@ namespace DocSnippets.docs_services_character_editor_3
     {
         public async Task Run()
         {
-#line 106 "docs/kiln/services/character-editor.md"
+#line 109 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
@@ -75,6 +75,70 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     var hair = CharacterCatalog.HairColors[0].Id;
     CharacterEditor.SetDraft(cur with { HairColor = hair, BeardColor = hair });
 }
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_4
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 159 "docs/kiln/services/character-editor.md"
+void SetLegs(float length)
+{
+    if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
+    var parts = look.Shape.Proportions ?? new BodyProportions();
+    CharacterEditor.SetDraft(look with { Shape = look.Shape with { Proportions = parts with { Legs = new(length, 1f) } } });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_5
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 192 "docs/kiln/services/character-editor.md"
+void Hover(LookItemRef? chest)
+{
+    if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
+    if (!CharacterEditor.PreviewPartsAvailable) return;  // the figure keeps the game's body here
+    if (chest is { } part) CharacterEditor.SetPreview(look.WithPart(BodyPartSlot.Chest, part));
+    else CharacterEditor.ClearPreview();
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_6
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 223 "docs/kiln/services/character-editor.md"
+if (!CharacterEditor.KeepsWholeDraft)
+    Log.Info("This server keeps only what the game itself has at the barber.");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_7
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 250 "docs/kiln/services/character-editor.md"
+Events.On<CharacterLookChangingEvent>(e =>
+{
+    if (e.Source != LookChangeSource.Barber) return;
+    var shape = e.Look.Shape;
+    var height = Math.Clamp(shape.Height, 0.75f, 1.5f);
+    e.Look = e.Look with { Shape = shape with { Height = height } };
+});
 #line default
         }
     }

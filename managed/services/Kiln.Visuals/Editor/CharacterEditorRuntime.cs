@@ -20,6 +20,13 @@ internal interface ICharacterEditorHost
     bool PreviewShapeAvailable { get; }
     /// <summary>Draws the preview's figure in this shape. False: native didn't take it.</summary>
     bool ShowPreviewShape(DrawnShape shape);
+    /// <summary>The game's preview can wear mods' body parts here.</summary>
+    bool PreviewPartsAvailable { get; }
+    /// <summary>Puts the parts on the preview's figure. False: native didn't take them. <paramref name="left"/>: the last ones
+    /// are not off yet; the call has to come again.</summary>
+    bool ShowPreviewParts(FigureParts parts, out bool left);
+    /// <summary>What a character of this client's world wears of mods' parts.</summary>
+    WornParts PartsOf(EntityId character);
     /// <summary>The shape the local player's character has in the world.</summary>
     BodyShape OwnShape { get; }
     /// <summary>The same as it is drawn: a joined client gets the bones resolved.</summary>
@@ -77,6 +84,15 @@ internal static unsafe class CharacterEditorRuntime
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
         public bool PreviewShapeAvailable => PlayerBonesNative.PreviewDrawn;
         public bool ShowPreviewShape(DrawnShape shape) => PlayerBonesNative.ShowInPreview(shape.Height, shape.Bones);
+
+        public bool PreviewPartsAvailable => CharacterEditorPartsNative.T != null && Capabilities.Is(CharacterEditor.PreviewPartsCapability);
+        public bool ShowPreviewParts(FigureParts parts, out bool left) => CharacterEditorPartsNative.Show(parts, out left);
+        public WornParts PartsOf(EntityId character)
+        {
+            var items = VisualsRuntime.BodyItemsOn(character);
+            var draw = BodyPlacesClient.DrawnOn(character.Value);
+            return items.Count == 0 && draw is null ? WornParts.None : new(items, draw);
+        }
 
         public BodyShape OwnShape
         {
@@ -437,6 +453,9 @@ internal static unsafe class CharacterEditorRuntime
     private static CharacterKey _cachedCharacter;
     private static string _cachedName = "";
     private static CharacterLook? _cachedLook;
+    private static long _screen;  // changes at either edge, including an opening after a missed close
+    private static CharacterLook? _openedLook;  // the game's fields when the editor that is open was opened
+    private static (ushort Slot, uint Session, EntityId Player) _openedFor;
     private static LookOverlayValue? _stagedOverlay;
     private static CharacterLook? _stagedDraftGameLook;
     // The editor session SetDraft staged the overlay for (native mode + new character id; Guid.Empty for the barber):
@@ -480,11 +499,13 @@ internal static unsafe class CharacterEditorRuntime
             _cachedCharacter = CharacterKey.None;
             _cachedName = "";
             _cachedLook = null;
+            _openedLook = null;
             ClearStagedLocked();
             _pendingBarberDraft = null;
             _barberOpened = null;
             CallerOwnerOverride = null;
             CharacterEditorShape.ResetForTests();
+            CharacterEditorParts.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
     }
@@ -538,6 +559,7 @@ internal static unsafe class CharacterEditorRuntime
         CharacterEditorMode mode;
         lock (Gate) mode = _cachedMode;
         CharacterEditorShape.OnUiFrame(hud, mode);
+        CharacterEditorParts.OnUiFrame(hud, mode);
     }
 
     /// <summary>The shape the open editor's preview is asked to show: a mod's look in the preview (the one set last), else what
@@ -552,6 +574,48 @@ internal static unsafe class CharacterEditorRuntime
             var id = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
             return StagedForLocked(st.Mode, id) && _stagedOverlay is { Shape: not null } draft ? draft.ShapeOf() : null;
         }
+    }
+
+    /// <summary>What the player can change in the game's own controls and a mod's parts depend on, with the creator's slot.</summary>
+    internal static (uint Preset, uint Hair, uint Beard, ushort Slot) PickedNow()
+    {
+        if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return default;
+        var game = DecodeSetup(st.DraftSetup);
+        return (game.Preset.Value, game.Hair.Value, game.Beard.Value, st.Slot);
+    }
+
+    /// <summary>The look the open editor's figure shows, for its parts: a mod's in the preview (the one set last), else the
+    /// staged draft as it would be applied now. Null: no editor is open, or its opening is not known yet.</summary>
+    internal static EditedLook? Edited()
+    {
+        CharacterLook? previewed;
+        CharacterLook game, opened;
+        LookOverlayValue? staged;
+        bool hair, beard;
+        ushort? slot;
+        lock (Gate)
+        {
+            if (_openedLook is not { } first || _host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return null;
+            opened = first;
+            game = DecodeSetup(st.DraftSetup);
+            slot = st.Mode == CharacterEditorNative.ModeCreator ? st.Slot : null;
+            var key = slot is null ? CharacterKey.None : ReadCharacterKey(in st);
+            // Native may already be on another character while the UI still holds the last OPENED. A player number is used
+            // again in the next world.
+            if (ToMode(st.Mode) != _cachedMode || key != _cachedCharacter || (slot is { } current
+                    ? current != _openedFor.Slot : (_host.ClientWorldSession, _host.LocalPlayer) != (_openedFor.Session, _openedFor.Player))) return null;
+            staged = StagedForLocked(st.Mode, key.Id) ? ResolveEffectiveOverlayLocked(game) : null;
+            previewed = EditorPreviews.Values.Where(p => p.Look is not null).MaxBy(p => p.LookSet)?.Look;
+            hair = Shows(VisualSlot.Hair);
+            beard = Shows(VisualSlot.Beard);
+        }
+        if (previewed is null) return new(slot, staged, game, opened, hair, beard);
+        var (shown, layer) = AppearanceRuntime.Split(previewed, game);
+        return new(slot, layer.IsEmpty ? null : layer, shown, opened, hair, beard);
+
+        // a style a mod shows on its own (SetPreview(VisualOverride)) is in the game's setup already
+        static bool Shows(VisualSlot style) => EditorPreviews.Values.Any(p =>
+            p.BodySlots.TryGetValue(style, out var entry) && (entry.Hidden || entry.Item is not null));
     }
 
     private static void OnServiceTick(in TickInfo _)
@@ -601,6 +665,12 @@ internal static unsafe class CharacterEditorRuntime
     {
         EnsureStarted();
         return !_host.IsDedicatedServer && _host.PreviewShapeAvailable;
+    }
+
+    internal static bool IsPreviewPartsAvailable()
+    {
+        EnsureStarted();
+        return !_host.IsDedicatedServer && _host.PreviewPartsAvailable;
     }
 
     internal static bool IsOpen() => CurrentMode() != CharacterEditorMode.None;
@@ -838,15 +908,21 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- 3D Draft Preview ----
 
+    private static long Screen()
+    {
+        lock (Gate) return _screen;
+    }
+
     internal static void SetPreview(CharacterLook? look, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreview";
         RequireClientSide(api);
         EnsureStarted();
+        var screen = Screen();
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (look is null)
         {
-            ClearPreviewCore(owner, mod);
+            ClearPreviewCore(owner, mod, screen);
             return;
         }
         if (!_host.NativeAvailable || !_host.PreviewAvailable)
@@ -856,16 +932,18 @@ internal static unsafe class CharacterEditorRuntime
         CharacterEditorNative.PreviewStruct native;
         lock (Gate)
         {
+            if (mod is { Alive: false } || screen != _screen) return;
             if (!EditorPreviews.TryGetValue(owner, out var state))
                 EditorPreviews[owner] = state = new OwnerPreviewState();
             state.Look = look;
             state.LookSet = Interlocked.Increment(ref _nextToken);
             native = BuildPreviewStruct(state.Look, state.BodySlots);
+            // Native just copies the row. Keep its write in the same order as the managed choices and clears.
+            var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
+            CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         }
-
-        var rc = _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native);
-        CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         CharacterEditorShape.Refresh();
+        CharacterEditorParts.Refresh();
     }
 
     internal static void SetPreview(VisualOverride entry, Assembly callerAssembly)
@@ -873,6 +951,7 @@ internal static unsafe class CharacterEditorRuntime
         const string api = "CharacterEditor.SetPreview";
         RequireClientSide(api);
         EnsureStarted();
+        var screen = Screen();
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (!IsBodySlot(entry.Slot))
             throw new ArgumentException($"{api}: slot {entry.Slot} is not a character body slot (use Skin, EyeBrows, Eyes, Hair, or Beard)", nameof(entry));
@@ -889,6 +968,7 @@ internal static unsafe class CharacterEditorRuntime
         bool hasAny;
         lock (Gate)
         {
+            if (mod is { Alive: false } || screen != _screen) return;
             if (!EditorPreviews.TryGetValue(owner, out var state))
             {
                 if (isClear) return;
@@ -903,13 +983,13 @@ internal static unsafe class CharacterEditorRuntime
             native = BuildPreviewStruct(state.Look, state.BodySlots);
             hasAny = native.Flags != 0;
             if (!hasAny) EditorPreviews.Remove(owner);
+            if (!_host.NativeAvailable) return;
+            var rc = hasAny
+                ? _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native)
+                : _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+            CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
         }
-
-        if (!_host.NativeAvailable) return;
-        var rc = hasAny
-            ? _host.SetPreview(owner, CharacterEditorNative.PreviewLayerEditor, in native)
-            : _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
-        CheckNativeResult(rc, CharacterEditor.PreviewCapability, api);
+        CharacterEditorParts.Refresh();
     }
 
     internal static void ClearPreview(Assembly callerAssembly)
@@ -917,19 +997,24 @@ internal static unsafe class CharacterEditorRuntime
         const string api = "CharacterEditor.ClearPreview";
         RequireClientSide(api);
         EnsureStarted();
+        var screen = Screen();
         var owner = RequireOwner(api, callerAssembly, out var mod);
-        ClearPreviewCore(owner, mod);
+        ClearPreviewCore(owner, mod, screen);
     }
 
-    private static void ClearPreviewCore(ulong owner, ModContext? mod)
+    private static void ClearPreviewCore(ulong owner, ModContext? mod, long screen)
     {
         WatchMod(mod);
         lock (Gate)
+        {
+            if (mod is { Alive: false } || screen != _screen) return;
             EditorPreviews.Remove(owner);
-        if (_host.NativeAvailable)
-            _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+            if (_host.NativeAvailable)
+                _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerEditor);
+        }
         CharacterEditorShape.Drop(owner);
         CharacterEditorShape.Refresh();
+        CharacterEditorParts.Refresh();
     }
 
     // ---- Visuals.SetLocalPreview bridge (layer 0) ----
@@ -1027,6 +1112,7 @@ internal static unsafe class CharacterEditorRuntime
         if (!_host.NativeAvailable || !_host.HooksAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.Capability, "kiln.character_editor is unavailable");
 
+        var screen = Screen();
         if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone)
             throw new InvalidOperationException($"{api}: no character editor is open");
 
@@ -1046,12 +1132,12 @@ internal static unsafe class CharacterEditorRuntime
         Span<byte> setup44 = stackalloc byte[CharacterEditorNative.SetupBytes];
         gameLook.EncodeComponent(setup44);
 
-        var rc = _host.SetDraft(setup44);
-        CheckNativeResult(rc, CharacterEditor.Capability, api);
-
         var stagedFor = st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty;
         lock (Gate)
         {
+            if (screen != _screen) return;
+            var rc = _host.SetDraft(setup44);
+            CheckNativeResult(rc, CharacterEditor.Capability, api);
             _stagedOverlay = overlay.IsEmpty ? null : overlay;
             _stagedDraftGameLook = overlay.IsEmpty ? null : gameLook;
             _stagedMode = st.Mode;
@@ -1060,12 +1146,12 @@ internal static unsafe class CharacterEditorRuntime
             {
                 BarberHair = overlay.BarberHair, BarberBeard = overlay.BarberBeard,
             };
+            // Layer 0 shows the draft's styles until a mod previews something on layer 1.
+            SyncDraftOverlayPreview(overlay);
         }
 
-        // If the drafted look has a mod hairstyle or beard that vanilla bytes cannot hold, preview it on the 3D model
-        // on layer 0 (so explicit CharacterEditor.SetPreview on layer 1 still wins over it).
-        SyncDraftOverlayPreview(overlay);
         CharacterEditorShape.Refresh();
+        CharacterEditorParts.Refresh();
         if (st.Mode == CharacterEditorNative.ModeBarber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, !overlay.IsEmpty);
     }
 
@@ -1178,10 +1264,13 @@ internal static unsafe class CharacterEditorRuntime
                         ForgetVisualsLocalPreviewsLocked();
                     else if (mode == CharacterEditorMode.Barber)
                         staleVisuals = TakeOtherSessionVisualsPreviewsLocked(_host.ClientWorldSession);
+                    _screen++;
+                    _openedFor = (ev.Slot, _host.ClientWorldSession, _host.LocalPlayer);
                     _cachedMode = mode;
                     _cachedCharacter = key;
                     _cachedName = name;
                     _cachedLook = look;
+                    _openedLook = look;
                     // A SetDraft already made for this session (its OPENED was still queued) stays.
                     if (!StagedForLocked(ev.Mode, key.Id))
                         ClearStagedLocked();
@@ -1194,6 +1283,7 @@ internal static unsafe class CharacterEditorRuntime
                 }
                 SyncDraftOverlayPreview(null);
                 CharacterEditorShape.Refresh();
+                CharacterEditorParts.Refresh();
                 if (mode == CharacterEditorMode.Barber && !_host.IsHosting) ReportOpened();
                 if (Events.HasSubscribers<CharacterEditorOpenedEvent>())
                     Events.Post(new CharacterEditorOpenedEvent(mode, key, name, look));
@@ -1224,14 +1314,17 @@ internal static unsafe class CharacterEditorRuntime
                     if (mode == CharacterEditorMode.Creation)
                         ForgetVisualsLocalPreviewsLocked();
                     EditorPreviews.Clear();
+                    _screen++;
                     _cachedMode = CharacterEditorMode.None;
                     _cachedCharacter = CharacterKey.None;
                     _cachedName = "";
                     _cachedLook = null;
+                    _openedLook = null;
                 }
 
                 SyncDraftOverlayPreview(null);
                 CharacterEditorShape.OnClosed();
+                CharacterEditorParts.OnClosed();
 
                 if (mode == CharacterEditorMode.Barber && !_host.IsHosting)
                     fixed (byte* setup = ev.Setup)
@@ -1358,6 +1451,7 @@ internal static unsafe class CharacterEditorRuntime
         if (owner == 0) return;
         lock (Gate)
         {
+            // Staged belongs to the player. Only the temporary previews belong to the mod.
             foreach (var key in Tabs.Keys.ToArray())
             {
                 if (key.Owner == owner) Tabs.Remove(key);
@@ -1371,6 +1465,7 @@ internal static unsafe class CharacterEditorRuntime
             _host.ClearOwner(owner);
         CharacterEditorShape.Drop(owner);
         CharacterEditorShape.Refresh();
+        CharacterEditorParts.Refresh();
     }
 
     // ---- Helpers ----

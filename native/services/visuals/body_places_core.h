@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "bone_layer_core.h"
 
 namespace kpl {
 
@@ -76,6 +77,16 @@ struct Def {
     std::vector<Variant> models;
     std::vector<Guid> regions;
 };
+
+// WorldTransform as submitted to CreateInstance and InstanceSetTransforms. Position is 32.32.
+struct Transform {
+    int64_t xyz[3]{};
+    kbc::Quat turn;
+    kbc::Vec3 scale{1, 1, 1};
+    uint32_t padding = 0;
+};
+// kiln-game-value: kiln.types keen::ecs::RenderTransform.transform, checked in resolve_layout for the running build
+static_assert(sizeof(Transform) == 56 && offsetof(Transform, turn) == 24 && offsetof(Transform, scale) == 40);
 
 // One part of one character, as the caller gave it (KilnVisualsPlacedPart).
 struct Part {
@@ -143,6 +154,7 @@ struct PlanEntity {
     std::vector<Guid> regions;
     uint32_t hides = 0, fits = 0;  // the parts' `hides` and `adds_fits` together
     uint32_t hides_twice = 0;      // the slots more than one of them hides
+    uint64_t sequence = 0;         // of the winning list, unchanged by a definition or another character
 };
 struct Plan {
     std::vector<PlanEntity> list;  // by entity
@@ -267,6 +279,7 @@ private:
                 if (!l || list.seq > l->seq) l = &list;
             PlanEntity e;
             e.entity = entity;
+            e.sequence = l->seq;
             e.regions = l->regions;
             e.parts.reserve(l->parts.size());
             for (const Part& p : l->parts) {

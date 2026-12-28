@@ -127,6 +127,7 @@ internal static unsafe partial class VisualsRuntime
         public int NativeSet(ulong owner, in VisualsNative.OverrideEntry entry, in VisualsNative.ColorsData colors)
         {
             var copy = entry;
+            CharacterEditorParts.Overrides(new(in entry));
             if ((entry.Flags & VisualsNative.FlagColors) != 0 || entry.Mode == VisualsNative.ModeKeep)
             {
                 var t2 = VisualsNative.T2;
@@ -142,6 +143,7 @@ internal static unsafe partial class VisualsRuntime
         public int NativeSetBatch(ulong owner, ReadOnlySpan<VisualsNative.OverrideEntry> entries, ReadOnlySpan<VisualsNative.ColorsData> colors)
         {
             if (entries.IsEmpty) return VisualsNative.Ok;
+            CharacterEditorParts.Overrides(entries);
             if (!colors.IsEmpty)
             {
                 if (colors.Length != entries.Length) return VisualsNative.ErrInvalidArgument;
@@ -161,6 +163,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var t = VisualsNative.T;
             if (t == null || t->ClearSlot == null) return VisualsNative.ErrUnavailable;
+            CharacterEditorParts.WornMayHaveChanged(any: false);
             return t->ClearSlot(owner, entityId, slot, flags);
         }
 
@@ -168,6 +171,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var t = VisualsNative.T;
             if (t == null || t->ClearEntity == null) return VisualsNative.ErrUnavailable;
+            CharacterEditorParts.WornMayHaveChanged(any: false);
             return t->ClearEntity(owner, entityId, flags);
         }
 
@@ -175,6 +179,7 @@ internal static unsafe partial class VisualsRuntime
         {
             var t = VisualsNative.T;
             if (t == null || t->ClearOwner == null) return VisualsNative.ErrUnavailable;
+            CharacterEditorParts.WornMayHaveChanged(any: false);
             return t->ClearOwner(owner);
         }
 
@@ -831,6 +836,19 @@ internal static unsafe partial class VisualsRuntime
         RaiseEffectiveChanged(changedEvents);
     }
 
+    /// <summary>The items in a character's body slots on this client, by slot number (0: hidden): what native draws there.</summary>
+    internal static IReadOnlyDictionary<uint, uint> BodyItemsOn(EntityId character)
+    {
+        var items = new Dictionary<uint, uint>();
+        for (var slot = (uint)VisualSlot.Hair; slot <= (uint)VisualSlot.BodyFeet; slot++)
+        {
+            if (_host.NativeGetEffective(character.Value, slot, out var row, out _) != VisualsNative.Ok) continue;
+            if (row.Mode == VisualsNative.ModeHide) items[slot] = 0;
+            else if (row.Mode == VisualsNative.ModeItem && row.ItemId != 0) items[slot] = row.ItemId;
+        }
+        return items;
+    }
+
     internal static VisualOverride? Effective(EntityId entity, VisualSlot slot)
     {
         if (!Enum.IsDefined(slot))
@@ -1441,6 +1459,7 @@ internal static unsafe partial class VisualsRuntime
         AppearanceRuntime.Pump(_host.ServerWorldSession);
         if (_host.IsClient || HasClientTrackingState())
             ClientPump();
+        CharacterEditorParts.StartIfWanted();
     }
 
     private static bool HasClientTrackingState()

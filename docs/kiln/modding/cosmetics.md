@@ -168,8 +168,10 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   server's log names the regions when more than 4 of one slot are asked for. One of the game's models takes at most 32
   different regions from all mods together (two mods that describe the same region share one). Two different regions that
   overlap on one character can look wrong. The game has room for 65,536 models and 8,192 skinned ones at once, everything it draws included; past that a part isn't drawn and Kiln logs it once.
-- **Not in the game's own previews yet:** the paper doll, the character creator and the barber show the character without
-  parts in places and hidden regions.
+- **In the game's own previews:** the figure at the barber, in the character creator and on the inventory, character and
+  tinting pages wears parts and hides regions as in the world, since 0.2.0-dev.33.42
+  ([the preview](../services/character-editor.md#body-parts-in-the-preview-since-020-dev3342)). A part bound to bones of your own
+  doesn't show there. The journal and the character list of the main menu show the game's body.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:

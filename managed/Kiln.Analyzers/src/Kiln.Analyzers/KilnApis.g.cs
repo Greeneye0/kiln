@@ -1403,6 +1403,8 @@ internal static partial class KilnApis
         "P:Kiln.CharacterEditor.Available=ui.character_editor", // [CapabilityGuard("ui.character_editor")]
         "P:Kiln.CharacterEditor.NativeTabsAvailable=ui.character_editor.native", // [CapabilityGuard("ui.character_editor.native")]
         "P:Kiln.CharacterEditor.PreviewAvailable=ui.character_editor.preview", // [CapabilityGuard("ui.character_editor.preview")]
+        "P:Kiln.CharacterEditor.PreviewPartsAvailable=visuals.preview_parts", // [CapabilityGuard("visuals.preview_parts")]
+        "P:Kiln.CharacterEditor.PreviewShapeAvailable=visuals.body_preview", // [CapabilityGuard("visuals.body_preview")]
         "P:Kiln.Chat.Available=kiln.chat", // T != null: Services.Get("kiln.chat")
         "P:Kiln.Client.Available=kiln.client", // T != null: Services.Get("kiln.client")
         "P:Kiln.Client.IsClientThread=kiln.client", // T != null: Services.Get("kiln.client")

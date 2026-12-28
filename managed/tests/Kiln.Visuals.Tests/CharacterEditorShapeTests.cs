@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Which body shape the figure in the game's character preview has (1.0): the staged draft's, a mod's, the character's own; and
+// Which body shape the figure in the game's character preview has (0.2.0-dev.33.42): the staged draft's, a mod's, the character's own; and
 // that native hears nothing as long as none is needed.
 using Kiln;
 using Xunit;
