@@ -579,6 +579,27 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Contains("No stand-in was there in time for gemmod:star_gem", said, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_queued_stand_in_must_reach_the_server_registry_before_the_load(bool registered)
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem));
+        _standInState = "pending";  // Define accepted the request, but registration waits for perk identities
+        StartServer(WorldA, 5, loads: false);
+        Assert.Single(StandIns(Gem));
+        if (registered) _standInState = "registered";
+        Loaded(WorldA, 5);
+        Run(200);
+        if (registered) NoCopy();
+        else Assert.Equal(["gemmod:star_gem"], Missing(OneCopy()));
+        Assert.Equal(!registered, Assert.Single(MissingContent.AtLastSave).Lost);
+        if (registered) Assert.Single(MissingContent.Placed);
+        else Assert.Empty(MissingContent.Placed);
+        Assert.Equal(registered, Assert.Single(RefusedLines()).Contains("Their stacks stay", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_refused_item_this_world_never_had_is_kept_for_a_player_who_brings_it()
     {
@@ -592,6 +613,52 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         StartServer(WorldA, 6);
         Assert.Single(StandIns(Gem));
         NoCopy();
+    }
+
+    [Fact]
+    public void The_first_save_with_a_refused_item_records_the_stand_in_that_worked()
+    {
+        WorldWithItems(WorldA, 4);
+        Items.Add(Refused(StarGem, """{"base":"Base_Item","fields":{"weight":"much"}}"""));
+        _bad = "weight";
+        StartServer(WorldA, 5);
+        Assert.Null(StandIns(Gem)[^1]["fields"]);  // only the base worked
+        Save();
+        Items.Clear();  // the mod goes away
+        StartServer(WorldA, 6);
+        Assert.Null(Assert.Single(StandIns(Gem))["fields"]);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_host_records_a_refused_item_even_when_the_stand_in_predates_the_world_record()
+    {
+        WorldWithItems(WorldA, 4);
+        StartClient();
+        Items.Add(Refused(StarGem));
+        Host(WorldA, 5);
+        Assert.Equal(1u, Assert.Single(Defined, d => d.Guid == Gem).State);
+        Save();
+        Leave();
+        Items.Clear();
+        StartClient();
+        Assert.Single(StandIns(Gem));  // in time for the read, even from a clean start
+        Host(WorldA, 6);
+        Assert.False(Assert.Single(MissingContent.AtLastSave, i => i.Guid == Gem).Lost);
+        NoCopy();
+    }
+
+    [Fact]
+    public void A_refused_reload_cannot_rename_the_record_of_the_version_still_in_use()
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem with { Name = "new_name", Mod = "newmod" }) with { Runs = true });
+        StartServer(WorldA, 5);
+        Save();
+        Items.Clear();
+        StartServer(WorldA, 6);
+        Assert.Equal("[Missing: gemmod:star_gem]", (string?)Assert.Single(StandIns(Gem))["displayName"]);
     }
 
     [Fact]
@@ -1816,6 +1883,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         // a refused item's entry is its stand-in's, once a world took that (newcontent.cpp's listed_def), with the item's own reason
         static object Entry(Item i, JsonObject? standIn)
         {
+            if (_standInState == "pending") standIn = null;  // listed_def still shows the refused definition
             var there = i.Refused is null || i.Runs || standIn is not null;
             return new
             {

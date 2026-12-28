@@ -74,7 +74,7 @@ internal static unsafe class MissingContent
 
     /// <summary>An item whose mod is here, but which this world refused.</summary>
     /// <param name="Kept">Its stand-in was in the registry before the game read the save.</param>
-    private sealed record RefusedItem(uint Id, string Label, string Why, bool Kept);
+    private sealed record RefusedItem(Guid Guid, uint Id, string Label, string Why, bool Kept);
 
     /// <summary>A game client's pass in the menu is over (once a process).</summary>
     internal static bool MenuDone { get; private set; }
@@ -160,6 +160,7 @@ internal static unsafe class MissingContent
             }
             if (!Saves.WorldDataReady) return;
             if (Saves.WorldId is not null && Saves.WorldId != _world) OnReady(false, late: true);
+            else if (!_runs && _refused.Count != 0) Refused(NewContent.Definitions(), late: true);
         }
         catch (Exception e) { Log(LogLevel.Warn, $"world load placeholder check failed: {e.Message}"); }
         finally { _runs = true; }
@@ -273,8 +274,7 @@ internal static unsafe class MissingContent
                         Id = $"0x{item.Id:x8}", Name = item.Name, Mod = item.Mod, Definition = item.DefinitionJson ?? "{}",
                         DisplayName = DisplayOf(item.DefinitionJson ?? "{}"), FirstSeen = DateTime.UtcNow,
                     };
-                    // recorded, so that they stay when the mod goes away before it made the item once
-                    if (KeepRefused(item, own, late: false) && !item.IsPlaceholder && Saves.WorldDataReady) rec.Items[guid.ToString("D")] = own;
+                    KeepRefused(item, own, late: false);  // Update records the version the registry actually took
                 }
                 _placed.AddRange(ahead);
                 _placed.AddRange(placed);
@@ -305,7 +305,7 @@ internal static unsafe class MissingContent
             kept = Bodies().Any(In) && !late;
             if (kept) _placed.Add($"{label} (0x{item.Id:x8})");
         }
-        _refused.Add(new RefusedItem(item.Id, label, item.Problem ?? "no reason given", kept));
+        _refused.Add(new RefusedItem(item.Guid, item.Id, label, item.Problem ?? "no reason given", kept));
         return kept;
 
         IEnumerable<JsonObject> Bodies()
@@ -398,6 +398,19 @@ internal static unsafe class MissingContent
     {
         var refused = defs.Where(d => d.Kind == ContentKind.Items && d.IsPlaceholder && (d.State == "error" || (late && !d.Worlds.Contains("server"))))
             .Select(d => d.Guid).ToHashSet();
+        if (late && _refused.Count != 0)
+        {
+            // Define can queue a stand-in while perk identities settle. Until it registers the listing still shows the mod's item.
+            var registered = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server")).Select(d => d.Guid).ToHashSet();
+            for (var i = 0; i < _refused.Count; i++)
+            {
+                var item = _refused[i];
+                if (!item.Kept || registered.Contains(item.Guid)) continue;
+                refused.Add(item.Guid);
+                _refused[i] = item with { Kept = false };
+                _placed.Remove($"{item.Label} (0x{item.Id:x8})");
+            }
+        }
         for (var i = 0; i < _atLastSave.Count; i++)
             if (!_atLastSave[i].Lost && refused.Contains(_atLastSave[i].Guid)) _atLastSave[i] = _atLastSave[i] with { Lost = true };
     }
@@ -560,29 +573,32 @@ internal static unsafe class MissingContent
         var now = DateTime.UtcNow;
         if (saving) rec.Saved = now;
         var added = 0;
-        var items = defs.Where(d => d.Kind == ContentKind.Items && d.Worlds.Contains("server") && !d.IsPlaceholder && d.DefinitionJson != null).ToList();
-        foreach (var d in items)
+        var count = 0;
+        foreach (var d in defs)
         {
+            if (d.Kind != ContentKind.Items || !d.Worlds.Contains("server") || (d.IsPlaceholder && !d.Refused) || d.DefinitionJson == null) continue;
+            if (!d.IsPlaceholder) count++;
             var key = d.Guid.ToString("D");
             if (!rec.Items.TryGetValue(key, out var s))
             {
                 rec.Items[key] = s = new SeenItem { FirstSeen = now };
                 added++;
             }
+            s.LastSeen = now;
+            // a new version the world refused while it still has the one before: that one is what a stand-in can be made from
+            if ((d.Refused || d.Problem is not null) && s.Definition.Length > 2) continue;
             s.Id = $"0x{d.Id:x8}";
             s.Name = d.Name;
             s.Mod = d.Mod;
-            s.LastSeen = now;
-            // a new version the world refused while it still has the one before: that one is what a stand-in can be made from
-            if (d.Problem is not null && s.Definition.Length > 2) continue;
-            s.Definition = d.DefinitionJson!;
-            s.DisplayName = DisplayOf(d.DefinitionJson!);
+            s.Definition = d.DefinitionJson;
+            // Without an earlier record (also on a host), keep the working stand-in, never the rejected fields.
+            s.DisplayName = d.IsPlaceholder ? (string?)Body(s.Definition)?["placeholder"]?["displayName"] : DisplayOf(s.Definition);
         }
         // a stand-in that was there before the game read the save kept its stacks: they are in this save too
         if (saving)
             foreach (var i in _atLastSave)
                 if (!i.Lost && rec.Items.TryGetValue(i.Guid.ToString("D"), out var kept)) kept.LastSeen = now;
-        _lastCount = items.Count;
+        _lastCount = count;
         if (added > 0) Log(LogLevel.Info, $"world {_world}: {added} new item(s) recorded ({rec.Items.Count} in all): their stacks get a stand-in if their mod goes away");
     }
 
