@@ -320,9 +320,10 @@ internal static partial class Compiler
     };
 
     /// <summary>A set's look for a slot: (a look, or a worn look and the mod whose files it names).</summary>
-    private static (PartRef<VisualBlock>? Visual, WornLook? Worn, string Owner) ResolveArmorLook(BlockContext ctx, ArmorLook l, string path, string setOwner)
+    private static (PartRef<VisualBlock>? Visual, WornLook? Worn, string Owner) ResolveArmorLook(BlockContext ctx, ArmorLook l, string path, ArmorBlock armor)
     {
-        if (l.Worn is { } w) return (null, ctx.Part(w, path), WornOwner(ctx, w));
+        var setOwner = armor.Set?.Name is { } set && set.IndexOf(':') is > 0 and var split ? set[..split] : ctx.Mod.Id;
+        if (l.Worn is { } w) return (null, ctx.Part(w, path), w.Name == null ? setOwner : WornOwner(ctx, w));
         if (l.Visual is { } v) return (v, null, ctx.Mod.Id);
         var name = l.Name!;
         var h = ctx.Find(name, path);
@@ -355,9 +356,7 @@ internal static partial class Compiler
         else if (visual == null && SetLook(ctx, a.Set, slot) is { } fromSet)
         {
             path = $"set.{slot.Key}";
-            var setOwner = a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon ? set[..colon] : ctx.Mod.Id;
-            (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path, setOwner);
-            if (fromSet.Worn is { Name: null }) owner = setOwner;
+            (visual, worn, owner) = ResolveArmorLook(ctx, fromSet, path, a);
         }
         ApplyVisual(d, visual, a.Visual != null ? "visual" : path == "look" ? "slot.visual" : path, armor: true);
         if (worn != null) ApplyWorn(d, worn, owner, WornSlotOf(ctx, slot, path), path);

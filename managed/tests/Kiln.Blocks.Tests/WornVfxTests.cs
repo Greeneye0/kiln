@@ -111,11 +111,14 @@ public sealed class WornVfxTests
         for (ulong i = 0; i < 100; i++) viewer.Tick(13 + 6 * i);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(102, viewer.Reads);
-        Assert.Equal(16 * 8, viewer.Plays.Count);
+        // Head, chest, both hands, knees and feet, plus a separate chest effect for the cloak.
+        Assert.Equal(16 * 9, viewer.Plays.Count);
+        foreach (var wearer in players)
+            Assert.Equal(2, viewer.Plays.Count(p => p.Who == wearer && p.Slot == Slot.Chest));
         Assert.Empty(viewer.Stops);
         Assert.Equal(0, allocated);
         WornVfx.Forget(mod);
-        Assert.Equal(16 * 8, viewer.Stops.Distinct().Count());
+        Assert.Equal(16 * 9, viewer.Stops.Distinct().Count());
         Assert.Null(viewer.Tick);
     }
 

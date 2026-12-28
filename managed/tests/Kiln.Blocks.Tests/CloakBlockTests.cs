@@ -187,6 +187,24 @@ public sealed class CloakBlockTests : IDisposable
     }
 
     [Fact]
+    public void A_shared_sets_named_cloak_uses_the_authors_look_unless_the_wearer_has_its_own()
+    {
+        var provider = AffixBlockFace.TheBlocks.ModFor("cloak-author", () => 2);
+        var author = Mod(provider.Id);
+        try
+        {
+            provider.Handles["cape"] = Compiler.Lower(author, "cape", new WornLook { Model = Cape }).Handle;
+            provider.Handles["shared"] = Compiler.Lower(author, "shared", new ArmorSet { Cloak = "cape" }).Handle;
+            var piece = BlockJson.Parse<ArmorBlock>("""{"name":"C","slot":"cloak","set":"cloak-author:shared"}""");
+            var consumer = Mod();
+            Assert.Equal(Cape, (string?)Lower(piece, consumer)["worn"]!["model"]);
+            consumer.Handles["cape"] = Compiler.Lower(consumer, "cape", new WornLook { Model = Lined }).Handle;
+            Assert.Equal(Lined, (string?)Lower(piece, consumer)["worn"]!["model"]);
+        }
+        finally { provider.Reset(); }
+    }
+
+    [Fact]
     public void A_model_of_its_own_asks_for_the_mod_on_players_games_and_a_games_look_does_not()
     {
         Assert.Contains("clients", Assert.Throws<BlockError>(() => Lower(Look(), Mod(clients: "kiln"))).Message);

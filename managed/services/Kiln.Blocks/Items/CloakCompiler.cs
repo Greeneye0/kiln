@@ -54,9 +54,8 @@ internal static partial class Compiler
         if (a.Look != null) return (ctx.Part(a.Look, "look"), WornOwner(ctx, a.Look), "look");
         if (visual == null && SetLook(ctx, a.Set, slot) is { } fromSet)
         {
-            var (v, worn, owner) = ResolveArmorLook(ctx, fromSet, "set.cloak");
-            if (worn != null)
-                return (worn, fromSet.Worn is { Name: null } && a.Set?.Name is { } set && set.IndexOf(':') is > 0 and var colon ? set[..colon] : owner, "set.cloak");
+            var (v, worn, owner) = ResolveArmorLook(ctx, fromSet, "set.cloak", a);
+            if (worn != null) return (worn, owner, "set.cloak");
             visual = v;
         }
         if (visual != null)
