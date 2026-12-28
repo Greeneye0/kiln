@@ -301,6 +301,15 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Fact]
+    public void A_colour_only_preview_keeps_the_worn_hairstyle()
+    {
+        Wear(null, ((uint)VisualSlot.Hair, Braid));
+        Open();
+        CharacterEditor.SetPreview(VisualOverride.HairColor(VisualSlot.Hair, CharacterCatalog.HairColors[0].Id));
+        Assert.Equal(Rows(((uint)VisualSlot.Hair, Braid)), Shown.Items);
+    }
+
+    [Fact]
     public void Where_native_cannot_do_it_nothing_is_said()
     {
         _host.PreviewPartsAvailable = false;

@@ -657,7 +657,8 @@ internal static unsafe class CharacterEditorRuntime
         return new(slot, layer.IsEmpty ? null : layer, shown, opened, hair, beard);
 
         // a style a mod shows on its own (SetPreview(VisualOverride)) is in the game's setup already
-        static bool Shows(VisualSlot style) => EditorPreviews.Values.Any(p => p.BodySlots.ContainsKey(style));
+        static bool Shows(VisualSlot style) => EditorPreviews.Values.Any(p =>
+            p.BodySlots.TryGetValue(style, out var entry) && (entry.Hidden || entry.Item is not null));
     }
 
     // Visuals can run before the editor service. Decide a finished hosted draft as a
