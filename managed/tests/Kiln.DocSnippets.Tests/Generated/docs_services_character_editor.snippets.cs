@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_character_editor_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 38 "docs/kiln/services/character-editor.md"
+#line 40 "docs/kiln/services/character-editor.md"
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
 {
@@ -26,7 +26,7 @@ namespace DocSnippets.docs_services_character_editor_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 68 "docs/kiln/services/character-editor.md"
+#line 70 "docs/kiln/services/character-editor.md"
 [Command("mirrors", Description = "makes the mirrors around you work as a barber")]
 void Mirrors(CommandContext c)
 {
@@ -50,7 +50,7 @@ namespace DocSnippets.docs_services_character_editor_3
     {
         public async Task Run()
         {
-#line 88 "docs/kiln/services/character-editor.md"
+#line 90 "docs/kiln/services/character-editor.md"
 var mine = await CharacterEditor.Open();
 if (!mine.Opened) Log.Info(mine.Reason ?? "");
 #line default
@@ -64,7 +64,7 @@ namespace DocSnippets.docs_services_character_editor_4
     {
         public async Task Run()
         {
-#line 141 "docs/kiln/services/character-editor.md"
+#line 143 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.NativeTabsAvailable)
 {
     var icon = EditorImage.FromSolid(24, 24, Color.Orange);
@@ -100,7 +100,7 @@ namespace DocSnippets.docs_services_character_editor_5
     {
         public async Task Run()
         {
-#line 183 "docs/kiln/services/character-editor.md"
+#line 185 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));

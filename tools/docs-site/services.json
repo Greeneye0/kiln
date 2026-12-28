@@ -2377,6 +2377,10 @@
           "members": 2
         },
         {
+          "name": "visuals.body_preview",
+          "members": 1
+        },
+        {
           "name": "visuals.colors",
           "members": 2
         },

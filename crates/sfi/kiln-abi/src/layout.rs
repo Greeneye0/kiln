@@ -932,7 +932,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneStatus, clips) == 12);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneStatus, poses) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneStatus, matrices) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_bone_layer::KilnBoneLayerApi>() == 64);
+    assert!(core::mem::size_of::<crate::services::kiln_bone_layer::KilnBoneLayerApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_bone_layer::KilnBoneLayerApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneLayerApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneLayerApi, clips) == 8);
@@ -942,6 +942,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneLayerApi, proportions) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneLayerApi, status) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneLayerApi, silhouette) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_bone_layer::KilnBoneLayerApi, preview) == 64);
     assert!(core::mem::size_of::<crate::services::kiln_boot::KilnBootStageResultV1>() == 264);
     assert!(core::mem::align_of::<crate::services::kiln_boot::KilnBootStageResultV1>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_boot::KilnBootStageResultV1, size) == 0);
