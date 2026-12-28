@@ -702,14 +702,24 @@ int main() {
         // World stopping clears the visual camera at once.
         write_visual(kLiveWorld, 40.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f);
         if (world_cb) {
+            double eye[3], forward[3], distance;
+            assert(kui::render_frame_camera(eye, forward, &distance) && eye[0] == 40.0);
             KilnWorldEvent ev{};
             ev.size = sizeof ev;
-            ev.event = KILN_WORLD_STOPPING;
             ev.kind = KILN_WORLD_CLIENT;
-            ev.session = 1;
+            ev.session = 2;
             ev.world = kLiveWorld;
+            // A new session can reuse the previous address. A client without a STOPPING
+            // notification must not read the old app renderer before the first new frame.
+            ev.event = KILN_WORLD_STARTED;
+            world_cb(&ev, world_user);
+            assert(!kui::render_frame_camera(eye, forward, &distance));
+            write_visual(kLiveWorld, 41.0, 0.0, 0.0, 0.0f, 1.0f, kW / kH, 0.1f, 2000.0f);
+            assert(kui::render_frame_camera(eye, forward, &distance) && eye[0] == 41.0);
+            ev.event = KILN_WORLD_STOPPING;
             const int before = kui::stages::ends;
             world_cb(&ev, world_user);
+            assert(!kui::render_frame_camera(eye, forward, &distance));
             assert(kui::stages::ends == before + 1);
         }
         kui::g_test_presents.store(103);
