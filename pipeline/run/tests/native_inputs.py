@@ -23,6 +23,10 @@ NOT_READ = {
     ("native/core/tests/test-debug-descriptor.sh", "tools/lab/lab.sh"): "only with a lab of its own; without one it ends before",
     ("native/services/ui/tests/subsurface_mark_test.sh", "tools/kfc"): "only with the game's files (KILN_GAME); no check sets them",
 }
+# Some runner workspaces have the launcher's optional validator installed. Clean checkouts do not.
+ajv = "launcher/node_modules/ajv/dist/2020.js"
+if os.path.isfile(f"{KILN}/{ajv}"):
+    NOT_READ["native/core/tests/test-debug-descriptor.sh", ajv] = "only the lab checks a live descriptor against its schema"
 
 
 def code(name, text):

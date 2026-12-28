@@ -3,7 +3,7 @@
 # not-a-check.toml says what they need. The *_sigdb_test.py files beside them are run by the suites that name them.
 # All of them are compiled by g++ 16 through tools/pipe/cc.py (pipeline/run/host-compilers.sh): the suites always run, and of what they compile
 # only what changed is compiled again. A suite that exits with 77 says why it cannot run here, and `pipe status` lists it.
-# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 22 of
+# Each sees native/, the game data and the signature tools, and the ones in native-wide the rest too: so a change of the docs or of C# starts 23 of
 # them, not all. `native-inputs` reads the suites and says which one names a place that its entry leaves out.
 schema = 1
 
@@ -40,6 +40,7 @@ discover = ["native/**/tests/**/*_test.sh", "native/**/tests/**/run.sh", "native
             "!native/services/items/tests/run.sh", "!native/services/net/tests/steam_standin/run.sh", "!native/services/repl/tests/run.sh",
             "!native/services/skills/tests/run.sh", "!native/services/ui/tests/run.sh",
             # they read more than native/, the game data and the signature tools: native-wide
+            "!native/core/tests/test-abi-headers.sh",
             "!native/core/tests/test-eml-values.sh", "!native/core/tests/test-hooks-fingerprint.sh", "!native/core/tests/test-service-access.sh",
             "!native/core/tests/test-mod-files.sh", "!native/core/tests/test-sigdisk.sh", "!native/services/abilities/tests/run.sh",
             "!native/services/combat/tests/max_health_test.sh", "!native/services/combat/tests/run.sh",
@@ -141,6 +142,7 @@ why      = "native suite {name}"
 # The suites that read more of the repository: the tools whose C++ they build, or files that C# or a tool has to agree with.
 [check.native-wide]
 discover = [
+    "native/core/tests/test-abi-headers.sh",                                   # the native context examples in docs/, templates/ and mods/
     "native/core/tests/test-eml-values.sh",                                    # every header of gpl/
     "native/core/tests/test-hooks-fingerprint.sh",                             # tools/sigport
     "native/core/tests/test-mod-files.sh",                                     # managed/Kiln.Host
@@ -170,7 +172,7 @@ discover = [
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
 src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "tools/**", "managed/**", "crates/**", "gpl/**", "mods/**", "docs/**", "runtime/**", "tests/**",
-            "launcher/src/**", "launcher/src-tauri/**", "VERSION", "pipeline/run/host-compilers.sh"]
+            "templates/kiln-native/mod.cpp", "launcher/src/**", "launcher/src-tauri/**", "VERSION", "pipeline/run/host-compilers.sh"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]
 cache    = ["cc-tests"]
