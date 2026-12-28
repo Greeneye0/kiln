@@ -26,8 +26,11 @@ inline void encode_subsurface_bc4(uint8_t* out, const uint8_t* rgba) {
     if (hi <= full || lo >= full) return rgbcx::encode_bc4(out, rgba, 4);
 
     // Mixed block. BC4's six-step mode gives two extra exact values, 0 and 255.
-    // Keep full exact too and spend the other steps on the side that needs them most.
-    int best = 16 * 255 * 255 + 1;
+    // The mask occupies 32 codes, thinness about seven times as many. Compare
+    // errors in those two units and never collapse a 90% mask into full strength.
+    constexpr int thick_end = static_cast<int>(255 * subsurface::kMapThin);
+    constexpr int partial = (full * 9 + 5) / 10;
+    int best = 16 * 255 * 255 * 49 + 1;
     const auto try_range = [&](int a, int b) {
         int palette[8] = {a, b, 0, 0, 0, 0, 0, 255};
         for (int j = 1; j <= 4; ++j) palette[j + 1] = ((5 - j) * a + j * b + 2) / 5;
@@ -35,10 +38,16 @@ inline void encode_subsurface_bc4(uint8_t* out, const uint8_t* rgba) {
         uint64_t indices = 0;
         for (int i = 0; i < 16; ++i) {
             const int x = rgba[i * 4];
-            int nearest = 0;
-            for (int j = 1; j < 8; ++j)
-                if (std::abs(palette[j] - x) < std::abs(palette[nearest] - x)) nearest = j;
-            const int delta = palette[nearest] - x;
+            int nearest = -1;
+            for (int j = 0; j < 8; ++j) {
+                const int q = palette[j];
+                if (x <= full && q > thick_end) continue;
+                if (x >= thick_end + 2 && q < thick_end + 2) continue;
+                if (x == full && q < full) continue;
+                if (nearest < 0 || std::abs(q - x) < std::abs(palette[nearest] - x)) nearest = j;
+            }
+            if (nearest < 0 || (x <= partial && palette[nearest] >= full)) return;
+            const int delta = (palette[nearest] - x) * (x < full ? 7 : 1);
             error += delta * delta;
             indices |= static_cast<uint64_t>(nearest) << (3 * i);
         }
@@ -49,7 +58,16 @@ inline void encode_subsurface_bc4(uint8_t* out, const uint8_t* rgba) {
         std::memcpy(out + 2, &indices, 6);
     };
     try_range(inside_lo, full);
-    if (inside_hi != full) try_range(full, inside_hi);
+    if (best == 0) return;
+    if (inside_hi != full) {
+        try_range(full, inside_hi);
+        try_range(inside_lo, inside_hi);
+    }
+    // Where both edges cross, give partial and full their own neighbouring
+    // entries. 29..59 yields 29,35,41,... and 26..71 yields 26,35,44,...
+    // 35 is still full and thick, even with interpolation rounded up.
+    try_range(partial, partial + 5 * (thick_end - partial));
+    try_range(partial - 3, partial - 3 + 5 * (thick_end - partial + 3));
 }
 
 }  // namespace kvb

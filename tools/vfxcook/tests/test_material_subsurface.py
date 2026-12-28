@@ -110,6 +110,17 @@ class Subsurface(Base):
             for i in range(0, 256 * 256 // 2, 8):
                 self.assertEqual(bc4(chain[i:i + 8]), [0, 29, 32, 255] * 4)
 
+    def test_a_half_thin_edge_does_not_turn_a_ninety_percent_mask_into_full_strength(self):
+        # The same block may contain both the mask edge and a thickness gradient.
+        files = {"m.png": stripes(16, 16, [0, 230, 255, 255]), "t.png": stripes(16, 16, [0, 0, 255, 128])}
+        c = cook(MatMod(self.tmp, "m", {"x": {"subsurface": {"mask": "m.png", "thickness": "t.png"}}}, files=files), tmp=self.tmp)
+        t = decoded(c, "m", "x")["images"][-1]["texture"]
+        black, partial, full, thin = bc4(c.blob(t["content"]["hash"])[:8])[:4]
+        self.assertEqual(black, 0)
+        self.assertTrue(26 <= partial < 31, partial)
+        self.assertTrue(32 <= full <= 35, full)
+        self.assertGreater(thin, 36)
+
     def test_sharp_edges_on_the_sample_runes(self):
         # The sample's white angular strokes on black cross all four mask values.
         files = {"t.png": (REPO / "mods/samples/MaterialSample/textures/runes.png").read_bytes(),

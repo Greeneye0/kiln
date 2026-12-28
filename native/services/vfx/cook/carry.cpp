@@ -100,9 +100,12 @@ bool record_ok(const MaterialRecord& r) {
         return false;
     for (const auto& [rel, hash] : r.files)
         if (rel.empty() || rel.size() > kMaxPath || !safe_relative_path(rel)) return false;
-    for (const MaterialRecord::Map& m : r.maps)
-        if (!(m.slot == kPbrTranslucencyMap ? m.what == "subsurface" && m.format == kFormatBc4Unorm : m.slot <= 64 && what_ok(m.what)) || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
+    for (const MaterialRecord::Map& m : r.maps) {
+        const bool slot_ok = m.slot == kPbrTranslucencyMap ? m.what == "subsurface" && m.format == kFormatBc4Unorm
+                                                          : m.slot <= 64 && what_ok(m.what);
+        if (!slot_ok || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
             return false;
+    }
     return true;
 }
 

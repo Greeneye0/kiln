@@ -492,7 +492,7 @@ struct EncodedChain {
     size_t tail_start = 0;  // where the first level no range starts at begins
     std::string cache_key;  // the TextureCache key it is kept under (chain_cache_key); empty for a chain no cache saw
 };
-inline constexpr const char* kSubsurfaceEncoder = "-skin1";
+inline constexpr const char* kSubsurfaceEncoder = "-skin2";
 inline constexpr const char* kEncoderVersion = "bc7-1";  // part of every texture cache key, and of the carry-over index
 // The code that turns a material's definition and PNGs into the pixels of its maps. Part of the carry-over index and of the cache's
 // bindings: a start after a Kiln update takes its materials from the cache only while this number is the one they were made with.
