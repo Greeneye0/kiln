@@ -8,6 +8,7 @@
 //  - the first part keeps its plain key for matchServer and uses the explicit selector to write on an older game.
 // Over the real registries (gamedata_res.cpp, its own unit), walker, rules code and store, with made-up types and sequences.
 // gd_sequence_parts_test.sh builds and runs it. No game, no Wine.
+#include "../../../core/src/owners_internal.h"
 #include "../gamedata_walk.cpp"
 #include "../gamedata_packs.cpp"
 
@@ -181,7 +182,24 @@ void listed(const std::string& guid, const std::vector<std::string>& names, uint
     }
 }
 
+KilnResult KILN_CALL owner_id(KilnOwner owner, char* buf, size_t cap, size_t* len) {
+    const char* id = owner == MOD ? "mod:content-sync" : "content-sync";
+    *len = std::strlen(id);
+    if (cap <= *len) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, id, *len + 1);
+    return KILN_OK;
+}
+
+const void* KILN_CALL service(KilnStr name, uint32_t min_version) {
+    static const KilnOwnersInternalApi owners{{sizeof(KilnOwnersInternalApi), 3}, nullptr, nullptr, owner_id,
+                                              [](KilnOwner o) -> uint32_t { return o == SYNC || o == MOD; }};
+    return std::string(name.ptr, name.len) == KILN_OWNERS_INTERNAL_SERVICE && min_version <= 3 ? &owners : nullptr;
+}
+
 void setup() {
+    static KilnApi core{};
+    core.service = service;
+    g_api = &core;
     const uintptr_t u32 = rec(type("keen::uint32", K_U32, 4)), s64 = rec(type("keen::sint64", K_S64, 8)), time = rec(type("keen::Time", K_STRUCT, 8));
     types["keen::Time"].fields = {{"value", s64, 0}};
     type("variant", K_BLOBVAR, 12);
@@ -336,6 +354,21 @@ void a_pack_still_means_every_part() {
     clean();
 }
 
+// A native caller can give an owner any report label. Even one called content-sync is not the managed sync owner.
+void a_label_alone_is_not_sync() {
+    for (const auto owner : {MOD, PACK}) {
+        set_owner_label(owner, "server sync");
+        const auto r = apply(owner, gjson{{"sequences", {{TWO, {{"length", 123}}}}}}, "server sync");
+        check(r.errors.empty() && value("Dodge", "length") == 123 && value("Dodge_End", "length") == 123,
+              "a report label cannot change a mod's plain GUID");
+        off(owner);
+    }
+    set_owner_label(PACK, "pack a"), set_owner_label(MOD, "mod c");
+    const auto r = apply(SYNC, gjson{{"sequences", {{"mod.*", {{"mask", 2}}}}}}, "server sync");
+    check(r.errors.empty() && value("mod.throw", "mask") == 2 && value("mod.throw#1", "mask") == 2, "a glob is not a plain GUID");
+    clean();
+}
+
 // Even a length-only change needs the old game's selector confined to part zero.
 void what_an_older_game_reports() {
     for (const auto& [name, guid, count] : std::vector<std::tuple<std::string, std::string, size_t>>{
@@ -375,6 +408,7 @@ int main() {
                                                      {"both parts, each their own", both_parts_each_their_own},
                                                      {"put back", put_back},
                                                      {"a pack still means every part", a_pack_still_means_every_part},
+                                                     {"a label alone is not sync", a_label_alone_is_not_sync},
                                                      {"what an older game reports", what_an_older_game_reports}};
     for (const auto& [name, fn] : all) {
         const size_t before = failures.size();

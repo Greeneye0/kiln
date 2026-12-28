@@ -28,6 +28,7 @@
 #include <set>
 #include <unordered_set>
 
+#include "../../core/src/owners_internal.h"
 #include "gamedata.h"
 #include "gamedata_beside.h"
 #include "refs.h"
@@ -1294,6 +1295,18 @@ bool gd_is_section(const std::string& k) {
 
 namespace {
 const gjson* g_adds_done = nullptr;  // the document whose "add" lists gd_pack_adds already registered
+
+// label_owner takes any report label. Check who made the owner and its original id as well (ContentSync.Start).
+bool sync_document_owner(KilnOwner owner) {
+    if (!g_api || !g_api->service || owner_label(owner) != "server sync") return false;
+    const auto* t = static_cast<const KilnOwnersInternalApi*>(g_api->service(
+        KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, 3));
+    if (!t || t->header.size < sizeof(KilnOwnersInternalApi) || !t->managed_host || !t->owner_id || !t->managed_host(owner)) return false;
+    constexpr char id[] = "content-sync";
+    char buf[sizeof id];
+    size_t n = 0;
+    return t->owner_id(owner, buf, sizeof buf, &n) == KILN_OK && n == sizeof id - 1 && !std::memcmp(buf, id, n);
+}
 }
 
 void gd_pack_adds(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
@@ -1310,8 +1323,7 @@ void gd_pack_adds(KilnOwner owner, uint64_t seq_base, const gjson& doc, const st
 void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
     std::lock_guard lock(store_mutex());
     auto seq = [&] { return seq_base ? seq_base + (++g_seq & 0xFFFFFFFFull) : next_code_seq(); };
-    // What the content sync applies on a joined game (the server's state, the put-back too): its keys are entry_key's, on whatever Kiln
-    const bool synced = owner_label(owner) == "server sync";
+    const bool synced = doc.contains("sequences") && sync_document_owner(owner);
     bool any = false;
     // paths are resolved in memory (list headers: added configs, event order): it must hold the effective layers, also
     // right after a re-application dropped the pack owners' layers
@@ -1345,9 +1357,9 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
                 continue;
             }
             std::vector<const GEntry*> hits = R.select(sel);
-            // entry_key names one entry: a sequence's plain GUID is its part 0 there, never every part as in a data pack. A later part lacks
-            // what part 0 has (an error, and a server with added buffs refuses the player) or silently takes its value
-            if (synced && hits.size() > 1) hits.resize(1);
+            // An older server's state and matchServer's put-back use entry_key: a plain sequence GUID names part zero.
+            uint8_t guid[16];
+            if (synced && sec == KILN_GD_SEQUENCES && hits.size() > 1 && sel.size() == 36 && guid_parse(sel, guid)) hits.resize(1);
             if (hits.empty()) {
                 out->warnings.push_back(k + " " + sel + ": matches nothing");
                 continue;
