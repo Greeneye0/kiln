@@ -1,6 +1,200 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.42",
+      "date": "2026-12-28",
+      "title": "Looks, settings and fighting",
+      "summary": "A large patch: mods should be able to make armor glow, hang their own pictures, show settings in your language and react to blocks, and a crash in the inventory and at the barber should be gone.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Glowing armor and clothes",
+          "text": "Armor and vanity pieces from mods should be able to glow on whoever wears them.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Own pictures in the world",
+          "text": "Mods should be able to hang posters, picture frames and slideshows in the world.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Skin and hair of their own",
+          "text": "A mod's bodies, clothes and hair should be able to take the skin, dye and hair colors you chose.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "New faces next to the game's",
+          "text": "Mods should be able to put their own faces into the game's list in character creation and at the barber.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Hair in the wind",
+          "text": "Long hair, tails and ribbons from mods should be able to sway in the game's breeze.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Light under the skin",
+          "text": "Softer edges between light and shadow, and light that shines through thin parts such as ears, for mods that use it.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Settings in your language",
+          "text": "A mod's settings should show in your language, in Kiln's menu and in the launcher, once the mod brings the texts.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Easier settings pages",
+          "text": "A mod should be able to offer item lists with a search, hide what isn't used and start sections closed.",
+          "area": "core",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "A box for the color code",
+          "text": "Every color picker should take a code that you type or paste.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Effects follow the item's hand",
+          "text": "An effect on a weapon or shield should follow the item's own hand and grip, and both daggers should light up.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Blocking and parrying",
+          "text": "Mods should be able to react when a guard takes a hit or breaks, and when an attack is parried.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Combo timing",
+          "text": "Mods should be able to change how soon the next swing of a combo can start.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Circling creatures",
+          "text": "Mods should be able to make a creature circle a place or somebody, or hover at a spot.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Finer changes to attacks and abilities",
+          "text": "Sequence clones should take copies of whole events, and Impact patches should replace ranges of instructions.",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Moves from another creature",
+          "text": "An animation clip made for one creature's skeleton should move onto another's.",
+          "area": "tools",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Faster preparing of mods",
+          "text": "Models with swinging hair or shapes that change should be prepared much faster.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Long hair and an armor from two mods",
+          "text": "The character in the inventory and at the barber has room for 256 swinging lines instead of 32. With more, the game could crash there.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Effects from a mod with a mistake in it",
+          "text": "A saved effect that Kiln can't accept stays in the save and works again once the mod is repaired.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Taller characters stand on the ground",
+          "text": "Players and creatures that a mod makes taller no longer stand a few centimeters above it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Creatures sent at a door keep attacking",
+          "text": "A creature that an EMF mod sends at a door or a training dummy no longer gives up at once.",
+          "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "New items show their own bonus",
+          "text": "The tooltip shows the item's own number, not that of the item it was made from.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A broken picture file",
+          "text": "A picture in a mod that would unpack to far more than its size should be refused with its name.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "One key for ShroudForge and a mod",
+          "text": "Kiln tells you when the key that opens ShroudForge also does something in a mod.",
+          "area": "core",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "A server that needs one more restart",
+          "text": "A player who can't join because a mod just added new materials reads that the server has to restart, not their game.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "Smaller server image updates",
+          "text": "An update of the Docker image downloads only what changed.",
+          "area": "servers",
+          "kind": "improved"
+        },
+        {
+          "title": "The last session's log in a report",
+          "text": "A support report should also have the end of the previous session's log, so that a crash's own log is there.",
+          "area": "launcher",
+          "kind": "improved"
+        },
+        {
+          "title": "Fewer false alarms in a report",
+          "text": "Another loader's own mods, or a second copy of a mod in the wrong folder, should no longer count as a problem.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.41",
       "date": "2026-12-28",
       "title": "Gear and furniture",
@@ -10230,202 +10424,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.42",
-      "status": "next",
-      "title": "Looks, settings and fighting",
-      "summary": "A large patch: mods should be able to make armor glow, hang their own pictures, show settings in your language and react to blocks, and a crash in the inventory and at the barber should be gone.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Glowing armor and clothes",
-          "text": "Armor and vanity pieces from mods should be able to glow on whoever wears them.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Own pictures in the world",
-          "text": "Mods should be able to hang posters, picture frames and slideshows in the world.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Skin and hair of their own",
-          "text": "A mod's bodies, clothes and hair should be able to take the skin, dye and hair colors you chose.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "New faces next to the game's",
-          "text": "Mods should be able to put their own faces into the game's list in character creation and at the barber.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Hair in the wind",
-          "text": "Long hair, tails and ribbons from mods should be able to sway in the game's breeze.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Light under the skin",
-          "text": "Softer edges between light and shadow, and light that shines through thin parts such as ears, for mods that use it.",
-          "area": "content",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Settings in your language",
-          "text": "A mod's settings should show in your language, in Kiln's menu and in the launcher, once the mod brings the texts.",
-          "area": "core",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Easier settings pages",
-          "text": "A mod should be able to offer item lists with a search, hide what isn't used and start sections closed.",
-          "area": "core",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "A box for the color code",
-          "text": "Every color picker should take a code that you type or paste.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Effects follow the item's hand",
-          "text": "An effect on a weapon or shield should follow the item's own hand and grip, and both daggers should light up.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Blocking and parrying",
-          "text": "Mods should be able to react when a guard takes a hit or breaks, and when an attack is parried.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Combo timing",
-          "text": "Mods should be able to change how soon the next swing of a combo can start.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Circling creatures",
-          "text": "Mods should be able to make a creature circle a place or somebody, or hover at a spot.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Finer changes to attacks and abilities",
-          "text": "Sequence clones should take copies of whole events, and Impact patches should replace ranges of instructions.",
-          "area": "api",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Moves from another creature",
-          "text": "An animation clip made for one creature's skeleton should move onto another's.",
-          "area": "tools",
-          "kind": "new",
-          "gamePending": true
-        },
-        {
-          "title": "Faster preparing of mods",
-          "text": "Models with swinging hair or shapes that change should be prepared much faster.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Long hair and an armor from two mods",
-          "text": "The character in the inventory and at the barber has room for 256 swinging lines instead of 32. With more, the game could crash there.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Effects from a mod with a mistake in it",
-          "text": "A saved effect that Kiln can't accept stays in the save and works again once the mod is repaired.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Taller characters stand on the ground",
-          "text": "Players and creatures that a mod makes taller no longer stand a few centimeters above it.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Creatures sent at a door keep attacking",
-          "text": "A creature that an EMF mod sends at a door or a training dummy no longer gives up at once.",
-          "area": "compat",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "New items show their own bonus",
-          "text": "The tooltip shows the item's own number, not that of the item it was made from.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A broken picture file",
-          "text": "A picture in a mod that would unpack to far more than its size should be refused with its name.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "One key for ShroudForge and a mod",
-          "text": "Kiln tells you when the key that opens ShroudForge also does something in a mod.",
-          "area": "core",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "A server that needs one more restart",
-          "text": "A player who can't join because a mod just added new materials reads that the server has to restart, not their game.",
-          "area": "servers",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "Smaller server image updates",
-          "text": "An update of the Docker image downloads only what changed.",
-          "area": "servers",
-          "kind": "improved"
-        },
-        {
-          "title": "The last session's log in a report",
-          "text": "A support report should also have the end of the previous session's log, so that a crash's own log is there.",
-          "area": "launcher",
-          "kind": "improved"
-        },
-        {
-          "title": "Fewer false alarms in a report",
-          "text": "Another loader's own mods, or a second copy of a mod in the wrong folder, should no longer count as a problem.",
-          "area": "launcher",
-          "kind": "fix"
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "World light",
