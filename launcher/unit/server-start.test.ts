@@ -130,3 +130,14 @@ test("a server cook shows its own time and leaves the full world estimate after 
   expect(startView(flow("start", s), { stage: "wine" }, now + 1000, { track, lastStartS: 8 }))
     .toEqual({ stage: "wine", since: now, left: 7, over: false });
 });
+
+test("a cook inside the process follows Wine and pauses even a world stage already in progress", () => {
+  const track = startTrack({ runner: "steam", cooking: true, inServer: true });
+  expect(track).toEqual(["preparing", "wine", "process", "cooking", "world", "running"]);
+  const s = step("start", { stages: [{ id: "cooking", at: 0 }, { id: "process", at: 30_000 }, { id: "world", at: 35_000 }] });
+  const now = T0 + 800_000;
+  expect(startView(flow("start", s), { stage: "world" }, now, { track, cookSince: T0 + 40_000, lastStartS: 30 }))
+    .toEqual({ stage: "cooking", since: T0 + 40_000, left: null, over: false });
+  s.stages!.push({ id: "cooking", at: 40_000 }, { id: "world", at: 799_000 });
+  expect(startView(flow("start", s), { stage: "world" }, now, { track, lastStartS: 30 }).left).toBe(29);
+});

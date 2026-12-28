@@ -2367,11 +2367,15 @@ function setServerStatus(rec: MockServer, status: ServerStatus) {
   mockEmit("kiln://server", { serverId: rec.inst.id, status });
 }
 /** Tests (`__kilnMock.setServer`): the lab server stopped and with or without Kiln in its folder, or back to running. */
-function mockSetServer(o: { running?: boolean; installed?: string | null; pendingMaterials?: ServerStatus["pendingMaterials"] }) {
+function mockSetServer(o: { cook?: ServerStatus["cook"]; running?: boolean; installed?: string | null; pendingMaterials?: ServerStatus["pendingMaterials"] }) {
   const rec = mockServers.get(server.id);
   if (!rec) return;
   const installed = o.installed === undefined ? runningServer.installed : o.installed;
   const pendingMaterials = o.pendingMaterials ?? undefined;
+  if (o.cook) {
+    setServerStatus(rec, { ...runningServer, installed, state: "starting", cook: o.cook });
+    return;
+  }
   setServerStatus(rec, !(o.running ?? true)
     ? { ...stopped(runningServer), installed }
     : installed ? { ...runningServer, installed, pendingMaterials } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null, pendingMaterials });

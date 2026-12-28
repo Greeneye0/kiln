@@ -87,13 +87,16 @@ function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; pan
   const cook = st.data?.cook;
   const cookSince = cook?.sinceMs;
   const cooking = cookSince != null || task?.stage === "cooking" || step?.stages?.some((s) => s.id === "cooking");
-  const track = startTrack({ cooking, runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
+  const stages = step?.stages?.map((s) => s.id) ?? [];
+  const inServer = (cookSince != null && st.data?.pid != null) ||
+    (stages.includes("process") && stages.lastIndexOf("cooking") > stages.indexOf("process"));
+  const track = startTrack({ cooking, inServer, runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
   const last = st.data?.lastStartS ?? null;
-  // started outside the launcher (kilnctl, another launcher): only "loading the world" is known
+  // A cook reported by the server is visible even when another program started it.
   const v = startView(flow, task, now, { track, cookSince, lastStartS: last, uptimeS: st.data?.uptimeS });
   const at = track.indexOf(v.stage);
   const stopping = v.stage === "stopping";
-  const took = now - v.since;
+  const took = Math.max(0, now - v.since);
   const newest = step?.lines[step.lines.length - 1]?.text;
   const name = s?.name ?? id;
   const label = (x: string) => t(`servers.overview.stage.${x}`);

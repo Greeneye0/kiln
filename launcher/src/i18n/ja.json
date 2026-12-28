@@ -3342,12 +3342,6 @@
       "cookingMod": "MOD を準備中（{number}/{total}）· 経過時間 {time} · {name}",
       "cookWarning": "一部の MOD を準備できませんでした",
       "cookAdvice": "サーバーは既存のファイルを使用します。問題を修正し、MOD を更新するか、サーバーを停止して kiln cook <mod> --game <server> --force を実行してください。",
-      "stageHint": {
-        "cooking": "大きな MOD では数分かかることがあります"
-      },
-      "stage": {
-        "cooking": "MOD を準備中"
-      },
       "fileBridge": "ファイルブリッジ",
       "sshTunnel": "SSH トンネル",
       "openWebPanel": "Web パネルを開く",
@@ -3386,6 +3380,7 @@
       "stage": {
         "stopping": "停止中",
         "preparing": "準備中",
+        "cooking": "MOD を準備中",
         "wine": "Wine",
         "process": "サーバープロセス",
         "world": "ワールド読み込み中",
@@ -3395,6 +3390,7 @@
         "stopping": "先にワールドを保存します",
         "remote": "kilnctl が SSH で起動します",
         "preparing": "フォルダーと Kiln の設定を確認します",
+        "cooking": "大きな MOD では数分かかることがあります",
         "wine": "実行環境とそのプレフィックス",
         "process": "enshrouded_server.exe が起動します",
         "world": "ゲームがワールドを読み込みます",

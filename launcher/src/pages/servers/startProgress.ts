@@ -16,11 +16,11 @@ export type TrackStage = "stopping" | StartStage;
 
 /** The stages a start goes through: no Wine for a Windows server (or a Steam install the launcher starts on Windows);
  *  a remote server's `kilnctl start` over SSH says only "preparing" and "running". A restart stops first. */
-export function startTrack(o: { runner?: string | null; remote?: boolean; onWindows?: boolean; restart?: boolean; cooking?: boolean }): TrackStage[] {
+export function startTrack(o: { runner?: string | null; remote?: boolean; onWindows?: boolean; restart?: boolean; cooking?: boolean; inServer?: boolean }): TrackStage[] {
   const stages: StartStage[] = o.remote ? ["preparing", "running"]
     : o.runner === "windows" || (o.runner === "steam" && o.onWindows) ? ["preparing", "process", "world", "running"]
     : ["preparing", "wine", "process", "world", "running"];
-  if (!o.remote && o.cooking) stages.splice(1, 0, "cooking");
+  if (!o.remote && o.cooking) stages.splice(o.inServer ? stages.indexOf("world") : 1, 0, "cooking");
   return o.restart ? ["stopping", ...stages] : stages;
 }
 
@@ -61,7 +61,7 @@ export function startView(flow: Flow | undefined, task: Pick<Task, "stage"> | un
   const { track } = o;
   const last = o.lastStartS ?? null;
   const step = startStep(flow);
-  if (o.cookSince != null && track.includes("cooking") && (!task?.stage || ["preparing", "cooking"].includes(task.stage))) {
+  if (o.cookSince != null && track.includes("cooking") && task?.stage !== "running" && task?.stage !== "stopping") {
     return { stage: "cooking", since: o.cookSince, left: null, over: false };
   }
   let stage: TrackStage;
@@ -77,7 +77,7 @@ export function startView(flow: Flow | undefined, task: Pick<Task, "stage"> | un
     if (current && (current === "stopping" || (START_STAGES as readonly string[]).includes(current))) {
       stage = onTrack(current, track);
       // The world estimate only resumes after the cook, including on a restart that took minutes to prepare.
-      const cook = named.findIndex((s) => s.id === "cooking");
+      const cook = named.map((s) => s.id).lastIndexOf("cooking");
       const begun = current === "cooking" ? named[cook] : named.slice(cook + 1).find((s) => s.id !== "stopping");
       since = current === "stopping" ? stepAt : begun ? t0 + begun.at : cook >= 0 || current === "cooking" ? now : stepAt;
     } else {

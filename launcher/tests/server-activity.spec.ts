@@ -252,3 +252,16 @@ test("the server list starts a server in place and shows its step and time", asy
   await shot(page, "7-list-starting");
   await expect(row.getByText("Running", { exact: true })).toBeVisible({ timeout: 20_000 });
 });
+
+test("Overview follows a mod cooking inside a server started outside the launcher", async ({ page }) => {
+  await open(page, "/servers/lab/overview");
+  const sinceMs = Date.now() - 620_000;
+  await mock(page, "setServer", { cook: { pid: 42, sinceMs, total: 3, warnings: [],
+    active: [{ number: 2, name: "Forest creatures", sinceMs }] } });
+  const current = page.locator(".k-strack li.now");
+  await expect(current).toHaveAttribute("data-stage", "cooking");
+  await expect(page.locator(".k-scooks")).toHaveText(/Cooking 2 of 3 · 10:\d\d elapsed · Forest creatures/);
+  await expect(page.locator(".k-sov-start")).not.toContainText("Longer than last time");
+  await mock(page, "setServer", { running: true });
+  await expect(page.locator(".k-scooks")).toHaveCount(0);
+});

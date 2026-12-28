@@ -3400,12 +3400,6 @@
       "cookingMod": "Preparando o mod {number} de {total} · Tempo decorrido {time} · {name}",
       "cookWarning": "Não foi possível preparar alguns mods",
       "cookAdvice": "O servidor usa os arquivos disponíveis. Corrija o problema e atualize o mod ou execute kiln cook <mod> --game <server> --force com o servidor parado.",
-      "stageHint": {
-        "cooking": "Mods grandes podem levar alguns minutos"
-      },
-      "stage": {
-        "cooking": "Preparando mods"
-      },
       "fileBridge": "Ponte de arquivos",
       "sshTunnel": "Túnel SSH",
       "openWebPanel": "Abrir painel web",
@@ -3445,6 +3439,7 @@
       "stage": {
         "stopping": "Parando",
         "preparing": "Preparando",
+        "cooking": "Preparando mods",
         "wine": "Wine",
         "process": "Processo do servidor",
         "world": "Carregando o mundo",
@@ -3454,6 +3449,7 @@
         "stopping": "O mundo é salvo primeiro",
         "remote": "O kilnctl o inicia por SSH",
         "preparing": "Confere a pasta e a instalação do Kiln",
+        "cooking": "Mods grandes podem levar alguns minutos",
         "wine": "O runner e o prefixo dele",
         "process": "O enshrouded_server.exe inicia",
         "world": "O jogo carrega o mundo",
