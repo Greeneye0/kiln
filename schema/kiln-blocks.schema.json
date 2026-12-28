@@ -2027,9 +2027,9 @@
       },
       "additionalProperties": false
     },
-    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01"] },
+    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01", "jaw01", "jaw02", "jaw03", "jaw04", "jaw05", "jaw06", "jaw07", "jaw08", "jaw09", "jaw10", "jaw11", "jaw12", "jaw13", "jaw14", "jaw15", "jaw16"] },
     "fits": {
-      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A name, or a list of names.",
+      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A head says its jaw with it (\"jaw02\"), so that the beard and hair fit. A name, or a list of names.",
       "anyOf": [ { "$ref": "#/$defs/fitName" }, { "type": "array", "items": { "$ref": "#/$defs/fitName" }, "uniqueItems": true } ]
     },
     "bodyPart": {
@@ -2056,7 +2056,7 @@
           "type": "object",
           "description": "Whole models for what the character wears or is: \"shield\", \"female+tight\". The most specific that applies is drawn, and model otherwise.",
           "propertyNames": {
-            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01)(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01))*$"
+            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6]))(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6])))*$"
           },
           "additionalProperties": { "$ref": "#/$defs/wornModel" }
         },
