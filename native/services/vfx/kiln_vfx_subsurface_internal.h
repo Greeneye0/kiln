@@ -129,7 +129,7 @@ public:
         std::unique_lock lock(mu_);
         if (state <= ui_ || state > KILN_VFX_SUBSURFACE_OFF) return;
         if (state == KILN_VFX_SUBSURFACE_OFF)
-            row_ = {KILN_CAP_UNAVAILABLE, reason == KILN_CAP_REASON_POLICY ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_FAULTED,
+            row_ = {KILN_CAP_UNAVAILABLE, reason == KILN_CAP_REASON_POLICY ? reason : static_cast<uint32_t>(KILN_CAP_REASON_FAULTED),
                     why && *why ? std::string(why, strnlen(why, 400)) : "The game keeps its own light."};
         else if (!wanted()) return;
         else if (state == KILN_VFX_SUBSURFACE_RUNS)
