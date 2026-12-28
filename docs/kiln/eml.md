@@ -914,7 +914,8 @@ Cache: a start after one that changed nothing reads nothing. Files that a runnin
 inputs (`enshrouded.log`, `kiln/state`, `kiln/logs`, `shroudforge/exports`, `emf/`, `BuildingTools.ini`,
 `<exe>.kfc.prepared.json`, `crash_dumps/`, `mods/<other>/`) left the next start a hit. The inputs are the mods' folders
 (every file and folder, by size, last-write time and CRC-64) and, in the game folder itself, every `.dat`, `.kfc`,
-`.kfc_resources`, `.exe`, `.bak` and `.integrity` file and `eml.json`. A pack file whose last-write time changes
+`.kfc_resources`, `.bak` and `.integrity` file, the game's own `enshrouded.exe` and `enshrouded_server.exe` (no other
+program a player keeps there) and `eml.json`. A pack file whose last-write time changes
 re-runs the pass even with the same bytes (EML's fingerprint includes the time); the launcher's Library keeps a
 version's files as installed. Packs on another volume than the game are read at every start (0.5 s for these three).
 

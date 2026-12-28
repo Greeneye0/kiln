@@ -90,6 +90,37 @@ fn preserved_timestamp_edit_and_unreadable_file_invalidate_cache() {
     assert!(c.diff(&c).is_some());
 }
 
+/// A program a player keeps in the game folder (a downloaded setup, a tool) has no part in a run: it is not read, and
+/// putting one there, changing it or removing it does not run the patch again. The game's own two programs count.
+#[test]
+fn only_the_games_own_programs_are_fingerprinted() {
+    let dir = Dir::new();
+    let own = [dir.file("enshrouded.exe", b"client"), dir.file("enshrouded_server.exe", b"server"), dir.file("enshrouded.kfc", b"header")];
+    let look = || {
+        let mut cache = FileStateCache::default();
+        cache.track_game_files(&dir.0, &mut prints(&dir));
+        cache
+    };
+    let before = look();
+    assert_eq!(before.files.len(), 3);
+    let setup = dir.file("Some Setup 1.2.exe", &vec![1u8; MIB]);
+    let with = look();
+    assert!(!with.files.contains_key(&setup) && with.diff(&before).is_none(), "a new program is no change of the game");
+    let mut run = Fingerprints::with(&dir.0, stamp::read, false, Duration::ZERO); // every file in full
+    FileStateCache::default().track_game_files(&dir.0, &mut run);
+    assert_eq!(run.stats().hashed_bytes, 18, "its bytes are not read");
+    for path in &own {
+        std::thread::sleep(SETTLE);
+        let old = look();
+        fs::write(path, "an update").unwrap();
+        assert!(look().diff(&old).is_some(), "{} counts", path.display());
+    }
+    // another container next to the game's own can change what a run does (ownership.rs), so it still counts
+    let old = look();
+    dir.file("enshrouded_055.dat", b"added");
+    assert!(look().diff(&old).is_some());
+}
+
 #[test]
 fn the_fast_crc_computes_the_same_values() {
     use super::prints::CRC64;
