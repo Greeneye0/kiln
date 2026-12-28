@@ -114,7 +114,9 @@ class TwoLooks(Base):
 
     def test_the_mesh_is_stored_once(self):
         root = self.mod("mesh", cosmetics(a=look("red"), b=look("blue")))
-        self.cook(root)
+        made = {o["file"] for o in self.cook(root)["outputs"]}  # what the receipt lists: kiln.assets loads no other cooked file
+        there = {f.relative_to(root / "assets").as_posix() for f in (root / "assets/cooked").iterdir() if "report" not in f.name}
+        self.assertEqual(made, there)
         self.assertEqual([f.name for f in (root / "assets/cooked").glob("*.blob")], ["models_hat.blob"])
         (blue,) = self.own_list(root)
         self.assertEqual(blue["patch"][0]["blob"], "cooked/models_hat.blob")
