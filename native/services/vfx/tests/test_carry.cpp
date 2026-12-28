@@ -605,6 +605,8 @@ static constexpr const char* kStoredHash = "1650-730b4439-180854b4-7c18657a";
 
 // The same for a material with a tint mask, on its own so that the hash above is still the one from before there were any.
 static constexpr const char* kStoredTintHash = "4a5-c35f72c3-9fb20b35-a15e2b22";
+// And for the maps of hair: height and the direction of the shine.
+static constexpr const char* kStoredHairHash = "?";
 
 static std::string records_hash(const fs::path& dir, const fs::path& cache, const ojson& mats) {
     write_blocks(dir, mats);
@@ -658,8 +660,15 @@ static void stored_hash(const fs::path& root) {
     masked["face"] = kvb::parse_relaxed(R"({"tint": "#e0d0c0", "tintMask": "tex/rb.png"})");
     const std::string tint_hash = records_hash(dir, cache, masked);
     std::printf("%-58s %s\n", "the records of materials with a tint mask", tint_hash.c_str());
+    ojson hair = ojson::object();
+    hair["plain"] = kvb::parse_relaxed(R"({"kind": "dithered", "albedo": "tex/a.png", "gradient": true, "vertexAlpha": true, "flipBackNormals": false, "anisotropy": 0.5})");
+    hair["mapped"] = kvb::parse_relaxed(R"({"height": "tex/d.png", "anisotropy": {"map": "tex/b.png", "strength": 0.3}})");
+    hair["turned"] = kvb::parse_relaxed(R"({"anisotropy": {"map": "tex/b.png", "rotation": 30}})");
+    const std::string hair_hash = records_hash(dir, cache, hair);
+    std::printf("%-58s %s\n", "the records of hair materials", hair_hash.c_str());
     std::printf("%-58s %s (maps %u, encoder %s)\n", "the records of fixed inputs", hash.c_str(), kvb::kMapsVersion, kvb::kEncoderVersion);
-    const bool stored = kvb::kMapsVersion == kStoredMaps && std::string(kvb::kEncoderVersion) == kStoredEncoder && hash == kStoredHash && tint_hash == kStoredTintHash;
+    const bool stored = kvb::kMapsVersion == kStoredMaps && std::string(kvb::kEncoderVersion) == kStoredEncoder && hash == kStoredHash && tint_hash == kStoredTintHash &&
+                        hair_hash == kStoredHairHash;
     if (!stored)
         std::fprintf(stderr, "what fixed inputs give is not what is stored here: a change to the code that makes maps raises kMapsVersion (cook/vfxcook.h; "
                              "kEncoderVersion for the encoder's bytes), then store the new numbers and hash in test_carry.cpp\n");
@@ -701,6 +710,36 @@ static void tint_masks(const fs::path& root) {
     CHECK(of(after.r, "m1").tint_bits == 5 && of(after.r, "body").tint_bits == 0);
     fs::remove(dir / "tex/rb.png");
     case_("tint masks: the PNG gone (today's error)", mod, cache, &index, 5, 0);
+}
+
+// A hair material across starts: with every map a material can have (one more than an index took before), the same again from the index;
+// its flags alone, its strength or its direction changed build that material and no other.
+static void hair_materials(const fs::path& root) {
+    const fs::path dir = root / "hair", cache = root / "hair-cache";
+    ojson mats;
+    write_mod(dir, &mats);
+    write_png(dir / "tex/rgb.png", 64, 64, 5);
+    mats["full"] = kvb::parse_relaxed(
+        R"({"albedo": "tex/a.png", "emissive": "tex/c.png", "tintMask": "tex/rgb.png", "height": "tex/a.png", "anisotropy": {"map": "tex/c.png", "strength": 0.5}})");
+    mats["strand"] = kvb::parse_relaxed(R"({"kind": "dithered", "albedo": "tex/a.png", "gradient": true, "vertexAlpha": true, "anisotropy": 0.3})");
+    write_blocks(dir, mats);
+    kvb::ModInput mod = read_mod("hair-mod", dir);
+    const Start first = start(mod, cache, nullptr);
+    std::string index = first.index_out;
+    CHECK(first.r.errors.empty() && first.r.materials_built == 6);
+    const std::vector<kvb::MaterialRecord> recs = records_of(index);
+    CHECK(rec(recs, "full").maps.size() == 9 && rec(recs, "strand").maps.size() == 4);
+    case_("hair: the same again", mod, cache, &index, 6, 0, &index);
+    case_("hair: and again, from the carried records", mod, cache, &index, 6, 0, &index);
+    const auto change = [&](const char* what, const char* name, const char* field, const char* value) {
+        mats[name][field] = kvb::parse_relaxed(value);
+        write_blocks(dir, mats);
+        mod = read_mod("hair-mod", dir);
+        case_(what, mod, cache, &index, 5, 1, &index);
+    };
+    change("hair: the gradient off", "strand", "gradient", "false");
+    change("hair: another strength", "strand", "anisotropy", "0.8");
+    change("hair: the direction turned", "full", "anisotropy", R"({"map": "tex/c.png", "strength": 0.5, "rotation": 90})");
 }
 
 // The index cut off at every length (a crash, a full disk) and with single bytes changed: refused, or it reads as what was written.
@@ -1060,6 +1099,7 @@ int main(int argc, char** argv) {
 
     stored_hash(root);
     tint_masks(root);
+    hair_materials(root);
     damaged(first_index);
     thread_rule();
     picture_size(root);

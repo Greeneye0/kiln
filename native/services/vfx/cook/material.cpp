@@ -212,7 +212,7 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
     }
     if (d.double_sided) {
         r |= kMatDoubleSided;
-        b |= kPbrFlipBackfaceNormals;
+        if (d.flip_back_normals) b |= kPbrFlipBackfaceNormals;
     }
     if (!d.shadows) r |= kMatDisableShadows;
     if (d.dissolve) {
@@ -232,6 +232,9 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
     if (!d.frost) b |= kPbrDisableFrost;
     if (!d.snow) b |= kPbrDisableSnow;
     if (!d.wetness) b |= kPbrDisableWetness;
+    if (d.gradient) b |= kPbrGradientMap;
+    if (d.anisotropy > 0) b |= kPbrAnisotropic;
+    if (d.vertex_alpha) b |= kPbrVertexAlpha;
     *render = r;
     *block = b;
 }
@@ -256,6 +259,7 @@ Bytes pbr_block(const MaterialDef& d, uint32_t flags, uint32_t tint_bits) {
     Bytes b(kPbrBlockSize, 0);
     set_f(b, kPbrTexCoordScaling, d.uv_scale[0]);
     set_f(b, kPbrTexCoordScaling + 4, d.uv_scale[1]);
+    set_f(b, kPbrAnisotropyStrength, d.anisotropy);
     set_f(b, kPbrConstantReflectance, d.reflectance_from_params ? -1.0f : d.reflectance);
     set_f(b, kPbrHeightBlendingRange, 1.0f);
     set_u(b, kPbrEmissiveSwizzle, kSwizzleNone);
@@ -348,6 +352,27 @@ uint32_t first_guid_field(const Guid& g) {
 
 uint8_t unit_byte(float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); }
 
+// glTF's anisotropy direction (across the strands, where the shine stretches), turned by an angle, to the game's (along the strand): a
+// quarter turn more. A strand has no front, so both of its ends become one: the smaller levels of the map are means, and two opposite
+// directions would leave nothing. No direction at all is glTF's default one. 128 stands for 0, which 8 bits don't have.
+void strand_direction(uint8_t r, uint8_t g, double c, double s, uint8_t out[2]) {
+    double x = r == 128 ? 0 : r / 127.5 - 1, y = g == 128 ? 0 : g / 127.5 - 1;
+    double n = std::hypot(x, y);
+    if (n < 0.02) {
+        x = n = 1;
+        y = 0;
+    }
+    const double gx = (x * c - y * s) / n, gy = (x * s + y * c) / n;
+    double sx = -gy, sy = gx;
+    if (sy < -0.01 || (sy < 0.01 && sx < 0)) {
+        sx = -sx;
+        sy = -sy;
+    }
+    const auto byte = [](double d) { return static_cast<uint8_t>(std::clamp<long>(std::lround(d * 127.5 + 127.6), 0, 255)); };
+    out[0] = byte(sx);
+    out[1] = byte(sy);
+}
+
 }  // namespace
 
 // What reaches each map's pixels, and nothing else: a number that changes no pixel is left 0, so that equal pixels have equal keys.
@@ -418,6 +443,7 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.value[0] = metal;
         r.value[1] = rough;
     }
+    if (!d.height.empty()) read(add(MapRecipe::Kind::height, kPbrHeightMap, "height", kFormatBc4Unorm), 0, d.height, "height");
     // One map a channel, as the game has them. Whether a channel holds anything is known only from its pixels: build_material leaves out what is empty.
     if (!d.tint_mask.empty()) {
         static constexpr const char* kWhat[3] = {"tint0", "tint1", "tint2"};
@@ -426,6 +452,12 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
             read(r, 0, d.tint_mask, "tintMask");
             r.value[0] = static_cast<float>(c);
         }
+    }
+    // Always a map: without one the shader takes the strength for 0. BC7 where the game has BC1: alpha is the strength of each place.
+    if (d.anisotropy > 0) {
+        MapRecipe& r = add(MapRecipe::Kind::anisotropy, kPbrAnisotropyMap, "anisotropy", kFormatBc7Unorm);
+        if (!d.anisotropy_map.empty()) read(r, 0, d.anisotropy_map, "anisotropy");
+        r.value[0] = d.anisotropy_rotation;
     }
     add_scattering();
     return out;
@@ -564,6 +596,26 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
             if (!any) img = solid_image(0, 0, 0, 255);
             return true;
         }
+        case MapRecipe::Kind::height: {
+            if (!read(0, &img)) return false;
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                img.px[i + 1] = img.px[i + 2] = img.px[i];
+                img.px[i + 3] = 255;
+            }
+            return true;
+        }
+        case MapRecipe::Kind::anisotropy: {
+            if (r.file[0].empty()) img = solid_image(255, 128, 255, 255);
+            else if (!read(0, &img)) return false;
+            const double turn = std::fmod(static_cast<double>(v[0]), 360.0) * 3.14159265358979323846 / 180.0, c = std::cos(turn), s = std::sin(turn);
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                uint8_t* p = &img.px[i];
+                strand_direction(p[0], p[1], c, s, p);
+                p[3] = p[2];
+                p[2] = 128;
+            }
+            return true;
+        }
     }
     return false;
 }
@@ -599,8 +651,9 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     m.debug_name = "kiln_" + mod + "_" + d.name;
     const Guid guid = material_guid(d, mod);
     const uint32_t bundle = first_guid_field(guid);
-    // In the order the game's own materials list them: the emissive map first, then albedo, normal, params, and the tint masks. The feedback list
-    // names them all, the masks too: one it left out would stay at its mip tail.
+    // In the order the game's own materials list them: the emissive map first, then albedo, normal, params, height, the tint masks and the
+    // direction map. The feedback list names them all, the masks too: one it left out would stay at its mip tail. The loader ends the game
+    // above eight, which only every map there is comes to: then the last, the direction, does with its mip tail.
     std::vector<uint32_t> feedback;
     uint64_t sort = 0;
     for (const MaterialMap& map : maps) {
@@ -624,7 +677,7 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
         t.tail.sort = t.tail.hash.h2;
         t.debug_name = "Material_" + mod + "_" + d.name + "_" + map.what + "_map_0";
         // The game's translucency map is last and belongs to neither layer's feedback list.
-        if (map.slot != kPbrTranslucencyMap) feedback.push_back(static_cast<uint32_t>(m.images.size()));
+        if (map.slot != kPbrTranslucencyMap && feedback.size() < kMaxFeedbackImages) feedback.push_back(static_cast<uint32_t>(m.images.size()));
         m.images.push_back(std::move(image));
         ++sort;
     }

@@ -348,10 +348,11 @@ constexpr uint32_t kPbrBlockSize = 244;
 constexpr uint8_t kMatAlphaTested = 1u << 1, kMatDoubleSided = 1u << 2, kMatDisableShadows = 1u << 3, kMatCanDissolve = 1u << 4, kMatTranslucent = 1u << 5,
                   kMatFoliage = 1u << 6, kMatHashedAlpha = 1u << 7;
 // keen::PbrRfxRenderMaterialFlag
-constexpr uint32_t kPbrDissolve = 1u << 0, kPbrHashedAlpha = 1u << 1, kPbrSampleAo = 1u << 3, kPbrSampleOpacity = 1u << 4, kPbrContactShadows = 1u << 5,
-                   kPbrFlipBackfaceNormals = 1u << 7, kPbrDisableFrost = 1u << 9, kPbrDisableSnow = 1u << 10, kPbrDisableWetness = 1u << 11, kPbrFoliageTranslucency = 1u << 14;
+constexpr uint32_t kPbrDissolve = 1u << 0, kPbrHashedAlpha = 1u << 1, kPbrGradientMap = 1u << 2, kPbrSampleAo = 1u << 3, kPbrSampleOpacity = 1u << 4, kPbrContactShadows = 1u << 5,
+                   kPbrAnisotropic = 1u << 6, kPbrFlipBackfaceNormals = 1u << 7, kPbrVertexAlpha = 1u << 8, kPbrDisableFrost = 1u << 9, kPbrDisableSnow = 1u << 10, kPbrDisableWetness = 1u << 11, kPbrFoliageTranslucency = 1u << 14;
 // keen::PbrRfxRenderMaterial's fields
-constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap = 0x24, kPbrParamsMap = 0x2c, kPbrTexCoordScaling = 0x3c, kPbrConstantReflectance = 0x5c,
+constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap = 0x24, kPbrParamsMap = 0x2c, kPbrHeightMap = 0x34, kPbrTexCoordScaling = 0x3c,
+                   kPbrAnisotropyMap = 0x4c, kPbrAnisotropyStrength = 0x54, kPbrConstantReflectance = 0x5c,
                    kPbrLayerFeedback = 0x64, kPbrHeightBlendingRange = 0x8c, kPbrEmissiveSwizzle = 0x94, kPbrAlbedoSwizzle = 0x98, kPbrAoSwizzle = 0x9c,
                    kPbrTranslucencyStrength = 0xa0, kPbrEmissiveShaderData = 0xa8, kPbrDissolveColor = 0xd0, kPbrDissolveWidthInv = 0xdc, kPbrDissolveParam = 0xe0,
                    kPbrDissolveNoiseMap = 0xe4, kPbrDissolveNoiseTiling = 0xe8, kPbrDissolveFadeRange = 0xec, kPbrFlags = 0xf0;
@@ -461,6 +462,13 @@ struct MaterialDef {
     float emissive_strength = 1, emissive_exposure = 0.75f;
     bool alpha_test = false, hashed = false, double_sided = false, shadows = true, contact_shadows = true, frost = true, snow = true, wetness = true,
          vertex_color = false;
+    bool gradient = false;                  // the albedo's red (linear) is the place on the instance's hair or beard gradient
+    bool vertex_alpha = false;              // the vertex colour's alpha multiplies the albedo's
+    bool flip_back_normals = true;          // with double_sided: turn the normal on the back
+    std::string height;                     // PNG; R: where rain collects, 0 first and 1 never
+    float anisotropy = 0;                   // the shine along the strands, 0..1: a factor with a map. 0: none, and no map
+    std::string anisotropy_map;             // PNG, glTF's KHR_materials_anisotropy: R, G across the strands, B strength
+    float anisotropy_rotation = 0;          // degrees, counter-clockwise, on the map's direction or on the tangent without one
     float alpha_cutoff = 0.5f;
     float translucent = 0;
     bool dissolve = false;
@@ -525,7 +533,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, subsurface };  // a new one goes last: key() writes the number
+    enum class Kind { emissive, albedo, normal, params, packed, tint_mask, height, anisotropy, subsurface };  // a new one goes last: key() writes the number
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
