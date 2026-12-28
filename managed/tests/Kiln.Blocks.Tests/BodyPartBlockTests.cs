@@ -327,7 +327,7 @@ public sealed class BodyPartBlockTests
         {
             var fromFile = System.Text.Json.JsonSerializer.Deserialize<BodyPartBlock>(
                 $$"""{ "name": "Head", "part": "head", "look": { "model": "models/head.glb", "fits": {{fits}} } }""", BlockJson.SharedOptions)!;
-            Assert.Equal(code, fromFile.Look.Fits);
+            Assert.Equal(code, fromFile.Look.Inline!.Fits);
             var fromCode = new BodyPartBlock
             {
                 Name = "Head",
