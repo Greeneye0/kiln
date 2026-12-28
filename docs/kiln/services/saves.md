@@ -39,7 +39,7 @@ Listen with `Events.On<WorldSavingStoppedEvent>(e => Log.Warn(e.ToString()));`. 
 warning with `if (Saves.SavingStopped is { } stop) Log.Warn(stop.Reason);`. The read is null until a stop and clears
 for the next world. A failed save that the game can retry still has its usual `WorldSavedEvent` with `Success` false.
 
-**Stop playing and have the server restarted.** The last successful world file remains on disk. Anything done since
+**Stop playing and have the server restarted, or the game if you host the world yourself.** The last successful world file remains on disk. Anything done since
 that save will be lost. Kiln tells players in its own notice or, without it, in chat. Players who join hear it too.
 The warning repeats every five minutes for each player and every ten minutes in `kiln.log`, with the original UTC time.
 Kiln leaves the server running and players can still use containers.
