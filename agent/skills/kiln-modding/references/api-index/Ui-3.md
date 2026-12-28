@@ -1,5 +1,19 @@
 # Ui (Kiln.Ui): part 3 of 6
 
+## PlayerAmmo `0.2.71` — The list of ammunition the game shows for the local player's item in hand, in the game's own order: the arrows for a bow, the spells for a staff or wand, the bait for...
+- `Contains(ItemId item) -> bool` — Whether the list has a row of `item`.
+- `Count { get; } -> int` — The number of rows.
+- `GetEnumerator() -> IEnumerator<AmmoEntry>`
+- `Held { get; } -> ItemId` — The item in hand the list was built for (the bow, the staff); default when the hand is empty or not known.
+- `IndexOf(ItemId item) -> int` — The place of `item`'s row, or -1 when the list does not have it.
+- `Kind { get; } -> AmmoKinds` — Which list: one of `AmmoKinds`; `AmmoKinds.None` when the item in hand takes no list (a sword, empty hands) or the...
+- `Known { get; } -> bool` — False when Kiln has no list to give: the row `ui.ammo.list` is off (a dedicated server, an unmeasured game build...
+- `Revision { get; } -> ulong` — Changes whenever any list, the item in hand or the session changes; 0 when not `PlayerAmmo.Known`.
+- `Selected { get; } -> AmmoEntry?` — The row the game marks chosen (`PlayerAmmo.SelectedIndex`); null for none.
+- `SelectedIndex { get; } -> int` — The place of the row the game marks chosen, -1 for none: the item the weapon uses (the arrow on the string, the...
+- `this[int index] { get; } -> AmmoEntry` — The row at a place: what `play.SelectAmmo(index)` picks.
+- `Truncated { get; } -> bool` — The game lists more rows than the 128 here (every place `GameInputPlayer.SelectAmmo` reaches is here).
+
 ## PlayerBar `0.2.56` — One of the local player's own HUD bars.
 enum: Health, Mana, Stamina, Focus
 

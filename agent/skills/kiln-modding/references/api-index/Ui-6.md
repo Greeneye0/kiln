@@ -1,5 +1,13 @@
 # Ui (Kiln.Ui): part 6 of 6
 
+## UiStepperOptions `1.0.0` — How a `UiKit.Stepper` steps and looks: `new() { Step = 5, Tip = "Crafts to keep" }`.
+- `Compact { get; init; } -> bool` — The smaller buttons (40 units tall, as a compact `UiDraw.ActionButton`), for an inspector.
+- `Disabled { get; init; } -> bool` — Neither button takes input (both dimmed) and the amount is drawn muted.
+- `PlateWidth { get; init; } -> float` — The plate's least width in UI units (0: 128); it grows to its text.
+- `Step { get; init; } -> long` — One step (above 0).
+- `Text { get; init; } -> string?` — The text on the plate between the buttons ("1.2k", "3 stacks").
+- `Tip { get; init; } -> string?` — The words of the tip over both buttons (what the amount is); Kiln adds the big-step keys to it.
+
 ## UiStepSize `1.0.0` — How far one press of a `UiKit.Stepper` goes: one step, ten, or a hundred.
 enum: Normal, Big, Huge
 
