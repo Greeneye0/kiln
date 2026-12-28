@@ -24,9 +24,14 @@ public static partial class Map
     /// <summary>A map canvas can be turned (<see cref="MapCanvasView.Rotation"/>) on this client and game version
     /// (capability <c>map.canvas_rotation</c>). False where canvases do not draw at all, with an older kiln-core and on a
     /// game version where the turn is not measured: there a canvas with a rotation is not drawn
-    /// (<see cref="MapCanvasStatus.RotationUnavailable"/>). Since 1.0.</summary>
+    /// (<see cref="MapCanvasStatus.RotationUnavailable"/>). <see cref="CanvasRotationUnavailableReason"/> says why not. Since
+    /// 1.0.</summary>
     [AnyThread]
-    public static bool CanvasRotationAvailable => MapCanvasRuntime.RotationAvailable();
+    public static bool CanvasRotationAvailable => MapCanvasRuntime.RotationAvailable(out _);
+
+    /// <summary>Why <see cref="CanvasRotationAvailable"/> is false, in plain words; "" when it is true. Since 1.0.</summary>
+    [AnyThread]
+    public static string CanvasRotationUnavailableReason => MapCanvasRuntime.RotationAvailable(out var why) ? "" : why;
 
     /// <summary>Shows a part of the game's world map in a rectangle of the HUD, owned by the calling mod: from the next UI
     /// frame of the in-game HUD on, the game's map renderer draws <see cref="MapCanvasView.World"/> into

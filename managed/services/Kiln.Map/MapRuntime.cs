@@ -83,11 +83,17 @@ internal static class MapRuntime
     private static readonly object Lock = new();
     private static bool _started, _clientStarted;
     private static KeyListener? _listener;
-    private static (Action<MapClick> Fn, ModContext? Owner)[] _clicked = [];
+    private static readonly MapHandlers<MapClick> OnClicked = new("Map.Clicked");
+    private static readonly MapHandlers<MapRelease> OnReleased = new("Map.Released");
 
     /// <summary>Tests: the Map.Clicked handlers held now.</summary>
-    internal static int ClickedCount => _clicked.Length;
-    private static readonly ConcurrentQueue<MapClick> Queue = new();
+    internal static int ClickedCount => OnClicked.Count;
+    internal static int ReleasedCount => OnReleased.Count;
+
+    /// <summary>A click (no <see cref="Release"/>) or the end of one, in the order they happened.</summary>
+    private readonly record struct Happened(MapReleases.Pressed Press, MapRelease? Release);
+    private static readonly ConcurrentQueue<Happened> Queue = new();
+    private static readonly object PressGate = new();  // a press and its click, or an end and its release, go in as one
     private static int _dispatchPosted;
 
     // ---- the view ----
@@ -158,6 +164,7 @@ internal static class MapRuntime
         {
             _ = MapNative.ReadView();  // installs kiln.map's hooks, so the first press already has a view
             Client.Tick += (in TickInfo _) => ClientStep();
+            ServiceTick.Add("kiln.map releases", static (in TickInfo _) => MenuStep());
             Events.On<RenderFrameEvent>(frame =>
             {
                 MapActionHold.Draw(frame);
@@ -221,7 +228,14 @@ internal static class MapRuntime
             var (game, kiln) = MapGameMenu.Decide(click, !popup && (MapMenuModel.Applies(marker) || (marker is null && MapCustomPinStore.HasKinds) || MapCustomPinUi.HitTest(view, pixel) is not null));
             if (popup) return !game;
             click = click with { OpenedMenu = kiln, ReachedGame = game };
-            if (Queue.Count < 16) Queue.Enqueue(click);
+            lock (PressGate)
+            {
+                if (Queue.Count >= 16) return !game;
+                var press = MapReleases.Start(click, out var earlier);
+                // this button came up and went down again between two steps
+                if (earlier is not null) QueueRelease(earlier, MapReleaseCause.LetGo);
+                Queue.Enqueue(new(press, null));
+            }
             if (Interlocked.Exchange(ref _dispatchPosted, 1) == 0) Transport.PostClient(Dispatch);
             return !game;
         }
@@ -252,11 +266,16 @@ internal static class MapRuntime
     internal static void Dispatch()
     {
         Volatile.Write(ref _dispatchPosted, 0);
-        while (Queue.TryDequeue(out var click))
+        while (Queue.TryDequeue(out var next))
         {
-            (Action<MapClick> Fn, ModContext? Owner)[] handlers;
-            lock (Lock) handlers = _clicked;
-            foreach (var (fn, owner) in handlers) MapCalls.Invoke(owner, () => fn(click), "a Map.Clicked handler");
+            if (next.Release is { } release)
+            {
+                if (next.Press.Delivered) OnReleased.Raise(release);
+                continue;
+            }
+            var click = next.Press.Click;
+            next.Press.Delivered = true;
+            OnClicked.Raise(click);
             if (click.OpenedMenu)
             {
                 var items = MapMenuModel.Build(click);
@@ -270,8 +289,42 @@ internal static class MapRuntime
         }
     }
 
+    private static void QueueRelease(MapReleases.Pressed press, MapReleaseCause cause) =>
+        Queue.Enqueue(new(press, new MapRelease(press.Click, cause, cause == MapReleaseCause.LetGo ? MapReleases.CursorOnMap() : null)));
+
+    /// <summary>The buttons that came up since the last step. Main thread.</summary>
+    internal static void StepReleases(bool worldEnded = false)
+    {
+        if (!MapReleases.Any) return;
+        lock (PressGate)
+        {
+            var ended = MapReleases.TakeEnded(worldEnded);
+            if (ended.Count == 0) return;
+            foreach (var (press, cause) in ended) QueueRelease(press, cause);
+        }
+        Dispatch();
+    }
+
+    // Client.Tick stops with the client world, and a button can be down then (the server went away): the main menu's tick,
+    // on the same thread, ends the press. A click no handler has seen by then goes with its world, and so does its release.
+    private static void MenuStep()
+    {
+        if ((!MapReleases.Any && Queue.IsEmpty) || Lifecycle.IsServerRunning || Client.InGame) return;
+        EndWorld();
+    }
+
+    internal static void EndWorld()
+    {
+        var waiting = Queue.Count;
+        for (var i = 0; i < waiting && Queue.TryDequeue(out var next); i++)
+            if (next.Release is not null) Queue.Enqueue(next);
+        StepReleases(worldEnded: true);
+        if (!Queue.IsEmpty) Dispatch();
+    }
+
     private static void ClientStep()
     {
+        StepReleases();
         MapActionHold.Step(MapNativeActions.Captured() || MapPopup.IsOpen);
         MapActionClient.Expire(Transport.NowMs);
         MapOfferClient.Expire(Transport.NowMs);
@@ -281,35 +334,17 @@ internal static class MapRuntime
 
     internal static void AddClicked(Action<MapClick>? fn)
     {
-        // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
-        if (fn is null || !ModContext.TryCaller("Map.Clicked", null, out var owner, fn)) return;
-        lock (Lock)
-        {
-            // TryOnRetiring refuses a mod that went since: its cleanup would never run, and the handler would stay
-            if (owner is not null && !owner.TryOnRetiring(() => DropClicked(owner)))
-            {
-                ModContext.LateCall("Map.Clicked", owner);
-                return;
-            }
-            _clicked = [.. _clicked, (fn, owner)];
-        }
-        EnsureClient();
+        if (OnClicked.Add(fn)) EnsureClient();
     }
 
-    private static void DropClicked(ModContext owner)
+    internal static void RemoveClicked(Action<MapClick>? fn) => OnClicked.Remove(fn);
+
+    internal static void AddReleased(Action<MapRelease>? fn)
     {
-        lock (Lock) _clicked = _clicked.Where(h => !ReferenceEquals(h.Owner, owner)).ToArray();
+        if (OnReleased.Add(fn)) EnsureClient();
     }
 
-    internal static void RemoveClicked(Action<MapClick>? fn)
-    {
-        if (fn is null) return;
-        lock (Lock)
-        {
-            var i = Array.FindLastIndex(_clicked, h => h.Fn == fn);
-            if (i >= 0) _clicked = _clicked.Where((_, k) => k != i).ToArray();
-        }
-    }
+    internal static void RemoveReleased(Action<MapRelease>? fn) => OnReleased.Remove(fn);
 
     // ui.gameUiFrame publishes the screen and runs UiTick at priority 0, then
     // publishes this frame's menu at 90. Return both the menu generation and the
@@ -356,9 +391,11 @@ internal static class MapRuntime
     {
         lock (Lock)
         {
-            _clicked = [];
             _started = _clientStarted = false;
         }
+        OnClicked.Clear();
+        OnReleased.Clear();
+        MapReleases.ResetForTests();
         MapActionHold.Cancel();
         MapGameMenu.ResetForTests();
         _listener = null;

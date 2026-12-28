@@ -71,6 +71,12 @@ public enum MapOperation
 
     /// <summary><see cref="Map.OpenMenu"/>. Requires both the menu opener and its tab selector.</summary>
     OpenMenu = 6, // native result 5 is fog reveal
+
+    /// <summary><see cref="Map.Select"/>. Since 1.0.</summary>
+    Select = 7, // this and the next are answered at the call (map_select), never by a native request
+
+    /// <summary><see cref="Map.ClearSelection"/>. Since 1.0.</summary>
+    ClearSelection = 8,
 }
 
 /// <summary>Why a map control did nothing. Since 0.2.0-dev.32.11.</summary>
@@ -115,6 +121,10 @@ public enum MapControlRefusal
 
     /// <summary>Kiln's limit of open map requests (8, every mod together) is reached: try again when one ended.</summary>
     QueueFull = 12,
+
+    /// <summary>No marker on the map fits what <see cref="Map.Select"/> asked for, or the place is outside the map. Since
+    /// 1.0.</summary>
+    NotOnMap = 13,
 }
 
 /// <summary>A handle of one showing of the map (or of the in-game menu): the client session and Kiln's counter of
@@ -350,6 +360,7 @@ internal static unsafe class MapControl
     {
         if (!Enum.IsDefined(op)) { why = $"{(int)op} is not a MapOperation"; return false; }
         if (!IsClient()) { why = "the world map is a game client's"; return false; }
+        if (op is MapOperation.Select or MapOperation.ClearSelection) return MapHoldRuntime.Read(MapHoldNative.KindPoint, out _, out why);
         MapRuntime.EnsureClient();
         var s = MapNative.ReadState(out var reason);
         if (s is null) { why = reason.Length > 0 ? reason : "kiln.map is not available"; return false; }

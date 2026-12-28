@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Mod-defined custom map pin kinds (since 1.0, experimental KILNX002):
+// Mod-defined custom map pin kinds (since 1.0):
 // The game's own custom pin registry (MapMarkerRegistryResource) and CustomMarkerWindow have a fixed 10-slot buffer
 // (client build 27410447: 0xb8f200/0xb54ce0) and MapRebuildMarkers (0xdbe540) writes zeroed UVs with no fallback for
 // unknown type ids saved with a character (docs/re/map.md). Kiln therefore holds mod-defined custom pin kinds on
@@ -13,7 +13,6 @@
 //   - works whether the server has the mod or not (pure client-side);
 //   - removing the mod never loses player pins: saved pins still load, draw with their saved FallbackIcon, and stay
 //     editable and removable until the mod returns.
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -22,17 +21,15 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-#pragma warning disable KILNX002 // Kiln.Map implementing its own experimental surface
-
 namespace Kiln;
 
-/// <summary>Definition of a mod's custom map pin kind (<see cref="MapCustomPins.RegisterKind"/>). Since 1.0.</summary>
+/// <summary>Definition of a mod's custom map pin kind (<see cref="MapCustomPins.RegisterKind"/>): pins the player places,
+/// edits and keeps. A type for markers a mod sets itself is <see cref="MapMarkerTypes"/>. Since 1.0.</summary>
 /// <param name="Id">Stable kind id within the calling mod: 1 to 64 characters of <c>A-Z a-z 0-9 _ . : -</c>.</param>
 /// <param name="DisplayName">Player-facing name shown in menus and the pin window (must not be blank).</param>
 /// <param name="FallbackIcon">A game map icon from <see cref="Markers.Icons"/> (<see cref="MarkerIcon.Id"/> non-zero)
 /// used on the native map, when no custom PNG is supplied, and whenever this mod is not loaded so player pins are
 /// never lost.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinKindSpec(string Id, string DisplayName, MarkerIcon FallbackIcon)
 {
     /// <summary>Optional PNG bytes for the custom map icon drawn on the open map.</summary>
@@ -42,8 +39,8 @@ public sealed record MapCustomPinKindSpec(string Id, string DisplayName, MarkerI
     /// <see cref="IconPng"/> is null.</summary>
     public string? IconPath { get; init; }
 
-    /// <summary>Default colour (0xRRGGBBAA) for new pins of this kind. White by default.</summary>
-    public uint DefaultRgba { get; init; } = 0xffffffffu;
+    /// <summary>The colour new pins of this kind start with. White by default.</summary>
+    public Color DefaultColor { get; init; } = Color.White;
 
     /// <summary>Whether new pins of this kind show on Kiln's compass strip by default.</summary>
     public bool ShowOnCompass { get; init; }
@@ -57,13 +54,12 @@ public sealed record MapCustomPinKindSpec(string Id, string DisplayName, MarkerI
 /// <param name="Id">The kind's id within that mod.</param>
 /// <param name="DisplayName">Player-facing name shown in menus and the pin window.</param>
 /// <param name="FallbackIcon">The game map icon used where the custom picture is not.</param>
-/// <param name="DefaultRgba">Colour (0xRRGGBBAA) a new pin of this kind starts with.</param>
+/// <param name="DefaultColor">The colour a new pin of this kind starts with.</param>
 /// <param name="ShowOnCompass">Whether a new pin of this kind shows on Kiln's compass strip.</param>
 /// <param name="ShowInWorld">Whether a new pin of this kind shows as a world label.</param>
 /// <param name="HasCustomIcon">Whether the mod supplied its own picture for the open map.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinKind(string ModId, string Id, string DisplayName, MarkerIcon FallbackIcon,
-    uint DefaultRgba, bool ShowOnCompass, bool ShowInWorld, bool HasCustomIcon)
+    Color DefaultColor, bool ShowOnCompass, bool ShowInWorld, bool HasCustomIcon)
 {
     /// <summary>Canonical key <c>{ModId}:{Id}</c>.</summary>
     public string FullId => $"{ModId}:{Id}";
@@ -79,12 +75,11 @@ public sealed record MapCustomPinKind(string ModId, string Id, string DisplayNam
 /// <param name="FallbackIcon">The game map icon, saved with the pin: what it is drawn with while its kind is not registered.</param>
 /// <param name="Position">Where the pin stands in the world.</param>
 /// <param name="Note">The player's note; empty when there is none.</param>
-/// <param name="Rgba">The pin's colour (0xRRGGBBAA).</param>
+/// <param name="Color">The pin's colour.</param>
 /// <param name="ShowOnCompass">Whether this pin shows on Kiln's compass strip.</param>
 /// <param name="ShowInWorld">Whether this pin shows as a world label.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPin(string Id, string ModId, string KindId, string KindDisplayName,
-    MarkerIcon FallbackIcon, WorldPosition Position, string Note, uint Rgba,
+    MarkerIcon FallbackIcon, WorldPosition Position, string Note, Color Color,
     bool ShowOnCompass = false, bool ShowInWorld = false)
 {
     /// <summary>Display label: the pin's <see cref="Note"/> when non-blank, else <see cref="KindDisplayName"/>, else
@@ -95,7 +90,6 @@ public sealed record MapCustomPin(string Id, string ModId, string KindId, string
 }
 
 /// <summary>What changed in <see cref="MapCustomPinChangedEvent"/>. Since 1.0.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum MapCustomPinChangeKind
 {
     /// <summary>A pin was placed.</summary>
@@ -112,14 +106,13 @@ public enum MapCustomPinChangeKind
 /// <param name="Kind">What changed.</param>
 /// <param name="CharacterKey">The active character storage key.</param>
 /// <param name="Pin">The affected pin, or null for <see cref="MapCustomPinChangeKind.Loaded"/>.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, string CharacterKey, MapCustomPin? Pin);
 
 /// <summary>Mod-defined custom map pin kinds that players can place, edit (with notes) and remove on the world map,
 /// kept by Kiln in <c>kiln/data/custom-pins/</c>. Works client-side whether or not the server has the mod, and never
 /// loses player pins when a mod is uninstalled (falling back to the kind's saved game icon). Since 1.0.</summary>
 /// <remarks>
-/// <para>Experimental (KILNX002): not yet verified end-to-end in a running game.</para>
+/// <para>Not yet seen in a running game.</para>
 /// <para>On a hosted game or a Kiln server, pins are keyed by world + character (<c>w-&lt;world&gt;__c-&lt;character&gt;</c>,
 /// falling back to the server's stable <c>ServerId</c> before a world id is known) so each world and character keeps
 /// its own pins. On a server without Kiln (vanilla), Kiln has no reliable way to identify the remote world or server,
@@ -128,7 +121,6 @@ public sealed record MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, strin
 /// that character, or <c>vanilla__unknown</c> when the name cannot be read on that build).</para>
 /// </remarks>
 [ClientOnly]
-[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapCustomPins
 {
     /// <summary>Maximum UTF-8 byte length of a custom pin note.</summary>
@@ -166,14 +158,14 @@ public static class MapCustomPins
     /// A late call returns an inert handle and registers nothing. Any thread.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="spec"/> is null.</exception>
     /// <exception cref="ArgumentException">Invalid id, blank display name, zero fallback icon, or unreadable icon path.</exception>
-    /// <exception cref="InvalidOperationException">Not called from a mod's code, or the mod is unloading.</exception>
+    /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable RegisterKind(MapCustomPinKindSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
         MapCustomPinStore.ValidateSpec(spec);
-        var who = MapMenuModel.Caller(nameof(RegisterKind), Assembly.GetCallingAssembly(), nameof(MapCustomPins));
+        var who = MapMenuModel.Caller(nameof(RegisterKind), Assembly.GetCallingAssembly(), nameof(MapCustomPins), since10: true);
         if (who is null) return MapCustomPinStore.InertHandle;
         return MapCustomPinStore.Register(who.Value, spec);
     }
@@ -192,26 +184,26 @@ public static class MapCustomPins
     }
 
     /// <summary>Places a new custom pin of <paramref name="kind"/> for the active character, saves it atomically, and
-    /// draws it on the map/markers.</summary>
+    /// draws it on the map/markers. Returns the pin, or null when no client character is active (the main menu, a dedicated
+    /// server; <see cref="ActiveCharacter"/>) or the character changed meanwhile: nothing was placed then.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="kind"/> is null.</exception>
     /// <exception cref="ArgumentException">Position out of range or note over <see cref="MaxNoteBytes"/> UTF-8 bytes.</exception>
-    /// <exception cref="InvalidOperationException">No active client character (e.g. dedicated server or main menu).</exception>
     [AnyThread]
-    public static MapCustomPin Place(MapCustomPinKind kind, WorldPosition position, string note = "",
-        uint? rgba = null, bool? showOnCompass = null, bool? showInWorld = null)
+    public static MapCustomPin? Place(MapCustomPinKind kind, WorldPosition position, string note = "",
+        Color? color = null, bool? showOnCompass = null, bool? showInWorld = null)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        return MapCustomPinStore.Place(kind, position, note, rgba, showOnCompass, showInWorld);
+        return MapCustomPinStore.Place(kind, position, note, color, showOnCompass, showInWorld);
     }
 
     /// <summary>Updates an existing custom pin of the active character (including pins whose defining mod is absent).
     /// Returns the updated pin, or null if <paramref name="pinId"/> was not found.</summary>
     [AnyThread]
-    public static MapCustomPin? Update(string pinId, string? note = null, uint? rgba = null,
+    public static MapCustomPin? Update(string pinId, string? note = null, Color? color = null,
         WorldPosition? position = null, bool? showOnCompass = null, bool? showInWorld = null)
     {
         if (string.IsNullOrWhiteSpace(pinId)) return null;
-        return MapCustomPinStore.Update(pinId, note, rgba, position, showOnCompass, showInWorld);
+        return MapCustomPinStore.Update(pinId, note, color, position, showOnCompass, showInWorld);
     }
 
     /// <summary>Removes a custom pin of the active character (including pins whose defining mod is absent). Returns true
@@ -354,7 +346,7 @@ internal static class MapCustomPinStore
             throw new ArgumentException("FallbackIcon must be a non-zero MarkerIcon from Markers.Icons so pins survive mod removal", nameof(spec));
         // a kind's type is unknown once its mod is gone, and the pin would keep it
         if (MapMarkerTypeStore.IsKind(spec.FallbackIcon))
-            throw new ArgumentException("FallbackIcon must be one of the game's icons, not a mod's marker kind (MapMarkerTypes), so pins survive mod removal", nameof(spec));
+            throw new ArgumentException("FallbackIcon must be one of the game's icons, not a mod's own marker type (MapMarkerTypes), so pins survive mod removal", nameof(spec));
         if (spec.IconPng is { Length: 0 })
             throw new ArgumentException("IconPng must not be empty (pass null for none)", nameof(spec));
     }
@@ -410,7 +402,7 @@ internal static class MapCustomPinStore
         }
 
         var info = new MapCustomPinKind(who.Id, spec.Id, spec.DisplayName.Trim(), spec.FallbackIcon,
-            spec.DefaultRgba, spec.ShowOnCompass, spec.ShowInWorld, png is not null);
+            spec.DefaultColor, spec.ShowOnCompass, spec.ShowInWorld, png is not null);
         var entry = new KindEntry { Owner = who.Mod, Info = info, PngBytes = png };
         KindEntry? replaced = null;
 
@@ -758,13 +750,12 @@ internal static class MapCustomPinStore
         return null;
     }
 
-    internal static MapCustomPin Place(MapCustomPinKind kind, WorldPosition position, string note,
-        uint? rgba, bool? showOnCompass, bool? showInWorld)
+    internal static MapCustomPin? Place(MapCustomPinKind kind, WorldPosition position, string note,
+        Color? color, bool? showOnCompass, bool? showInWorld)
     {
         ValidatePosition(position, nameof(position));
         var cleanNote = ValidateNote(note, nameof(note));
-        var charKey = EnsureActiveCharacter()
-            ?? throw new InvalidOperationException("No active client character is available for placing a custom pin.");
+        if (EnsureActiveCharacter() is not { } charKey) return null;
         var pin = new MapCustomPin(
             Guid.NewGuid().ToString("N")[..12],
             kind.ModId,
@@ -773,11 +764,10 @@ internal static class MapCustomPinStore
             kind.FallbackIcon.Id != 0 ? kind.FallbackIcon : new MarkerIcon(MapCustomPins.DefaultFallbackIconId),
             position,
             cleanNote,
-            rgba ?? kind.DefaultRgba,
+            color ?? kind.DefaultColor,
             showOnCompass ?? kind.ShowOnCompass,
             showInWorld ?? kind.ShowInWorld);
-        var snapshot = ChangeFor(charKey, l => { l.Add(pin); return true; }, out var seq)
-            ?? throw new InvalidOperationException("The active client character changed while the custom pin was placed: nothing was placed.");
+        if (ChangeFor(charKey, l => { l.Add(pin); return true; }, out var seq) is not { } snapshot) return null;
         SaveFile(charKey, snapshot, seq);
         SyncOneMarker(pin);
         Raise(new MapCustomPinChangedEvent(MapCustomPinChangeKind.Added, charKey, pin));
@@ -800,7 +790,7 @@ internal static class MapCustomPinStore
         }
     }
 
-    internal static MapCustomPin? Update(string pinId, string? note, uint? rgba,
+    internal static MapCustomPin? Update(string pinId, string? note, Color? color,
         WorldPosition? position, bool? showOnCompass, bool? showInWorld)
     {
         if (position is { } pos) ValidatePosition(pos, nameof(position));
@@ -816,7 +806,7 @@ internal static class MapCustomPinStore
             updated = cur with
             {
                 Note = cleanNote ?? cur.Note,
-                Rgba = rgba ?? cur.Rgba,
+                Color = color ?? cur.Color,
                 Position = position ?? cur.Position,
                 ShowOnCompass = showOnCompass ?? cur.ShowOnCompass,
                 ShowInWorld = showInWorld ?? cur.ShowInWorld,
@@ -950,7 +940,7 @@ internal static class MapCustomPinStore
             ? MarkerMapLabel.NativeTooltip
             : MarkerMapLabel.None;
         var spec = new MarkerSpec(key, pin.Position, SanitizeMarkerText(pin.DisplayName), icon, surfaces,
-            Rgba: pin.Rgba, MapLabel: label);
+            Rgba: pin.Color.Rgba, MapLabel: label);
         var res = Markers.SetKiln(MarkerOwner(), MapCustomPins.MarkerNamespace, spec);
         if (!res.Ok)
         {
@@ -1061,11 +1051,11 @@ internal static class MapCustomPinStore
                 if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z) ||
                     x < -1000 || x > 12000 || z < -1000 || z > 12000 || y < -1000 || y > 5000) continue;
                 var note = TruncateUtf8(o["note"]?.GetValue<string>() ?? "", MapCustomPins.MaxNoteBytes);
-                var rgba = o["rgba"]?.GetValue<uint>() ?? 0xffffffffu;
+                var color = Color.FromRgba(o["rgba"]?.GetValue<uint>() ?? 0xffffffffu);
                 var compass = o["showOnCompass"]?.GetValue<bool>() ?? false;
                 var world = o["showInWorld"]?.GetValue<bool>() ?? false;
                 pins.Add(new MapCustomPin(id, modId, kindId, kindName, new MarkerIcon(iconId),
-                    new WorldPosition(x, y, z), note, rgba, compass, world));
+                    new WorldPosition(x, y, z), note, color, compass, world));
             }
             return true;
         }
@@ -1092,7 +1082,7 @@ internal static class MapCustomPinStore
                 ["y"] = p.Position.Y,
                 ["z"] = p.Position.Z,
                 ["note"] = p.Note,
-                ["rgba"] = p.Rgba,
+                ["rgba"] = p.Color.Rgba,
                 ["showOnCompass"] = p.ShowOnCompass,
                 ["showInWorld"] = p.ShowInWorld,
             });

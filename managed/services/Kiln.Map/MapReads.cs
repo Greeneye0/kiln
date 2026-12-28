@@ -6,13 +6,14 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>One row of the world map's marker filters: a marker type and whether the player has it shown. Since 1.0.</summary>
+/// <summary>One row of the world map's marker filters: a marker type and whether the player has it switched on. Since
+/// 1.0.</summary>
 /// <param name="Icon">The marker type, the same ids as <see cref="Markers.Icons"/>.</param>
-/// <param name="DisplayName">The registered kind's name or one made from the type's name ("Well Plant"), never null or empty.</param>
-/// <param name="Category">The group of the filter menu it is in: the game's own number, which only says what belongs
-/// together.</param>
-/// <param name="Shown">The player has it switched on.</param>
-public sealed record MapFilterState(MarkerIcon Icon, string DisplayName, int Category, bool Shown);
+/// <param name="DisplayName">The name of a mod's own type (<see cref="MapMarkerTypes"/>), or one made from the game's type name ("Well Plant"), never null or empty.</param>
+/// <param name="Section">The section of the filter menu it is in: the game's own number, which only says what belongs
+/// together. The same number as <see cref="MapMarkerTypeSpec.Section"/>.</param>
+/// <param name="On">The player has it switched on.</param>
+public sealed record MapFilterState(MarkerIcon Icon, string DisplayName, int Section, bool On);
 
 /// <summary>One player arrow of the world map, where the game draws it. The game keeps no name and no player id with it
 /// (<see cref="Players"/> has those). Since 1.0.</summary>
@@ -28,7 +29,12 @@ public static partial class Map
 {
     /// <summary><see cref="Filters"/> can be read here (capability <c>map.filters</c>). Since 1.0.</summary>
     [AnyThread, CapabilityGuard("map.filters")]
-    public static bool FiltersAvailable => MapReadCalls.Available(MapCaps.Filters);
+    public static bool FiltersAvailable => MapReadCalls.Available(MapCaps.Filters, "marker filters", out _);
+
+    /// <summary>Why <see cref="FiltersAvailable"/> is false, in plain words; "" when it is true. Since 1.0.</summary>
+    [AnyThread]
+    public static string FiltersUnavailableReason =>
+        MapReadCalls.Available(MapCaps.Filters, "marker filters", out var why) ? "" : why;
 
     /// <summary>The world map's marker filters as the player has them now, in the game's order; also with the map closed. A
     /// marker type without a row is always shown. Null without a client world and where they are not read
@@ -40,7 +46,12 @@ public static partial class Map
 
     /// <summary><see cref="PlayerArrows"/> can be read here (capability <c>map.players</c>). Since 1.0.</summary>
     [AnyThread, CapabilityGuard("map.players")]
-    public static bool PlayerArrowsAvailable => MapReadCalls.Available(MapCaps.Players);
+    public static bool PlayerArrowsAvailable => MapReadCalls.Available(MapCaps.Players, "player arrows", out _);
+
+    /// <summary>Why <see cref="PlayerArrowsAvailable"/> is false, in plain words; "" when it is true. Since 1.0.</summary>
+    [AnyThread]
+    public static string PlayerArrowsUnavailableReason =>
+        MapReadCalls.Available(MapCaps.Players, "player arrows", out var why) ? "" : why;
 
     /// <summary>The player arrows as the world map draws them now, this player's and the others', built by the game's own
     /// function at the call; also with the map closed. Null without a client world and where they are not read
@@ -53,8 +64,15 @@ public static partial class Map
 
 internal static unsafe class MapReadCalls
 {
-    internal static bool Available(string capability) =>
-        Capabilities.Is(capability) && MapHoldNative.Missing("map reads").Length == 0;
+    /// <summary>The slots are there and the row is on; else why not.</summary>
+    internal static bool Available(string capability, string what, out string why)
+    {
+        why = MapHoldNative.Missing(what);
+        if (why.Length > 0) return false;
+        if (Capabilities.Is(capability)) return true;
+        why = Capabilities.Get(capability).ReasonText is { Length: > 0 } text ? text : $"{capability} is not available on this game build";
+        return false;
+    }
 
     private static MapHoldNative.Table* Table() => MapHoldNative.Missing("map reads").Length > 0 ? null : MapHoldNative.T;
 
