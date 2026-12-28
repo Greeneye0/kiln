@@ -3741,6 +3741,45 @@ export const serverList = () => call<ServerInstance[]>("server_list");
 export const serverGet = (serverId: ServerId) => call<ServerInstance>("server_get", { serverId });
 /** Task result: ServerInstance. */
 export const serverCreate = (spec: ServerSpec) => call<TaskId>("server_create", { spec });
+/** (1.0.0) kiln_manage::server::duplicate: a copy of a server on this PC. */
+export interface DuplicateSpec {
+  from: ServerId;
+  id: ServerId;
+  name: string;
+  /** a new or empty folder */
+  dir: string;
+  port: number;
+  withWorld: boolean;
+}
+export interface DuplicatePlan {
+  from: ServerId;
+  id: ServerId;
+  dir: string;
+  port: number;
+  bytes: number;
+  files: number;
+  /** 0: it has no world yet */
+  worldBytes: number;
+  free: number | null;
+  running: boolean;
+}
+export interface Duplicated {
+  server: ServerInstance;
+  bytes: number;
+  files: number;
+  /** the disk shares the unchanged files between both servers */
+  shared: boolean;
+  world: boolean;
+  /** what signs somebody in and stayed behind: files, and "file key" for a value left empty */
+  leftOut: string[];
+  /** the player groups with a new password */
+  newPasswords: string[];
+  warnings: string[];
+}
+/** What a copy takes, with a free id, folder and port (nothing changes). */
+export const serverDuplicatePlan = (serverId: ServerId) => call<DuplicatePlan>("server_duplicate_plan", { serverId });
+/** Task result: Duplicated. */
+export const serverDuplicate = (spec: DuplicateSpec) => call<TaskId>("server_duplicate", { spec });
 export const serverImport = (dir: string, name: string) => call<ServerInstance>("server_import", { dir, name });
 export const serverRemove = (serverId: ServerId, deleteFiles = false) => call<null>("server_remove", { serverId, deleteFiles });
 export const serverStatus = (serverId: ServerId) => call<ServerStatus>("server_status", { serverId });
@@ -4065,7 +4104,7 @@ export const COMMANDS = [
   "editor_list_saves", "editor_file_info", "editor_read_file", "editor_zstd_decompress", "editor_zstd_compress",
   "editor_game_running", "editor_backup_file", "editor_write_save", "editor_list_backups", "editor_restore_backup", "editor_open_backups",
   "editor_storage_read", "editor_return_storage", "editor_look_write",
-  "server_join", "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
+  "server_join", "server_duplicate_plan", "server_duplicate", "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_keep_running", "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
   "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mods_check", "server_mods_remove", "server_mods_undo", "server_mods_backups", "server_mods_match", "server_mod_enable", "rented_test", "rented_add", "rented_update", "rented_get", "rented_open_panel", "rented_secret", "rented_trust", "rented_status", "rented_plan", "rented_kiln_plan", "rented_drop_plan", "rented_apply", "rented_discard", "rented_backups", "rented_players_settings", "rented_players_settings_last", "control_probe", "control_add", "control_update", "control_get", "control_secret", "control_trust", "control_call", "control_task", "control_upload_op", "control_mods_add_library", "control_download", "control_set_password", "control_user_add", "server_backups", "server_backup_create", "server_backup_restore", "server_world_reset", "server_query",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",

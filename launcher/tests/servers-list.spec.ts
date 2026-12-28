@@ -160,16 +160,16 @@ test("a failed update says why in the banner and tries again from the failed ste
   await expect(row(page, "Hollow Lab")).toContainText("0.2.0-dev.30.4");
 });
 
-test("the ··· menu: Restart, Open the console, Open folder, Back up now, Reinstall or Update Kiln, Remove from the launcher", async ({ page }) => {
+test("the ··· menu: Restart, Open the console, Open folder, Back up now, Duplicate, Reinstall or Update Kiln, Remove from the launcher", async ({ page }) => {
   await open(page);
   await row(page, "Ember Isles").getByRole("button", { name: "More actions for Ember Isles" }).click();
   const items = page.getByRole("menu").getByRole("menuitem");
-  await expect(items).toHaveText(["Restart", "Open the console", "Open folder", "Back up now", "Reinstall Kiln0.2.0-dev.30.4", "Remove from the launcher"]);
+  await expect(items).toHaveText(["Restart", "Open the console", "Open folder", "Back up now", "Duplicate…", "Reinstall Kiln0.2.0-dev.30.4", "Remove from the launcher"]);
   await expect(page.getByRole("menu").getByRole("separator")).toHaveCount(2);
   // Ember Isles has the newest Kiln and runs: Reinstall puts the same version back (since 0.2.0-dev.32.17, win-deploy;
   // before, a greyed-out Update Kiln), no remove
-  await expect(items.nth(4)).toBeEnabled();
-  await expect(items.nth(5)).toBeDisabled();
+  await expect(items.nth(5)).toBeEnabled();
+  await expect(items.nth(6)).toBeDisabled();
   await page.getByRole("menu").evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await shot(page, "6-menu");
   await mock(page, "holdTasks", "server_backup_create", { gate: "bk" });
@@ -183,8 +183,8 @@ test("the ··· menu: Restart, Open the console, Open folder, Back up now, Rein
 
   // Hollow Lab: the update with its version, and Remove (typed)
   await row(page, "Hollow Lab").getByRole("button", { name: "More actions for Hollow Lab" }).click();
-  await expect(items.nth(4)).toHaveText("Update Kiln0.2.0-dev.30.4");
-  await expect(items.nth(4)).toBeEnabled();
+  await expect(items.nth(5)).toHaveText("Update Kiln0.2.0-dev.30.4");
+  await expect(items.nth(5)).toBeEnabled();
   // (0.2.0-dev.32.25) Open folder opens the server's folder on this PC
   await items.filter({ hasText: "Open folder" }).click();
   await expect.poll(() => mock(page, "openedPaths")).toContain("/home/player/srv/enshrouded/hollow-lab");

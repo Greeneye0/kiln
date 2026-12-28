@@ -4481,6 +4481,40 @@
       "outsidePublic": "Freunde außerhalb deines Heimnetzes nehmen die Internetadresse; der UDP-Port {port} muss in der Firewall dieses PCs offen sein.",
       "unread": "Die Adressen zum Beitreten konnten nicht gelesen werden: {reason}"
     },
+    "duplicate": {
+      "menu": "Duplizieren…",
+      "title": "{name} duplizieren",
+      "action": "Duplizieren",
+      "copyName": "{name} (Kopie)",
+      "intro": "Legt einen zweiten Server mit denselben Spieldateien, Kiln, Mods und Einstellungen an, zum Ausprobieren. Er bekommt einen eigenen Ordner, Port, eigene Kennungen und Passwörter; Anmeldungen, Tokens und Schlüssel werden nicht kopiert.",
+      "folderHint": "Ein neuer oder leerer Ordner.",
+      "portTaken": "{name} benutzt diesen Port. Wähle einen anderen.",
+      "world": "Mit einer Kopie der Welt",
+      "worldHint": "Aus: Die Kopie beginnt mit einer neuen Welt. An: Sie bekommt die Welt, wie sie jetzt ist; danach gehen die beiden Welten getrennte Wege.",
+      "worldRunning": "Der Server läuft, deshalb bekommt die Kopie die Welt vom letzten Speichern. Der Server läuft weiter.",
+      "noWorld": "Dieser Server hat noch keine Welt.",
+      "size": "Die Kopie hat {size}.",
+      "sizeFree": "Die Kopie hat {size}; dort sind {free} frei.",
+      "sizeTight": "Die Kopie hat {size}, dort sind aber nur {free} frei. Sie passt nur, wenn das Laufwerk Dateien zwischen beiden Servern teilen kann (btrfs, XFS); Kiln prüft das vor dem Kopieren.",
+      "cant": "Dieser Server lässt sich nicht duplizieren",
+      "flowTitle": "Wird als {name} dupliziert",
+      "step": "Spieldateien, Kiln, Mods und Einstellungen kopieren",
+      "stepWorld": "Spieldateien, Kiln, Mods, Einstellungen und Welt kopieren",
+      "done": "{name} ist bereit",
+      "what": "Duplizieren",
+      "recent": "In {time} dupliziert.",
+      "word": "Wird dupliziert",
+      "busy": "{name} wird dupliziert",
+      "keepsGoing": "Du kannst das schließen, es läuft weiter: Duplizieren öffnet es wieder.",
+      "cancel": "Abbrechen",
+      "nothingLeft": "Von der Kopie ist nichts übrig, und {name} ist, wie er war.",
+      "shared": "Das Laufwerk teilt die unveränderten Dateien zwischen beiden Servern, die Kopie braucht also fast keinen Platz.",
+      "passwords": "Die Spielergruppen haben neue Passwörter: Du findest sie in den Einstellungen der Kopie.",
+      "leftOut": {
+        "one": "{count} Zugang wurde nicht kopiert",
+        "other": "{count} Zugänge wurden nicht kopiert"
+      }
+    },
     "control": {
       "copyAddress": "Adresse kopieren",
       "state": {

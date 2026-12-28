@@ -273,7 +273,7 @@ function stepSub(s: FlowStep, t: ReturnType<typeof useT>): string {
 }
 
 /** The install's steps with their marks, lines and times; the clock; the result or why it failed. */
-function Progress({ flow, halfMade, onRuntime }: { flow: Flow; halfMade: boolean; onRuntime: () => void }) {
+export function Progress({ flow, halfMade, onRuntime }: { flow: Flow; halfMade: boolean; onRuntime: () => void }) {
   const t = useT();
   const running = flow.state === "running";
   const now = useNow(running);

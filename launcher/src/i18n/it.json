@@ -4481,6 +4481,40 @@
       "outsidePublic": "Gli amici fuori casa usano l'indirizzo internet; la porta UDP {port} deve essere aperta nel firewall di questo PC.",
       "unread": "Impossibile leggere gli indirizzi per unirsi: {reason}"
     },
+    "duplicate": {
+      "menu": "Duplica…",
+      "title": "Duplica {name}",
+      "action": "Duplica",
+      "copyName": "{name} (copia)",
+      "intro": "Crea un secondo server con gli stessi file di gioco, Kiln, mod e impostazioni, per fare prove. Ha cartella, porta, identificativi e password propri; accessi, token e chiavi non vengono copiati.",
+      "folderHint": "Una cartella nuova o vuota.",
+      "portTaken": "{name} usa questa porta. Scegline un'altra.",
+      "world": "Con una copia del mondo",
+      "worldHint": "Disattivato: la copia inizia con un mondo nuovo. Attivato: riceve il mondo com'è adesso; da lì in poi i due mondi vanno per strade separate.",
+      "worldRunning": "Il server è in esecuzione, quindi la copia riceve il mondo dell'ultimo salvataggio. Il server continua a funzionare.",
+      "noWorld": "Questo server non ha ancora un mondo.",
+      "size": "La copia occupa {size}.",
+      "sizeFree": "La copia occupa {size}; lì sono liberi {free}.",
+      "sizeTight": "La copia occupa {size} e lì sono liberi solo {free}. Ci sta solo se il disco può condividere i file tra i due server (btrfs, XFS); Kiln controlla prima di copiare.",
+      "cant": "Questo server non può essere duplicato",
+      "flowTitle": "Duplicazione come {name}",
+      "step": "Copia dei file di gioco, di Kiln, delle mod e delle impostazioni",
+      "stepWorld": "Copia dei file di gioco, di Kiln, delle mod, delle impostazioni e del mondo",
+      "done": "{name} è pronto",
+      "what": "Duplicazione",
+      "recent": "Duplicato in {time}.",
+      "word": "Duplicazione",
+      "busy": "È in corso la duplicazione di {name}",
+      "keepsGoing": "Puoi chiudere questa finestra, la copia continua: Duplica la riapre.",
+      "cancel": "Annulla",
+      "nothingLeft": "Della copia non resta nulla, e {name} è com'era.",
+      "shared": "Il disco condivide i file invariati tra i due server, quindi la copia non occupa quasi spazio.",
+      "passwords": "I gruppi di giocatori hanno nuove password: le trovi nelle impostazioni della copia.",
+      "leftOut": {
+        "one": "{count} dato di accesso non è stato copiato",
+        "other": "{count} dati di accesso non sono stati copiati"
+      }
+    },
     "control": {
       "copyAddress": "Copia l'indirizzo",
       "state": {

@@ -4596,6 +4596,40 @@
       "outsidePublic": "Friends outside your home use the internet address; UDP port {port} must be open in this PC's firewall.",
       "unread": "The addresses to join couldn't be read: {reason}"
     },
+    "duplicate": {
+      "menu": "Duplicate…",
+      "title": "Duplicate {name}",
+      "action": "Duplicate",
+      "copyName": "{name} (copy)",
+      "intro": "Makes a second server with the same game files, Kiln, mods and settings, to try things on. It gets its own folder, port, ids and passwords; logins, tokens and keys are not copied.",
+      "folderHint": "A new or empty folder.",
+      "portTaken": "{name} uses this port. Pick another one.",
+      "world": "With a copy of the world",
+      "worldHint": "Off, the copy starts with a new world. On, it gets the world as it is now; from then on the two worlds go separate ways.",
+      "worldRunning": "The server is running, so the copy gets the world as of its last save. The server keeps running.",
+      "noWorld": "This server has no world yet.",
+      "size": "The copy has {size}.",
+      "sizeFree": "The copy has {size}; {free} are free there.",
+      "sizeTight": "The copy has {size} and only {free} are free there. It fits only if the disk can share files between both servers (btrfs, XFS); Kiln checks before it copies.",
+      "cant": "This server can't be duplicated",
+      "flowTitle": "Duplicating as {name}",
+      "step": "Copy the game files, Kiln, the mods and the settings",
+      "stepWorld": "Copy the game files, Kiln, the mods, the settings and the world",
+      "done": "{name} is ready",
+      "what": "Duplicate",
+      "recent": "Duplicated in {time}.",
+      "word": "Duplicating",
+      "busy": "{name} is being duplicated",
+      "keepsGoing": "Close this and it keeps going: Duplicate opens it again.",
+      "cancel": "Cancel",
+      "nothingLeft": "Nothing of the copy is left, and {name} is as it was.",
+      "shared": "The disk shares the unchanged files between both servers, so the copy takes almost no room.",
+      "passwords": "The player groups have new passwords: see the copy's Settings.",
+      "leftOut": {
+        "one": "{count} thing that signs someone in was not copied",
+        "other": "{count} things that sign someone in were not copied"
+      }
+    },
     "control": {
       "copyAddress": "Copy the address",
       "state": {

@@ -115,6 +115,22 @@ btrfs/XFS; config, saves, logs, Kiln and dinput8.dll are not copied), runs `stea
 (progress from its `progress:` lines), writes `enshrouded_server.json` (name, port), creates the prefix (`wineboot -i`,
 `Graphics=null`). Kiln goes in afterwards with `server_deploy` (a runtime bundle through `kiln_manage::install`).
 **Import** (`server_import`): a Steam library folder becomes a steam record; any other folder a kilnctl instance.
+**Duplicate** (1.0.0; `server_duplicate_plan`, `server_duplicate`; `kiln_manage::server::duplicate`): a second server from
+one on this PC, to try mods on. The same game files, Kiln version, mods, their settings and the server's settings, in a
+folder of its own.
+- Its own: name, id, folder, ports, backup folder, Wine prefix (made at its first start), install id, server id, control
+  key, and a new password for every player group that had one. If the first server uses a launcher profile, the copy
+  gets a copy of that profile; where that can't be made, the result says so.
+- Left out, and named in the result: the data folders of Kiln.Admin, Kiln.Network and Kilnwarden, and any token, key or
+  password in a settings file (the value is empty in the copy). Kilnwarden has to be set up again there. A secret a mod
+  keeps inside its own folder under `kiln/mods` is not looked for.
+- The world is off at first: a test server without it can't be mistaken for the real one, and the copy is small. With
+  it, a running server's world comes from its last whole save: the files are copied between two looks that find nothing
+  written, and every world file of the copy is checked.
+- Room: on btrfs and XFS both servers share the unchanged files and the copy takes almost none. Elsewhere it is a full
+  copy (no hard links: a change on one server would change the other). The free space is checked before.
+- The first server is only read; its own start and update wait until the copy is made. The copy is built beside its place
+  and moved there in one step, and listed last. A failure or Cancel deletes everything made until then.
 **Remove** forgets the server; `deleteFiles` also deletes its folder and its own prefix and backups (never a Steam install,
 never while it runs). Only backups with this server's complete name go, even in its default backup folder.
 A custom prefix or one shared with another server stays. If another server keeps its world or other files in this
@@ -1035,8 +1051,9 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
 `detail {op, transport, kapCode}`, `busy`, `timeout`.
 
 ## Tests
-- "Join at" (1.0.0): `cargo test -p kiln-manage --all-features --lib -- server::join`, Playwright
-  `tests/server-join.spec.ts` (mock).
+- "Join at" and Duplicate (1.0.0): `cargo test -p kiln-manage --all-features --lib -- server::join server::duplicate`,
+  `bun test unit/server-duplicate.test.ts`, Playwright `tests/server-join.spec.ts` and `tests/server-duplicate.spec.ts`
+  (mock).
 - After a launcher restart (0.2.0-dev.32.14): `cargo test -p kiln-manage --features server,admin --lib server::adopt`
   (adoption by pid, program and start against a fake process table: a reused pid, another folder, a 32.13 state file,
   rights, Keep running), `server::tests::` `a_server_the_launcher_started_is_its_own_again_after_a_restart`,

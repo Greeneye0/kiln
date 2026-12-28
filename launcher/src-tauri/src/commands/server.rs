@@ -55,6 +55,19 @@ pub fn server_create_to(sink: &Sink, spec: ServerSpec) -> TaskId {
     spawn_task_to(sink, "server_create", format!("Creating server {}", spec.name), move |p| to_value(instance::create(&spec, p)?))
 }
 
+/// (1.0.0) What a copy of a server on this PC takes, with a free id, folder and port for it. Nothing changes.
+#[tauri::command]
+pub async fn server_duplicate_plan(server_id: String) -> Result<kiln_manage::server::duplicate::DuplicatePlan, Error> {
+    blocking(move || kiln_manage::server::duplicate::plan(&instance::get(&server_id)?, &instance::list()?)).await
+}
+
+/// (1.0.0) Duplicates a server on this PC (kiln_manage::server::duplicate). Task result: Duplicated.
+#[tauri::command]
+pub async fn server_duplicate(app: AppHandle, spec: kiln_manage::server::duplicate::DuplicateSpec) -> Result<TaskId, Error> {
+    let title = format!("Duplicating {} as {}", spec.from, spec.name);
+    Ok(spawn_task_to(&Sink::from(&app), "server_duplicate", title, move |p| to_value(kiln_manage::server::duplicate::duplicate(&dirs()?, &spec, p)?)))
+}
+
 #[tauri::command]
 pub async fn server_import(dir: String, name: String) -> Result<ServerInstance, Error> {
     blocking(move || instance::import(std::path::Path::new(&dir), &name)).await

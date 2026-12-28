@@ -10,7 +10,7 @@ const READ_ONLY = new Set([
   "config_list", "config_read", "config_native_state", "config_kiln_read", "launch_state", "launch_prestart", "launch_crash_skips", "logs_list", "logs_read",
   "logs_crash_reports", "saves_list", "saves_backups", "saves_slots", "saves_old_copies", "saves_backup_slots", "saves_archives", "saves_archive_slots", "saves_profile_status",
   "editor_list_saves", "editor_game_running", "editor_list_backups",
-  "server_list", "server_get", "server_status", "server_settings_get", "server_mods", "server_backups", "server_query", "server_join",
+  "server_list", "server_get", "server_status", "server_settings_get", "server_mods", "server_backups", "server_query", "server_join", "server_duplicate_plan",
   "server_modpack_status", "modpack_pending", "last_server_get", "admin_sessions",
 ]);
 

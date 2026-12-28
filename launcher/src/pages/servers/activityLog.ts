@@ -45,7 +45,7 @@ function storage(): Storage | null {
   }
 }
 
-const KINDS: readonly ActivityKind[] = ["start", "stop", "restart", "update", "deploy", "create", "backup", "mods", "remove", "reset"];
+const KINDS: readonly ActivityKind[] = ["start", "stop", "restart", "update", "deploy", "create", "duplicate", "backup", "mods", "remove", "reset"];
 const STATES: readonly ActivityEntry["state"][] = ["done", "failed", "canceled"];
 /** The largest time a Date holds (ms either side of the epoch). */
 const MAX_TIME = 8.64e15;
@@ -160,6 +160,7 @@ function what(kind: ActivityKind, t: TFunction): string {
     case "update": return t("servers.recent.what.update");
     case "deploy": return t("servers.recent.what.deploy");
     case "create": return t("servers.recent.what.create");
+    case "duplicate": return t("servers.duplicate.what");
     case "backup": return t("servers.recent.what.backup");
     case "mods": return t("servers.recent.what.mods");
     case "remove": return t("servers.recent.what.remove");
@@ -201,6 +202,7 @@ export function activitySentence(e: ActivityEntry, t: TFunction): string {
       if (e.steps.includes("deploy") && kiln) return started ? t("servers.recent.createdKilnStarted", { kiln, time }) : t("servers.recent.createdKiln", { kiln, time });
       return started ? t("servers.recent.createdStarted", { time }) : t("servers.recent.created", { time });
     }
+    case "duplicate": return t("servers.duplicate.recent", { time });
     case "backup": return t("servers.recent.backedUp", { time });
     case "mods": return t("servers.recent.modsAdded", { steps, time });
     case "remove": return t("servers.recent.removed");

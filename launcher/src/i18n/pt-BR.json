@@ -4481,6 +4481,40 @@
       "outsidePublic": "Amigos fora da sua casa usam o endereço da internet; a porta UDP {port} precisa estar aberta no firewall deste PC.",
       "unread": "Não foi possível ler os endereços para entrar: {reason}"
     },
+    "duplicate": {
+      "menu": "Duplicar…",
+      "title": "Duplicar {name}",
+      "action": "Duplicar",
+      "copyName": "{name} (cópia)",
+      "intro": "Cria um segundo servidor com os mesmos arquivos do jogo, Kiln, mods e configurações, para fazer testes. Ele tem pasta, porta, identificadores e senhas próprios; logins, tokens e chaves não são copiados.",
+      "folderHint": "Uma pasta nova ou vazia.",
+      "portTaken": "{name} usa esta porta. Escolha outra.",
+      "world": "Com uma cópia do mundo",
+      "worldHint": "Desativado: a cópia começa com um mundo novo. Ativado: ela recebe o mundo como está agora; a partir daí, os dois mundos seguem separados.",
+      "worldRunning": "O servidor está em execução, então a cópia recebe o mundo do último salvamento. O servidor continua em execução.",
+      "noWorld": "Este servidor ainda não tem um mundo.",
+      "size": "A cópia tem {size}.",
+      "sizeFree": "A cópia tem {size}; há {free} livres lá.",
+      "sizeTight": "A cópia tem {size} e há apenas {free} livres lá. Ela só cabe se o disco puder compartilhar arquivos entre os dois servidores (btrfs, XFS); o Kiln verifica antes de copiar.",
+      "cant": "Não é possível duplicar este servidor",
+      "flowTitle": "Duplicando como {name}",
+      "step": "Copiar os arquivos do jogo, o Kiln, os mods e as configurações",
+      "stepWorld": "Copiar os arquivos do jogo, o Kiln, os mods, as configurações e o mundo",
+      "done": "{name} está pronto",
+      "what": "Duplicação",
+      "recent": "Duplicado em {time}.",
+      "word": "Duplicando",
+      "busy": "{name} está sendo duplicado",
+      "keepsGoing": "Você pode fechar isto e a cópia continua: Duplicar abre de novo.",
+      "cancel": "Cancelar",
+      "nothingLeft": "Não sobrou nada da cópia, e {name} está como antes.",
+      "shared": "O disco compartilha os arquivos inalterados entre os dois servidores, então a cópia quase não ocupa espaço.",
+      "passwords": "Os grupos de jogadores têm senhas novas: veja nas configurações da cópia.",
+      "leftOut": {
+        "one": "{count} dado de acesso não foi copiado",
+        "other": "{count} dados de acesso não foram copiados"
+      }
+    },
     "control": {
       "copyAddress": "Copiar o endereço",
       "state": {

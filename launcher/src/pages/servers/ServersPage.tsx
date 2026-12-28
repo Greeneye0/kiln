@@ -23,6 +23,7 @@ import { kilnReinstallFor, kilnUpdateFor, newestServerBundle } from "./kilnUpdat
 import { stoppedSince, useActivity } from "./activityLog";
 import { RecentActivity } from "./RecentActivity";
 import { NewServerWizard } from "./NewServerWizard";
+import { DuplicateServer, useDuplicate } from "./DuplicateServer";
 import { RentedLinkDialog } from "./RentedLink";
 import { ControlLinkDialog } from "./ControlLink";
 import { ActionsCell, HealthCell, KilnCell, OnlineCell, RunsOnCell, StateCell, type RowActions, type ServerRow } from "./serverListCells";
@@ -192,6 +193,7 @@ export default function ServersPage() {
       void runFlow(qc, r.srv.id, kilnFlow({ id: r.srv.id, name: r.srv.name, version, running: !!r.st?.pid, from: r.kiln }));
     },
     console: (r) => nav(`/servers/${enc(r.srv.id)}/console`),
+    duplicate: (r) => useDuplicate.getState().open(r.srv),
     remove: (r) => setRemoving(r.srv),
   };
   // Update all: one server after the other (each its own flow, shown in its row)
@@ -227,6 +229,7 @@ export default function ServersPage() {
       )}
       {!q.isLoading && !q.error && (!!list.length || !!entries.length) && <RecentActivity entries={entries} names={names} now={now} />}
       <NewServerWizard open={creating} onClose={() => setCreating(false)} servers={list} bundles={bundles.data} />
+      <DuplicateServer />
       <ImportServer open={importing} onClose={() => setImporting(false)} />
       <RentedLinkDialog open={linking} onClose={() => setLinking(false)} />
       <ControlLinkDialog open={controlLinking} onClose={() => setControlLinking(false)} />

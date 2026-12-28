@@ -185,6 +185,8 @@ pub const NAMES: &[&str] = &[
     "server_list",
     "server_get",
     "server_create",
+    "server_duplicate_plan",
+    "server_duplicate",
     "server_import",
     "server_remove",
     "server_status",

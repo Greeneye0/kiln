@@ -26,7 +26,7 @@ import { updateMockHandlers } from "./mockUpdate";
 import { deckMockHandlers } from "../deck/mockDeck";
 import { nexusMockHandlers, NEXUS_MOCK_ENABLED } from "./mockNexus";
 import { MOCK_EFFECTS, serverBackupsMockHooks, serverModsMockHooks, webPanelModMockHooks } from "../pages/servers/mockServers";
-import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
+import type { DuplicateSpec, ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
@@ -2013,6 +2013,8 @@ interface MockServer {
   world: string;
 }
 const mockServers = new Map<string, MockServer>();
+/** `?duplicateFails`: the first server_duplicate stops half way. */
+let duplicateFails = typeof location !== "undefined" && new URLSearchParams(location.search).has("duplicateFails");
 /** `?servers=3` (the servers-revamp story, mockup A): Ember Isles runs with 3 players and Kiln 0.2.0-dev.30.4, Hollow Lab
  *  is stopped with Kiln 0.2.0-dev.30.2 (an update: the runtime list gets 30.4 and 30.2), Frostwood runs on vps-01 over
  *  SSH. Without it: the one "lab" server the other tests know. */
@@ -4036,6 +4038,34 @@ const handlers: Record<string, Handler> = {
         "steamcmd: Update state (0x81) verifying update, progress: 61.24 (1932 / 3155 MB)", "steamcmd: Success! App '2278520' fully installed."]),
       "writing enshrouded_server.json", "creating the Wine prefix (wineboot)",
     ], () => inst, 500);
+  },
+  // (1.0.0) kiln_manage::server::duplicate; `?duplicateFails`: the first try stops, nothing is left
+  server_duplicate_plan: (a) => {
+    const { inst, status } = srvOf(a);
+    if (!inst.dir) reject("unsupported", `${inst.id} is a remote server`);
+    let id = `${inst.id}-copy`;
+    for (let n = 2; mockServers.has(id); n++) id = `${inst.id}-copy-${n}`;
+    const used = new Set([...mockServers.values()].flatMap((r) => [r.inst.port, r.inst.queryPort]));
+    let port = 15637;
+    while (used.has(port)) port += 2;
+    return { from: inst.id, id, dir: `${inst.dir!.replace(/\/[^/]*$/, "")}/${id}`, port, bytes: 3_310_000_000, files: 412, worldBytes: 48_200_000, free: 96_000_000_000, running: !!status.pid };
+  },
+  server_duplicate: (a) => {
+    const spec = a.spec as DuplicateSpec;
+    const src = mockServers.get(spec.from) ?? reject("not_found", `No server '${spec.from}'.`);
+    if (mockServers.has(spec.id)) reject("already_exists", `a server '${spec.id}' exists`);
+    const steps = ["Reading what to copy", "Copying the game files, Kiln and the mods", ...(spec.withWorld ? ["Copying the world"] : []), "Giving the copy its own name, port, ids and passwords"];
+    const fails = duplicateFails;
+    duplicateFails = false;
+    return startTask("server_duplicate", `Duplicating ${spec.from} as ${spec.name}`, fails ? steps.slice(0, 2) : steps, () => {
+      if (fails) reject("io", `not enough free space in ${spec.dir.replace(/\/[^/]*$/, "")} (3.7 GB needed, 1.2 GB free)`);
+      const inst: ServerInstance = { ...src.inst, id: spec.id, name: spec.name, dir: spec.dir, port: spec.port, queryPort: spec.port, source: "kilnctl", runner: "kilnctl" };
+      const basePid = 7000 + mockServers.size * 100;
+      const running: ServerStatus = { ...src.running, id: spec.id, pid: basePid, uptimeS: 0, players: 0 };
+      mockServers.set(spec.id, { inst, status: { ...stopped(running), installed: src.status.installed }, running, startSeq: 0, maxPlayers: src.maxPlayers, basePid, world: inst.name });
+      return { server: inst, bytes: 3_310_000_000, files: 412, shared: true, world: spec.withWorld, warnings: [], newPasswords: ["Admin", "Friend"],
+        leftOut: ["kiln/config/discord-bridge.json webhook", ...(spec.withWorld ? ["kiln/data/kiln-admin", "kiln/data/kiln-network"] : [])] };
+    }, 500);
   },
   server_remove: (a) => {
     const rec = srvOf(a);

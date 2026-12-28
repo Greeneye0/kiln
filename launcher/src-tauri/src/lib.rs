@@ -281,6 +281,8 @@ pub fn run(program: &'static program::Program) {
             commands::server::server_list,
             commands::server::server_get,
             commands::server::server_create,
+            commands::server::server_duplicate_plan,
+            commands::server::server_duplicate,
             commands::server::server_import,
             commands::server::server_remove,
             commands::server::server_status,
