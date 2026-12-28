@@ -1130,6 +1130,10 @@
           "members": 9
         },
         {
+          "name": "items.gathering",
+          "members": 1
+        },
+        {
           "name": "items.gear.armor",
           "members": 1
         },

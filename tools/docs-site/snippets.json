@@ -280,10 +280,13 @@
       "51": { "wrap": "members" }
     } },
     "docs/kiln/services/items.md": { "cover": "listed", "fences": {
-      "8": { "wrap": "method", "method": "public override void OnLoad()" },
-      "24": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
-      "25": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
-      "26": { "wrap": "method", "stubs": ["EntityId station"] }
+      "8": { "wrap": "file" },
+      "9": { "wrap": "method", "stubs": ["HashSet<Guid> trees", "ItemId resin"] },
+      "10": { "wrap": "method" },
+      "11": { "wrap": "method", "method": "public override void OnLoad()" },
+      "27": { "wrap": "method", "stubs": ["EntityId player", "EntityId chest", "ItemId wood"] },
+      "28": { "wrap": "method", "stubs": ["EntityId player", "EntityId station", "ItemId wood"] },
+      "29": { "wrap": "method", "stubs": ["EntityId station"] }
     } },
     "docs/kiln/modding/inventory.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "method": "public override void OnLoad()" },

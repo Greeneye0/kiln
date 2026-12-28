@@ -1,5 +1,24 @@
 # Items (Kiln.Items): part 2 of 3
 
+## GearLayoutSlot `0.2.34` — One gear slot of an `GearLayout`: what it holds now and what it holds afterwards.
+- `GearLayoutSlot(EquipmentSlot Slot, ItemInstanceRef Worn, SlotId ReturnTo, ItemInstanceRef Incoming, SlotId Source)`
+- `static Clear(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; the slot is left empty.
+- `static Empty(EquipmentSlot slot) -> GearLayoutSlot` — The slot must be empty now and stays empty (an expectation only).
+- `static Fill(EquipmentSlot slot, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot is empty now and gets `incoming` from `source`.
+- `Incoming { get; init; } -> ItemInstanceRef` — The item the slot holds afterwards (with its kiln.items stamp), or none.
+- `static Replace(EquipmentSlot slot, ItemInstanceRef worn, SlotId returnTo, ItemInstanceRef incoming, SlotId source) -> GearLayoutSlot` — The slot holds `worn`, which goes to `returnTo`; it gets `incoming` from `source`.
+- `ReturnTo { get; init; } -> SlotId` — Where `Worn` goes: empty now, or the `Source` of an item this layout equips (its replacement's own cell, say).
+- `Slot { get; init; } -> EquipmentSlot` — A gear slot: vanity, armour, the rings, the shield, the hook or the glider (not the ranged weapon, arrow, spell and...
+- `Source { get; init; } -> SlotId` — Where `Incoming` is now.
+- `Worn { get; init; } -> ItemInstanceRef` — The item the slot holds now (with its kiln.items stamp), or none.
+
+## GearLayoutStatus `0.2.34` — How an `Items.EquipLayout` ended.
+enum: Done, NoChange, Simulated, Canceled, Stale, Refused, CommitRolledBack, Dropped, Indeterminate, Unavailable, Unsupported `0.2.35`
+
+## GearRarityChangedEvent `0.2.12` — An item's rarity changed (its enhancement slots): see `GearEvent`.
+- `From { get; } -> ItemRarity` — The rarity before.
+- `To { get; } -> ItemRarity` — The rarity now.
+
 ## GearResult `0.2.12` — The result of a gear write.
 - `GearResult(GearStatus Status, ItemInstanceRef Item, GearState? Before, GearState? After, GearChanges Changed, string Message, int Steps, bool DryRun)`
 - `After { get; init; } -> GearState?` — The item after the write, or the expected result of a dry run.
@@ -310,6 +329,7 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static EquipSet(EquipmentSetPlan plan, EquipOptions options = EquipOptions.None) -> Task<EquipmentSetResult>` `0.2.4` — Applies a plan of `Items.PlanSet`: the set it was made for, checked against the snapshot it holds (anything that...
 - `static FindInventories(InventoryKinds kinds = InventoryKinds.Containers) -> IReadOnlyList<EntityId>` — Entities with an initialized inventory of these kinds (one pass over the world's entities).
 - `static FindInventoryOwners(InventoryKinds kinds = InventoryKinds.Containers) -> IReadOnlyList<InventoryOwnerInfo>` `0.2.17` — The entities with an initialized inventory of these kinds, as `Items.FindInventories` finds them (the same flags...
+- `static FreshRewardsAvailable { get; } -> bool` `1.0.0` — True when `ItemsReceivedEvent.RewardId` can name a fresh reward here: received events are available and...
 - `static GearOf(ItemInstanceRef item) -> GearState?` `0.2.12` — One item's rarity, enhancements, level, durability and supported per-copy overrides in the server world.
 - `static GearOptionsAvailable { get; } -> bool` — This build supports `Gear.Unlocked` and `Gear.GemSlot` (capability `items.pide_options`; a give with them is...
 - `static GearReadAvailable { get; } -> bool` `0.2.12` — True when `Items.GearOf` can read (capability `items.gear.read`).
@@ -401,7 +421,3 @@ enum: Common, Uncommon, Rare, Epic, Legendary
 - `static Set(EntityId container, int units, bool dryRun = false) -> Task<FuelResult>` — Sets `container`'s water to `units` (clamped to 0..max).
 - `static SetAll(EntityId holder, int units, ItemId item = default(ItemId), bool dryRun = false) -> Task<FuelResult>` — Sets every water container in `holder`'s inventories to `units` (each clamped to its max), only those of `item` when...
 - `const UnitsPerCharge = 64 -> int` — Stock units per charge.
-
-## Items.PlayerStorages `0.2.16` — Every mod's player storages: what a player has (registered and parked) and the return of parked items.
-- `static Of(EntityId player) -> IReadOnlyList<PlayerStorageInfo>` — Every storage key of `player`: the registered ones (any state) and those whose items wait parked, sorted by key...
-- `static ReturnOrphans(EntityId player, string fullKey, OrphanTarget target) -> Task<MoveResult>` — Puts every parked item of storage `fullKey` back into the game: into `player`'s backpack (as far as there is room)...

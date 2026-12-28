@@ -6180,6 +6180,76 @@
       },
       "sha256": "e552ac8b78c5788538c8762220b2a4654a067045ec584affe85b3ae075b01116"
     },
+    "native/core/abi/services/kiln_gather.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnGatherApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "listen": 8,
+            "status": 24,
+            "unlisten": 16
+          },
+          "size": 32
+        },
+        "KilnGatherLine": {
+          "align": 4,
+          "fields": {
+            "amount": 20,
+            "change": 28,
+            "item": 16,
+            "level": 32,
+            "origin": 24,
+            "pickup_level": 36,
+            "pickup_rarity": 37,
+            "reserved": 38,
+            "template_guid": 0
+          },
+          "size": 40
+        },
+        "KilnGatherReward": {
+          "align": 8,
+          "fields": {
+            "causer": 16,
+            "count": 80,
+            "entity": 24,
+            "flags": 28,
+            "game": 96,
+            "game_count": 104,
+            "has_position": 84,
+            "id": 8,
+            "lines": 72,
+            "position": 48,
+            "reserved": 108,
+            "root": 20,
+            "set": 88,
+            "size": 0,
+            "source": 4,
+            "template_guid": 32
+          },
+          "size": 112
+        },
+        "KilnGatherStatus": {
+          "align": 8,
+          "fields": {
+            "available": 4,
+            "changed": 24,
+            "faults": 32,
+            "hooked": 5,
+            "listeners": 8,
+            "reason": 40,
+            "reserved": 6,
+            "reserved2": 12,
+            "rewards": 16,
+            "size": 0
+          },
+          "size": 168
+        }
+      },
+      "sha256": "4e57d04cbc6a7ad3b25d7d31bbba2667af3a6c762ce7ac9a3af3bf4b2de71870"
+    },
     "native/core/abi/services/kiln_gemcraft.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -8034,9 +8104,10 @@
             "listen_contents": 48,
             "listen_v2": 32,
             "listen_v3": 40,
+            "listen_v5": 56,
             "status": 24
           },
-          "size": 56
+          "size": 64
         },
         "KilnItemsReceivedStatus": {
           "align": 8,
@@ -8079,9 +8150,19 @@
             "v2": 0
           },
           "size": 184
+        },
+        "KilnItemsReceivedV5": {
+          "align": 8,
+          "fields": {
+            "reward": 184,
+            "reward_flags": 196,
+            "reward_source": 192,
+            "v3": 0
+          },
+          "size": 200
         }
       },
-      "sha256": "254ee41a082f2db44ec785632fcbd7a43e97d18b6147415e9f52ed7353c75180"
+      "sha256": "42b3f0641b09912ed355fde63d086727781772afd4dba171c4a9c4c553aba97f"
     },
     "native/core/abi/services/kiln_items_storage.h": {
       "function_macros": [],
@@ -19876,7 +19957,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "09752232735a91ba8a77315ac550e9cb3f67fd3ddc08c8b9bc4a6a78cb26e4a5",
+    "src/layout.rs": "4d99ae5d51577c279da837738245f5bad60bc43d50efe28d2a699e0ac5c3fbba",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19932,6 +20013,7 @@
     "src/services/kiln_gate.rs": "3777de3b49c1d2ba204609fb13cc3c9ec4d3da16715e3b5bce45297e5d18ebf1",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gate_functions.rs": "bcaa3dc04a5a5ab03bf766354f1274899beb115e600aadd368e55f7c00bed7d4",
+    "src/services/kiln_gather.rs": "1a6cea76aec493bb36d28dada54d6751b866653564b97cf27614f29edacefb9a",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
     "src/services/kiln_hit_shapes_internal.rs": "fa4f37c9f1483f0a903f16ea9125a9d6a70fbe892513c466ce8d98c37050f115",
@@ -19941,7 +20023,7 @@
     "src/services/kiln_items_client.rs": "c28d79e9071beb189f1f7fff31c1f15270526a1f75634af051b3bc50bd278506",
     "src/services/kiln_items_inventory_kinds.rs": "2b617babf627f80c4ef15528e230fdd50a18d6411c2d9d92d933507eb844f2f9",
     "src/services/kiln_items_layout.rs": "ec39506e3f843130b152fc0f7546366cba5c65eba03965147b6200570f911d1a",
-    "src/services/kiln_items_received.rs": "6e1331db54a1342198695c693b3b770353d1a2471263334e58a5856d3a145470",
+    "src/services/kiln_items_received.rs": "2c97a37e862310d3ec5d44bc7c1ccc93b03b0fedbb85cdcedb4fde2c48c0644d",
     "src/services/kiln_items_storage.rs": "b64092daf7ebbb44819f56b8ff4dfb9cd66bd80d774149fbfbb08dacc63b779b",
     "src/services/kiln_jump.rs": "1de9fa65e87f6ab41c5cc7baad26de58a6ab0c3a096eab8bc4ede344dc2702dc",
     "src/services/kiln_labbot.rs": "8d2691092cb612e44ad084f004381d85ef509f2b710b56197bb976074e2af632",
@@ -20040,7 +20122,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "94855962c5894bad89119b6f7d810394fe918ba66e0026a143fa5d06bb436caf"
+    "src/services/mod.rs": "3aaf6a88999a43929166ab0d238e1de2cc95c8c7ffc9b47e66e0a5f7db6ca74e"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

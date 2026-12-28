@@ -977,6 +977,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
 | `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
 | `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
+| `items.spawnRandomLoot` | Put a Loose Item on the Ground | both | jobWorker | internal | call | `items.gathering` | `gather/SpawnLoot` | - |
+| `world.jobCommandBuffer` | Read a Program's Command Buffer | both | jobWorker | internal | call | `-` | `world/JobCmdBuf` | - |
 
 ## Signatures and taps
 
@@ -11719,4 +11721,24 @@ Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's 
 |---|---|---|---|---|---|---|
 | `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
 | `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
+
+### `items.spawnRandomLoot`
+
+Puts one loose item on the ground beside a destroyed entity, thrown up a little, as the game does for a barrel's loot. The amount is one byte.
+
+- Stable id: `0x00360521`
+- Symbol: `gather/SpawnLoot` (both, jobWorker, win64)
+- Stability: internal; capability: `items.gathering`
+- Parameters: args: opaquePtr (rcx), item: opaquePtr (rdx), level: u32 (r8d)
+- Returns: `void`
+
+### `world.jobCommandBuffer`
+
+Returns the command buffer the running program puts its spawns and events into.
+
+- Stable id: `0x00360522`
+- Symbol: `world/JobCmdBuf` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: ctx: opaquePtr (rcx)
+- Returns: `opaquePtr`
 

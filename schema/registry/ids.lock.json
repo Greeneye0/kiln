@@ -46139,6 +46139,56 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "items.spawnRandomLoot": {
+          "id": 1313,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gather/SpawnLoot",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "args:opaquePtr@rcx",
+            "item:opaquePtr@rdx",
+            "level:u32@r8d"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "items.gathering",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.jobCommandBuffer": {
+          "id": 1314,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/JobCmdBuf",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "ctx:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

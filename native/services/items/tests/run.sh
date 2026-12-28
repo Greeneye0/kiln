@@ -9,7 +9,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export KILN_OUT=${KILN_OUT:-$here/../../../build}
-"$here/../../../build.sh" items-move-test items-pide-test items-loot-test items-salvage-test items-results-test items-instances-test items-equip-test items-setsnap-test items-setplan-test items-setexec-test items-layout-test items-setorder-test items-wear-test items-toolwear-test items-toolwear-table-test items-gems-test items-stations-test items-gear-test items-rename-test items-craft-sources-test items-craft-payment-test items-lock-sources-test items-respec-sources-test items-gem-sources-test items-altar-sources-test items-build-sources-test items-item-fill-test items-craft-preview-test items-stock-ui-test items-dye-sources-test items-dyes-native-test items-storage-native-test items-client-stations-native-test >/dev/null
+"$here/../../../build.sh" items-move-test items-pide-test items-loot-test items-gather-hook-test items-salvage-test items-results-test items-instances-test items-equip-test items-setsnap-test items-setplan-test items-setexec-test items-layout-test items-setorder-test items-wear-test items-toolwear-test items-toolwear-table-test items-gems-test items-stations-test items-gear-test items-rename-test items-craft-sources-test items-craft-payment-test items-lock-sources-test items-respec-sources-test items-gem-sources-test items-altar-sources-test items-build-sources-test items-item-fill-test items-craft-preview-test items-stock-ui-test items-dye-sources-test items-dyes-native-test items-storage-native-test items-client-stations-native-test >/dev/null
 bin=$KILN_OUT/cmake/bin/items-tests
 export WINEPREFIX=$KILN_OUT/items-tests-pfx WINEDEBUG=-all WINEDLLOVERRIDES="mscoree=;mshtml=;winedbg.exe=d"
 # no window may reach the desktop: an unset WAYLAND_DISPLAY means the desktop's wayland-0
@@ -17,7 +17,7 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 [[ -f $WINEPREFIX/system.reg ]] || wine wineboot -i >/dev/null 2>&1
 fail=0
-for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-gem-sources-test.exe" "items-altar-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-loot-test.exe" "items-salvage-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe replace-stack" "items-move-test.exe checked-take" "items-move-test.exe take-unchanged" "items-move-test.exe give-equip" "items-move-test.exe received" "items-move-test.exe amount" "items-move-test.exe containers" "items-move-test.exe deposit" "items-move-test.exe station-use" "items-move-test.exe station-fuel"; do
+for run in "items-client-stations-native-test.exe" "items-storage-native-test.exe" "items-move-test.exe storage" "items-rename-test.exe" "items-gear-test.exe" "items-stations-test.exe" "items-craft-sources-test.exe" "items-craft-payment-test.exe" "items-lock-sources-test.exe" "items-respec-sources-test.exe" "items-gem-sources-test.exe" "items-altar-sources-test.exe" "items-build-sources-test.exe" "items-item-fill-test.exe" "items-craft-preview-test.exe" "items-stock-ui-test.exe" "items-dye-sources-test.exe" "items-dyes-native-test.exe" "items-gems-test.exe" "items-wear-test.exe" "items-toolwear-test.exe" "items-toolwear-table-test.exe" "items-loot-test.exe" "items-gather-hook-test.exe" "items-salvage-test.exe" "items-results-test.exe" "items-equip-test.exe" "items-setsnap-test.exe" "items-setplan-test.exe" "items-setexec-test.exe" "items-layout-test.exe" "items-setorder-test.exe" "items-instances-test.exe" "items-pide-test.exe" "items-move-test.exe" "items-move-test.exe chain-before" "items-move-test.exe chain-after" "items-move-test.exe partial-install" "items-move-test.exe links" "items-move-test.exe review" "items-move-test.exe move-off" "items-move-test.exe stamps" "items-move-test.exe replace" "items-move-test.exe replace-stack" "items-move-test.exe checked-take" "items-move-test.exe take-unchanged" "items-move-test.exe give-equip" "items-move-test.exe received" "items-move-test.exe amount" "items-move-test.exe containers" "items-move-test.exe deposit" "items-move-test.exe station-use" "items-move-test.exe station-fuel"; do
   echo "== $run"
   # shellcheck disable=SC2086
   wine "$bin/"$run || fail=1
@@ -284,5 +284,17 @@ if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT
     ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} || fail=1
 else
   echo "SKIP fishing.catch_count signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE static copies"
+fi
+echo "== gather_core_test (host ASan/UBSan + TSan)"
+bash "$here/gather_core_test.sh" || fail=1
+echo "== gather_runtime_test (host ASan/UBSan: the real gather.cpp over a fake game)"
+bash "$here/gather_runtime_test.sh" || fail=1
+echo "== gather_sigdb_test.py"
+if [[ -n ${KILN_SERVER_EXE:-} || -n ${KILN_SERVER_NEW_EXE:-} || -n ${KILN_CLIENT_EXE:-} || -n ${KILN_CLIENT_NEW_EXE:-} ]]; then
+  python3 -I "$here/gather_sigdb_test.py" ${KILN_SERVER_EXE:+--server "$KILN_SERVER_EXE"} \
+    ${KILN_SERVER_NEW_EXE:+--server "$KILN_SERVER_NEW_EXE"} ${KILN_CLIENT_EXE:+--client "$KILN_CLIENT_EXE"} \
+    ${KILN_CLIENT_NEW_EXE:+--client "$KILN_CLIENT_NEW_EXE"} || fail=1
+else
+  echo "SKIP items.gathering signatures: supply KILN_SERVER_EXE / KILN_CLIENT_EXE static copies"
 fi
 exit $fail

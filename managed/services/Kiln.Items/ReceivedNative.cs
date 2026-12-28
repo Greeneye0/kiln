@@ -5,6 +5,7 @@
 // v3 (0.2.0-dev.32.12): listen_v3 at 40 (table 48 bytes) with 184-byte rows: the v2 row, then who made a World row's
 // source (kiln.spawn's origin, checked at the commit); the status's reserved2 bit 0x1 says the rows can name it.
 // v4 (1.0.0): listen_contents at 48 (table 56 bytes) with 48-byte rows for the holders that are not players; status bit 0x2.
+// v5 (1.0.0): listen_v5 at 56 (table 64 bytes) with 200-byte rows: the v3 row, then the fresh reward it is; status bit 0x4.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -24,6 +25,10 @@ internal static unsafe class ReceivedNative
     public const uint StatusHasSourceOrigin = 0x1;
     // kiln-game-value: not a game value: Kiln's own ABI bit KILN_RECEIVED_HAS_CONTENTS (status reserved2, v4)
     public const uint StatusHasContents = 0x2;
+    // kiln-game-value: not a game value: Kiln's own ABI bit KILN_RECEIVED_HAS_REWARDS (status reserved2, v5)
+    public const uint StatusHasRewards = 0x4;
+    // kiln-game-value: not a game value: Kiln's own ABI flag KILN_RECEIVED_REWARD_GROUND (kiln_items_received.h, v5)
+    public const uint RewardGround = 0x1;
     // kiln-game-value: not a game value: Kiln's own ABI flags KILN_CONTENTS_* (kiln_items_received.h, v4)
     public const uint ContentsByKiln = 0x1, ContentsManyPlayers = 0x2, ContentsIncomplete = 0x4;
 
@@ -57,6 +62,15 @@ internal static unsafe class ReceivedNative
         public uint SourceOrigin, Reserved;
         public ulong SourceOwner, SourceStamp;
         public fixed byte SourceMod[64];
+    }
+
+    /// <summary>KilnItemsReceivedV5 (v5): the v3 row, then the fresh reward it is (Reward 0: none known).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RowV5
+    {
+        public RowV3 V3;
+        public ulong Reward;
+        public uint RewardSource, RewardFlags;
     }
 
     /// <summary>KilnItemsContents (v4): one item of one container whose contents changed in one step.</summary>
@@ -109,6 +123,24 @@ internal static unsafe class ReceivedNative
     {
         public TableV3 V3;
         public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<ContentsRow*, uint, void*, void>, void*, ulong*, int> ListenContents;
+    }
+
+    /// <summary>The v5 table: v4, then listen_v5 (owner, record size, fn, user, handle).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV5
+    {
+        public TableV4 V4;
+        public delegate* unmanaged[Cdecl]<ulong, uint, delegate* unmanaged[Cdecl]<RowV5*, uint, void*, void>, void*, ulong*, int> ListenV5;
+    }
+
+    /// <summary>The v5 table, or null when kiln-items.dll does not name fresh rewards.</summary>
+    public static TableV5* V5
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(TableV5) && ((TableV5*)t)->ListenV5 != null ? (TableV5*)t : null;
+        }
     }
 
     /// <summary>The v4 table, or null when kiln-items.dll is older than 1.0.0.</summary>
@@ -168,8 +200,9 @@ internal static unsafe class ReceivedNative
     }
 
     /// <summary>kiln.items.received's status (null: no table, or it refused). SourceOrigins: the status's
-    /// KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (v3; false from an older kiln-items.dll). Contents: KILN_RECEIVED_HAS_CONTENTS (v4).</summary>
-    public static (bool Available, string Detail, bool SourceOrigins, bool Contents)? StatusOf()
+    /// KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (v3; false from an older kiln-items.dll). Contents: KILN_RECEIVED_HAS_CONTENTS (v4).
+    /// Rewards: KILN_RECEIVED_HAS_REWARDS (v5).</summary>
+    public static (bool Available, string Detail, bool SourceOrigins, bool Contents, bool Rewards)? StatusOf()
     {
         var t = T;
         if (t == null) return null;
@@ -177,7 +210,7 @@ internal static unsafe class ReceivedNative
         s.Size = (uint)sizeof(Status);
         if (t->GetStatus(&s) != ItemsNative.Ok) return null;
         return (s.Available != 0, ItemsNative.Text(s.Detail, 160), (s.Reserved2 & StatusHasSourceOrigin) != 0,
-            V4 != null && (s.Reserved2 & StatusHasContents) != 0);
+            V4 != null && (s.Reserved2 & StatusHasContents) != 0, V5 != null && (s.Reserved2 & StatusHasRewards) != 0);
     }
 
     /// <summary>Tests: answer <paramref name="table"/> instead of the backend's (null: none).</summary>

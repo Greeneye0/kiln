@@ -85,7 +85,8 @@ public sealed record FishingRuleInfo(FishingRule Rule, string ModId);
 /// <summary>A player's catch is about to be handed out: change <see cref="Count"/>, or cancel so that nothing is handed out.
 /// Posted on the tick thread of the server world, after the <c>fishing.catchCountFactor</c> registry value and every
 /// <see cref="FishingRule"/>. Since 1.0.0.</summary>
-/// <remarks>While someone subscribes, the game holds the catch for one step so the handlers can run on the tick thread.</remarks>
+/// <remarks>While someone subscribes, the game holds the catch for one step so the handlers can run on the tick thread. What is
+/// gathered on land (crops, trees, rocks, the ground, broken things) is <see cref="Gathering.OnReward"/>'s.</remarks>
 /// <example><code>
 /// Events.On&lt;FishCaughtEvent&gt;(e =>
 /// {

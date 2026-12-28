@@ -19,9 +19,11 @@
 #include "fishing_core.h"
 #include "fishing_fields.h"
 #include "game_functions/content.g.h"
+#include "gather_mark.h"
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_fishing.h"
+#include "services/kiln_gather.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
 
@@ -30,6 +32,7 @@ void items_log(int level, const char* fmt, ...);
 const KilnApi* items_api();
 KilnOwner items_owner();
 uintptr_t items_server_world();
+uint64_t current_step();
 
 namespace {
 
@@ -226,6 +229,10 @@ void KILN_CALL on_wait_for_loot_fish_add_item(KilnRegisters* regs, void*) {
             trip_fault("exception writing WaitForLootFish catch count", code);
         }
     }
+    // kiln.items.received v5: these items are a fresh reward (rdx: the transaction of the AddItem call that follows)
+    if (gather::g_marking.load(std::memory_order_acquire))
+        gather::note_tx(reinterpret_cast<const void*>(regs->rdx), gather::kAnySource, current_step(), gather::next_reward(),
+                        KILN_GATHER_FISHING);
 }
 
 bool ensure_hook_installed() {
@@ -469,6 +476,8 @@ void fishing_publish() {
     if (!api) return;
     api->register_service(items_owner(), KilnStr{KILN_FISHING_SERVICE, sizeof(KILN_FISHING_SERVICE) - 1}, &kFishingTable);
 }
+
+void fishing_mark() { ensure_hook_installed(); }
 
 void fishing_pre() {
     if (g_row_dirty.exchange(false, std::memory_order_acq_rel)) report_row();

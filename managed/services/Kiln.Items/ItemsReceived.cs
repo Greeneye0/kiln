@@ -3,7 +3,8 @@
 // came from. kiln.items.received (native/core/abi/services/kiln_items_received.h) reads the game's inventory commit; this
 // file is its managed face: ItemsReceivedEvent on Kiln's bus, posted while someone subscribes. 0.2.0-dev.32.11: the item a
 // replacement (Items.Replace) took the place of, from the table's v2 rows. 0.2.0-dev.32.12: who made a World row's source
-// (SourceOrigin, SourceMod), from the table's v3 rows.
+// (SourceOrigin, SourceMod), from the table's v3 rows. 1.0.0: the fresh reward an item is (RewardId, RewardSource), from the
+// table's v5 rows.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -20,7 +21,8 @@ public enum ReceivedKind
     /// <see cref="Items.Move"/>.</summary>
     Inventory = 1,
     /// <summary>Picked up or gathered: the game made the items and named the entity they came from, a loose item or a plant
-    /// (<see cref="ItemsReceivedEvent.Source"/>; a picked-up item is usually gone by the time the event is posted).</summary>
+    /// (<see cref="ItemsReceivedEvent.Source"/>; a picked-up item is usually gone by the time the event is posted).
+    /// <see cref="ItemsReceivedEvent.Fresh"/> tells the two apart.</summary>
     World = 2,
     /// <summary>Made new with no source: crafting output, a reward, a refund, <see cref="Items.Give(EntityId, ItemId, int, Gear?, GiveOptions, SlotId?)"/>.</summary>
     Created = 3,
@@ -66,6 +68,9 @@ public enum SourceOrigin
 /// <para>A pickup of a loose item a mod spawned says so (<see cref="SourceOrigin"/> and <see cref="SourceMod"/>, since
 /// 0.2.0-dev.32.12): Kiln records the mod behind every Kiln spawn and checks, inside the pickup, that the entity picked up
 /// is still the one it made. Anything else, the game's own drops included, is <see cref="Kiln.SourceOrigin.Unknown"/>.</para>
+/// <para>A fresh reward from gathering says so (<see cref="Fresh"/>, <see cref="RewardId"/>, <see cref="RewardSource"/>, since
+/// 1.0.0): a crop, a log out of a felled tree, dug earth, a catch. To change one, use <see cref="Gathering.OnReward"/>: here it
+/// has happened already.</para>
 /// </remarks>
 /// <example><code>
 /// Events.On&lt;ItemsReceivedEvent&gt;(e =>
@@ -83,8 +88,12 @@ public sealed class ItemsReceivedEvent : KilnEvent
 
     internal ItemsReceivedEvent(EntityId player, ItemId item, int count, SlotId slot, EntityId itemEntity, ItemInstanceRef itemRef,
         int? level, ItemRarity? rarity, ReceivedKind kind, EntityId source, bool pickup, string? mod, ulong step,
-        ItemInstanceRef replaces = default, SourceOrigin sourceOrigin = SourceOrigin.Unknown, string? sourceMod = null)
+        ItemInstanceRef replaces = default, SourceOrigin sourceOrigin = SourceOrigin.Unknown, string? sourceMod = null,
+        ulong rewardId = 0, GatherSource rewardSource = GatherSource.None, bool rewardFromGround = false)
     {
+        RewardId = rewardId;
+        RewardSource = rewardSource;
+        RewardFromGround = rewardFromGround;
         Replaces = replaces;
         SourceOrigin = sourceOrigin;
         SourceMod = sourceMod;
@@ -183,6 +192,24 @@ public sealed class ItemsReceivedEvent : KilnEvent
     /// "kiln.survivors" for Kiln's survivors), else its owner's mod, else "kiln"; null otherwise. Since 0.2.0-dev.32.12.</summary>
     public string? SourceMod { get; }
 
+    /// <summary>True when these items are a fresh reward (<see cref="RewardId"/> is not 0): somebody gathered them, and this is
+    /// the first time they are in a bag. Each item is fresh once: one that a player dropped, took out of a chest or got from
+    /// another player never is. False can also mean Kiln no longer has the mark. It remembers up to 16,384 uncollected
+    /// drops and forgets them when the world stops or the last handler leaves. <see cref="Items.FreshRewardsAvailable"/>
+    /// says whether Kiln can tell here at all. Since 1.0.0.</summary>
+    public bool Fresh => RewardId != 0;
+
+    /// <summary>The number of the fresh reward they came from, the one <see cref="GatherReward.Id"/> had; 0 when there is none.
+    /// A tree's reward often comes in several pieces and events: they all carry its number. Since 1.0.0.</summary>
+    public ulong RewardId { get; }
+
+    /// <summary>What gave the fresh reward; <see cref="GatherSource.None"/> when there is none. Since 1.0.0.</summary>
+    public GatherSource RewardSource { get; }
+
+    /// <summary>True when the reward lay on the ground first and was picked up (a tree's logs, a broken barrel's things):
+    /// <see cref="Player"/> is who picked it up, not always who felled the tree. Since 1.0.0.</summary>
+    public bool RewardFromGround { get; }
+
     /// <summary>The name of the item <see cref="Replaces"/> names, as <see cref="ItemInfo.DisplayName"/> gives it; "Nothing"
     /// when it names none. Never null or empty. Since 0.2.0-dev.32.11.</summary>
     public string ReplacesDisplayName => Replaces.IsNone ? DisplayNames.NoItem : ItemNames.Of(Replaces.Item).Name;
@@ -192,7 +219,8 @@ public sealed class ItemsReceivedEvent : KilnEvent
         $"{Player} received {Count} x {DisplayName} ({Item}){(ItemEntity.IsNone ? "" : $" item entity {ItemEntity}")} " +
         $"{Kind}{(Source.IsNone ? "" : $" from {Source}")}{(Pickup ? ", pickup" : "")}{(Mod is { } m ? $", by {m}" : "")}" +
         (Replaces.IsNone ? "" : $", replacing {ReplacesDisplayName} ({Replaces})") +
-        (SourceOrigin == SourceOrigin.Mod ? $", source spawned by {SourceMod}" : SourceOrigin == SourceOrigin.Game ? ", source made by the game" : "");
+        (SourceOrigin == SourceOrigin.Mod ? $", source spawned by {SourceMod}" : SourceOrigin == SourceOrigin.Game ? ", source made by the game" : "") +
+        (Fresh ? $", fresh from {RewardSource} (reward {RewardId}{(RewardFromGround ? ", off the ground" : "")})" : "");
 }
 
 public static partial class Items
@@ -207,6 +235,11 @@ public static partial class Items
     /// one, or kiln.world's entity reads off on this build: false, and every SourceOrigin is Unknown). Since 0.2.0-dev.32.12.
     /// Read live.</summary>
     public static bool SourceOriginsAvailable => ReceivedEventsAvailable && SourceOriginsReported();
+
+    /// <summary>True when <see cref="ItemsReceivedEvent.RewardId"/> can name a fresh reward here: received events are available
+    /// and kiln-items.dll found the game's reward places on this build (capability <c>items.gathering</c>). Since 1.0.0. Read
+    /// live.</summary>
+    public static bool FreshRewardsAvailable => ReceivedEventsAvailable && ReceivedNative.StatusOf() is { Rewards: true };
 
     // the v3 table, and its status's KILN_RECEIVED_HAS_SOURCE_ORIGIN bit (kiln.spawn's origin can check entities)
     private static bool SourceOriginsReported() => ReceivedNative.HasV3 && ReceivedNative.StatusOf() is { SourceOrigins: true };
@@ -233,11 +266,14 @@ internal static unsafe class ItemsReceived
         if (want)
         {
             ulong handle = 0;
-            // v3 (0.2.0-dev.32.12): rows with who made a World row's source; v2 (0.2.0-dev.32.11): with the item a replacement
+            // v5 (1.0.0): rows with the fresh reward; v3 (0.2.0-dev.32.12): rows with who made a World row's source; v2 (0.2.0-dev.32.11): with the item a replacement
             // took the place of; v1 on an older kiln-items.dll
+            var v5 = ReceivedNative.V5;
             var v3 = ReceivedNative.V3;
             var v2 = ReceivedNative.V2;
-            var rc = v3 != null
+            var rc = v5 != null
+                ? v5->ListenV5(0UL, (uint)sizeof(ReceivedNative.RowV5), &OnRowsV5, null, &handle)
+                : v3 != null
                 ? v3->ListenV3(0UL, (uint)sizeof(ReceivedNative.RowV3), &OnRowsV3, null, &handle)
                 : v2 != null
                     ? v2->ListenV2(0UL, (uint)sizeof(ReceivedNative.RowV2), &OnRowsV2, null, &handle)
@@ -301,9 +337,31 @@ internal static unsafe class ItemsReceived
         }
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnRowsV5(ReceivedNative.RowV5* rows, uint count, void* user)
+    {
+        try
+        {
+            if (!Events.HasSubscribers<ItemsReceivedEvent>()) return;
+            var mods = new ModNames();
+            for (var i = 0u; i < count; i++) Events.Post(Of(rows[i], mods));
+        }
+        catch
+        {
+            // never let an exception cross into native code
+        }
+    }
+
+    /// <summary>The event for one v5 row: the v3 row's event, with the fresh reward (an unknown source reads None; the number
+    /// stands).</summary>
+    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV5 r, ModNames mods) => Of(r.V3, mods, r.Reward,
+        r.Reward != 0 && r.RewardSource <= (uint)GatherSource.Fishing ? (GatherSource)r.RewardSource : GatherSource.None,
+        r.Reward != 0 && (r.RewardFlags & ReceivedNative.RewardGround) != 0);
+
     /// <summary>The event for one v3 row: the v2 row's event, with who made a World row's source (only a World row carries
     /// one; an unknown code reads Unknown). SourceMod: the mod id the spawn named, else its owner's mod, else "kiln".</summary>
-    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV3 r, ModNames mods)
+    internal static ItemsReceivedEvent Of(in ReceivedNative.RowV3 r, ModNames mods, ulong reward = 0,
+        GatherSource rewardSource = GatherSource.None, bool rewardFromGround = false)
     {
         var origin = r.V2.Row.Kind != ReceivedNative.KindWorld ? SourceOrigin.Unknown
             : r.SourceOrigin == ReceivedNative.OriginMod ? SourceOrigin.Mod
@@ -316,7 +374,7 @@ internal static unsafe class ItemsReceived
             sourceMod = ItemsNative.Text(row.SourceMod, 64);
             if (sourceMod.Length == 0) sourceMod = mods.Of(r.SourceOwner);
         }
-        return Of(r.V2.Row, mods, ReplacesOf(r.V2), origin, sourceMod);
+        return Of(r.V2.Row, mods, ReplacesOf(r.V2), origin, sourceMod, reward, rewardSource, rewardFromGround);
     }
 
     /// <summary>The event for one v2 row: the v1 row's event, with the item it replaced when the row says so (the REPLACES
@@ -331,7 +389,8 @@ internal static unsafe class ItemsReceived
     /// <summary>The event for one native row; <paramref name="mods"/> names the owners of Kiln's requests.</summary>
     internal static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods) => Of(r, mods, ItemInstanceRef.None, SourceOrigin.Unknown, null);
 
-    private static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods, ItemInstanceRef replaces, SourceOrigin origin, string? sourceMod)
+    private static ItemsReceivedEvent Of(in ReceivedNative.Row r, ModNames mods, ItemInstanceRef replaces, SourceOrigin origin, string? sourceMod,
+        ulong reward = 0, GatherSource rewardSource = GatherSource.None, bool rewardFromGround = false)
     {
         var gear = (r.Flags & ReceivedNative.FlagGear) != 0 && r.Pide != 0;
         var level = gear && (r.Flags & ReceivedNative.FlagLevel) != 0;
@@ -340,7 +399,8 @@ internal static unsafe class ItemsReceived
         return new ItemsReceivedEvent(new EntityId(r.Player), new ItemId(r.Item), (int)r.Count, new SlotId(r.Slot),
             gear ? new EntityId(r.Pide) : default, gear ? ItemRefs.Of(r.Pide, r.Item, r.Stamp) : ItemInstanceRef.None,
             level ? r.Level : null, level && r.Rarity <= (byte)ItemRarity.Legendary ? (ItemRarity)r.Rarity : null, kind,
-            new EntityId(r.Source), (r.Flags & ReceivedNative.FlagPickup) != 0, mod, r.Step, replaces, origin, sourceMod);
+            new EntityId(r.Source), (r.Flags & ReceivedNative.FlagPickup) != 0, mod, r.Step, replaces, origin, sourceMod,
+            reward, rewardSource, rewardFromGround);
     }
 
     /// <summary>A mod's id by its native owner, looked up once per batch: the loaded mods whose live context has that owner;

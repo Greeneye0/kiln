@@ -552,6 +552,27 @@
     "native/services/items/fishing.cpp#on_wait_for_loot_fish_add_item": [
       "void KILN_CALL on_wait_for_loot_fish_add_item"
     ],
+    "native/services/items/gather.cpp#blow_turn": [
+      "void blow_turn(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#dig": [
+      "void dig(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#ensure_hooks": [
+      "bool ensure_hooks() {"
+    ],
+    "native/services/items/gather.cpp#plant": [
+      "void plant(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#put_pieces": [
+      "bool put_pieces(const"
+    ],
+    "native/services/items/gather.cpp#regrow": [
+      "void regrow(KilnRegisters"
+    ],
+    "native/services/items/gather.cpp#t_status": [
+      "KilnResult KILN_CALL t_status"
+    ],
     "native/services/items/gear.cpp#attr_index": [
       "if (!block || !attr ||"
     ],
@@ -820,6 +841,9 @@
     ],
     "native/services/items/received.cpp#install_locked": [
       "auto sub_after = gf::"
+    ],
+    "native/services/items/received.cpp#install_rollback_locked": [
+      "void install_rollback_locked"
     ],
     "native/services/items/recipe_layout.h#recipe_station": [
       "struct Level { uint32_t"
