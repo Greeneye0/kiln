@@ -2211,3 +2211,24 @@ fn pack_review_expiry_after_upload_resumes_the_same_version() {
     let state = fake.s.lock().unwrap();
     assert_eq!((state.packs.len(), state.versions.len()), (1, 1));
 }
+
+#[test]
+fn pack_review_overrides_are_bounded_before_collecting_cached_bytes() {
+    let t = tmp("cached-overrides");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    share(&a, &c, &ShareRequest { profile: pid.clone(), ..Default::default() }, None, &mut NoProgress).unwrap();
+    let mut ix = shared_all(&a).profiles[&pid].index.clone();
+    let dir = root(&a).join("cache/b");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bytes = vec![0u8; pack::MAX_OVERRIDE as usize + 1];
+    let sha256 = crate::hash::sha256_hex(&bytes);
+    std::fs::write(dir.join(&sha256), bytes).unwrap();
+    let entry = pack::PackOverride { path: "mod.ini".into(), side: Default::default(), mode: crate::modpack::merge::OverrideMode::Ini, sha256, size: None };
+    ix.overrides = vec![entry.clone()];
+    assert!(override_blobs(&a, &c, &ix, &Value::Null, &mut 0).is_err());
+    ix.overrides = (0..17).map(|i| pack::PackOverride { path: format!("mod{i}.ini"), size: Some(pack::MAX_OVERRIDE), ..entry.clone() }).collect();
+    assert!(pack::check_index(&ix).is_err());
+}

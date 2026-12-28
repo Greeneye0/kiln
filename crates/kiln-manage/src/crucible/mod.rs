@@ -575,6 +575,7 @@ impl<'a> Crucible<'a> {
             return Err(err(ErrorCode::HashMismatch, "A pack file is named by something that is no sha256. Nothing was downloaded."));
         }
         let url = self.file_url(given_url, role, &f.sha256)?;
+        crate::mod_size::room(dest, f.size, 0, false, 1)?;
         if let Some(d) = dest.parent() {
             std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
         }
@@ -1092,17 +1093,23 @@ fn fetch_with(dirs: &DataDirs, c: &Crucible, version_id: &str, skip: &dyn Fn(&pa
 fn override_blobs(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, got: &mut u64) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut blobs = BTreeMap::new();
     let raw_overrides: Vec<Value> = raw.get("overrides").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut total = 0;
     for o in &ix.overrides {
         let dest = root(dirs).join("cache").join("b").join(&o.sha256);
         let f = StoredFile { sha256: o.sha256.clone(), size: o.size.unwrap_or(0), url: None };
         let url = raw_overrides.iter().find(|x| x.get("sha256").and_then(Value::as_str) == Some(&o.sha256)).and_then(|x| x.get("url")).and_then(Value::as_str);
-        if !(dest.is_file() && crate::hash::sha256_file(&dest).is_ok_and(|(h, _)| h == o.sha256)) {
+        if !(std::fs::metadata(&dest).is_ok_and(|m| m.is_file() && m.len() <= pack::MAX_OVERRIDE)
+            && crate::hash::sha256_file(&dest).is_ok_and(|(h, _)| h == o.sha256)) {
             if o.size.is_none() {
                 return Err(err(ErrorCode::Schema, format!("override {}: the index gives no size", o.path)));
             }
             c.download(url, "blob", &f, &dest, &mut |n| *got += n)?;
         }
-        blobs.insert(o.sha256.clone(), std::fs::read(&dest).map_err(crate::util::io_at(&dest, "reading"))?);
+        let bytes = pack::read_pack_override(&dest, &mut total)?;
+        if o.size.is_some_and(|n| n != bytes.len() as u64) || crate::hash::sha256_hex(&bytes) != o.sha256 {
+            return Err(err(ErrorCode::HashMismatch, format!("override {} does not match its index", o.path)));
+        }
+        blobs.insert(o.sha256.clone(), bytes);
     }
     Ok(blobs)
 }

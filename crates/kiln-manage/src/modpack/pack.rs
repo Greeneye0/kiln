@@ -441,6 +441,8 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
         }
     }
     let mut paths = BTreeSet::new();
+    let declared = ix.overrides.iter().filter_map(|o| o.size).fold(0u64, u64::saturating_add);
+    if declared > MAX_OVERRIDES { problems.push("pack overrides exceed 1 MiB in total".to_string()); }
     for o in &ix.overrides {
         if !override_path_ok(&o.path) {
             problems.push(format!("override {:?}: a settings file below the config folder (not .schema/, not native.json)", o.path));
@@ -1111,7 +1113,7 @@ pub(crate) fn capture(config_dir: &Path, spec: &OverrideSpec, notes: &mut Vec<St
     if md.len() > MAX_OVERRIDE {
         return Err(err(ErrorCode::Refused, format!("{}: larger than 64 KiB", spec.path)));
     }
-    let text = crate::manifest::decode_text(&std::fs::read(&p).map_err(crate::util::io_at(&p, "reading"))?);
+    let text = crate::manifest::decode_text(&read_pack_override(&p, &mut 0)?);
     let mode = OverrideMode::for_path(&spec.path);
     let mut out = match mode {
         OverrideMode::MergePatch => {
@@ -2223,6 +2225,20 @@ pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Cached and installed overrides may predate the size field in the index. Bound the actual read too.
+pub(crate) fn read_pack_override(path: &Path, total: &mut u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).map_err(crate::util::io_at(path, "opening"))?
+        .take(MAX_OVERRIDE + 1).read_to_end(&mut bytes).map_err(crate::util::io_at(path, "reading"))?;
+    let sum = total.saturating_add(bytes.len() as u64);
+    if bytes.len() as u64 > MAX_OVERRIDE || sum > MAX_OVERRIDES {
+        return Err(err(ErrorCode::Refused, "The pack overrides are too large (64 KiB per file, 1 MiB in all)."));
+    }
+    *total = sum;
+    Ok(bytes)
+}
+
 /// The installed version (index + overrides) of an instance.
 fn read_base(dirs: &DataDirs, pid: &str) -> Result<(PackIndex, BTreeMap<(PartSide, String), Vec<u8>>)> {
     let mut base = pack_dir(dirs, pid).join("base");
@@ -2233,9 +2249,10 @@ fn read_base(dirs: &DataDirs, pid: &str) -> Result<(PackIndex, BTreeMap<(PartSid
     let ix: PackIndex = crate::util::read_json(&base.join(super::MANIFEST))?
         .ok_or_else(|| Error::not_found(format!("profile {pid} has no pack base (pack/base/{})", super::MANIFEST)))?;
     let mut ov = BTreeMap::new();
+    let mut total = 0;
     for o in &ix.overrides {
         let p = base.join(o.side.dir()).join(&o.path);
-        ov.insert((o.side, o.path.clone()), std::fs::read(&p).map_err(crate::util::io_at(&p, "reading"))?);
+        ov.insert((o.side, o.path.clone()), read_pack_override(&p, &mut total)?);
     }
     Ok((ix, ov))
 }
