@@ -34,10 +34,11 @@ struct Layout {
     uint32_t ctx_pool = 0;       // the pool
 };
 
-// kiln-game-value: the waves and speeds the game gives its cloth's wind on client 27410447 (RenderSimulation), in ns and m/s
+// kiln-game-value: not a game value: Kiln's own gusts, in ns and m/s, made after the ones the game gives its cloth on client 27410447
+// (RenderSimulation). A game with other ones only has its cloth swing in another time than the lines.
 constexpr std::array<int64_t, 3> kWaveNs = {5872140000, 2327110000, 944840000};
 constexpr float kSpeed = 4.f, kSwell = 2.5f;
-// kiln-game-value: not game values: how much later the breeze reaches the last of a model's lines, a metre down the wind and a metre across it
+// kiln-game-value: not a game value: how much later the breeze reaches the last of a model's lines, a metre down the wind and a metre across it
 constexpr double kLineLateNs = 0.6e9, kDownLateNs = 0.125e9, kAcrossLateNs = 0.1e9;
 constexpr double kMetre = 1.0 / 4294967296.0;  // kiln-game-value: not a game value: 32.32 fixed point
 constexpr double kTurn = 6.283185307179586;
@@ -121,6 +122,7 @@ inline uint32_t blow(const Layout& l, const Breeze& breeze, const void* ctx, con
     const auto* records = read<const uint8_t*>(inst, l.inst_lines);
     if (!to_lines || !records) return 0;
     uint64_t n = read<uint64_t>(inst, l.inst_count);
+    // kiln-game-value: kiln.types keen::BlobArray (self-relative i32 at +0, u32 count at +4)
     if (const uint64_t have = read<uint32_t>(list, 4); have < n) n = have;
     const uint8_t* line = list + to_lines;
     void* const queue = read<void*>(ctx, l.ctx_queue);

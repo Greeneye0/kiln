@@ -17,8 +17,8 @@ inline bool marked(const uint8_t* line) { return std::memcmp(line + kMarkAt, kMa
 
 // How many lines of an encoded keen::RenderModel have the mark. Any bytes: nothing outside [data, data + size) is read.
 inline size_t count(const void* data, size_t size) {
-    // kiln-game-value: RenderModel.chain, RenderModelChainData.chains2, sizeof RenderModelChain2: the layout the cook wrote the marked
-    // lines in (it writes none for a game whose reflected types differ, tools/modelcook/cook/rendermodel.py PHYSICS_LAYOUTS)
+    // kiln-game-value: sigdb models/data.chain, models/chain.lines, models/chain.line_bytes: the layout the cook wrote the marked lines in
+    // (it writes none for a game whose reflected types differ, tools/modelcook/cook/rendermodel.py PHYSICS_LAYOUTS)
     constexpr int64_t kChain = 0xe0, kLines = 8, kLine = 140;
     const auto* bytes = static_cast<const uint8_t*>(data);
     const auto end = static_cast<int64_t>(size < INT64_MAX ? size : INT64_MAX);
