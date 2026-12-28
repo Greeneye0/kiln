@@ -9,9 +9,11 @@ struct Models {
     uint64_t live = 0;
     Models() {
         scene.set(0x1b0, uintptr_t(row));
+        scene.set(0x1b8, uint64_t(sizeof row));
         scene.set(0x1c8, uintptr_t(generation));
         scene.set(0x1d0, uint64_t(64));
         scene.set(0x208, uintptr_t(&live));
+        scene.set(0x210, uint64_t(1));
     }
     Id add(unsigned i, Address model, double x) {
         live |= uint64_t(1) << i;
@@ -31,6 +33,7 @@ struct Models {
     }
 };
 Models* own;
+Address replace_on_create;
 unsigned created, removed, dirty, moves, flags, zones, plants, refuse;
 int64_t us, advance;
 Clock clock_us{[] { return us; }, [](int64_t t) { return t / 1000.; }};
@@ -41,6 +44,7 @@ Id create(void* scene, const Guid* guid, const Transform* a) {
     ++created;
     const Id id = own->add(i, guid->high, 0);
     own->row[i].transform = *a;
+    if (replace_on_create) own->scene.set(0x1b0, std::exchange(replace_on_create, Address{}));
     us += advance;
     return id;
 }
@@ -77,7 +81,9 @@ struct Garden {
         chunks.set(0x18, pages.at());
         chunks.set(0x20, uint64_t(1));
         chunks.set(0x550, uintptr_t(bits));
+        chunks.set(0x558, uint64_t(128));
         chunks.set(0x568, uintptr_t(&marks));
+        chunks.set(0x570, uint64_t(1));
         pages.set(8, entry.at());
         pages.set(16, uint64_t(1));
         cell.set(0x18, entry.at());
@@ -133,6 +139,13 @@ void run() {
         CHECK(sync.update(g_mem, clock_us, now, a.scene.at(), b.scene.at(), shot, opt));
         CHECK(!std::memcmp(before, a.row, sizeof before));
     };
+    Table table_check{};
+    a.scene.set(0x1b8, uint64_t(sizeof a.row - 1));
+    CHECK(!table_check.load(g_mem, a.scene.at()));
+    a.scene.set(0x1b8, uint64_t(sizeof a.row));
+    a.scene.set(0x210, uint64_t(0));
+    CHECK(!table_check.load(g_mem, a.scene.at()));
+    a.scene.set(0x210, uint64_t(1));
     advance = 300;
     draw(1);
     CHECK(created == 1 && sync.cost.objects.shown == 1 && sync.cost.objects.waiting == 2);
@@ -201,5 +214,13 @@ void run() {
     b.scene.set(0x1b0, uintptr_t(b.row));
     CHECK(sync.finish(g_mem, b.scene.at()) && sync.finish(g_mem, b.scene.at()) && created == removed);
     CHECK(!sync.update(g_mem, clock_us, 3104, a.scene.at(), a.scene.at(), shot, opt));
+    // A call replacing the table must not be followed by writes through the old address.
+    replace_on_create = uintptr_t(a.row);
+    const unsigned marks = dirty, switches = flags;
+    CHECK(!sync.update(g_mem, clock_us, 3105, a.scene.at(), b.scene.at(), shot, opt));
+    CHECK(dirty == marks && flags == switches && !b.row[0].colour[0]);
+    b.scene.set(0x1b0, uintptr_t(b.row));
+    removed += std::popcount(b.live);  // the scene destructor owns the unverified allocation
+    b.live = 0;
 }
 }  // namespace furniture

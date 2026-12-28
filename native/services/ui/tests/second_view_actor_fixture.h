@@ -10,6 +10,7 @@ struct Rig {
         models.scene.set(0x3e8, uint64_t(2));
         models.scene.set(0x3f8, uint64_t(3));
         models.scene.set(0x8c0, joints.at());
+        models.scene.set(0x8c8, uint64_t(16));
         page.set(8, entries.at());
         page.set(16, uint64_t(4));
         for (unsigned i = 0; i != 4; ++i) entries.set(i * 0x98, uint32_t(0x80000000));
@@ -38,6 +39,7 @@ Rig* target;
 unsigned made, destroyed, posed, bind_limit = 64;
 double expected_x;
 bool break_cloth;
+Address move_locals;
 Id new_group(void* scene, const Guid* guid) {
     CHECK(uintptr_t(scene) == own->scene.at());
     own->scene.set(0x3c0, target->page.at());
@@ -59,6 +61,7 @@ void bind(void* scene, const Span* batch, Id id) {
         if (break_cloth) x.pieces = 1;
     }
     target->put(id & 65535, p);
+    if (move_locals) own->scene.set(0x8c0, std::exchange(move_locals, Address{}));
 }
 void destroy(void* scene, Id id) {
     CHECK(uintptr_t(scene) == own->scene.at() && target->entries.get<Id>((id & 65535) * 0x98) == id >> 16);
@@ -213,6 +216,18 @@ void actors() {
     draw();
     CHECK(!b.live);
     src.page.set(16, uint64_t(4));
+    // The span fits in address space, but the last joint is outside the actual allocation.
+    a.scene.set(0x8c8, uint64_t(11));
+    draw();
+    CHECK(!b.live && !sync.cost.actors.shown);
+    clear();
+    a.scene.set(0x8c8, uint64_t(16));
+    move_locals = src.joints.at();
+    const auto prior = posed;
+    draw();
+    CHECK(posed == prior && !b.live && made == destroyed);
+    b.scene.set(0x8c0, dst.joints.at());
+    clear();
     a.scene.set(0x3c8, uint64_t(257));
     draw();
     CHECK(!b.live);

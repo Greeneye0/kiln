@@ -18,9 +18,20 @@ struct Pose {
 struct Groups {
     Pages pages{};
     Address locals{};
+    uint64_t joints{};
     bool load(Mem& m, Address scene) {
-        // kiln-game-value: sigdb @items/PosePages, @items/Joints
-        return pages.load(m, scene + 0x3c0) && m.get(scene + 0x8c0, &locals) && (!pages.count || range(locals, 48));
+        // kiln-game-value: sigdb @items/PosePages, @items/JointStorage, @items/Joints
+        return range(scene, 0x8d0) && pages.load(m, scene + 0x3c0) && m.get(scene + 0x8c0, &locals) &&
+               m.get(scene + 0x8c8, &joints) && joints <= UINT32_MAX && (!pages.count || (joints && range(locals, joints * 48)));
+    }
+    bool unchanged(Mem& m, Address scene) const {
+        Groups g;
+        return g.load(m, scene) && g.pages == pages && g.locals == locals && g.joints == joints;
+    }
+    bool away(const Groups& b) const {
+        return !pages.count || !b.pages.count ||
+               (separate(pages.pages, pages.count * 64, b.pages.pages, b.pages.count * 64) &&
+                separate(locals, joints * 48, b.locals, b.joints * 48));
     }
     Address entry(Mem& m, Id id) const {
         // kiln-game-value: sigdb @items/PoseEntry, anim/scene.entry_pose
@@ -29,7 +40,7 @@ struct Groups {
     bool read(Mem& m, Id id, Pose& p, Guid& guid) const {
         const auto e = entry(m, id);
         return e && m.get(e + 8, &p) && p.allocation && p.count && p.count <= 1024 &&
-               p.start <= capacity * 1024 - p.count && range(locals, (size_t(p.start) + p.count) * 48) &&
+               p.start <= joints && p.count <= joints - p.start &&
                range(p.skeleton, sizeof guid) && m.get(p.skeleton, &guid) && bool(guid);
     }
 };
@@ -100,13 +111,23 @@ struct Actors {
         ids.clear();
         for (uint32_t i = 0; i < a.count; ++i) {
             const auto id = parts[a.start + i].own;
-            if (s.to.live(s.m, id)) ids.push_back(id);
+            if (s.removable(id)) ids.push_back(id);
+            if (!s.safe) return;
         }
+        if (!s.safe) return;
         if (!ids.empty()) {
             const Span batch{ids.data(), ids.size()};
             s.call.remove(s.scene(), &batch);
+            if (!s.recheck()) return;
         }
-        if (a.group.own && to.entry(s.m, a.group.own)) s.call.destroy(s.scene(), a.group.own);
+        if (a.group.own) {
+            Groups current;
+            if (!current.load(s.m, s.to.scene) || current.pages != to.pages) { s.safe = false; return; }
+            if (current.entry(s.m, a.group.own)) {
+                s.call.destroy(s.scene(), a.group.own);
+                if (!s.recheck()) return;
+            }
+        }
         present[a.group.source & 65535] = 0;
     }
     void clear(Step& s, const Groups& to, Count& c) {
@@ -120,7 +141,8 @@ struct Actors {
     bool valid(Step& s, const Groups& from, const Groups& to, const Actor& a, Pose& p) const {
         Pose other;
         Guid guid;
-        if (!from.read(s.m, a.group.source, p, guid) || guid != a.group.guid ||
+        if (!from.unchanged(s.m, s.from.scene) || !to.unchanged(s.m, s.to.scene) || !from.away(to) ||
+            !from.read(s.m, a.group.source, p, guid) || guid != a.group.guid ||
             !to.read(s.m, a.group.own, other, guid) || guid != a.group.guid || other.count != p.count) return false;
         const auto size = size_t(p.count) * 48;
         return separate(from.locals + size_t(p.start) * 48, size, to.locals + size_t(other.start) * 48, size);
@@ -147,10 +169,12 @@ struct Actors {
         if (current || !a.count) return KILN_RENDER_VIEW_PARTS;
         // Borrow no source pointer across a game call. A failed read never passes a truncated pose to the renderer.
         Pose check;
-        if (!s.m.read(joints, from.locals + size_t(p.start) * 48, size_t(p.count) * 48) ||
+        if (!valid(s, from, to, a, check) || !(check == p) ||
+            !s.m.read(joints, from.locals + size_t(p.start) * 48, size_t(p.count) * 48) ||
             !valid(s, from, to, a, check) || !(check == p)) return KILN_RENDER_VIEW_POSE;
         const Span span{joints, p.count};
         s.call.pose(s.scene(), a.group.own, &span);
+        if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
         a.pose = p;
         return 0;
     }
@@ -175,10 +199,12 @@ struct Actors {
         a.group.own = s.call.make_group(s.scene(), &a.group.guid);
         // The first group can allocate the first page. A later one can move the page list.
         Pose check;
+        if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
         if (!a.group.own) return KILN_RENDER_VIEW_ALLOCATION;
         Groups grown;
-        if (!grown.load(s.m, s.to.scene) || grown.pages.pages == from.pages.pages || grown.locals == from.locals) {
+        if (!grown.load(s.m, s.to.scene) || !grown.away(from)) {
             // The storage changed under us. Leave the unverified allocation to the scene's destructor.
+            s.safe = false;
             a.group.own = 0;
             return KILN_RENDER_VIEW_INVALID;
         }
@@ -189,6 +215,7 @@ struct Actors {
             if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
             if (!s.from.read(s.m, id, x) || x.group != a.group.source || !s.model(x, model)) return KILN_RENDER_VIEW_INVALID;
             const auto made = s.call.create(s.scene(), &model, &x.transform);
+            if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
             if (!made) return KILN_RENDER_VIEW_ALLOCATION;
             parts.push_back({id, made, model});
             ++a.count;
@@ -197,9 +224,10 @@ struct Actors {
             id = made;
         }
         for (auto id : ids) if (!s.to.live(s.m, id)) return KILN_RENDER_VIEW_INVALID;
-        if (!to.entry(s.m, a.group.own)) return KILN_RENDER_VIEW_POSE;
+        if (!to.unchanged(s.m, s.to.scene) || !to.entry(s.m, a.group.own)) return KILN_RENDER_VIEW_POSE;
         const Span batch{ids.data(), ids.size()};
         s.call.bind(s.scene(), &batch, a.group.own);
+        if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
         return pose(s, from, to, a, limit);
     }
     void discover(Step& s, Groups& from, Limit limit, Count& c, Id local) {
@@ -218,7 +246,7 @@ struct Actors {
                 const auto index = (page << from.pages.shift) | q.cursor++;
                 ++c.scanned;
                 uint32_t generation;
-                if (s.m.get(entry, &generation) && generation <= 65535) {
+                if (s.m.get(entry, &generation) && generation && generation <= 65535) {
                     const auto id = Id(generation << 16 | index);
                     Pose p;
                     Guid guid;
@@ -252,6 +280,7 @@ struct Actors {
                     omit(c, reason ? reason : uint32_t(KILN_RENDER_VIEW_FULL));
                 else fail(c, reason);
                 drop(s, to, a);
+                if (!s.safe) return;
                 ++c.removed;
                 continue;
             }
@@ -279,6 +308,7 @@ struct Actors {
                     break;
                 }
                 drop(s, to, *farthest);
+                if (!s.safe) return;
                 ++c.removed;
                 parts.erase(parts.begin() + farthest->start, parts.begin() + farthest->start + farthest->count);
                 for (auto i = farthest + 1; i != live.end(); ++i) i->start -= farthest->count;

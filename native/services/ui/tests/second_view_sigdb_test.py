@@ -99,14 +99,17 @@ def content_test(path, image, doc):
                         'body/instance.blend_entries': 0x14c, 'body/instance.blend_count': 0x19c,
                         'outline/inst.binding': 0x130, 'anim/pose.count': 0xc, 'anim/pose.start': 8, 'anim/scene.entry_pose': 8}.items():
         assert values[k]['value'] == expected, (k, values[k])
-    for name, lost in [('@items/Active', {objects, actors}), ('@items/Chunk', {plants}), ('@items/Joints', {actors})]:
+    for name, lost in [('@items/Active', {objects, actors}), ('@items/Chunk', {plants}), ('@items/Joints', {actors}),
+                       ('@items/RowStorage', {objects, actors}), ('@items/GenerationStorage', {objects, actors}),
+                       ('@items/ActiveStorage', {objects, actors}), ('@items/JointStorage', {actors}),
+                       ('@items/PlantStorage', {plants}), ('@items/MarkStorage', {plants})]:
         wrong = copy.deepcopy(small)
         f = wrong['symbols'][name]['find'][0]
         f['pattern'] = 'CC ' + f['pattern'][3:]
         on = Resolver(image, wrong).run()[2]
         on[actors] &= on[objects]
         assert {f for f in families if not on[f]} == lost, (name, on)
-    print(path.parent.name, 'content layout and three independent mismatches OK')
+    print(path.parent.name, 'content layout and nine independent mismatches OK')
 
 
 servers = copies('SERVER')

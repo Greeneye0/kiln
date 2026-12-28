@@ -96,8 +96,8 @@ struct Sync {
     KilnRenderViewContents cost{};
     Address scene = 0;
     // Identity only. Never read through these addresses across steps or use a saved id on replacement storage.
-    Address rows = 0, generations = 0;
-    bool same_store(const Table& t) const { return !rows || (rows == t.rows && generations == t.generations); }
+    Table storage{};
+    bool same_store(const Table& t) const { return !storage.rows || storage == t; }
     const KilnApi* services = nullptr;
     KilnOwner owner = 0;
     Local local;
@@ -135,7 +135,7 @@ struct Sync {
         if (disabled || !tables || !from.load(s.m, s.from.scene)) {
             actors->clear(s, to, c);
             c.reasons = disabled ? KILN_RENDER_VIEW_DISABLED : KILN_RENDER_VIEW_INVALID;
-        } else if (to.pages.count && (from.pages.pages == to.pages.pages || from.locals == to.locals)) {
+        } else if (!from.away(to)) {
             c.reasons = KILN_RENDER_VIEW_INVALID;
             return actors->live.empty();
         } else {
@@ -147,9 +147,9 @@ struct Sync {
             } else actors->update(s, from, to, limit, c, skip);
         }
         c.ms = limit.elapsed();
-        return true;
+        return s.safe;
     }
-    // No lock is held here. The source and destination tables are loaded just once for both kinds of models.
+    // No lock is held here. Both families share the table snapshot and revalidate it after calls.
     bool update(Mem& m, Clock clock, uint64_t now, Address player, Address owned, const Shot& shot, const Options& opt) {
         if (player == owned || (scene && scene != owned)) return false;
         scene = owned;
@@ -173,12 +173,12 @@ struct Sync {
         if (dest && !same_store(s.to)) return false;
         const bool tables = source && dest && s.from.away(s.to);
         if (tables) {
-            rows = s.to.rows;
-            generations = s.to.generations;
+            storage = s.to;
         }
         if (!tables && (!dest || source || s.from.rows == s.to.rows || s.from.generations == s.to.generations ||
                         s.from.active == s.to.active) &&
             ((objects && !objects->shown.empty()) || (actors && !actors->live.empty()))) return false;
+        if (!source) s.from.size = 0;  // no further reads through an incomplete source
         if (objects) {
             if (!tables) {
                 a.reasons = KILN_RENDER_VIEW_INVALID;
@@ -190,6 +190,7 @@ struct Sync {
                 s.objects(*objects, part, a);
             }
         } else a.reasons = calls.objects() ? KILN_RENDER_VIEW_ALLOCATION : KILN_RENDER_VIEW_MISSING;
+        if (!s.safe) return false;
         a.ms = all.elapsed();
         if (plants) plants->update(s, now, all, p);
         else p.reasons = calls.plants() ? KILN_RENDER_VIEW_ALLOCATION : KILN_RENDER_VIEW_MISSING;
@@ -237,7 +238,7 @@ struct Sync {
             for (auto& e : objects->shown) s.drop(e.twin.own);
             objects->shown.clear();
         }
-        return true;
+        return s.safe;
     }
 };
 

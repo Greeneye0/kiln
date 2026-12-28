@@ -9,6 +9,7 @@ namespace kui::wview::content {
 struct Pages {
     Address pages;
     uint64_t count, shift, mask;
+    bool operator==(const Pages&) const = default;
     bool load(Mem& m, Address base) {
         return range(base, 64) && m.get(base, &pages) && m.get(base + 8, &count) && count <= 256 &&
                m.get(base + 40, &shift) && shift <= 16 && m.get(base + 56, &mask) &&

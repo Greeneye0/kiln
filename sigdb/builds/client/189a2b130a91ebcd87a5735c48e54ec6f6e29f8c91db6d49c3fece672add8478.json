@@ -99,7 +99,7 @@
     }
   },
   "declared": {
-    "symbols": 3628,
+    "symbols": 3634,
     "constants": 3473,
     "features": 680
   },
@@ -16328,6 +16328,7 @@
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
         "@items/Active": "static",
+        "@items/ActiveStorage": "static",
         "@items/Bind": "static",
         "@items/Bits": "static",
         "@items/Boxes": "static",
@@ -16335,10 +16336,15 @@
         "@items/Chunk": "static",
         "@items/Cloth": "static",
         "@items/Flag": "static",
+        "@items/GenerationStorage": "static",
+        "@items/JointStorage": "static",
         "@items/Joints": "static",
         "@items/Lookup": "static",
+        "@items/MarkStorage": "static",
+        "@items/PlantStorage": "static",
         "@items/PoseEntry": "static",
         "@items/PosePages": "static",
+        "@items/RowStorage": "static",
         "@items/Stage": "static",
         "items/SetPlant": "static",
         "items/Visibility": "static",

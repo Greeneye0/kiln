@@ -116,24 +116,42 @@ struct Table {
     uint64_t size{};
     bool load(Mem& m, Address s) {
         scene = s;
-        // kiln-game-value: sigdb @items/Lookup, @items/Stage, @items/Active and Town Portals SyncOwnedInstances, client 27410447
-        return range(s, 0xb00) && m.get(s + 0x1b0, &rows) && m.get(s + 0x1c8, &generations) &&
-               m.get(s + 0x1d0, &size) && size && size <= capacity && m.get(s + 0x208, &active) &&
-               range(rows, size * sizeof(Instance)) && range(generations, size) && range(active, ((size + 63) / 64) * 8);
+        uint64_t bytes, words;
+        // kiln-game-value: sigdb @items/RowStorage, @items/GenerationStorage, @items/ActiveStorage. The three lengths
+        // are in bytes, slots and 64-bit words respectively. The bitmap can have padding past the last slot.
+        return range(s, 0xb00) && m.get(s + 0x1b0, &rows) && m.get(s + 0x1b8, &bytes) &&
+               m.get(s + 0x1c8, &generations) && m.get(s + 0x1d0, &size) && size && size <= capacity &&
+               m.get(s + 0x208, &active) && m.get(s + 0x210, &words) && bytes == size * sizeof(Instance) &&
+               words >= (size + 63) / 64 && range(rows, bytes) && range(generations, size) && range(active, ((size + 63) / 64) * 8);
+    }
+    bool operator==(const Table&) const = default;
+    bool unchanged(Mem& m) const {
+        Table now;
+        return now.load(m, scene) && *this == now;
     }
     bool away(const Table& b) const {
-        return scene != b.scene && separate(rows, size * sizeof(Instance), b.rows, b.size * sizeof(Instance)) &&
-               separate(generations, size, b.generations, b.size) &&
-               separate(active, ((size + 63) / 64) * 8, b.active, ((b.size + 63) / 64) * 8);
+        const auto apart = [&](Address at, size_t n) {
+            return separate(at, n, b.rows, b.size * sizeof(Instance)) && separate(at, n, b.generations, b.size) &&
+                   separate(at, n, b.active, ((b.size + 63) / 64) * 8);
+        };
+        return scene != b.scene && apart(rows, size * sizeof(Instance)) && apart(generations, size) &&
+               apart(active, ((size + 63) / 64) * 8);
     }
     static uint32_t index(Id id) { return id & 0xffffffu; }
     Address at(Id id) const { return rows + index(id) * sizeof(Instance); }
-    Id id_at(Mem& m, uint32_t i) const {
+    bool lookup(Mem& m, uint32_t i, Id& id) const {
         uint8_t gen;
         uint64_t bits;
-        if (i >= size || !m.get(active + 8 * (i / 64), &bits) || !(bits >> (i % 64) & 1) ||
-            !m.get(generations + i, &gen) || !gen) return 0;
-        return i | uint32_t(gen) << 24;
+        id = 0;
+        if (i >= size || !m.get(active + 8 * (i / 64), &bits)) return false;
+        if (!(bits >> (i % 64) & 1)) return true;
+        if (!m.get(generations + i, &gen) || !gen) return false;
+        id = i | uint32_t(gen) << 24;
+        return true;
+    }
+    Id id_at(Mem& m, uint32_t i) const {
+        Id id;
+        return lookup(m, i, id) ? id : 0;
     }
     bool live(Mem& m, Id id) const { return id && id_at(m, index(id)) == id; }
     bool read(Mem& m, Id id, Instance& row) const { return live(m, id) && m.get(at(id), &row); }
@@ -200,6 +218,18 @@ struct Step {
     Table from, to;
     const Shot& shot;
     const Options& opt;
+    // Creation normally pops a fixed free list. If a call replaces either table, stop using all borrowed rows.
+    // A failed cleanup read is different from a confirmed stale generation. Retire the scene in the former case.
+    bool safe = true;
+    bool recheck() {
+        return safe = safe && to.unchanged(m) && (!from.size || from.unchanged(m));
+    }
+    bool removable(Id id) {
+        if (!safe || !id) return false;
+        Id current;
+        if (!to.lookup(m, Table::index(id), current)) return safe = false;
+        return current == id;
+    }
     void* scene() const { return reinterpret_cast<void*>(to.scene); }
     // kiln-game-value: kept: visual-attachments.json, outline.json and Town Portals' ActorPartEligible.
     bool model(const Instance& a, Guid& guid) const {
@@ -214,23 +244,30 @@ struct Step {
         return !a.group && !a.pieces && !a.chains && !a.other && m.get(a.model + 0x60, &cloth) && !cloth &&
                m.get(a.model + 0x38, &data) && (!data || (range(data, 0xe4) && m.get(data + 0xe0, &n) && !n));
     }
-    void drop(Id id) const {
+    void drop(Id id) {
         const Span ids{&id, 1};
-        if (to.live(m, id)) call.remove(scene(), &ids);
+        if (removable(id)) {
+            call.remove(scene(), &ids);
+            recheck();
+        }
     }
     bool same(const Twin& t, const Instance& original, Instance& copy) const {
         return from.live(m, t.source) && to.read(m, t.own, copy) && original.model && copy.model == original.model;
     }
-    bool follow(const Twin& t, const Instance& a) const {
+    bool follow(const Twin& t, const Instance& a) {
         Instance b;
         return same(t, a, b) && !b.group && apply(t, a, b, false);
     }
-    bool apply(const Twin& t, const Instance& a, const Instance& b, bool animated) const {
+    bool apply(const Twin& t, const Instance& a, const Instance& b, bool animated) {
         const Span ids{&t.own, 1}, where{&a.transform, 1};
-        if (std::memcmp(&a.transform, &b.transform, sizeof(Transform))) call.move(scene(), &ids, &where, 0);
+        if (std::memcmp(&a.transform, &b.transform, sizeof(Transform))) {
+            call.move(scene(), &ids, &where, 0);
+            if (!recheck() || !to.live(m, t.own)) return false;
+        }
         if (a.flag != b.flag) {
             if (!to.live(m, t.own)) return false;
             call.flag(scene(), t.own, a.flag);
+            if (!recheck() || !to.live(m, t.own)) return false;
         }
         const auto target = to.at(t.own);
         bool changed = false;
@@ -248,6 +285,7 @@ struct Step {
         if (changed) {
             if (!to.live(m, t.own)) return false;
             call.dirty(scene(), reinterpret_cast<void*>(target), 2);
+            if (!recheck() || !to.live(m, t.own)) return false;
         }
         return true;
     }
@@ -259,14 +297,14 @@ struct Step {
         if (!rigid(a)) return omit(c, KILN_RENDER_VIEW_CLOTH), false;
         return true;
     }
-    void erase(Objects& o, uint32_t i, Count& c) const {
+    void erase(Objects& o, uint32_t i, Count& c) {
         drop(o.shown[i].twin.own);
         o.shown[i] = o.shown.back();
         o.where[Table::index(o.shown[i].twin.source)] = i;
         o.shown.pop_back();
         ++c.removed;
     }
-    void objects(Objects& o, Limit limit, Count& c) const {
+    void objects(Objects& o, Limit limit, Count& c) {
         auto& q = o.queue;
         auto& live = o.shown;
         const auto max = std::min(opt.objects, capacity);
@@ -292,6 +330,7 @@ struct Step {
             if (live.size() > max || !object(e.twin.source, a, guid, radius, e.distance, c) ||
                 guid != e.twin.guid || !follow(e.twin, a)) erase(o, o.cursor, c);
             else ++o.cursor;
+            if (!safe) return;
         }
         // Walk active bits only. Continue an interrupted walk, then consume its nearest candidates.
         while (!q.ready && q.cursor < from.size && !limit.spent()) {
@@ -335,12 +374,15 @@ struct Step {
                 }
                 erase(o, uint32_t(last - live.begin()), c);
             }
+            if (!safe) return;
             if (!from.live(m, id)) continue;
             ++n;
             const Twin t{id, call.create(scene(), &guid, &a.transform), guid};
+            if (!recheck()) return;
             Instance b;
             if (!t.own || !same(t, a, b) || !rigid(b) || !apply(t, a, b, false)) {
                 drop(t.own);
+                if (!safe) return;
                 fail(c, KILN_RENDER_VIEW_INVALID);
                 continue;
             }
