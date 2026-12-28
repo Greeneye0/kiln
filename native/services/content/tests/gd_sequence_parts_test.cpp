@@ -25,7 +25,16 @@ bool rd(uintptr_t p, void* out, size_t n) {
     std::memcpy(out, reinterpret_cast<void*>(p), n);
     return true;
 }
-size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
+uintptr_t fail_write = 0;
+size_t write_batch(std::vector<Write>& writes, uintptr_t* failed) {
+    if (fail_write) {
+        for (const Write& w : writes)
+            if (w.addr == fail_write) {
+                *failed = w.addr;
+                fail_write = 0;
+                return 0;
+            }
+    }
     for (const Write& w : writes) std::memcpy(reinterpret_cast<void*>(w.addr), w.bytes, w.n);
     return writes.size();
 }
@@ -111,7 +120,9 @@ const TField* TType::field(const std::string& n) const {
     return nullptr;
 }
 uint64_t generation() { return 1; }
-void gd_pack_add(KilnOwner, uint32_t, const gjson&, const std::string&, ApplyResult*) {}
+void gd_pack_add(KilnOwner, uint32_t, const gjson&, const std::string&, ApplyResult*) {
+    after_changes();  // end of a definition batch
+}
 void clones_packs_begin() {}
 void clones_packs_end() {}
 gjson clones_export(uint32_t) { return gjson::array(); }
@@ -356,7 +367,7 @@ void a_pack_still_means_every_part() {
 
 // A native caller can give an owner any report label. Even one called content-sync is not the managed sync owner.
 void a_label_alone_is_not_sync() {
-    for (const auto owner : {MOD, PACK}) {
+    for (const auto owner : {MOD, KilnOwner{32}}) {
         set_owner_label(owner, "server sync");
         const auto r = apply(owner, gjson{{"sequences", {{TWO, {{"length", 123}}}}}}, "server sync");
         check(r.errors.empty() && value("Dodge", "length") == 123 && value("Dodge_End", "length") == 123,
@@ -366,6 +377,32 @@ void a_label_alone_is_not_sync() {
     set_owner_label(PACK, "pack a"), set_owner_label(MOD, "mod c");
     const auto r = apply(SYNC, gjson{{"sequences", {{"mod.*", {{"mask", 2}}}}}}, "server sync");
     check(r.errors.empty() && value("mod.throw", "mask") == 2 && value("mod.throw#1", "mask") == 2, "a glob is not a plain GUID");
+    clean();
+}
+
+// The real store clears a failed write from its queue. A last flush at the end of the document cannot see it again.
+void failed_writes_reach_the_answer() {
+    for (const bool adding : {false, true}) {
+        uint32_t item = 20, newer = 30;
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(&item);
+        const auto doc = gjson{{"sequences", {{"add", gjson::array()}, {TWO, {{"length", 150}}}}}};
+        const auto before = store_failed_flush_revision();
+        store_put(SYNC, kSyncSeq, KILN_CONTENT_ITEMS, 1, 0, -1, addr, 4, reinterpret_cast<const uint8_t*>(&newer), "server sync");
+        fail_write = addr;
+        ApplyResult r;
+        if (adding) gd_pack_adds(SYNC, kSyncSeq, doc, "server sync", &r);
+        gd_pack_sections(SYNC, kSyncSeq, doc, "server sync", &r);
+        std::string err;
+        store_flush(&err);
+        check(err.empty() && item == 20 && store_failed_flush_revision() == before + 1, "the earlier write failed, the final flush succeeded");
+        check(!r.errors.empty(), adding ? "a failed write in the add list must reach the answer" : "a failed item write before the sequence must reach the answer");
+        clean();
+    }
+    fail_write = entry("Dodge").addr;
+    const auto r = apply(SYNC, gjson{{"sequences", {{TWO, {{"length", 150}}}}}}, "server sync");
+    check(untouched("Dodge") && r.applied == 1 && !r.errors.empty(), "a counted field whose write failed must reach the answer");
+    clean();
+    check(apply(SYNC, gjson{{"sequences", {{TWO, {{"length", 130}}}}}}, kSyncPutBack).errors.empty(), "the next document does not inherit the failure");
     clean();
 }
 
@@ -409,6 +446,7 @@ int main() {
                                                      {"put back", put_back},
                                                      {"a pack still means every part", a_pack_still_means_every_part},
                                                      {"a label alone is not sync", a_label_alone_is_not_sync},
+                                                     {"failed writes reach the answer", failed_writes_reach_the_answer},
                                                      {"what an older game reports", what_an_older_game_reports}};
     for (const auto& [name, fn] : all) {
         const size_t before = failures.size();

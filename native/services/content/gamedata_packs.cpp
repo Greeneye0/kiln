@@ -1307,23 +1307,33 @@ bool sync_document_owner(KilnOwner owner) {
     size_t n = 0;
     return t->owner_id(owner, buf, sizeof buf, &n) == KILN_OK && n == sizeof id - 1 && !std::memcmp(buf, id, n);
 }
+
+// A flush consumes even a failed write. The final flush in packs.cpp cannot report a failure from an earlier
+// batch (definitions, items before paths resolve, or after_changes). Both passes hold store_mutex throughout.
+void check_sync_writes(bool synced, uint64_t before, ApplyResult* out) {
+    if (synced && out->errors.empty() && store_failed_flush_revision() != before)
+        out->errors.emplace_back("This game could not write all the server's changes. Restart the game and try joining again.");
+}
 }
 
 void gd_pack_adds(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
-    (void)seq_base;
     std::lock_guard lock(store_mutex());
+    const bool synced = (seq_base == kSyncSeq || source == kSyncPutBack) && sync_document_owner(owner);
+    const uint64_t before = synced ? store_failed_flush_revision() : 0;
     g_adds_done = &doc;
     for (auto& [k, body] : doc.items()) {
         const uint32_t sec = section_of(k);
         if (!sec || !body.is_object() || !body.contains("add") || !greg(sec).available) continue;
         gd_pack_add(owner, sec, body["add"], source, out);
     }
+    check_sync_writes(synced, before, out);
 }
 
 void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, const std::string& source, ApplyResult* out) {
     std::lock_guard lock(store_mutex());
     auto seq = [&] { return seq_base ? seq_base + (++g_seq & 0xFFFFFFFFull) : next_code_seq(); };
-    const bool synced = doc.contains("sequences") && sync_document_owner(owner);
+    const bool synced = (seq_base == kSyncSeq || source == kSyncPutBack) && sync_document_owner(owner);
+    const uint64_t before = synced ? store_failed_flush_revision() : 0;
     bool any = false;
     // paths are resolved in memory (list headers: added configs, event order): it must hold the effective layers, also
     // right after a re-application dropped the pack owners' layers
@@ -1451,6 +1461,7 @@ void gd_pack_sections(KilnOwner owner, uint64_t seq_base, const gjson& doc, cons
     }
     g_adds_done = nullptr;
     if (any) after_changes();
+    check_sync_writes(synced, before, out);
 }
 
 // ---- an item clone's own lists ----
