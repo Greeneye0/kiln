@@ -2009,31 +2009,39 @@ internal static unsafe partial class VisualsRuntime
         {
             var entity = new EntityId(id);
             if (PurgeReplacedOverride(entity)) continue;
+            List<(ulong Owner, ServerEntryVal Val)> stale = [];
+            lock (StateLock)
+            {
+                if (!SlotOwners.TryGetValue((id, slot), out var owners)) continue;
+                foreach (var (owner, val) in owners)
+                    if (val.Mode == VisualsNative.ModeItem && val.Missing != StandInItems.Has(val.ItemId)) stale.Add((owner, val));
+            }
+            // Native first and outside the lock, like Set and Clear: it may take a hook off and wait for a call that is
+            // still in it. An owner that is going away is refused there.
+            if (slot == (int)VisualSlot.Glider)
+            {
+                for (var i = stale.Count - 1; i >= 0; i--)
+                {
+                    var val = stale[i].Val;
+                    var raw = new VisualsNative.OverrideEntry
+                    {
+                        Size = (uint)sizeof(VisualsNative.OverrideEntry), EntityId = id, Slot = (uint)slot,
+                        Mode = val.Mode, ItemId = val.ItemId, DyeItemId = val.DyeItemId, Priority = val.Priority,
+                        Flags = val.SyncFlags | (val.BaseLayer ? VisualsNative.FlagBaseLayer : 0),
+                    };
+                    if (!val.Missing) raw = WithoutStandIn(raw);
+                    if (_host.NativeSet(stale[i].Owner, in raw, val.Colors) == VisualsNative.Ok) continue;
+                    _serverStandIns = unchecked(version - 1); // retry on the next tick
+                    stale.RemoveAt(i);
+                }
+            }
             EffectiveSlot before, after;
             lock (StateLock)
             {
                 if (!SlotOwners.TryGetValue((id, slot), out var owners)) continue;
                 before = ServerEntities[id].Slots[slot];
-                foreach (var (owner, val) in owners)
-                {
-                    if (val.Mode != VisualsNative.ModeItem || val.Missing == StandInItems.Has(val.ItemId)) continue;
-                    if (slot == (int)VisualSlot.Glider)
-                    {
-                        var raw = new VisualsNative.OverrideEntry
-                        {
-                            Size = (uint)sizeof(VisualsNative.OverrideEntry), EntityId = id, Slot = (uint)slot,
-                            Mode = val.Mode, ItemId = val.ItemId, DyeItemId = val.DyeItemId, Priority = val.Priority,
-                            Flags = val.SyncFlags | (val.BaseLayer ? VisualsNative.FlagBaseLayer : 0),
-                        };
-                        if (!val.Missing) raw = WithoutStandIn(raw);
-                        if (_host.NativeSet(owner, in raw, val.Colors) != VisualsNative.Ok)
-                        {
-                            _serverStandIns = unchecked(version - 1); // retry on the next tick
-                            continue;
-                        }
-                    }
-                    owners[owner] = val with { Missing = !val.Missing };
-                }
+                foreach (var (owner, val) in stale)
+                    if (owners.TryGetValue(owner, out var now) && now == val) owners[owner] = val with { Missing = !val.Missing };
                 after = RecomputeSlotWinnerLocked(id, slot, out _);
             }
             if (!before.SameWire(in after)) BroadcastDeltas([ToWireChange(id, (byte)slot, in after)]);
