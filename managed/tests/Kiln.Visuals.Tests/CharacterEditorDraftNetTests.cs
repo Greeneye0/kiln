@@ -241,6 +241,33 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Contains(_looks.Logs, l => l.Contains("may not pick", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_places_own_rule_is_asked_too(bool allowed)
+    {
+        var publish = BodyPlaceCatalog.Publish;
+        BodyPlaceCatalog.ResetForTests();
+        BodyPlaceCatalog.Publish = static _ => { };
+        try
+        {
+            Assert.True(BodyPlaceCatalog.TryRegister(new ModPlace("m", "tail", "m:tail", "Tail", null,
+                allowed ? LookUnlock.Always : LookUnlock.ModOnly), out _));
+            BodyPlaceCatalog.Register(new ModPlacedPart("m", "fox", 0x7a11, "m:tail", "Fox tail",
+                new PlacedPartDef(0x7a11, BodyPlaceCatalog.NumberOf("m:tail"), 0, 0, 0, 0, 0, 0, [new(0, Guid.Empty, 0)], []), []));
+            Hear(Draft(1, new() { Skin = ModLooksTests.Ember, Places = new() { ["m:tail"] = new() { Part = 0x7a11 } } }, _original));
+            AppearanceRuntime.Pump(1);
+            var look = Appearance.Of(P)!;
+            Assert.Equal(new CharacterColorRef(ModLooksTests.Ember), look.Skin);
+            Assert.Equal(allowed ? 1 : 0, look.Places.Count);
+        }
+        finally
+        {
+            BodyPlaceCatalog.ResetForTests();
+            BodyPlaceCatalog.Publish = publish;
+        }
+    }
+
     [Fact]
     public void Contents_of_the_game_and_unknown_ones_are_left_out()
     {

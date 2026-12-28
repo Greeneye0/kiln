@@ -78,6 +78,8 @@ public sealed class CharacterEditorShapeTests : IDisposable
         CharacterEditor.SetDraft(Now with { Shape = Tall });
         Close(applied, mode);
         Assert.True(_host.PreviewShapes[^1].IsGame);
+        if (mode == CharacterEditorNative.ModeCreator && applied) Assert.Equal(Tall, Assert.Single(_host.SavedOverlays).Overlay.ShapeOf());
+        else Assert.Empty(_host.SavedOverlays);
     }
 
     [Fact]
