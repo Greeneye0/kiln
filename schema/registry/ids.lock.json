@@ -16604,7 +16604,9 @@
           "stability": "internal",
           "symbol": "preview/Update",
           "modes": [
-            "call"
+            "call",
+            "before",
+            "after"
           ],
           "taps": [
             "hairGradient"
