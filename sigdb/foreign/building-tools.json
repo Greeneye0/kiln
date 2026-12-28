@@ -146,6 +146,7 @@
       "kiln": {
         "ui/UiFrameEnd": "not hooked: kiln-ui calls it",
         "skills/UiScopeClose": "not hooked: kiln-skills calls it (skills.canvas closes the widget scope it opens on the skill-tree page; the same function as ui/UiFrameEnd)",
+        "ui/UiScopeClose": "OPEN (rare): kiln-core hooks this entry on the first game UI frame that needs it: a saved layout moved, hid or scaled a part of the game's HUD or changed the player's own bars, or a mod hides a part (kiln.ui.gamehud parts, kiln.ui.playerbars edits; the same function as ui/UiFrameEnd). Only a hook that goes in before Building Tools' scan, in its first 4 s, turns its menu off; after the scan both work. In two measured starts with many mods the first game UI frame came 52 s and 66 s after Kiln's own boot, which ends before the game's entry point",
         "ui/screen_rows.FlameAltar.ValueEnd": "not hooked: kiln-core's game screen rows call it (it closes the frame of each mod row Kiln adds to the altar's stat list; the same function as ui/UiFrameEnd)",
         "ui/screen_rows.AltarUpgrade.ValueEnd": "not hooked: kiln-core's game screen rows call it (it closes the frame of each mod row Kiln adds to the altar's stat list; the same function as ui/UiFrameEnd)"
       }
