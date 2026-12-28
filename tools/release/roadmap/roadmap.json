@@ -10235,7 +10235,7 @@
       "version": "0.2.0-dev.33.42",
       "status": "next",
       "title": "Light under the skin",
-      "summary": "A small patch: mods can let light spread under the skin, and updating the server image takes a much smaller download.",
+      "summary": "A small patch: a crash in the inventory and at the barber should be gone, saved effects should stay when a mod has a mistake in it, mods can let light spread under the skin, and updating the server image takes a much smaller download.",
       "patch": true,
       "features": [
         {
