@@ -787,7 +787,8 @@ private void RegisterCharm(ItemId charm)
   effects on leave and unload.
 - To change it in server code, pass an unmodified backpack slot from `Items.Read(player)` to
   `await _charm.Equip(player, slot)` or call `await _charm.Unequip(player)`. Inspect the returned `MoveResult`.
-  One item moves. Unequip before replacing it. A changed selection, unsuitable item or full destination leaves
+  `await _charm.EquipWorn(player, EquipmentSlot.Ring0)` (since 1.0) takes what is worn in one of the game's slots, through
+  the backpack, for a piece whose slot you changed. One item moves. Unequip before replacing it. A changed selection, unsuitable item or full destination leaves
   the original in place. Moves require checked moves, character persistence and, for gear, instance stamps.
 - A restored slot can still refuse a move. Check `_charm.Status(player)`. An unpaired restore from a saved copy
   or any parked or quarantined records for this slot give `ItemsStatus.Refused`. A new empty storage
@@ -807,7 +808,7 @@ private void RegisterCharm(ItemId charm)
   nothing extra for it.
 - With the Equipment Manager on, the Character page has a box for each slot, the size of the game's own, on the game's
   slot grid left of its tool and ring slots. Only the [cosmetic glider's](cosmetics.md#a-cosmetic-glider) box is on the other
-  side, right beside the game's own glider slot. A box shows what is worn, or your empty slot's icon. A click, or A on a
+  side, right beside the game's own glider slot, with the [cloak's](cosmetics.md#a-cloak) under it. A box shows what is worn, or your empty slot's icon. A click, or A on a
   controller (press the right stick first), opens the full-screen page at that slot, and closing it comes back to the box.
   A right-click takes the item off. Where the window has room for fewer boxes than there are slots, the last one says how
   many more there are and opens the page. On a game UI drawn too large for any box, or whose size Kiln cannot read, there
@@ -850,7 +851,17 @@ the backpack under the storage rules below. On a joined client the call does not
 slot, including a player joining with something in it. Adding another glider to the catalog leaves the current item in place
 and sends no extra change event.
 
-**Effects are up to your mod.** The game still has 20 built-in equipment slots. Extra slots grant no automatic
+**A slot for a cloak** (since 1.0; tests only, not yet seen in the game). A mod with a [cloak](cosmetics.md#a-cloak) gives every
+player the slot without a call, and all mods share the one. To have it whenever another mod brings a cloak, ask in `OnLoad`:
+
+```csharp
+Visuals.AddCloakSlot();   // null until a loaded mod has a cloak; then Visuals.CloakSlot
+```
+
+Only the mods' cloaks fit. Kiln draws the worn one on the back and gives the wearer what it says, so your mod does neither.
+The slot goes as the glider's does.
+
+**Effects are up to your mod.** The game still has 20 built-in equipment slots. Apart from the cloak's, extra slots grant no automatic
 stats, perks or set bonuses, show nothing without `Visuals.SetSlotLook`, and are outside `Items.CaptureSet`. They stay equipped through death.
 Each uses one player storage registration and one page. The character's paired save holds the actual item
 record. If the mod goes away or changes its filter, Kiln tries to return eligible items to the backpack,

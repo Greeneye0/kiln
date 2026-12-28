@@ -33,7 +33,7 @@ A part is a block of its own. Write it inline, define it once and share the hand
 | `WeaponStats` | `Level`, `Power`, `Rarity`, `Damage`, `Block`, `StaminaCost`; since 0.2.0-dev.32.37 `Bonus`, `Overcharge`, `DrawTime`, `ChargeTime`, `FireTime`, `ArrowSpeed`, `ParryPower`, `AttackSpeed`, `ExtraArrows` ([Weapon numbers](#weapon-numbers)) | |
 | `ArmorStats` | `Level`, `Rarity`, `Physical`, `Magical`, `Resist`, `Bonus` | |
 | `WeaponClass` | `Visual`, `Stats`, `Perks`; in JSON `like` | `Sword`, `Axe`, `Mace`, `Greatsword`, `Greataxe`, `Hammer`, `Daggers`, `Bow`, `Staff`, `Shield`, `Wand` |
-| `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring` |
+| `ArmorSlot` | `Visual`, `Stats`; in JSON `like` | `Head`, `Chest`, `Arms`, `Legs`, `Feet`, `Ring`; since 1.0 `Cloak` ([a cloak](cosmetics.md#a-cloak)) |
 | `ArmorSet` | a look per slot: a `VisualBlock` or a `WornLook` | `Warrior`, `Mage`, `Ranger` |
 | `WornLook` | a model on the body and an optional [effect on the wearer](cosmetics.md#an-effect-on-the-wearer) with `Vfx` since 1.0 | |
 | `OnHitBlock` | `Effects`, `Vfx` | |

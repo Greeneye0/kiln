@@ -725,6 +725,12 @@ to `SelectEquipment` (`0x1b5b70`) are inside that function or unequip (`0x1bcdf0
 up the item gives no separate route to select it as a glider. This is a code reading. A live pickup,
 quick equip and a joined player's request are still to be checked.
 
+**Cloaks, server 27410843 [dis].** A cloak has type 0 too, and no vanity slot takes it: `0x949210` gives slot 0x18 for type 0
+whether the item is a vanity one or not, and the same check at `0x1b99e0` refuses it. The other way is open: unequip (`0x1bcdf0`)
+looks up the stack by the slot and asks the type only whether it is selected in place (`0x1bcf42`, kind 4), and
+`SelectEquipment` (`0x1b5b70`) with remove 1 compares no type. So an item worn as a ring whose type became 0 (its mod moved it to
+the cloak slot) still comes off, by the player or by `Items.Unequip`. What a character load does with such a selection is not read.
+
 **What Kiln does (kiln.items v5, `native/services/items/equip.cpp`).** Because equip and unequip read the player from the
 running program's current entity, they cannot run inside the system program `kiln_items` (no current entity there).
 kiln.items registers a second program through kiln.world, `kiln_items_equip`: an entity program (read `PlayerInput`,

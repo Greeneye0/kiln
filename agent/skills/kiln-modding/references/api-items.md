@@ -324,4 +324,7 @@ Cosmetic slots (1.0+, `Kiln.Visuals`): `Visuals.SetSlotLook(slot, VisualSlot.Hea
 with stats unchanged. Read the link with `Visuals.SlotLookOf(slot)`. Any `Visuals.Set` wins over it.
 `Visuals.AddGliderSlot()` in a server mod's `OnLoad` gives players the slot all mods share (`Visuals.GliderSlot`).
 A `CosmeticBlock` with `CosmeticSlot.Glider` requests it automatically. On a joined client these calls have no effect.
+Cloaks (1.0+): `CosmeticSlot.Cloak` (a look) or `ArmorSlot.Cloak` (with stats), JSON `"slot": "cloak"`, get the shared slot
+`Visuals.CloakSlot` by themselves; Kiln draws them beside the chest piece (`VisualSlot.Cloak`) and runs their stats. Never use a
+ring slot for one. An old ring cloak moves with `await Visuals.CloakSlot.EquipWorn(player, EquipmentSlot.Ring0)`.
 Worn changes: `PlayerEquipmentChangedEvent`; cosmetic changes: `ExtraEquipmentChangedEvent`.

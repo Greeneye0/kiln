@@ -497,6 +497,21 @@ fn player_states_files_are_known() {
     assert!(r.diagnostics.iter().any(|d| d.code == "KL107" && d.pointer.as_deref() == Some("/states/a/speed")), "{}", r.to_text());
 }
 
+/// The cloak's slot (1.0) is a word for a cosmetic, for armor, for a slot of your own and in a set.
+#[test]
+fn a_cloak_is_a_slot_of_both_kinds() {
+    let dir = tmp("cloak-slot");
+    let block = |slot: &str| format!(r#"{{"format": 1,
+        "cosmetics": {{"plain": {{"name": "Wool Cloak", "slot": "{slot}", "look": {{"like": "Material_Fixture_Logs"}}}}}},
+        "armorSlots": {{"mantle": {{"like": "{slot}"}}}},
+        "armorSets": {{"family": {{"{slot}": {{"like": "Material_Fixture_Logs"}}}}}},
+        "armor": {{"warm": {{"name": "Warm Cloak", "slot": "{slot}", "set": "family", "stats": {{"physical": 5}}}}}}}}"#);
+    let said = |slot: &str| refuses(&lint_as(&dir, "blocks/cloak.json", &block(slot)), &[]);
+    let good = said("cloak");
+    assert!(good.is_empty(), "{good:?}");
+    assert!(!said("cape").is_empty());
+}
+
 /// An animation's "feet" (the game's foot solver, since 0.2.0-dev.33.28) is a word the lint knows, its settings the game's fields.
 #[test]
 fn animation_feet_are_known() {

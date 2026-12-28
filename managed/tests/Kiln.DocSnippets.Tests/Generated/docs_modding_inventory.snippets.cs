@@ -193,7 +193,7 @@ namespace DocSnippets.docs_modding_inventory_17
     {
         public async Task Run()
         {
-#line 829 "docs/kiln/modding/inventory.md"
+#line 831 "docs/kiln/modding/inventory.md"
 if (Capabilities.Is("items.storage"))
 {
     var hat = Items.RegisterEquipmentSlot("hat", "Hat", hatItem, StorageFilter.Items(hatItem), group: "Appearance");
@@ -210,8 +210,21 @@ namespace DocSnippets.docs_modding_inventory_18
     {
         public override void OnLoad()
         {
-#line 840 "docs/kiln/modding/inventory.md"
+#line 842 "docs/kiln/modding/inventory.md"
 Visuals.AddGliderSlot();
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_inventory_19
+{
+    public sealed partial class Snippet : Mod
+    {
+        public override void OnLoad()
+        {
+#line 858 "docs/kiln/modding/inventory.md"
+Visuals.AddCloakSlot();   // null until a loaded mod has a cloak; then Visuals.CloakSlot
 #line default
         }
     }

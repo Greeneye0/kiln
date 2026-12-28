@@ -38,6 +38,13 @@
       "look": { "like": "Vanity_TX_Helmet_05_tricorn" },
       "recipe": { "needs": { "Material_T1_Plant_Fibre": 2 } }
     },
+    // The cape's model as a cloak: it hangs beside the chest piece, in the slot Kiln gives every player while this mod is loaded.
+    "wander-cloak": {
+      "name": "Wanderer's Cloak",
+      "slot": "cloak",
+      "look": "cape-look",
+      "recipe": { "needs": { "Material_T1_Plant_Fibre": 20 } }
+    },
     // A glider that is only looked at. Kiln gives every player a slot for it while this mod is loaded.
     "festival-glider": {
       "name": "Festival Glider",

@@ -44,3 +44,46 @@ Blocks.Define("owl-glider", new CosmeticBlock
         }
     }
 }
+
+namespace DocSnippets.docs_modding_cosmetics_4
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 133 "docs/kiln/modding/cosmetics.md"
+Blocks.Define("wool-cloak", new CosmeticBlock
+{
+    Name = "Wool Cloak", Slot = CosmeticSlot.Cloak,
+    Look = new WornLook { Model = "models/wool-cloak.glb" },     // weighted to the player's bones, so it moves with the body
+});
+Blocks.Define("storm-cloak", new ArmorBlock
+{
+    Name = "Storm Cloak", Slot = ArmorSlot.Cloak,
+    Look = new WornLook { Model = "models/storm-cloak.glb" },
+    Stats = new ArmorStats { Level = 10, Physical = 12, Rarity = Rarity.Rare, Bonus = new Dictionary<EquipBonus, double> { [EquipBonus.Health] = 40 } },
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_cosmetics_5
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 173 "docs/kiln/modding/cosmetics.md"
+public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e =>
+{
+    if (Visuals.CloakSlot is { } cloaks && e.Key == cloaks.Storage.FullKey) _ = MoveOldCloak(cloaks, e.Player);
+});
+
+private async Task MoveOldCloak(ExtraEquipmentSlot cloaks, EntityId player)
+{
+    if (!Capabilities.Is(Items.Caps.Equip) || !Capabilities.Is(Items.Caps.Move)) return;
+    foreach (var ring in new[] { EquipmentSlot.Ring0, EquipmentSlot.Ring1 })
+        if ((await cloaks.EquipWorn(player, ring)).Succeeded) return;
+}
+#line default
+    }
+}
