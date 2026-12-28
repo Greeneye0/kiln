@@ -820,8 +820,8 @@ private void RegisterCharm(ItemId charm)
   `InvalidOperationException` immediately, including for pending slots. Exceeding the shared limit throws the
   same exception during immediate registration. If a `Where` filter must wait for the catalog, Kiln checks the
   shared limit on the server tick and logs a registration failure there.
-- `Accepts`, `Equipped`, `Equip` and `Unequip` run on the server tick thread. In Kiln.TestKit, `Equip` and
-  `Unequip` answer `ItemsStatus.Unavailable` (the kit has no checked moves or character saves); test the
+- `Accepts`, `Equipped`, `Equip`, `EquipWorn` and `Unequip` run on the server tick thread. In Kiln.TestKit, the last three
+  answer `ItemsStatus.Unavailable` (the kit has no checked moves or character saves); test the
   declaration, the filter with `Accepts` and your change handler there, and the moves on a real server.
 
 **A cosmetic slot** (since 1.0; tests only, not yet seen in the game). One call shows the slot's item on the player in place of
