@@ -1099,6 +1099,31 @@ fn the_change_journal_is_bound_to_the_live_receipt_and_goes_before_it_changes() 
     assert!(!temp.exists(), "a journal temp survived the clean-up");
 }
 
+/// A whole run on a drive without `FileIdInfo` (FAT, exFAT): backup, stage, publication, the next start and the restore go
+/// through every step they go through elsewhere, leave the same game data, and their scratch is cleaned up.
+#[test]
+fn every_scenario_ends_the_same_on_a_drive_without_file_ids() {
+    for scenario in SCENARIOS {
+        let (usual, wanted) = reference(scenario);
+        let _drive = crate::transaction::tests::NoFileId::new(87);
+        let case = setup(scenario);
+        failpoint::record();
+        let done = step(scenario, &case.f.root.0);
+        let seen = failpoint::take();
+        assert!(done, "{}: the step failed", scenario.name());
+        let names = |b: &[Boundary]| b.iter().map(|b| format!("{} {}", b.point, b.detail)).collect::<Vec<_>>();
+        assert_eq!(names(&seen), names(&usual), "{}", scenario.name());
+        assert!(case.f.semantics() == wanted, "{}: other game data", scenario.name());
+        // the next start: nothing recorded is left to clean, or it is cleaned now (every record still names this folder)
+        crate::prune(case.f.game.as_std_path(), STEM);
+        let records: Vec<_> = fs::read_dir(case.f.game.join("kiln/eml/ownership")).into_iter().flatten().flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with("cleanup-"))
+            .collect();
+        assert!(records.is_empty(), "{}: {records:?}", scenario.name());
+    }
+}
+
 /// The checkpoint enumeration: every named boundary of the publication plan that a scenario's step passes, in order.
 /// Before the failpoints existed this recorded nothing (the red witness).
 #[test]

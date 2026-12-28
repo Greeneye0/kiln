@@ -649,6 +649,13 @@ Each is marked `kiln-eml:` in the source.
     `zip_safety` (traversal, symlink, forged oversize, every method above from 7-Zip/Python-made zips, PPMd and password
     refusals, an Explorer-shaped zip, reserved names) and discover's
     `zip_classification_takes_every_method_eml_read_and_names_the_rest`. No change to Kiln's mod API.
+47. `mod-loader-lua` `transaction.rs` (`FileIdentity`, `HeldDir::children`) (kiln-eml's own code): the game folder, a
+    private stage and the lock file are recognised by their volume and file id also on a drive whose file system does
+    not answer `FileIdInfo` (FAT, exFAT: `ERROR_INVALID_PARAMETER`, `ERROR_INVALID_FUNCTION`, `ERROR_NOT_SUPPORTED`).
+    There the volume serial number and 64-bit file index of `GetFileInformationByHandle` are taken; any other error
+    stays one, and an index of 0 is refused in words. Such an index comes from the place of the file's entry in its
+    folder, so it is never compared across a rename. NTFS and ReFS answer as before, and so does the text in Kiln's
+    records. Nobody has seen this on a real FAT or exFAT drive yet; the tests stand in for one.
 
 The plugin validates paths from each authorized root down (root included), leaving linked Steam/Wine layout
 ancestors alone; it also checks final resolved containment. Profile paths resolve against `<game>/kiln`.

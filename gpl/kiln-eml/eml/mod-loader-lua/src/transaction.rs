@@ -456,29 +456,57 @@ pub(crate) struct FileIdentity {
     #[cfg(windows)]
     id: (u64, [u8; 16]),
 }
+/// kiln-eml: FAT and exFAT (and other drivers without the newer questions, such as some network and Linux folders) answer
+/// a question they do not know with one of these: ERROR_INVALID_PARAMETER (87), ERROR_INVALID_FUNCTION (1),
+/// ERROR_NOT_SUPPORTED (50). The managed side takes the same three (ModFileDirectory.FileIdUnsupported).
+#[cfg(any(windows, test))]
+fn question_unknown(error: &io::Error) -> bool { matches!(error.raw_os_error(), Some(87 | 1 | 50)) }
+
+/// kiln-eml: a file's volume and id: what `FileIdInfo` answered (`full`), as it is; where the file system does not know that
+/// question, the volume serial number and 64-bit file index every Windows file system is asked for (`by_handle`). Any
+/// other error stays one. An index of 0 is what a file system without file ids reports, and all ones is "no id fits
+/// here": neither is an identity, as every file would have the same one.
+#[cfg(any(windows, test))]
+fn choose_identity(full: io::Result<(u64, [u8; 16])>, by_handle: impl FnOnce() -> io::Result<(u32, u64)>) -> io::Result<(u64, [u8; 16])> {
+    match full {
+        Err(error) if question_unknown(&error) => {}
+        known => return known,
+    }
+    let (volume, index) = by_handle()?;
+    if index == 0 || index == u64::MAX {
+        return Err(io::Error::other("the file system of this drive gives this file or folder no identity of its own, so Kiln cannot \
+                                     tell it from another one; move the game to a drive that does (NTFS)"));
+    }
+    let mut id = [0; 16];
+    id[..8].copy_from_slice(&index.to_le_bytes());
+    Ok((u64::from(volume), id))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The stand-in for a file system without `FileIdInfo`: the OS error code that question fails with.
+    pub(crate) static FILE_ID_ERROR: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// kiln-eml: on FAT and exFAT the identity comes from the place of the file's entry in its folder (Microsoft's
+/// documentation of `nFileIndexLow`), so a rename can give the file another one, and a deleted file's place can be taken
+/// by a new file. An identity is therefore only ever compared with one of the same path from before any rename of it:
+/// the game folder, a stage and the lock file are not renamed while Kiln works, and files that are moved are compared by
+/// their bytes.
 impl FileIdentity {
     pub(crate) fn of(file: &File) -> io::Result<Self> {
         #[cfg(unix)] {
             use std::os::unix::fs::MetadataExt;
             let m = file.metadata()?;
+            #[cfg(test)]
+            if let Some(code) = FILE_ID_ERROR.with(|e| e.get()) {
+                let (volume, id) = choose_identity(Err(io::Error::from_raw_os_error(code)), || Ok((m.dev() as u32, m.ino())))?;
+                return Ok(Self { id: (volume, u64::from_le_bytes(id[..8].try_into().unwrap())) });
+            }
             Ok(Self { id: (m.dev(), m.ino()) })
         }
         #[cfg(windows)] {
-            use std::os::windows::io::AsRawHandle;
-            #[repr(C)]
-            struct IdInfo { volume: u64, id: [u8; 16] }
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn GetFileInformationByHandleEx(handle: *mut std::ffi::c_void, class: i32,
-                    info: *mut std::ffi::c_void, size: u32) -> i32;
-            }
-            let mut info = IdInfo { volume: 0, id: [0; 16] };
-            // FileIdInfo (18): volume + 128-bit file id. No pointer or Rust object escapes this call.
-            if unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), 18,
-                (&mut info as *mut IdInfo).cast(), std::mem::size_of::<IdInfo>() as u32) } == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(Self { id: (info.volume, info.id) })
+            Ok(Self { id: choose_identity(file_id_info(file), || volume_and_index(file))? })
         }
         #[cfg(not(any(unix, windows)))]
         { let _ = file; Err(io::Error::other("archive identity unsupported on this platform")) }
@@ -501,6 +529,48 @@ impl FileIdentity {
         }
         Self::of(&options.open(path)?)
     }
+}
+
+/// `FileIdInfo` (18) of an open file: 64-bit volume serial number and 128-bit file id (NTFS, ReFS).
+#[cfg(windows)]
+fn file_id_info(file: &File) -> io::Result<(u64, [u8; 16])> {
+    use std::os::windows::io::AsRawHandle;
+    #[repr(C)]
+    struct IdInfo { volume: u64, id: [u8; 16] }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandleEx(handle: *mut std::ffi::c_void, class: i32,
+            info: *mut std::ffi::c_void, size: u32) -> i32;
+    }
+    #[cfg(test)]
+    if let Some(code) = FILE_ID_ERROR.with(|e| e.get()) { return Err(io::Error::from_raw_os_error(code)); }
+    let mut info = IdInfo { volume: 0, id: [0; 16] };
+    // FileIdInfo (18): volume + 128-bit file id. No pointer or Rust object escapes this call.
+    if unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), 18,
+        (&mut info as *mut IdInfo).cast(), std::mem::size_of::<IdInfo>() as u32) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((info.volume, info.id))
+}
+
+/// `GetFileInformationByHandle` of an open file: 32-bit volume serial number and 64-bit file index (FAT and exFAT too).
+#[cfg(windows)]
+fn volume_and_index(file: &File) -> io::Result<(u32, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    /// BY_HANDLE_FILE_INFORMATION
+    #[repr(C)]
+    #[derive(Default)]
+    struct Information {
+        attributes: u32, times: [u32; 6], volume: u32, size_high: u32, size_low: u32, links: u32, index_high: u32, index_low: u32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFileInformationByHandle(handle: *mut std::ffi::c_void, info: *mut Information) -> i32;
+    }
+    let mut info = Information::default();
+    // SAFETY: the struct has the call's layout (13 32-bit fields); the handle is open for the call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 { return Err(io::Error::last_os_error()); }
+    Ok((info.volume, u64::from(info.index_high) << 32 | u64::from(info.index_low)))
 }
 
 /// kiln-eml: a directory held open while Kiln works inside it, so its path keeps naming exactly this directory.
@@ -550,7 +620,12 @@ impl HeldDir {
     /// what was there at its first listing. Linux: `path()` is the held directory's /proc/self/fd link already.
     pub(crate) fn children(&self) -> io::Result<Vec<PathBuf>> {
         #[cfg(windows)]
-        { Ok(list_through(&self.file)?.into_iter().map(|name| self.path.join(name)).collect()) }
+        match list_through(&self.file) {
+            // (a file system that knows no opening relative to a handle: by the path, which the hold keeps in place, as
+            // it does not share deletion)
+            Err(error) if question_unknown(&error) => fs::read_dir(&self.path)?.map(|e| e.map(|e| e.path())).collect(),
+            listed => Ok(listed?.into_iter().map(|name| self.path.join(name)).collect()),
+        }
         #[cfg(not(windows))]
         { fs::read_dir(&self.path)?.map(|e| e.map(|e| e.path())).collect() }
     }
@@ -1360,6 +1435,69 @@ pub(crate) mod tests {
     // plainly. The copy function is injected: these run on any host.
     const PLAIN: &str = "another program has enshrouded.kfc.bak open (the game still closing, an antivirus or a backup); try again in a moment";
     fn held(code: i32) -> io::Error { io::Error::from_raw_os_error(code) }
+
+    /// The stand-in for a drive without `FileIdInfo` (FAT, exFAT) on this thread, until it is dropped.
+    pub(crate) struct NoFileId;
+    impl NoFileId {
+        pub(crate) fn new(code: i32) -> Self { FILE_ID_ERROR.with(|e| e.set(Some(code))); Self }
+    }
+    impl Drop for NoFileId {
+        fn drop(&mut self) { FILE_ID_ERROR.with(|e| e.set(None)); }
+    }
+
+    #[test]
+    fn a_file_system_without_file_ids_is_asked_for_the_file_index_and_only_then() {
+        let index = 0x0001_0000_0000_2a40u64;
+        for code in [87, 1, 50] {
+            let (volume, id) = choose_identity(Err(held(code)), || Ok((0xfeed_beef, index))).unwrap();
+            assert_eq!(volume, 0xfeed_beef, "os error {code}");
+            assert_eq!((&id[..8], &id[8..]), (index.to_le_bytes().as_slice(), [0u8; 8].as_slice()), "os error {code}");
+            // no index: no identity, in words, never one that every file has
+            for none in [0, u64::MAX] {
+                let error = choose_identity(Err(held(code)), || Ok((0xfeed_beef, none))).unwrap_err().to_string();
+                assert!(error.contains("no identity of its own") && error.contains("NTFS"), "{error}");
+            }
+            assert_eq!(choose_identity(Err(held(code)), || Err(held(5))).unwrap_err().raw_os_error(), Some(5), "the second question's own error");
+        }
+        // any other error stays one, and what the file system answers itself (NTFS, ReFS) is taken as it is
+        for code in [2, 5, 6, 32, 1117] {
+            let error = choose_identity(Err(held(code)), || panic!("asked after os error {code}")).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(code));
+        }
+        assert_eq!(choose_identity(Ok((7, [9; 16])), || panic!("asked for an NTFS file")).unwrap(), (7, [9; 16]));
+    }
+
+    #[test]
+    fn a_file_keeps_one_identity_on_a_drive_without_file_ids() {
+        let dir = std::env::temp_dir().join(format!("kiln-no-file-id-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let of = |p: &Path| FileIdentity::of(&File::open(p).unwrap()).unwrap();
+        let full = of(&a);
+        for code in [87, 1, 50] {
+            let _drive = NoFileId::new(code);
+            assert!(of(&a) == of(&a) && of(&a) != of(&b), "os error {code}");
+            assert_eq!(of(&a).token(), of(&a).token());
+            let held = HeldDir::open(&dir).unwrap();
+            assert_eq!(held.identity().unwrap(), FileIdentity::directory(&dir).unwrap(), "a folder, held and by its path");
+        }
+        {
+            let _drive = NoFileId::new(5);
+            assert_eq!(FileIdentity::of(&File::open(&a).unwrap()).unwrap_err().raw_os_error(), Some(5), "any other error stays one");
+        }
+        assert_eq!(of(&a), full, "a drive with file ids answers as before");
+        #[cfg(windows)] {
+            // NTFS: the record's text is volume serial and 128-bit id as FileIdInfo gives them, and the 64-bit index is
+            // that id's lower half
+            let (volume, id) = file_id_info(&File::open(&a).unwrap()).unwrap();
+            assert_eq!(full.token(), format!("win:{volume:x}:{}", id.iter().map(|b| format!("{b:02x}")).collect::<String>()));
+            let (serial, index) = volume_and_index(&File::open(&a).unwrap()).unwrap();
+            assert_eq!((serial, index.to_le_bytes().as_slice()), (volume as u32, &id[..8]));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_copy_in_use_is_tried_again_and_goes_through() {
