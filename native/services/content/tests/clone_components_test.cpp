@@ -37,6 +37,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../../assets/kiln_assets_internal.h"
 #include "../gamedata.h"
 #include "services/kiln_capacity_util.hpp"
 #include "services/kiln_hit_shapes_internal.h"
@@ -158,7 +159,20 @@ KilnAssetsApi assets = [] {
 uintptr_t KILN_CALL api_world(uint32_t kind) { return kind == KILN_WORLD_SERVER ? world_ptr : 0; }
 bool KILN_CALL api_on_world_thread(uint32_t) { return true; }
 uint32_t KILN_CALL api_side() { return KILN_SIDE_SERVER; }
-const void* KILN_CALL api_service(KilnStr, uint32_t) { return nullptr; }
+const void* KILN_CALL api_service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) != KILN_ASSETS_INTERNAL_SERVICE) return nullptr;
+    static const KilnAssetsInternalApi api = [] {
+        KilnAssetsInternalApi a{};
+        a.header = {sizeof a, KILN_ASSETS_INTERNAL_VERSION};
+        a.serves = [](KilnOwner, const KilnAssetKey* key) -> uint32_t {
+            std::array<uint8_t, 16> g{};
+            std::memcpy(g.data(), key->guid, 16);
+            return !override_res.contains({g, key->type}) && served_res.contains({g, key->type});
+        };
+        return a;
+    }();
+    return &api;
+}
 
 // ---- reflected type graph ---------------------------------------------------------------------------------------
 uintptr_t rec(const TType& t) { return reinterpret_cast<uintptr_t>(&t); }
@@ -2616,6 +2630,14 @@ void test_sequence_clone_bytes() {
     const auto d = find_def(own.first.data());
     check(d != g_defs.end() && d->warnings.empty() && d->added.empty() && d->layered_subs.empty(), "with no word about added events");
 
+    const char* twin = "60000000-0000-4000-8000-0000000000a4";
+    const auto twin_key = res_key(twin, fake::t_sequence);
+    auto& same = fake::override_res[twin_key] = want;
+    std::memcpy(same.data(), twin_key.first.data(), 16);
+    fake::last_near_room_size = 0;
+    check(define_any(KILN_GD_SEQUENCES, {{"guid", twin}, {"name", "Hits_Twin"}, {"base", "Base_Hits"}}, &error) == KILN_OK, "identical override");
+    check(!fake::last_near_room_size, "byte equality does not make another mod's block free room");
+
     const auto overridden = [&](const char* guid, const char* name, const char* add) {
         const ResKey key = res_key(guid, fake::t_sequence);
         const std::vector<uint8_t>& over = fake::override_res[key] =
@@ -2638,6 +2660,31 @@ void test_sequence_clone_bytes() {
           "the definition says that its added events are left out: " + (said.empty() ? std::string("nothing") : said[0]));
 }
 
+void test_sequence_world_override() {
+    const char* guid = "60000000-0000-4000-8000-000000000031";  // Hits_Plus, with two added events
+    const auto key = res_key(guid, fake::t_sequence);
+    const auto id = kc::fnv1a(key.first.data(), 16);
+    const auto own = reinterpret_cast<uintptr_t>(fake::served_res.at(key)->data());
+    auto& other = fake::override_res[key] = fake::make_event_sequence(guid, "Another", 1'000'000'000,
+        {{&fake::t_hit_event, 300'000'000, 0, nullptr, 5.f, "theirs", 0}});
+    const auto served = reinterpret_cast<uintptr_t>(other.data());
+    // This clone was covered from its first put. Its own bytes have never been served before.
+    const auto hidden = res_key("60000000-0000-4000-8000-0000000000a3", fake::t_sequence);
+    auto uncovered = fake::override_res.extract(hidden);
+    next_world_listed(), register_all();
+    const auto d = find_def(key.first.data());
+    check(d != g_defs.end() && d->own == own && d->data == served, "the next world's override is served without losing the clone's own block");
+    check(fake::sequence_map->find(id) == served, "the game's sequence registry follows the override too");
+    const auto* visible = greg(KILN_GD_SEQUENCES).get(kc::fnv1a(hidden.first.data(), 16));
+    check(visible && events_of(visible->addr).size() == 3 && events_of(visible->addr)[2].power == 9.f,
+          "an initially covered clone gets its own added fields when uncovered");
+    auto retired = fake::override_res.extract(key);  // the asset service retains bytes across worlds
+    next_world_listed(), register_all();
+    check(d != g_defs.end() && d->data == own && fake::sequence_map->find(id) == own, "removing the override restores the clone");
+    const auto* e = greg(KILN_GD_SEQUENCES).get(id);
+    check(e && events_of(e->addr).size() == 4 && events_of(e->addr)[1].power == 44.f, "its added event and fields return with it");
+}
+
 int main() {
     setup_world();
     test_copy_components();
@@ -2653,6 +2700,7 @@ int main() {
     test_added_events();
     test_event_numbers_after_a_move();
     test_sequence_clone_bytes();
+    test_sequence_world_override();
     std::printf("clone-components-test: %d checks passed, %d failed\n", checks - failed, failed);
     return failed ? 1 : 0;
 }

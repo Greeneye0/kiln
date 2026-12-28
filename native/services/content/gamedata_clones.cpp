@@ -51,6 +51,7 @@
 #include <unordered_set>
 
 #include "../../core/src/services/animation_sequences.h"
+#include "../assets/kiln_assets_internal.h"
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_buff_capture.h"
@@ -1121,6 +1122,19 @@ KilnResult put_new(const KilnAssetsApi* A, const KilnAssetKey* key, const std::v
     return A->resource_put(g_owner, key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW);
 }
 
+// Equal bytes can belong to another mod. Only our copy has spare room we may give out.
+bool serves_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const Def& d, const uint8_t* original = nullptr) {
+    const auto* t = g_api && g_api->service ? static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION)) : nullptr;
+    if (!t || t->header.size < offsetof(KilnAssetsInternalApi, serves) + sizeof(void*) || !t->serves)
+        return original && std::memcmp(reinterpret_cast<const void*>(d.data), original, d.own_size) == 0;
+    if (!t->serves(g_owner, key)) return false;
+    // serves can retire a covering layer. Check that this is still the same block.
+    const void* p = nullptr;
+    size_t n = 0;
+    return A->resource_data(key, &p, &n) == KILN_OK && reinterpret_cast<uintptr_t>(p) == d.data && n == d.own_size;
+}
+
 // Puts a clone's resource; d.data is what the game gets for it. That is another mod's override when one waited for this key, and only
 // a block of our own ends in kCloneRoom and is ours to write again (d.own).
 bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, Def& d) {
@@ -1128,8 +1142,9 @@ bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vecto
     size_t n = 0;
     if (put_new(A, key, bytes) != KILN_OK || A->resource_data(key, &p, &n) != KILN_OK || !p) return false;
     d.data = reinterpret_cast<uintptr_t>(p);
-    if (n == bytes.size() && std::memcmp(p, bytes.data(), n) == 0) {
-        d.own = d.data, d.own_size = n;
+    d.own_size = bytes.size();
+    if (n == d.own_size && n >= kCloneRoom && serves_clone(A, key, d, bytes.data())) {
+        d.own = d.data;
         near_alloc_add(d.data + n - kCloneRoom, kCloneRoom);
     }
     return true;
@@ -1501,6 +1516,9 @@ void register_sequence(Def& d, uintptr_t world) {
         return;
     }
     if (refuse_clash(d, S)) return;
+    KilnAssetKey key{};
+    std::memcpy(key.guid, d.guid, 16);
+    key.type = st->hash;
     if (GEntry* g = const_cast<GEntry*>(S.get(fnv1a(d.guid, 16))); g && !g->clone) {
         if (!d.data) {  // see register_template: a clone kiln.assets still serves from an earlier world is ours
             d.state = "error", d.problem = "the GUID is a game sequence's";
@@ -1508,6 +1526,16 @@ void register_sequence(Def& d, uintptr_t world) {
         }
         for (GEntry& e : S.entries)
             if (std::memcmp(e.guid, d.guid, 16) == 0) e.clone = true;
+        // A new world may list a different override or uncover the clone put in an earlier world.
+        uint64_t n = 0;
+        if (const auto now = res_data(d.guid, st->hash, &n); now && now != d.data) {
+            d.data = now;
+            d.worlds.clear();
+            if (!d.own && n == d.own_size && n >= kCloneRoom && serves_clone(A, &key, d)) {
+                d.own = now;
+                near_alloc_add(now + n - kCloneRoom, kCloneRoom);
+            }
+        }
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
     bool item_ready = false;
@@ -1519,9 +1547,6 @@ void register_sequence(Def& d, uintptr_t world) {
         d.state = wait ? "waiting" : "error", d.problem = base_err;
         return;
     }
-    KilnAssetKey key{};
-    std::memcpy(key.guid, d.guid, 16);
-    key.type = st->hash;
     if (!d.data) {
         const void* p = nullptr;
         size_t n = 0;
