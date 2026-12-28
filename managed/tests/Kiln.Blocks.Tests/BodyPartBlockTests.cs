@@ -336,9 +336,14 @@ public sealed class BodyPartBlockTests
             };
             var (_, file, _) = Compiler.Lower(mod, "head", fromFile);
             var (_, inCode, _) = Compiler.Lower(mod, "head", fromCode);
-            string Mask(JsonNode json) => json["items"]![0]!["fields"]!["equipment.blendShapeMask"]!.ToJsonString();
-            Assert.Contains(code.HasFlag(Fit.Jaw16) ? "Jaw16" : "Jaw02", Mask(file.Json));
-            Assert.Equal(Mask(inCode.Json), Mask(file.Json));
+            // the item as it goes to the game's data: the printable copy in Json has no arrays
+            static string[] Mask(Lowered low)
+            {
+                var items = (List<ItemDefinition>)typeof(Lowered).GetField("_items", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(low)!;
+                return (string[])Assert.Single(items).Fields!["equipment.blendShapeMask"];
+            }
+            Assert.Contains(code.HasFlag(Fit.Jaw16) ? "Jaw16" : "Jaw02", Mask(file));
+            Assert.Equal(Mask(inCode), Mask(file));
             Assert.Equal(inCode.Json["worn"]!["fits"]!.ToJsonString(), file.Json["worn"]!["fits"]!.ToJsonString());
         }
         finally
