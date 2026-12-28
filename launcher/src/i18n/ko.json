@@ -5078,6 +5078,7 @@
       "summary": "요약: Kiln이 찾은 것, 시스템, 게임, 프로필",
       "findings": "Kiln이 찾은 것 (지원 도구용)",
       "kiln-log": "마지막 게임 시작 때의 Kiln 기본 로그",
+      "kiln-prev-log": "그 이전 세션의 Kiln 로그",
       "proxy-log": "Kiln이 게임에 로드된 방식",
       "eml-log": "EML 모드용 Kiln 로그",
       "tick-stats": "월드 단계마다 걸린 시간 (분 단위)",

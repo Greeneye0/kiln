@@ -5505,6 +5505,7 @@
       "summary": "Le résumé : ce que Kiln a trouvé, votre système, le jeu et votre profil",
       "findings": "Ce que Kiln a trouvé, pour les outils de l'assistance",
       "kiln-log": "Le journal principal de Kiln au dernier lancement du jeu",
+      "kiln-prev-log": "Le journal de Kiln de la session précédente",
       "proxy-log": "Comment Kiln a été chargé dans le jeu",
       "eml-log": "Le journal de Kiln pour les mods EML",
       "tick-stats": "La durée de chaque étape du monde, minute par minute",

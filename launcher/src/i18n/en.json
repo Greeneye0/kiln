@@ -6412,6 +6412,7 @@
       "summary": "The summary: what Kiln found, your system, the game and your profile",
       "findings": "What Kiln found, for the support tools",
       "kiln-log": "Kiln's main log from the last game start",
+      "kiln-prev-log": "Kiln's log of the session before",
       "proxy-log": "How Kiln was loaded into the game",
       "eml-log": "Kiln's log for EML mods",
       "tick-stats": "How long each world step took, minute by minute",

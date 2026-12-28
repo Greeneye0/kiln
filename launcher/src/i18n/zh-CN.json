@@ -5362,6 +5362,7 @@
       "summary": "摘要：Kiln 发现的问题、你的系统、游戏和配置方案",
       "findings": "Kiln 发现的问题（供支持工具使用）",
       "kiln-log": "上次启动游戏时 Kiln 的主日志",
+      "kiln-prev-log": "再前一次会话的 Kiln 日志",
       "proxy-log": "Kiln 是如何加载进游戏的",
       "eml-log": "Kiln 的 EML 模组日志",
       "tick-stats": "每一分钟里世界各步骤的耗时",
