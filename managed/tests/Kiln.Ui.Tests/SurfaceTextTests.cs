@@ -493,6 +493,16 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Dark_letters_get_their_edge_first_and_keep_their_paint_inside_it()
+    {
+        Color ink = new(0x2a, 0x1a, 0x10), red = new(0xaa, 0x33, 0x11);
+        var style = Style() with { Paint = ink, SurfaceBrightness = 0.45f, Night = 0.35f };
+        foreach (var light in new[] { 0.6f, 0.55f })
+            Assert.Equal(new TextNight.Mix(1, 1), TextNight.At(0.45f * light, style, [ink, red]));
+        Assert.Equal(new TextNight.Mix(1, 1), TextNight.At(0.45f * 0.35f, style, [ink]));
+    }
+
+    [Fact]
     public void The_pale_picture_is_the_letters_with_an_edge()
     {
         var f = Fit("[color=#aa3311]a[/color]b", Style());

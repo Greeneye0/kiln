@@ -32,6 +32,7 @@ internal static class TextNight
         var dark = 1 - Smooth(0.6f, 0.7f, light);
         if (dark <= 0) return Mix.ByDay;
         float board = style.SurfaceBrightness * light, pale = style.Night, some = MathF.Min(0.05f, pale / 2);
+        var late = 1 - Smooth(0.45f, 0.7f, light);  // dark letters keep their paint longer than they are without an edge
         float rest = 0, leave = 0;
         // one picture holds all paints, so the one that needs the pale letters most decides
         foreach (var p in paints)
@@ -50,7 +51,7 @@ internal static class TextNight
                 // until they are lost in the board
                 var apart = board - paint;
                 comes = (1 - Smooth(pale * 0.6f, pale, apart)) * Smooth(0, some, pale - board);
-                goes = (1 - Smooth(0.05f, 0.08f, apart)) * Smooth(0, some, comes * dark * (pale - board) - apart);
+                goes = late * (1 - Smooth(0.05f, 0.08f, apart)) * Smooth(0, some, late * comes * (pale - board) - apart);
             }
             rest = MathF.Max(rest, comes * dark);
             leave = MathF.Max(leave, goes);
