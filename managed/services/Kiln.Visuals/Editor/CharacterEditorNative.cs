@@ -44,6 +44,7 @@ internal static unsafe class CharacterEditorNative
     public const uint AvailNativeTabs = 1u << 1;
     public const uint AvailPreview = 1u << 2;
     public const uint AvailImages = 1u << 3;
+    public const uint AvailPresets = 1u << 5;  // v2: mods' presets as tiles
 
     public const uint EvNone = 0;
     public const uint EvOpened = 1;
@@ -51,6 +52,13 @@ internal static unsafe class CharacterEditorNative
     public const uint EvCancelled = 3;
     public const uint EvRowAction = 4;
     public const uint EvTabChanged = 5;
+    // v2. RowId is the pick (as in EvOpened): MarkPreset and DraftPreset name it, and an answer to an older one is refused.
+    public const uint EvPreset = 7;  // TabId = the mod's tile picked, 0: one of the game's while mods' stand beside it
+    public const uint EvReset = 8;   // the barber's Reset
+
+    public const uint TileLocked = 1;
+    public const uint TileBaseKnown = 2;  // the running game's data has the base, though its creator doesn't list it
+    public const uint DraftHasMore = 1;   // MarkPreset: the barber's Apply is on
 
     [StructLayout(LayoutKind.Sequential)]
     public struct ServiceHeader
@@ -180,6 +188,18 @@ internal static unsafe class CharacterEditorNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct PresetTileStruct
+    {
+        public uint Size;
+        public uint BasePreset;
+        public ulong Key;
+        public uint Flags;
+        public uint Reserved;
+        public ulong ImageKey;
+        public KilnStr Name;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
         public ServiceHeader Header;
@@ -193,6 +213,26 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, byte*, uint, int> SupplyImage;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> ReleaseImage;
         public delegate* unmanaged[Cdecl]<EventStruct*, uint, uint*, int> PollEvents;
+        // v2 (0.2.0-dev.33.42): read only through OpenTable, which checks that Header.Size covers them. Open and CancelOpen are
+        // 1.0's rows; no mirror in this release: they answer "unavailable"
+        public delegate* unmanaged[Cdecl]<ulong, ulong*, int> Open;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> CancelOpen;
+        public delegate* unmanaged[Cdecl]<ulong, PresetTileStruct*, uint, int> SetPresets;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, uint, int> MarkPreset;
+        public delegate* unmanaged[Cdecl]<byte*, ulong, int> DraftPreset;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, byte*, ulong, uint, uint, int> SupplyPng;
+    }
+
+    internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
+
+    /// <summary>The table with its v2 members, or null with an older kiln-core.</summary>
+    internal static Table* OpenTable
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table) && t->Open != null && t->CancelOpen != null ? t : null;
+        }
     }
 
     private static nint _cached;
@@ -206,7 +246,7 @@ internal static unsafe class CharacterEditorNative
             var p = Volatile.Read(ref _cached);
             if (p != 0 && ReferenceEquals(Volatile.Read(ref _cachedBackend), backend)) return (Table*)p;
             var found = backend.Service(ServiceName, ServiceVersion);
-            if (found != 0 && ((Table*)found)->Header.Size >= (uint)sizeof(Table))
+            if (found != 0 && ((Table*)found)->Header.Size >= (uint)V1Size)
             {
                 Volatile.Write(ref _cachedBackend, backend);
                 Volatile.Write(ref _cached, found);

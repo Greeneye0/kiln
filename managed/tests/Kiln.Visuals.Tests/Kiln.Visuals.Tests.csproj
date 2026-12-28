@@ -23,6 +23,9 @@
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../Kiln.TestKit/Shared/UnitTestFakes.cs" Link="Shared/UnitTestFakes.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>KilnRepository</_Parameter1>
       <_Parameter2>$(KilnTestRepository)</_Parameter2>

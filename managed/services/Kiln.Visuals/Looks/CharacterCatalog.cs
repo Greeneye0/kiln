@@ -69,7 +69,7 @@ public sealed class CharacterPresetInfo
         p.Look.HairColor, p.Look.BeardColor, p.Look.Skin, p.Look.EyeBrows, p.Look.Eyes)
     {
         Mod = p.Mod; Block = p.Block; Group = p.Group; Base = p.Base; Preview = p.Preview; Data = p.Data; Unlock = p.Unlock;
-        Name = p.Name;
+        Name = p.Name; InCreator = p.InCreator;
         Parts = p.Parts;   // ModPreset's read-only copy: never Hair or Beard (the preset's own fields)
     }
 
@@ -112,6 +112,10 @@ public sealed class CharacterPresetInfo
 
     /// <summary>True when the creator offers the preset (<see cref="Number"/> is not 0).</summary>
     public bool Offered => Number > 0;
+
+    /// <summary>True for a mod's preset that asks for a tile in the first tab of the game's own creator and barber
+    /// (<c>CharacterPresetBlock.InCreator</c>). <see cref="CharacterEditor.PresetTiles"/> has those that have one now. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public bool InCreator { get; }
 
     /// <summary>The preset's body type.</summary>
     public BodyType Body { get; }

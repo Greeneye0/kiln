@@ -68,13 +68,18 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerFeatures(CharacterEditorNative.ServiceName,
                 CharacterEditor.Capability,
                 CharacterEditor.NativeTabsCapability,
-                CharacterEditor.PreviewCapability);
+                CharacterEditor.PreviewCapability,
+                CharacterEditor.PresetTilesCapability);
         }
         else
         {
             ServiceCaps.TakeBackOff(CharacterEditor.Capability);
             ServiceCaps.TakeBackOff(CharacterEditor.NativeTabsCapability);
             ServiceCaps.TakeBackOff(CharacterEditor.PreviewCapability);
+            if (CharacterEditorNative.OpenTable == null)
+                ServiceCaps.LowerOff(CharacterEditor.PresetTilesCapability, CapabilityReason.ServiceOlder,
+                    "kiln.character_editor is older than presets as tiles (0.2.0-dev.33.42)");
+            else ServiceCaps.TakeBackOff(CharacterEditor.PresetTilesCapability);
         }
         switch (PlayerBonesNative.Served)
         {

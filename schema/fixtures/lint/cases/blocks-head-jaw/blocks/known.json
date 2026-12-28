@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "bodyParts": {
+    "one-jaw": { "name": "One Jaw", "part": "head", "look": { "like": "VC_Body_Head_Male_04_elder", "fits": "jaw02" } },
+    "jaw-in-a-list": { "name": "Jaw in a List", "part": "head", "look": { "like": "VC_Body_Head_Male_04_elder", "fits": ["jaw16", "hat"] } }
+  }
+}

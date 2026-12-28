@@ -2000,9 +2000,9 @@
       },
       "additionalProperties": false
     },
-    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01"] },
+    "fitName": { "enum": ["hat", "hood", "noArmor", "shield", "tight", "armsTight01", "legsBeltTight", "legsFeetTight", "legsFeetTight01", "jaw01", "jaw02", "jaw03", "jaw04", "jaw05", "jaw06", "jaw07", "jaw08", "jaw09", "jaw10", "jaw11", "jaw12", "jaw13", "jaw14", "jaw15", "jaw16"] },
     "fits": {
-      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A name, or a list of names.",
+      "description": "What a look makes the rest of the character do: \"hood\" gives hair its hood cut. A head says its jaw with it (\"jaw02\"), so that the beard and hair fit. A name, or a list of names.",
       "anyOf": [ { "$ref": "#/$defs/fitName" }, { "type": "array", "items": { "$ref": "#/$defs/fitName" }, "uniqueItems": true } ]
     },
     "bodyPart": {
@@ -2029,7 +2029,7 @@
           "type": "object",
           "description": "Whole models for what the character wears or is: \"shield\", \"female+tight\". The most specific that applies is drawn, and model otherwise.",
           "propertyNames": {
-            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01)(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01))*$"
+            "pattern": "^(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6]))(\\+(female|hat|hood|noArmor|shield|tight|armsTight01|legsBeltTight|legsFeetTight|legsFeetTight01|jaw(0[1-9]|1[0-6])))*$"
           },
           "additionalProperties": { "$ref": "#/$defs/wornModel" }
         },
@@ -6067,7 +6067,8 @@
           "description": "Parts in mods' places, by place (a bodyPlaces block of this mod by name, or \"mod-id:name\"): the part's bodyParts block (this mod's by name, or \"mod-id:name\"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34.",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers: a PNG in the mod's folder." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best)." },
+        "inCreator": { "type": "boolean", "default": false, "description": "True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 0.2.0-dev.33.42 (mod API 0.2.82)." },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
         "data": { "description": "The mod's own data of the preset (any JSON value), handed back as CharacterPresetInfo.Data." },
         "was": { "$ref": "#/$defs/name" }

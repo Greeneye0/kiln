@@ -7,6 +7,8 @@
 //   3 client -> server  news:    u64 opening (which barber visit, rising), u8 what (1 opened, 2 a draft is staged, 3 none is)
 //   4 client -> server  draft:   u64 opening, 44 bytes the game's customization setup as finished, str the layer (JSON)
 //   5 server -> client  size:    str the shape the player's own character has (JSON, empty: the game's size)
+//   6 server -> client  presets: u32 the mod preset the player's own character has (0: none), u16 n, n x (u32 a preset with a
+//                                tile in the game's list, u8 whether its rule lets this player pick it) (CharacterEditorPresets)
 //
 // The server believes little of it:
 //   - only a ready client's word, only about its own player, one draft a visit, one a second at most
@@ -123,7 +125,9 @@ internal static class CharacterEditorDraftNet
         .Register<EditorBarberDraft>(4, EditorBarberDraft.Encode, static (ref NetReader r) => EditorBarberDraft.Decode(ref r),
             static (m, ctx) => OnDraft(ctx.Sender, m), NetDirection.ToServer)
         .Register<EditorOwnSize>(5, EditorOwnSize.Encode, static (ref NetReader r) => EditorOwnSize.Decode(ref r),
-            static (m, ctx) => OnOwnSize(ctx.Sender, m), NetDirection.ToClient);
+            static (m, ctx) => OnOwnSize(ctx.Sender, m), NetDirection.ToClient)
+        .Register<EditorPresetTiles>(6, EditorPresetTiles.Encode, static (ref NetReader r) => EditorPresetTiles.Decode(ref r),
+            static (m, ctx) => CharacterEditorPresets.OnTiles(ctx.Sender, m), NetDirection.ToClient);
 
     // ---- Joined client ----
 
@@ -182,6 +186,7 @@ internal static class CharacterEditorDraftNet
     internal static void OnClientDisconnected()
     {
         lock (Sync) (_own, _ownFrom, _saidTo, _staged) = (null, null, null, false);
+        CharacterEditorPresets.OnClientDisconnected();
     }
 
     /// <summary>The own character's shape with its proportions, as this server told it. Null: it told none.</summary>
@@ -372,6 +377,7 @@ internal static class CharacterEditorDraftNet
             Owed.Remove(peer.Player);
             Told.Remove(peer.Player);
         }
+        CharacterEditorPresets.OnPeerLeft(peer);
     }
 
     internal static void OnServerStopping()
@@ -382,6 +388,7 @@ internal static class CharacterEditorDraftNet
             Owed.Clear();
             Told.Clear();
         }
+        CharacterEditorPresets.OnServerStopping();
     }
 
     private static Visit VisitOf(NetPeer peer) => Visits.TryGetValue(peer, out var v) ? v : Visits[peer] = new();
@@ -402,7 +409,8 @@ internal static class CharacterEditorDraftNet
     internal static string Write(LookOverlayValue layer)
     {
         var said = layer.Copy();
-        (said.Regions, said.Extra) = (null, null);
+        said.Regions = null;
+        said.Extra = layer.GamePreset ? new(StringComparer.Ordinal) { [nameof(LookOverlayValue.GamePreset)] = JsonSerializer.SerializeToElement(true) } : null;
         return JsonSerializer.Serialize(said, CharacterEditorRuntime.OverlayJsonOptions);
     }
 
@@ -444,6 +452,7 @@ internal static class CharacterEditorDraftNet
             Skin = Id(said.Skin, "a skin colour", Color),
             EyeBrows = Id(said.EyeBrows, "an eyebrow colour", Color),
             Eyes = Id(said.Eyes, "an eye colour", Color),
+            GamePreset = said.Preset == 0 && said.Extra?.GetValueOrDefault(nameof(LookOverlayValue.GamePreset)).ValueKind == JsonValueKind.True,
         };
         if (said.Shape is { } shape && ValidSize(shape))
         {

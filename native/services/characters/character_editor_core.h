@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "preset_tiles.h"
 #include "services/kiln_character_editor.h"
 
 namespace kiln::chareditor {
@@ -221,6 +222,9 @@ public:
 
     KilnResult set_preview(KilnOwner owner, uint32_t layer, const KilnCharEditorPreview* preview);
     KilnResult set_draft(const uint8_t* setup44);
+    // set_draft for one pick of a preset tile: KILN_ERR_NOT_FOUND once the player picked again.
+    KilnResult draft_preset(const uint8_t* setup44, uint64_t pick);
+    PresetTiles& presets() noexcept { return presets_; }
 
     // Re-supplying a key gives it a fresh pool key; the old one comes back in out_replaced_pool_key (0 if none).
     KilnResult supply_image(KilnOwner owner, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8,
@@ -259,6 +263,10 @@ public:
     // ---- Draft editing (UI thread inside CustomizationPage) ----
     bool consume_pending_draft(uint8_t out_setup44[44]);
     bool take_sync_vanilla_selections_flag();
+    // The player picked a preset tile (0: one of the game's), or the barber's Reset ran: a draft still waiting is for
+    // what was there before. The event follows from push_pick when the page has the new draft.
+    uint64_t begin_pick(uint64_t key);
+    void push_pick(uint32_t kind, uint64_t key, uint64_t pick);
 
     // ---- Native UI tab & rendering helpers (UI thread) ----
     // Computes active mod tab slots for `mode` (0..6 slots -> indices 10..15).
@@ -295,6 +303,7 @@ private:
     };
 
     void push_event_locked(const KilnCharEditorEvent& ev);
+    KilnResult set_draft_locked(const uint8_t* setup44);
     void clear_editor_previews_locked(bool also_creator_visuals);
     // Pointers into tabs_: valid only while mu_ is held (per-frame callers copy what they keep, never every tab).
     std::vector<const TabDef*> sorted_tabs_for_mode_locked(uint32_t mode) const;
@@ -330,6 +339,7 @@ private:
     bool barber_applied_ = false;
 
     // Pending draft edit
+    PresetTiles presets_;  // its own lock, taken inside mu_
     bool has_pending_draft_ = false;
     std::array<uint8_t, KILN_CHAR_EDITOR_SETUP_BYTES> pending_draft_{};
     bool need_sync_vanilla_selections_ = false;

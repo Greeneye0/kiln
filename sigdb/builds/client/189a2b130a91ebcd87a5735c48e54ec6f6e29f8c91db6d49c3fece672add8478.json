@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2821,
-    "constants": 3060,
-    "features": 587
+    "symbols": 2826,
+    "constants": 3061,
+    "features": 588
   },
   "features": {
     "abilities.attributes": true,
@@ -558,6 +558,7 @@
     "ui.backpack_scroll": true,
     "ui.character_editor": true,
     "ui.character_editor.native": true,
+    "ui.character_editor.presets": true,
     "ui.character_editor.preview": true,
     "ui.character_preview_backend": true,
     "ui.character_preview_subject_inputs": true,
@@ -1968,6 +1969,7 @@
     "ui/BackpackViewsGrow": "0x2b1c40",
     "ui/BackpackViewsResize": "0x2b60e0",
     "ui/BarberAppearancePrefixRet": "0xbfc064",
+    "ui/BarberChangedTap": "0xbfbb3f",
     "ui/BarberPage": "0xbfb830",
     "ui/BindImage": "0x105c360",
     "ui/BuildCustomizationTabs": "0xd73720",
@@ -2018,6 +2020,8 @@
     "ui/CustomizationPage": "0xb78360",
     "ui/CustomizationTabBar": "0xb92b30",
     "ui/CustomizationTabBarIconTap": "0xb92f49",
+    "ui/CustomizationTileEndTap": "0xb929c7",
+    "ui/CustomizationTilePictureTap": "0xb9264d",
     "ui/DetailAfterStats": "0xc1dc33",
     "ui/DetailArmorAdd": "0xe8ef10",
     "ui/DetailBarDraw": "0xc20442",
@@ -4857,6 +4861,7 @@
     "ui/customization_page.camera_bundle": "0xd580",
     "ui/customization_page.current_tab": "0xc0",
     "ui/customization_page.draft": "0xa8",
+    "ui/customization_page.grid_resync": "0xb9",
     "ui/customization_page.modified": "0xb0",
     "ui/customization_page.state_size": "0x150",
     "ui/customization_page.tab_stride": "0xe50",
@@ -6695,14 +6700,19 @@
         "@save/BeginNewCharacter.resolve": "static",
         "@save/CharacterRecord.fields": "static",
         "@ui/CharSelPreviews.slot": "static",
+        "@ui/CommitSelections.preset": "static",
+        "@ui/CustomizationOptionGrid.resync": "static",
         "@ui/CustomizationPage.tabs": "static",
         "preview/HairGradientTap": "static",
         "save/CancelNewCharacter": "static",
         "save/ResolveCharacterSlot": "static",
         "ui/BarberAppearancePrefixRet": "static",
+        "ui/BarberChangedTap": "static",
         "ui/CharSelAppearancePrefixRet": "static",
         "ui/ClickTest": "static",
         "ui/CustomizationTabBarIconTap": "static",
+        "ui/CustomizationTileEndTap": "static",
+        "ui/CustomizationTilePictureTap": "static",
         "ui/DrawImage": "static",
         "ui/FillRect": "static",
         "ui/GridLayout": "static"
@@ -6721,12 +6731,14 @@
         "ui/customization_page.cam_creation_head": "static",
         "ui/customization_page.camera_bundle": "static",
         "ui/customization_page.current_tab": "static",
+        "ui/customization_page.grid_resync": "static",
         "ui/customization_page.tab_stride": "static",
         "ui/selection_preview.records": "static",
         "ui/selection_preview.slot": "static"
       },
       "features": {
         "ui.character_editor.native": "static",
+        "ui.character_editor.presets": "static",
         "ui.character_editor.preview": "static"
       }
     },

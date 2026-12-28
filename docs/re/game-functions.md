@@ -673,8 +673,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
 | `ui.buildCustomizationTabs` | Build Customization Tabs | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BuildCustomizationTabs` | - |
 | `ui.customizationTabBar` | Customization Tab Bar | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationTabBar` | iconDraw |
-| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | - |
-| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | - |
+| `ui.customizationOptionGrid` | Customization Option Grid | client | clientMain | internal | override | `ui.character_editor.native` | `ui/CustomizationOptionGrid` | tilePicture, tileEnd |
+| `ui.barberPage` | Ingame Barber Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/BarberPage` | changed |
 | `ui.pushCustomizationUpdate` | Push Customization Update | client | clientMain | internal | call, before, after | `ui.character_editor.native` | `ui/PushCustomizationUpdate` | - |
 | `save.beginNewCharacter` | Begin New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/BeginNewCharacter` | - |
 | `save.finishNewCharacter` | Finish New Character Save Slot | client | any | internal | before, after | `ui.character_editor.native` | `save/FinishNewCharacter` | - |
@@ -7963,6 +7963,11 @@ Draws the active customization tab's option grid; passes vanilla tabs (type < 10
 - Parameters: state: opaquePtr (rcx), tab: constOpaquePtr (rdx)
 - Returns: `bool`
 
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `tilePicture` | `ui/CustomizationTilePictureTap` | observe (mutates memory) | yes | `ui.character_editor.presets` | imageIdPtr:opaquePtr (rax), option:u64 (rdi), tabType:u8 (r13b), stack:opaquePtr (rsp) | - |
+| `tileEnd` | `ui/CustomizationTileEndTap` | observe | yes | `ui.character_editor.presets` | option:u64 (rdi), tabType:u8 (r13b) | - |
+
 ### `ui.barberPage`
 
 Ingame customization (barber) menu page; tracks open/close lifecycle and applied vs cancelled state.
@@ -7972,6 +7977,10 @@ Ingame customization (barber) menu page; tracks open/close lifecycle and applied
 - Stability: internal; capability: `ui.character_editor.native`
 - Parameters: arg1: opaquePtr (rcx), arg2: opaquePtr (rdx)
 - Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `changed` | `ui/BarberChangedTap` | modify | yes | `ui.character_editor.presets` | changed:u8 (r15b) | changed:u8 (r15b) |
 
 ### `ui.pushCustomizationUpdate`
 

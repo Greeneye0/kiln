@@ -41,6 +41,52 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             WornReads++;
             return character == LocalPlayer ? Worn : WornParts.None;
         }
+        // Mods' presets as tiles, as native's PresetTiles: the last list stands, answers to an older pick are refused.
+        public bool PresetTilesAvailable { get; set; } = true;
+        public readonly List<PresetTile[]> PresetLists = [];
+        public readonly List<(ulong Key, uint Flags)> Marks = [];
+        public ulong Pick;
+        public PresetTile[] Tiles => PresetLists.Count == 0 ? [] : PresetLists[^1];
+        public Func<EntityId, uint> Held = static _ => 0;
+        public uint HeldPreset(EntityId player) => Held(player);
+        public int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles)
+        {
+            PresetLists.Add(tiles.ToArray());
+            return 0;
+        }
+        public int MarkPreset(ulong key, ulong pick, uint flags)
+        {
+            if (pick != Pick) return 4;
+            Marks.Add((key, flags));
+            return 0;
+        }
+        public int DraftPreset(ReadOnlySpan<byte> setup44, ulong pick) => pick != Pick ? 4 : SetDraft(setup44);
+
+        /// <summary>The player picks a tile while mods' tiles stand in the list: the game has applied the preset the tile's
+        /// record names (a mod's: its base), and the event says which tile it was (0: one of the game's).</summary>
+        public void PickTile(uint mod, CharacterPresetRef game)
+        {
+            var bytes = (byte[])DraftSetup.Clone();
+            CharacterLook.DecodeComponent(bytes).WithPreset(game).EncodeComponent(bytes);
+            DraftSetup = bytes;
+            Say(CharacterEditorNative.EvPreset, mod);
+        }
+
+        /// <summary>The barber's Reset: the setup the page opened with.</summary>
+        public void ResetTo(CharacterLook opened)
+        {
+            DraftSetup = new byte[CharacterEditorNative.SetupBytes];
+            opened.EncodeComponent(DraftSetup);
+            Say(CharacterEditorNative.EvReset, 0);
+        }
+
+        private void Say(uint kind, uint tile)
+        {
+            var ev = MakeEvent(kind, Mode, false, CharacterGuid, "", DraftSetup);
+            (ev.TabId, ev.RowId, ev.Slot) = (tile, ++Pick, Slot);
+            PendingEvents.Enqueue(ev);
+        }
+
         public BodyShape OwnShape { get; set; } = BodyShape.Normal;
         public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
         public uint ClientWorldSession { get; set; }
@@ -144,6 +190,14 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
+        public int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height)
+        {
+            if (png.IsEmpty || png[0] != 0x89) return CharacterEditorRuntime.ErrInvalidArgument;
+            ImageUploadCount++;
+            Images[(owner, imageKey)] = (width, height, png.ToArray());
+            return 0;
+        }
+
         public int ReleaseImage(ulong owner, ulong imageKey)
         {
             ImageReleaseCount++;
@@ -184,6 +238,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
             var ev = MakeEvent(CharacterEditorNative.EvOpened, mode, false, guid, name, DraftSetup);
             ev.Slot = Slot;
+            ev.RowId = ++Pick;
             PendingEvents.Enqueue(ev);
         }
 

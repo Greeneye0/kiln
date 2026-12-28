@@ -7,3 +7,7 @@
 [KILNX037]static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
 [KILNX037]static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
 [KILNX037]static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
+[KILNX037]Kiln.CharacterPresetInfo.InCreator.get -> bool
+[KILNX037]const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
+[KILNX037]static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+[KILNX037]static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool

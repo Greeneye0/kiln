@@ -777,10 +777,11 @@ A character preset (CharacterPresetBlock, experimental KILNX037). Every field le
 | `group` | string |  | The mod's grouping of its presets ("Race", "Class"): pickers show presets by group. min length 1 |
 | `hair` | [lookRef](#lookref) |  | A hair block, one of the game's hairstyles, or "none". |
 | `hairColor` | [lookRef](#lookref) |  | A hair colour block or one of the game's hair colours. |
+| `inCreator` | boolean |  | True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `false`. |
 | `name` | string | yes | The preset's name on every picker. min length 1 |
 | `parts` | object |  | Body part items by part (head, and neck to feet), kept for the lane that draws body parts: nothing draws them yet. |
 | `places` | object |  | Parts in mods' places, by place (a bodyPlaces block of this mod by name, or "mod-id:name"): the part's bodyParts block (this mod's by name, or "mod-id:name"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34. |
-| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers: a PNG in the mod's folder. |
+| `preview` | [iconPng](#iconpng) |  | The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best). |
 | `skin` | [lookRef](#lookref) |  | A skin colour block or one of the game's skin colours. |
 | `unlock` | [lookUnlock](#lookunlock) |  |  |
 | `voice` | string |  | One of the game's voices ("Voice 04", its number or id). min length 1 |
@@ -1116,11 +1117,11 @@ Type: number or [eternalMul](#eternalmul)
 
 ## fitName
 
-Type: `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"`
+Type: `"hat"` \| `"hood"` \| `"noArmor"` \| `"shield"` \| `"tight"` \| `"armsTight01"` \| `"legsBeltTight"` \| `"legsFeetTight"` \| `"legsFeetTight01"` \| `"jaw01"` \| `"jaw02"` \| `"jaw03"` \| `"jaw04"` \| `"jaw05"` \| `"jaw06"` \| `"jaw07"` \| `"jaw08"` \| `"jaw09"` \| `"jaw10"` \| `"jaw11"` \| `"jaw12"` \| `"jaw13"` \| `"jaw14"` \| `"jaw15"` \| `"jaw16"`
 
 ## fits
 
-What a look makes the rest of the character do: "hood" gives hair its hood cut. A name, or a list of names.
+What a look makes the rest of the character do: "hood" gives hair its hood cut. A head says its jaw with it ("jaw02"), so that the beard and hair fit. A name, or a list of names.
 
 Type: [fitName](#fitname) or array of [fitName](#fitname)
 
