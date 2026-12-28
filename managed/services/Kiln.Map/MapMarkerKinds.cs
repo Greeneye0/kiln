@@ -534,7 +534,7 @@ internal static class MapFilterFile
     {
         if (_choices is not null) return _choices;
         var path = FilePath;
-        try { return _choices = Read(path) ?? Read(path + ".prev") ?? new(StringComparer.Ordinal); }
+        try { return _choices = Load(path, writing: false, out _); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             MapCalls.Log(LogLevel.Warn, $"the map filter's choices could not be loaded from '{path}': {e.Message}");
@@ -542,8 +542,22 @@ internal static class MapFilterFile
         }
     }
 
-    private static SortedDictionary<string, bool>? Read(string path)
+    private static SortedDictionary<string, bool> Load(string path, bool writing, out bool intact)
     {
+        var current = Read(path, out intact);
+        if (intact && !writing) return current!;
+        // Even a good primary must not rotate over a backup in a newer format.
+        var backup = Read(path + ".prev", out _);
+        if (intact) return current!;
+        var recovered = backup ?? new(StringComparer.Ordinal);
+        if (current is not null)
+            foreach (var (key, on) in current) recovered[key] = on;
+        return recovered;
+    }
+
+    private static SortedDictionary<string, bool>? Read(string path, out bool intact)
+    {
+        intact = false;
         try
         {
             if (JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject root) return null;
@@ -554,6 +568,7 @@ internal static class MapFilterFile
             var all = new SortedDictionary<string, bool>(StringComparer.Ordinal);
             foreach (var (key, v) in kinds)
                 if (v is JsonValue value && value.TryGetValue<bool>(out var on)) all[key] = on;
+            intact = all.Count == kinds.Count;
             return all;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or JsonException or InvalidOperationException or ArgumentException)
@@ -576,15 +591,13 @@ internal static class MapFilterFile
         // unknown format must survive, even when it appeared after the first registration.
         try
         {
-            var current = Read(path);
-            var backup = Read(path + ".prev");
-            var all = current ?? backup ?? new(StringComparer.Ordinal);
+            var all = Load(path, writing: true, out var intact);
             foreach (var (key, on) in changes) all[key] = on;
             var kinds = new JsonObject();
             foreach (var (key, on) in all) kinds[key] = on;
             var bytes = Encoding.UTF8.GetBytes(new JsonObject { ["format"] = 1, ["kinds"] = kinds }.ToJsonString());
             var disk = new DiskTime();
-            CharacterSidecar.Replace(path, bytes, current is not null, ref disk);
+            CharacterSidecar.Replace(path, bytes, intact, ref disk);
             lock (Lock)
                 foreach (var (key, on) in changes)
                     if (Pending.TryGetValue(key, out var next) && next == on) Pending.Remove(key);

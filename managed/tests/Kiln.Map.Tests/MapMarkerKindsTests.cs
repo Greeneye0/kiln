@@ -215,6 +215,7 @@ public sealed unsafe class MapMarkerKindsTests : MapTestBase, IDisposable
     [InlineData("{}")]
     [InlineData("{ broken")]
     [InlineData("""{"format":1,"kinds":null}""")]
+    [InlineData("""{"format":1,"kinds":{"kept":"invalid"}}""")]
     public void Broken_choices_never_replace_the_good_copy(string broken)
     {
         Directory.CreateDirectory(_dir);
@@ -226,6 +227,23 @@ public sealed unsafe class MapMarkerKindsTests : MapTestBase, IDisposable
         Assert.Equal(good, File.ReadAllText(FilePath + ".prev"));
         Assert.False(MapFilterFile.Get("kept"));
         Assert.True(MapFilterFile.Get("next"));
+    }
+
+    [Fact]
+    public void Partly_damaged_choices_recover_only_the_bad_values_from_the_previous_copy()
+    {
+        Directory.CreateDirectory(_dir);
+        const string backup = """{"format":1,"kinds":{"current":false,"repair":true}}""";
+        File.WriteAllText(FilePath + ".prev", backup);
+        File.WriteAllText(FilePath, """{"format":1,"kinds":{"current":true,"repair":12}}""");
+        Assert.True(MapFilterFile.Get("current"));
+        Assert.True(MapFilterFile.Get("repair"));
+        MapFilterFile.Put("next", false);
+        MapFilterFile.Forget();
+        Assert.Equal(backup, File.ReadAllText(FilePath + ".prev"));
+        Assert.True(MapFilterFile.Get("current"));
+        Assert.True(MapFilterFile.Get("repair"));
+        Assert.False(MapFilterFile.Get("next"));
     }
 
     [Fact]
@@ -246,9 +264,28 @@ public sealed unsafe class MapMarkerKindsTests : MapTestBase, IDisposable
             FakeMapV7.Selection.Selected = new() { Type = h.Icon.Id, Flags = MapHoldNative.MarkerFound };
             Assert.Equal(Root.DisplayName, Assert.Single(Map.Filters!).DisplayName);
             Assert.Equal(Root.DisplayName, Map.Selection!.Marker!.DisplayName);
+
+            // A rule borrows the kind's picture. The game marker keeps its own type for selection.
+            MapGameMarkerCalls.CapOverride = _ => (true, "");
+            MapMarkerRuleCalls.SetOverride = (_, _, rules) =>
+            {
+                if (rules.Length == 0) return MapNative.Ok;
+                var r = Assert.Single(rules);
+                Assert.Equal((11u, h.Icon.Id), (r.Type, r.Icon));
+                FakeMapV7.CardMarker = new() { Type = r.Type, Flags = MapHoldNative.MarkerFound };
+                FakeMapV7.Title = MapNative.TextOf(r.Title, 135);
+                return MapNative.Ok;
+            };
+            using var rules = As(mod, () => MapGameMarkers.SetMarkerRules(
+                [new MapMarkerRule { Type = new MarkerIcon(11), Icon = h.Icon, Title = "My root" }]));
+            Assert.True(As(mod, () => Map.Select(pick with { Icon = new MarkerIcon(11) })).Ok);
+            Assert.Equal(11u, FakeMapV7.Selects.Last().Pick.Type);
+            Assert.Equal("My root", Map.Card!.Title);
         }
         finally
         {
+            MapMarkerRuleCalls.ResetForTests();
+            MapGameMarkerCalls.ResetForTests();
             FakeMapV7.Uninstall();
             FakeMapV5.Uninstall();
             MapRuntime.IsClientOverride = null;

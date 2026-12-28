@@ -4,6 +4,7 @@
 // player's clicks there (which never reach the game's list of hidden types), callbacks, owners that go, and what is said
 // when the build was not measured.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -114,6 +115,15 @@ static void test_add() {
 
     for (uint32_t i = 1; i < KILN_MARKERS_MAP_KINDS_MAX; ++i) CHECK_EQ(kinds.add(2, kind(("k" + std::to_string(i)).c_str()), g_catalog, &type), KILN_OK);
     CHECK_EQ(kinds.add(2, kind("one more"), g_catalog, &type), KILN_ERR_INVALID_ARGUMENT);
+    // Measure the fallback itself. A successful game lookup never enters it. No timing threshold.
+    const auto start = std::chrono::steady_clock::now();
+    size_t hits = 0;
+    for (unsigned frame = 0; frame < 100; ++frame)
+        for (unsigned i = 0; i < 3700; ++i) hits += kinds.lookup(nest) != nullptr;
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK_EQ(hits, 370000u);
+    std::printf("markers-test: MEASURE 3700 kind record lookups without dispatch: %.1f us/frame\n",
+                std::chrono::duration<double, std::micro>(elapsed).count() / 100);
     kinds.drop(2);
     CHECK_EQ(kinds.get()->kinds.size(), 1u);
     CHECK_EQ(kinds.add(2, kind("k1"), g_catalog, &type), KILN_ERR_REVOKED);
