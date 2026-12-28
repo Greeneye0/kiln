@@ -104,7 +104,8 @@ class Subsurface(Base):
             self.assertEqual([i["dataOffset"] for i in v["images"]], [20, 28, 44, 164])
             self.assertEqual(v["textureFeedbacks"], [{"dataOffset": 100, "renderMaterialImageIndices": [0, 1, 2]}])
             t = v["images"][-1]["texture"]
-            self.assertEqual((t["width"], t["height"], t["levelCount"], t["format"]), (256, 256, 9, 139))
+            self.assertEqual((t["width"], t["height"], t["levelCount"]), (256, 256, 9))
+            self.assertIn(t["format"], (139, "BC4_unorm_block"))  # the layout names it once it knows the format
             chain = c.blob(t["content"]["hash"])
             self.assertTrue(chain.endswith(c.blob(t["mipTailContent"]["hash"])))
             for i in range(0, 256 * 256 // 2, 8):
@@ -152,8 +153,9 @@ class Subsurface(Base):
         schema = json.loads((REPO / "schema/kiln-vfx.schema.json").read_text())
         material = schema["$defs"]["material"]
         edit = {"edits": target, "subsurface": {"mask": "m.png"}, "comment": "keep the surface"}
+        rule, = [r["then"] for r in [material, *material.get("allOf", [])] if r.get("if") == {"required": ["edits"]}]
         self.assertEqual(validate(edit, material, schema), [])
-        self.assertEqual(validate(edit, material["then"], schema), [])
+        self.assertEqual(validate(edit, rule, schema), [])
         m = MatMod(self.tmp, "author", {"face": edit}, files={"m.png": png(16, 16)})
         report = json.loads(run("check", "--mod", m.dir).stdout)
         block, = report["materials"]
@@ -165,7 +167,7 @@ class Subsurface(Base):
         mistakes = [{**edit, "replaces": target}, {**edit, "kind": "metal"}, {**edit, "translucent": 0},
                     {**edit, "was": "past"}, {"edits": target}, {**edit, "edits": "head"}]
         for bad in mistakes:
-            self.assertTrue(validate(bad, material, schema) or validate(bad, material["then"], schema))
+            self.assertTrue(validate(bad, material, schema) or validate(bad, rule, schema))
         bad = MatMod(self.tmp, "bad", {f"x{i}": b for i, b in enumerate(mistakes)})
         report = json.loads(run("check", "--mod", bad.dir, ok=(1,)).stdout)
         self.assertFalse(report["materials"])
