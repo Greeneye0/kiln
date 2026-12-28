@@ -252,11 +252,13 @@ r->texture_clear(owner);
   view, renders a second camera inside the game's frame. That depends on the renderer's internal functions, its graphics
   lock and its render memory, found per client build. Kiln would need those as sigdb symbols checked on every supported
   build, which this release did not do. A capture here is always the player's own view.
-- **A world-only capture** (without the game's HUD): the game's picture before its HUD is not reachable from Vulkan's
-  present; it needs the same renderer work.
 - **A runtime texture on a game model or material slot**, and **a portal shader or material hook**: Town Portals draws
-  its portal with its own shaders in a pass it adds to the game's frame, with the scene's depth (so the world hides it).
-  Kiln draws world images on its overlay, over the game's picture, with no depth.
+  its portal with its own shaders in a pass it adds to the game's frame.
+
+Two things this page's calls don't do have calls of their own since 0.2.0-dev.33.3, in
+[scene textures and surfaces](scene-textures-and-surfaces.md): `CaptureWorld` and `CaptureWorldEvery` take the world without
+the game's HUD, and `Render.DrawSurface` draws a texture in the world so that walls and terrain hide it. The world images of
+this page (`image_quad`) lie over the game's picture, with no depth.
 
 ## Not yet verified
 Host tests, and one run in the game: an 8-bit SDR capture with `READBACK` and `texture_read` ran in the native Windows

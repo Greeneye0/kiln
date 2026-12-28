@@ -203,6 +203,7 @@ Assert.Equal(2f, kiln.Entities.Get<Ecs.ScaleComponent>(can).uniformScale);
 - **Not faked, and they say so:** world programs (`EcsPrograms.Available` is false: there is no scheduler), game
   systems and their hooks (`GameSystems`), the game's event streams (`GameEvents`), teleport (`Teleport.To` answers
   Failed), the game's attribute formulas (a write over the maximum is not clamped), a save of the world's entities,
+  circle orders (`CreatureRef.Circle`), the combo hand-over (`ComboHandover`), pictures in the world (`Render.DrawSurface`),
   and everything behind a component: no program of the game runs, so a `Health` of 0 kills nobody. Spawning,
   items, combat and the other services have recording fakes of their own or none (below, and the table).
 

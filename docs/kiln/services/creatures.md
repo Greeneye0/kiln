@@ -382,6 +382,10 @@ string Report(EntityId dragon) =>
 | `StopCircling()` | Takes this mod's order off: its circle and switches come back, and its AI decides again |
 | `Circling` | The circle as it is now, ordered or its own: phase, centre, radius, height, direction, whether it is in the air, the game's AI state, why it waits, and whether the order is yours (`Mine`) |
 
+- **Which creatures.** Any creature with the game's enemy AI takes the order: a flyer flies the circle, a walker walks it.
+  It is made for flyers (ravens, vultures, bats, wisps, wasps, flying skulls, banshees, dragons). In a server lab the raven
+  `Enemy_Wildbeast_Raven_Neutral_Hover` circled a player for a minute, 11.7 to 12.3 m away on a radius of 12 m. No other
+  creature has been tried yet. Many templates of flyers have `Hover` or `Flying` in their name.
 - **With and without fighting.** Without `HoldFire` it fights as it likes (`Phase` is `Fighting`). Only a creature whose
   fight uses the circle (`FightUsesCircle`; the Young Dragon's does) then attacks from around your centre. With
   `HoldFire` Kiln switches its Combat feature off; a creature that already fights finishes its attack or block and then
