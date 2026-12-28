@@ -505,6 +505,7 @@ internal static unsafe class ItemsNative
     public const uint EquipUnequip = 0x01, EquipDryRun = 0x02;
     // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_EQUIP_IN_PLACE (kiln_items.h)
     public const uint EquipInPlace = 0x04;
+    // kiln-game-value: not a game value: Kiln's own ABI flag KILN_ITEMS_EQUIP_CHECK_WORN (kiln_items.h)
     public const uint EquipCheckWorn = 0x08;
     public const byte EquipAny = 0xFF;
 
