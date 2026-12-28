@@ -26,13 +26,36 @@ public sealed class CloakBlockTests : IDisposable
         public readonly List<(int, string)> Perks = [];
         public int Reads;
 
-        IEnumerable<(EntityId Wearer, ItemInstanceRef Ref, uint Item)> CloakRuntime.IGame.Worn()
+        public readonly Dictionary<EntityId, EntityRef> Live = [];
+        public readonly List<string> Calls = [];
+        public ulong Session = 1;
+        public bool CanEnd { get; set; } = true;
+        public bool RefuseEnd, NoStamp;
+        private uint _next = 100;
+
+        IEnumerable<(EntityRef Wearer, ItemInstanceRef Ref, uint Item)> CloakRuntime.IGame.Worn()
         {
             Reads++;
-            return Wearers;
+            return Wearers.Select(w => (new EntityRef(w.Item1, Session), w.Item2, w.Item3));
         }
 
         public IEnumerable<(int Slot, string Perk)> Unlocked(ItemInstanceRef item) => Perks;
+        public EntityRef Current(EntityId id) => Live.GetValueOrDefault(id);
+        public bool Reassigned(EntityRef actor) => actor.Serial != Session && Wearers.Any(w => w.Item1 == actor.Id);
+        public EntityId Start(CloakRuntime.Wanted what)
+        {
+            var id = new EntityId(++_next);
+            Calls.Add($"start {what.Wearer.Value} {id.Value}");
+            Live.Add(id, new(id, NoStamp ? 0ul : 9ul));
+            return id;
+        }
+
+        public void End(EntityId id)
+        {
+            Calls.Add($"end {id.Value}");
+            if (RefuseEnd) throw new InvalidOperationException("temporarily unavailable");
+            Assert.True(Live.Remove(id));
+        }
     }
 
     public CloakBlockTests()
@@ -47,6 +70,7 @@ public sealed class CloakBlockTests : IDisposable
     public void Dispose()
     {
         foreach (var mod in _mods) mod.Reset();
+        CloakRuntime.ResetWorld();
         CloakRuntime.Game = CloakRuntime.Real;
         CloakSlots.Reset();
         BodyPlaceCatalog.ResetForTests();
@@ -207,7 +231,9 @@ public sealed class CloakBlockTests : IDisposable
         var plain = Compiler.Define(mod, "plain", Look());
         _game.Wearers.AddRange([(Ann, Copy, IdOf(warm)), (Ben, default, IdOf(plain)), (new(9), default, 12345)]);
         var runs = Assert.Single(Wanted());
-        Assert.Equal((Ann, IdOf(warm)), (runs.Wearer, runs.Key));
+        Assert.Equal((Ann, IdOf(warm)), (runs.Wearer, runs.Key.Item));
+        Assert.True(CloakRuntime.IsArmor(IdOf(warm)));
+        Assert.False(CloakRuntime.IsArmor(IdOf(plain)));
         Assert.Contains(runs.Program, mod.Programs.Keys);
         Assert.False(BlockRuntime.WeaponsNow().ContainsKey(IdOf(warm)));   // a weapon's program would also run while it is held
     }
@@ -260,6 +286,86 @@ public sealed class CloakBlockTests : IDisposable
         var mod = Mod();
         Compiler.Lower(mod, "cloak", Armor() with { Perks = ["perk_damage_ice"] }).Low.RunAfterCommitForTests();
         Assert.Contains("perks[0]", Assert.Single(mod.Warnings));
+    }
+
+    [Fact]
+    public void A_reloaded_cloak_replaces_the_running_bonus_even_between_two_equipment_passes()
+    {
+        var mod = Mod();
+        var original = Compiler.Define(mod, "coat", Armor(new ArmorStats { Physical = 10 }));
+        _game.Wearers.Add((Ann, Copy, IdOf(original)));
+        var old = Assert.Single(Wanted());
+        CloakRuntime.Pump();
+        mod.Reset();
+        var newer = Compiler.Define(Mod(), "coat", Armor(new ArmorStats { Physical = 20 }));
+        Assert.Equal(IdOf(original), IdOf(newer));
+        Assert.NotEqual(old.Key, Assert.Single(Wanted()).Key);
+        CloakRuntime.Pump();
+        CloakRuntime.Pump();
+        Assert.Equal(["start 7 101", "end 101", "start 7 102"], _game.Calls);
+    }
+
+    [Fact]
+    public void A_failed_removal_is_retried_before_replacement_and_after_the_last_mod_goes()
+    {
+        var mod = Mod();
+        var coat = IdOf(Compiler.Define(mod, "first", Armor(new ArmorStats { Physical = 10 })));
+        var cape = IdOf(Compiler.Define(mod, "second", Armor(new ArmorStats { Magical = 3 })));
+        _game.Wearers.AddRange([(Ann, Copy, coat), (Ben, default, cape)]);
+        CloakRuntime.Pump();
+        _game.Wearers[0] = (Ann, default, cape);
+        _game.RefuseEnd = true;
+        CloakRuntime.Pump();
+        Assert.Equal(["start 7 101", "start 8 102", "end 101"], _game.Calls);
+        _game.RefuseEnd = false;
+        CloakRuntime.Pump();
+        Assert.Equal(["end 101", "start 7 103"], _game.Calls.Skip(3));
+        mod.Reset();
+        Assert.False(CloakRuntime.IsArmor(cape));
+        _game.RefuseEnd = true;
+        CloakRuntime.Pump();
+        Assert.Equal(2, _game.Live.Count);
+        _game.RefuseEnd = false;
+        CloakRuntime.Pump();
+        Assert.Empty(_game.Live);
+    }
+
+    [Fact]
+    public void A_reused_player_or_helper_id_is_never_the_target_of_shutdown()
+    {
+        var coat = IdOf(Compiler.Define(Mod(), "coat", Armor(new ArmorStats { Physical = 10 })));
+        _game.Wearers.Add((Ann, Copy, coat));
+        CloakRuntime.Pump();
+        _game.Session++;
+        CloakRuntime.Pump();
+        Assert.Single(_game.Calls);
+        _game.Live[new(101)] = new(new(101), 10);
+        CloakRuntime.Pump();
+        Assert.Equal(["start 7 101", "start 7 102"], _game.Calls);
+        _game.Wearers.Clear();
+        CloakRuntime.Pump();
+        Assert.Equal("end 102", _game.Calls.Last());
+        Assert.Equal(new EntityId(101), Assert.Single(_game.Live).Key);
+    }
+
+    [Fact]
+    public void A_program_needs_a_way_to_end_and_a_stamp_and_cannot_cross_worlds()
+    {
+        var coat = IdOf(Compiler.Define(Mod(), "coat", Armor(new ArmorStats { Physical = 10 })));
+        _game.Wearers.Add((Ann, Copy, coat));
+        _game.CanEnd = false;
+        CloakRuntime.Pump();
+        Assert.Empty(_game.Calls);
+        _game.CanEnd = true;
+        _game.NoStamp = true;
+        CloakRuntime.Pump();
+        Assert.Empty(_game.Live);
+        _game.NoStamp = false;
+        CloakRuntime.Pump();
+        CloakRuntime.ResetWorld();
+        _game.Live.Clear();
+        CloakRuntime.Pump();
+        Assert.Equal(["start 7 101", "end 101", "start 7 102", "start 7 103"], _game.Calls);
     }
 
     // ---- the mod goes ----

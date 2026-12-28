@@ -14,20 +14,39 @@ internal static class CloakRuntime
     internal interface IGame
     {
         /// <summary>The players in the game with a cloak in the slot.</summary>
-        IEnumerable<(EntityId Wearer, ItemInstanceRef Ref, uint Item)> Worn();
+        IEnumerable<(EntityRef Wearer, ItemInstanceRef Ref, uint Item)> Worn();
 
         /// <summary>The names of the unlocked perks of an item, with their enhancement slot.</summary>
         IEnumerable<(int Slot, string Perk)> Unlocked(ItemInstanceRef item);
+
+        bool CanEnd { get; }
+        EntityRef Current(EntityId id);
+        bool Reassigned(EntityRef wearer);
+        EntityId Start(Wanted what);
+        void End(EntityId helper);
     }
 
     private sealed class RealGame : IGame
     {
-        public IEnumerable<(EntityId, ItemInstanceRef, uint)> Worn()
+        public IEnumerable<(EntityRef, ItemInstanceRef, uint)> Worn()
         {
             if (CloakSlots.Slot is not { } slot || !Players.Available) yield break;
             foreach (var player in Players.All)
-                if (player.InGame && !player.Entity.IsNone && slot.Equipped(player.Entity) is { } cloak)
-                    yield return (player.Entity, cloak.Ref, cloak.Item.Value);
+                if (player.InGame && !player.Entity.IsNone && !player.IsDead && slot.Equipped(player.Entity) is { } cloak)
+                    yield return (((PlayerRef)player).Entity, cloak.Ref, cloak.Item.Value);
+        }
+
+        public bool CanEnd => Spawn.Available && Capabilities.Is(AffixRuntime.DestroyCapability) && Capabilities.Is("identity.entities");
+        public EntityRef Current(EntityId id) => EntityRef.Of(id);
+        public bool Reassigned(EntityRef wearer) => World.Exists(wearer.Id) && !wearer.IsAlive;
+        public void End(EntityId helper) => Spawn.Destroy(helper);
+
+        public EntityId Start(Wanted what)
+        {
+            if (World.Position(what.Wearer) is not { } at) return default;
+            // Like the affix pass, use the tick-thread spawn. RunProgram returns its result synchronously.
+            return Abilities.RunProgram(what.Program, at, new ImpactOptions { Root = what.Wearer, Tag = "blocks-cloak" })
+                .GetAwaiter().GetResult();
         }
 
         public IEnumerable<(int, string)> Unlocked(ItemInstanceRef item)
@@ -51,6 +70,7 @@ internal static class CloakRuntime
 
     /// <summary>Whether a mod has a cloak with stats: without one the pass costs this read.</summary>
     internal static bool Any => !_cloaks.IsEmpty;
+    internal static bool IsArmor(uint id) => _cloaks.ContainsKey(id);
 
     internal static void Add(ModBlocks mod, uint item, Guid? program, string name)
     {
@@ -73,22 +93,117 @@ internal static class CloakRuntime
         }
     }
 
-    internal readonly record struct Wanted(EntityId Wearer, uint Key, Guid Program, string Name);
+    internal readonly record struct ProgramKey(EntityRef Actor, uint Item, int Slot, Guid Program);
+    internal readonly record struct Wanted(ProgramKey Key, string Name)
+    {
+        internal EntityId Wearer => Key.Actor.Id;
+        internal Guid Program => Key.Program;
+    }
 
-    /// <summary>The programs that should run now. The key tells them apart on one wearer: the cloak's item for its own, one mixed
-    /// from the cloak, the perk and its slot for a perk (the same perk twice acts twice, as on the game's gear).</summary>
+    /// <summary>The cloak's own program has slot -1. Two slots with the same perk act twice, as on the game's gear.
+    /// A reload can keep the same item id and change the program between two passes.</summary>
     internal static void Collect(List<Wanted> into)
     {
         var (cloaks, perks) = (_cloaks, _perks);
         if (cloaks.IsEmpty) return;
         foreach (var (wearer, item, id) in Game.Worn())
         {
-            if (!cloaks.TryGetValue(id, out var cloak)) continue;   // only a look, or its mod is gone
-            if (cloak.Program is { } program) into.Add(new(wearer, id, program, cloak.Name));
+            if (!wearer.HasSerial || !cloaks.TryGetValue(id, out var cloak)) continue;
+            if (cloak.Program is { } program) into.Add(new(new(wearer, id, -1, program), cloak.Name));
             if (perks.IsEmpty) continue;
             foreach (var (slot, name) in Game.Unlocked(item))
                 if (perks.TryGetValue(name, out var perk))
-                    into.Add(new(wearer, BlockIds.Fnv(System.Text.Encoding.UTF8.GetBytes($"{id:x8}|{slot}|{name}")), perk.Program!.Value, $"{cloak.Name}, {name}"));
+                    into.Add(new(new(wearer, id, slot, perk.Program!.Value), $"{cloak.Name}, {name}"));
         }
+    }
+
+    private static readonly Dictionary<ProgramKey, EntityRef> Running = [];
+    private static readonly List<Wanted> WantedNow = [];
+    private static readonly HashSet<ProgramKey> Seen = [];
+    private static readonly HashSet<EntityId> Waiting = [];
+    private static bool _warned;
+
+    internal static void ResetWorld()
+    {
+        Running.Clear();
+        WantedNow.Clear();
+        Seen.Clear();
+        Waiting.Clear();
+        _warned = false;
+    }
+
+    // A helper's shutdown subtracts from its root. End obsolete programs before starting replacements. Keep
+    // an unconfirmed removal for the next pass, including after the last mod goes. Never subtract from the
+    // next occupant of a player id or destroy the next occupant of a helper id.
+    internal static void Pump()
+    {
+        if (!Any && Running.Count == 0) return;
+        if (!Game.CanEnd) return;
+        WantedNow.Clear();
+        Seen.Clear();
+        Waiting.Clear();
+        try
+        {
+            Collect(WantedNow);
+            foreach (var w in WantedNow) Seen.Add(w.Key);
+            foreach (var (key, helper) in Running)
+            {
+                var current = Game.Current(helper.Id);
+                if (current.IsNone || current.HasSerial && helper.HasSerial && current != helper)
+                {
+                    Running.Remove(key);
+                    continue;
+                }
+                if (Seen.Contains(key)) continue;
+                if (!helper.HasSerial || current != helper || Game.Reassigned(key.Actor))
+                {
+                    Waiting.Add(key.Actor.Id);
+                    continue;
+                }
+                try
+                {
+                    Game.End(helper.Id);
+                    Running.Remove(key);
+                }
+                catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or SpawnException)
+                {
+                    Waiting.Add(key.Actor.Id);
+                    Warn($"cannot end {helper} yet: {e.Message}");
+                }
+            }
+            foreach (var w in WantedNow)
+            {
+                if (Running.ContainsKey(w.Key) || Waiting.Contains(w.Wearer)) continue;
+                var id = Game.Start(w);
+                if (id.IsNone) continue;
+                // Only this tick is it safe to remove an unstamped spawn. If removal fails keep the key so
+                // the next pass cannot start a second copy on top of the first.
+                Running[w.Key] = new(id, 0);
+                try
+                {
+                    if (Game.Current(id) is { HasSerial: true } stamped) Running[w.Key] = stamped;
+                }
+                finally
+                {
+                    if (!Running[w.Key].HasSerial)
+                    {
+                        Game.End(id);
+                        Running.Remove(w.Key);
+                        Warn($"{w.Name} could not run without a spawn stamp");
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or SpawnException)
+        {
+            Warn(e.Message);
+        }
+    }
+
+    private static void Warn(string why)
+    {
+        if (_warned) return;
+        _warned = true;
+        BlocksBridge.Log(LogLevel.Warn, $"blocks: retrying worn cloak programs: {why}");
     }
 }

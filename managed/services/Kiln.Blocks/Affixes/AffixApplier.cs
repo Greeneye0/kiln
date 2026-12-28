@@ -77,7 +77,9 @@ internal static partial class AffixRuntime
         }
 
         // a cloak acts from Kiln's own slot, which is no part of the player's inventory
-        private static ItemInstanceRef? Cloak(EntityId wearer) => CloakSlots.Slot?.Equipped(wearer) is { Ref: { IsNone: false } worn } ? worn : null;
+        private static ItemInstanceRef? Cloak(EntityId wearer) =>
+            CloakRuntime.Any && CloakSlots.Slot?.Equipped(wearer) is { Ref: { IsNone: false } worn } cloak &&
+            CloakRuntime.IsArmor(cloak.Item.Value) ? worn : null;
 
         public IReadOnlyList<ItemInstanceRef> Acting(EntityId wearer)
         {

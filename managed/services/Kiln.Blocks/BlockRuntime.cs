@@ -43,7 +43,6 @@ internal static class BlockRuntime
     private static Dictionary<uint, (Guid Program, string Name)>? _weaponSnapshot;
     private static uint[] _equippedActors = [];
     private static readonly HashSet<(uint, uint)> SeenWeapons = [];
-    private static readonly List<CloakRuntime.Wanted> CloakPrograms = [];
     private static readonly Dictionary<uint, ModBlocks> WeaponOwners = new();
     // the OnHit program entity of each held weapon, with its serial: the program can die first (its area, its wielder) and
     // the game hands its id out again
@@ -555,8 +554,9 @@ internal static class BlockRuntime
     {
         if (step % 6 != 2 || !Spawn.WorldRunning) return;
         CheckProgramWorld(Lifecycle.ServerSession);
+        CloakRuntime.Pump();
         var weapons = WeaponsNow();
-        if (weapons.Count == 0 && Running.Count == 0 && !CloakRuntime.Any) return;
+        if (weapons.Count == 0 && Running.Count == 0) return;
         var seen = SeenWeapons;
         seen.Clear();
         var count = weapons.Count == 0 ? 0 : World.FindInto("Equipment", ref _equippedActors);
@@ -575,17 +575,6 @@ internal static class BlockRuntime
                 var key = (actor.Value, item);
                 seen.Add(key);
                 if (!Running.ContainsKey(key) && Starting.Add(key)) _ = Start(actor, key, w.Program, w.Name);
-            }
-        }
-        if (CloakRuntime.Any)
-        {
-            CloakPrograms.Clear();
-            CloakRuntime.Collect(CloakPrograms);
-            foreach (var w in CloakPrograms)
-            {
-                var key = (w.Wearer.Value, w.Key);
-                seen.Add(key);
-                if (!Running.ContainsKey(key) && Starting.Add(key)) _ = Start(w.Wearer, key, w.Program, w.Name);
             }
         }
         Sweep(Running, seen, Alive, e =>
@@ -630,6 +619,7 @@ internal static class BlockRuntime
         _programWorld = session;
         Starting.Clear();
         Running.Clear();
+        CloakRuntime.ResetWorld();
     }
 
     private static bool Alive(EntityRef r)
