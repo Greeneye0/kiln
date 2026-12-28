@@ -92,11 +92,15 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 |---|---|---|---|
 | `albedo` | [materialPng](#materialpng) |  | Colour, sRGB. Its alpha is what a cutout cuts by. |
 | `alphaTest` | boolean or number |  | Cut where the albedo's alpha is under this. true is 0.5. The game's shaders cut at 0.5, so another value rescales the alpha. |
+| `anisotropy` | [unit](#unit) or [materialPng](#materialpng) or object |  | The shine along the strands, as on the game's hair: a strength (strands along the texture's V), a direction map, or both. A surface that has it can't glow. Default none. Since 1.0. |
 | `contactShadows` | boolean |  | Default true. |
 | `dissolve` | boolean or object |  | The game can fade it in and out with an edge glow, as it does to creatures and placed objects. |
 | `doubleSided` | boolean |  | Draw both faces, with the normal turned on the back. |
 | `emissive` | [materialPng](#materialpng) or [colour](#colour) or object |  | What glows: a PNG, a colour, or both with a strength. |
+| `flipBackNormals` | boolean |  | With doubleSided: false leaves the normal on the back as it is, so that both faces are lit alike, as most of the game's hair does. Default true. Since 1.0. |
 | `frost` | boolean |  | Takes frost in the cold. Default true. |
+| `gradient` | boolean |  | Takes the hair or beard colour of who wears it, on a hair, a beard or a part in a place with "gradient". The albedo's red, in linear light, is the place on that colour's gradient; green and blue do nothing. Elsewhere the albedo is drawn as painted. Default false. Since 1.0. |
+| `height` | [materialPng](#materialpng) |  | Linear, in R: where rain collects. Black gets wet first, white never. Default none. Since 1.0. |
 | `kind` | `"opaque"` \| `"metal"` \| `"cutout"` \| `"foliage"` \| `"cloth"` \| `"emissive"` \| `"dithered"` \| `"transparent"` |  | What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern. transparent: drawn by its own surface shader in the game's transparent pass, unlit, on rigid models only; it takes tint, shader and shaderConstants and nothing else. |
 | `metallic` | [unit](#unit) |  | The value without a map, a factor with one. Default by kind, 0 for opaque. |
 | `metallicRoughness` | [materialPng](#materialpng) |  | glTF's layout, linear: G roughness, B metallic. |
@@ -114,6 +118,7 @@ A surface on the game's own shaders, or (kind transparent) one drawn by a surfac
 | `tintMask` | [materialPng](#materialpng) |  | Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the albedo (skin, eyebrow and eye colour on a body, the dye's or the item's three on armour). Grey everywhere is one mask, for colour 0. An empty channel costs no texture. May be smaller than the albedo. Since 1.0. |
 | `translucent` | number |  | How much light comes through from behind. Default 0, 1 for kind foliage. Warns above 1. min 0 |
 | `uvScale` | number or array of number |  | Repeats of every map: a number, or [u, v]. Default 1. |
+| `vertexAlpha` | boolean |  | Multiply the albedo's alpha by the model's vertex alpha: strands thin out where the model says. For a material that cuts by alpha. Default false. Since 1.0. |
 | `vertexColor` | boolean |  | Multiply the albedo by the model's vertex colour. |
 | `was` | string |  | The block's old name: the id stays the old one, so a model that names it doesn't notice the rename. min length 1 |
 | `wetness` | boolean |  | Darkens in the rain. Default true. |

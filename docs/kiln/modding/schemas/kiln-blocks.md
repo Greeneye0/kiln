@@ -557,7 +557,7 @@ A custom humanoid body part on the existing player rig: a worn look in one of th
 | Key | Type | Required | Notes |
 |---|---|---|---|
 | `description` | string |  |  |
-| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour (a game material shows it). |
+| `gradient` | `"none"` \| `"hair"` \| `"beard"` |  | A part in a place: takes the gradient of the character's hair or beard colour. A game material that has one shows it, and a material block with gradient. |
 | `hiddenBy` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while any of these equipment slots draws something. |
 | `hiddenFor` | [anyFit](#anyfit) or array of [anyFit](#anyfit) |  | A part in a place: not drawn while any of these fits is raised ("hood"). |
 | `hiddenWith` | array of [bodyPart](#bodypart) |  | A part in a place: not drawn while the game hides any of these on the character. |
