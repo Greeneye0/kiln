@@ -165,6 +165,12 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     -I"$here/../../../core/abi" "$here/speed_test.cpp" -o "$out/speed-test-tsan"
 setarch "$(uname -m)" -R "$out/speed-test-tsan"
+# The combo setter must remember an unavailable link and idle when its last rule goes away.
+sed -n '/^KilnResult activate_combo(/,/^}/p; /^KilnResult KILN_CALL t_set_combo_handover(/,/^}/p; /^KilnResult KILN_CALL t_combo_handover_status(/,/^}/p' \
+    "$here/../action_speed.cpp" > "$out/combo_setter.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/../../../core/abi" -I"$out" "$here/combo_install_test.cpp" -o "$out/combo-install-test"
+"$out/combo-install-test"
 # Exercise both real creature setters with a partial or failed installation of the shared hooks.
 sed -n '/^struct WrapSpec {/,/^};/p; /^WrapSpec g_wraps\[\] = {/,/^};/p; /^uint32_t creature_inputs(/,/^void KILN_CALL creature_world_event(/{ /^void KILN_CALL creature_world_event(/!p; }; /^KilnResult KILN_CALL t_set_creature_rates(/,/^}/p; /^KilnResult KILN_CALL t_set_remote_creature_instances(/,/^}/p; /^void KILN_CALL creature_world_event(/,/^}/p' \
     "$here/../action_speed.cpp" > "$out/creature_setters.h"

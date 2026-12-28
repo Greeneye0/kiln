@@ -124,6 +124,8 @@ namespace gf = kiln::gate::functions;
 uint32_t g_parts = 0;
 std::atomic<uint32_t> g_local_player{0};
 std::atomic<bool> g_active{false};
+// Keep a single idle check on Pre for ordinary speed and combo-only worlds.
+std::atomic<bool> g_check_wraps{false};
 std::atomic<uint32_t> g_wraps_bits{0};
 std::mutex g_mu;  // activation, wraps, detail
 std::string g_detail;
@@ -379,7 +381,7 @@ bool wanted(const WrapSpec& w) {
     if (w.world_kind != KILN_WORLD_SERVER && !client) return false;
     if (w.world_kind == KILN_WORLD_CLIENT && !(g_parts & KILN_SPEED_PRESENTATION)) return false;
     if (sampler_wrap(w)) return g_sampler_on;
-    if (combo_wrap(w)) return g_follow_up_on;
+    if (combo_wrap(w)) return g_follow_up_on && g_combo.scaling();
     if (w.prog == kProgRanged) return g_bow_on;
     return g_seq_on;
 }
@@ -396,7 +398,7 @@ void refuse_creature_wrap(WrapSpec& w);
 
 // Applies what can be applied for the world kinds whose directory is there now (any world thread outside programs).
 void try_wraps() {
-    if ((!g_active.load() && !g_follow_up_active.load()) || !wraps_api()) return;
+    if (!g_check_wraps.load() || !wraps_api()) return;
     std::lock_guard lock(g_mu);
     for (WrapSpec& w : g_wraps) {
         if (w.refused || (w.before && w.after) || !wanted(w)) continue;
@@ -477,7 +479,16 @@ uint32_t combo_wrap_bits() {
 KilnResult activate_combo() {
     {
         std::lock_guard lock(g_mu);
-        if (g_follow_up_active.load()) return g_follow_up_on ? KILN_OK : KILN_ERR_UNAVAILABLE;
+        // Re-read after taking the lock in case another writer replaced the table.
+        if (!g_combo.scaling()) {
+            g_check_wraps.store(g_active.load());
+            return KILN_OK;
+        }
+        if (g_follow_up_active.load()) {
+            if (!g_follow_up_on) return KILN_ERR_UNAVAILABLE;
+            g_check_wraps.store(true);
+            return KILN_OK;
+        }
         if (!(g_parts & KILN_SPEED_COMBO_HANDOVER) || !(g_parts & KILN_SPEED_WRAPS) || !g_follow_up_site)
             return KILN_ERR_UNAVAILABLE;
         g_follow_up_on = g_follow_up.install_checked(g_api, g_owner, g_follow_up_site, &hk_follow_up, "speed/FollowUpTime");
@@ -486,6 +497,7 @@ KilnResult activate_combo() {
             g_combo_detail += "the speed/FollowUpTime link could not be installed; ";
         }
         g_follow_up_active.store(true);
+        if (g_follow_up_on) g_check_wraps.store(true);
         LOGI("combo hand-over active: speed/FollowUpTime %s (runs marked by actor_basics wraps)", g_follow_up_on ? "on" : "off");
     }
     try_wraps();
@@ -533,6 +545,7 @@ KilnResult activate() {
             g_cdetail = "the sequence clock or graph links could not be installed";
         }
         g_active.store(true);
+        g_check_wraps.store(true);
         LOGI("active: sequence clock %s, graph %s, bow timing %s (links owned by kiln-combat; runs marked by kiln.world wraps)",
              g_seq_on ? "on" : "off", g_graph_on ? "on" : "off", g_bow_on ? "on" : "off");
     }
@@ -1147,7 +1160,7 @@ void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
     creatures_server_pre(tick->step);
     if ((tick->step & 15) == 7) activate_if_scaling();
     if (!g_local_catalog && (tick->step & 63) == 1) build_items();
-    if ((g_active.load(std::memory_order_relaxed) || g_follow_up_active.load(std::memory_order_relaxed)) && (tick->step & 15) == 3)
+    if (g_check_wraps.load(std::memory_order_relaxed) && (tick->step & 15) == 3)
         try_wraps();
     log_sampler(static_cast<uint32_t>(tick->step));
     log_census(tick->step);
@@ -1161,7 +1174,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         g_crec_pres.sweep(64, [](uint32_t) { return false; });
     }
     else if ((tick->step & 63) == 11 && g_crec_pres.used()) g_crec_pres.clear();
-    if ((g_active.load(std::memory_order_relaxed) || g_follow_up_active.load(std::memory_order_relaxed)) && (tick->step & 15) == 5)
+    if (g_check_wraps.load(std::memory_order_relaxed) && (tick->step & 15) == 5)
         try_wraps();
     log_census(tick->step);
 }
@@ -1429,10 +1442,8 @@ const KilnActionSpeedInternalApi kInternal = {
 // ---- combo hand-over (since 0.2.0-dev.33.42) ----
 KilnResult KILN_CALL t_set_combo_handover(const KilnComboHandoverRule* rules, uint32_t count) {
     if (in_program_now()) return KILN_ERR_WRONG_THREAD;
-    bool any = false;
-    if (!g_combo.replace(rules, count, &any)) return KILN_ERR_INVALID_ARGUMENT;
-    if (any && !g_follow_up_active.load()) return activate_combo();
-    return KILN_OK;
+    if (!g_combo.replace(rules, count, nullptr)) return KILN_ERR_INVALID_ARGUMENT;
+    return activate_combo();
 }
 
 KilnResult KILN_CALL t_combo_handover_status(KilnComboHandoverStatus* out) {
@@ -1440,7 +1451,9 @@ KilnResult KILN_CALL t_combo_handover_status(KilnComboHandoverStatus* out) {
     std::memset(reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t), 0, sizeof *out - sizeof(uint32_t));
     constexpr uint32_t kMask = KILN_SPEED_COMBO_HANDOVER | KILN_SPEED_WRAPS | KILN_SPEED_PREDICTION;
     out->parts = (g_parts & kMask) | (g_item_kinds.ready() ? KILN_SPEED_ITEMS : 0u) | (g_classes.ready() ? KILN_SPEED_CLASSES : 0u);
-    out->active = g_follow_up_active.load() && g_follow_up_on ? 1 : 0;
+    const bool tried = g_follow_up_active.load();
+    out->active = tried && g_follow_up_on ? 1 : 0;
+    if (tried && !out->active) out->parts &= ~KILN_SPEED_COMBO_HANDOVER;
     out->scaling = g_combo.scaling() ? 1 : 0;
     out->wraps = out->active ? combo_wrap_bits() : 0;
     out->rules = g_combo.size();
