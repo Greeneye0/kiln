@@ -75,7 +75,7 @@ public sealed unsafe class GatheringTests : IDisposable
     private readonly ModContext? _caller = HostAccess.Current;
     private readonly ModContext _a = HostAccess.CreateContext(new ModInfo("mod-a", "mod-a", "1", ""), 11, "");
     private readonly ModContext _b = HostAccess.CreateContext(new ModInfo("mod-b", "mod-b", "1", ""), 22, "");
-    private readonly Func<Guid, (ItemId, int)> _templateItem = Gathering.TemplateItem;
+    private readonly Func<Guid, (ItemId, int, byte, byte)> _templateItem = Gathering.TemplateItem;
     private readonly GatherNative.Table* _table;
 
     public GatheringTests()
@@ -87,7 +87,7 @@ public sealed unsafe class GatheringTests : IDisposable
         _table->GetStatus = &Status;
         Kiln.Backend.Current = _backend;
         GatherNative.T = _table;
-        Gathering.TemplateItem = t => t == Loose ? (Wood, 3) : default;
+        Gathering.TemplateItem = t => t == Loose ? (Wood, 3, 0, 0) : default;
         Listeners.Clear();
         (_available, _reason) = (1, "");
         HostAccess.Current = _a;
@@ -151,6 +151,8 @@ public sealed unsafe class GatheringTests : IDisposable
         Assert.Equal((40, 112, 168, 32), (sizeof(GatherNative.Line), sizeof(GatherNative.Reward), sizeof(GatherNative.Status), sizeof(GatherNative.Table)));
         Assert.Equal(16, (int)Marshal.OffsetOf<GatherNative.Line>(nameof(GatherNative.Line.Item)));
         Assert.Equal(32, (int)Marshal.OffsetOf<GatherNative.Line>(nameof(GatherNative.Line.Level)));
+        Assert.Equal(36, (int)Marshal.OffsetOf<GatherNative.Line>(nameof(GatherNative.Line.PickupLevel)));
+        Assert.Equal(37, (int)Marshal.OffsetOf<GatherNative.Line>(nameof(GatherNative.Line.PickupRarity)));
         var reward = default(GatherNative.Reward);
         var r = (nint)(&reward);
         Assert.Equal((8, 16, 32, 48), ((int)((nint)(&reward.Id) - r), (int)((nint)(&reward.Causer) - r), (int)((nint)reward.Template - r),
@@ -281,11 +283,14 @@ public sealed unsafe class GatheringTests : IDisposable
         {
             "components[2].data.itemId" => Wood.Value,
             "components[2].data.pickupAmount" => ushort.MaxValue,
+            "components[2].data.level" => 19,
+            "components[2].data.rarity" => 3,
             _ => throw new KeyNotFoundException(path)
         });
         using var sub = Gathering.OnReward(r => r.Lines[0].Amount *= 2);
         var result = Run([TemplateLine(Loose, 0)], GatherSource.Node);
         Assert.Equal([(Wood.Value, 131070u, 0, GatherNative.ChangeAmount)], Short(result));
+        Assert.Equal((19, 3), ((int)result[0].PickupLevel, (int)result[0].PickupRarity));
     }
 
     [Fact]

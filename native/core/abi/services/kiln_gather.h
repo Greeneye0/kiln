@@ -16,7 +16,7 @@
  *
  * listen/unlisten/status: any thread. unlisten stops further calls, not one already running on another thread: keep the user
  * data until that one has returned. An owner's listeners go when it is revoked. The game's code is hooked on the first use
- * and stays hooked; without a listener that is one atomic load per reward.
+ * and stays hooked. With no listeners the hooks skip reward processing.
  */
 #ifndef KILN_GATHER_H
 #define KILN_GATHER_H
@@ -65,7 +65,9 @@ typedef struct KilnGatherLine {
     int32_t origin;            /* 24: the game's line this one came from (0..), -1 for an added one */
     uint32_t change;           /* 28: KILN_GATHER_KEEP / AMOUNT / ITEM */
     uint32_t level;            /* 32: BREAKABLE: the level the game rolled; else 0. Read-only */
-    uint32_t reserved;         /* 36: 0 */
+    uint8_t pickup_level;      /* 36: NODE template, AMOUNT only. Copy RuntimePickupItem.data.level with the item */
+    uint8_t pickup_rarity;     /* 37: likewise RuntimePickupItem.data.rarity */
+    uint16_t reserved;         /* 38: 0 */
 } KilnGatherLine;
 
 typedef struct KilnGatherReward {

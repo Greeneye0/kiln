@@ -1381,8 +1381,10 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         const uint64_t epoch = instances_epoch();
         instances_pre(server_world, tick->step);  // v4: the id counter check, prune
         // take-unchanged: the id counter went down (the stamps were forgotten): ids name other items now
-        if (instances_epoch() != epoch) history_forget("the entity id counter went down");
-        if (instances_epoch() != epoch) gather_world_stop();  // the marks name loose items by id
+        if (instances_epoch() != epoch) {
+            history_forget("the entity id counter went down");
+            gather_world_stop();  // the marks name loose items by id
+        }
     }
     poll_world_program();
     if (E.wear_ok) {
@@ -1400,7 +1402,6 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     gems_pre(tick->step);  // gem wave G3: forge actions' layout check, results, held players' actions
     basestock_server_pre();    // 0.2.0-dev.32.3: the crafting-stock overlay's entries, its hooks on demand, its cache
     fishing_pre();             // 1.0 (kiln#331): dispatch held FishCaughtEvent catches and cap row updates
-    gather_pre();              // 1.0 (kiln#496): kiln.gather's cap row
     stations_pre(tick->step);  // kiln.stations: unlock checks, results, the watch
     gear_pre(tick->step);      // v8: the gear program's state, timeouts, results
     costs::pre(tick->step);    // kiln.item_costs (0.2.0-dev.32): what did not run, expiry, the receipts' log lines

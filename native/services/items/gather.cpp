@@ -104,7 +104,7 @@ struct Places {
 } P;
 
 Listeners g_listeners;
-std::atomic<bool> g_have{false}, g_hooked{false}, g_off{false}, g_row_dirty{false};
+std::atomic<bool> g_have{false}, g_hooked{false}, g_off{false};
 std::atomic<uint64_t> g_rewards{0}, g_changed{0}, g_faults{0};
 std::mutex g_mu;  // the installation and the reason
 std::string g_why = "Kiln is still starting";
@@ -151,7 +151,7 @@ void turn_off(const char* why) {
         std::lock_guard lock(g_mu);
         g_why = why;
     }
-    g_row_dirty.store(true, std::memory_order_release);
+    report_row();
     items_log(KILN_LOG_ERROR, "gathering: off until a restart: %s", why);
 }
 
@@ -502,7 +502,7 @@ void node_parts(KilnRegisters* regs) {
     // kiln-game-value: sigdb gather/NodeTemplateParts ({ overrides, u64 count = 3 })
     if (!parts || rd<uint64_t>(at + 8) != 3) return;
     std::memcpy(b->over.parts, reinterpret_cast<const void*>(parts), 3 * kPart);
-    b->over.loose = {q->item, 0, 0, static_cast<uint16_t>(q->amount)};
+    b->over.loose = {q->item, q->pickup_level, q->pickup_rarity, static_cast<uint16_t>(q->amount)};
     const auto mine = reinterpret_cast<uintptr_t>(b->over.parts) + 3 * kPart;
     wr<uint64_t>(mine, kHashLoose);
     // kiln-game-value: sigdb gather/NodeTemplateParts (one override: { u32 hash, void* data, u64 size })
@@ -766,7 +766,7 @@ bool ensure_hooks() {
     if (g_off.load(std::memory_order_acquire) || !g_have.load(std::memory_order_acquire)) return false;
     if (g_hooked.load(std::memory_order_acquire)) return true;
     static std::mutex install;
-    std::lock_guard one(install);
+    std::unique_lock one(install);
     if (g_hooked.load(std::memory_order_acquire)) return true;
     if (g_off.load(std::memory_order_acquire)) return false;
     const KilnApi* api = items_api();
@@ -787,7 +787,8 @@ bool ensure_hooks() {
         }
     }
     g_hooked.store(true, std::memory_order_release);
-    g_row_dirty.store(true, std::memory_order_release);
+    one.unlock();  // a capability subscriber may itself register a listener
+    report_row();
     items_log(KILN_LOG_INFO, "gathering: the hooks where the game hands out a fresh reward are in");
     return true;
 }
@@ -890,10 +891,6 @@ void gather_ready() {
 void gather_publish() {
     if (const KilnApi* api = items_api())
         api->register_service(items_owner(), KilnStr{KILN_GATHER_SERVICE, sizeof(KILN_GATHER_SERVICE) - 1}, &kGatherTable);
-}
-
-void gather_pre() {
-    if (g_row_dirty.exchange(false, std::memory_order_acq_rel)) report_row();
 }
 
 void gather_world_stop() {

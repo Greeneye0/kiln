@@ -75,6 +75,7 @@ struct Piece {
     int32_t origin = -1;  // the game's line, -1: added
     uint32_t change = KILN_GATHER_KEEP;
     uint32_t item = 0, amount = 0;
+    uint8_t pickup_level = 0, pickup_rarity = 0;
 };
 struct Plan {
     std::vector<Piece> pieces;
@@ -122,7 +123,7 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
         const uint32_t room = used + after < kPieces ? static_cast<uint32_t>(kPieces - used - after) : 1u;
         out->left_out += split(l.amount, stack, biggest, room, [&](uint32_t n) {
             out->grown = out->grown || n > stack;
-            out->pieces.push_back({l.origin, l.change, l.item, n});
+            out->pieces.push_back({l.origin, l.change, l.item, n, l.pickup_level, l.pickup_rarity});
         });
     }
 }
@@ -154,7 +155,7 @@ public:
         std::lock_guard lock(mu_);
         if (const KilnResult rc = check(owner); rc != KILN_OK) return rc;
         l->handle = ++next_;
-        auto now = std::make_shared<ListenerList>(*list_);
+        auto now = list_ ? std::make_shared<ListenerList>(*list_) : std::make_shared<ListenerList>();
         const auto at = std::find_if(now->begin(), now->end(), [&](const auto& o) { return o->priority < priority; });
         now->insert(at, l);
         publish(std::move(now));
@@ -172,6 +173,7 @@ private:
     template <typename M>
     bool remove(M match) {
         std::lock_guard lock(mu_);
+        if (!list_ || list_->empty()) return false;
         auto now = std::make_shared<ListenerList>();
         for (const auto& l : *list_) {
             if (match(*l)) l->ended.store(true, std::memory_order_release);
@@ -186,7 +188,7 @@ private:
         count_.store(static_cast<uint32_t>(list_->size()), std::memory_order_release);
     }
     std::mutex mu_;
-    std::shared_ptr<const ListenerList> list_ = std::make_shared<ListenerList>();
+    std::shared_ptr<const ListenerList> list_;  // first allocated by listen(), valid even after the last unlisten
     std::atomic<uint32_t> count_{0};
     KilnHandle next_ = 0;
 };

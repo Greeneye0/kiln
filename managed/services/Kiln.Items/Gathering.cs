@@ -65,9 +65,8 @@ public sealed class GatherLine
         set { if (_reward.Open) _item = value; }
     }
 
-    /// <summary>How many. 0 or less gives nothing. Kiln sets no upper limit: more than one stack goes out as several stacks,
-    /// and what the bag cannot take follows the game's own rule for that source (docs/kiln/services/items.md
-    /// "Gathering").</summary>
+    /// <summary>How many. 0 or less gives nothing. Large amounts can take several stacks. Bag space and the size of
+    /// each loose item limit delivery. See Gathering in docs/kiln/services/items.md for each source's limits.</summary>
     public int Amount
     {
         get => _amount;
@@ -267,7 +266,7 @@ public static unsafe class Gathering
     internal const string Capability = "items.gathering";
 
     /// <summary>The item a loose item's template makes (tests set it).</summary>
-    internal static Func<Guid, (ItemId Item, int Amount)> TemplateItem = ReadTemplateItem;
+    internal static Func<Guid, (ItemId Item, int Amount, byte Level, byte Rarity)> TemplateItem = ReadTemplateItem;
 
     /// <summary>True when <see cref="OnReward"/> works here: kiln.items found every place on this build where the game hands a
     /// fresh reward out (capability <c>items.gathering</c> says why not) and has not turned it off. Read live.</summary>
@@ -310,23 +309,26 @@ public static unsafe class Gathering
         for (var i = 0u; i < r->Count; i++)
         {
             var line = r->Lines[i];
-            var (item, amount) = What(line);
-            var (gameItem, gameAmount) = line.Origin < 0 || (uint)line.Origin >= r->GameCount ? default
-                : line.Change == GatherNative.ChangeKeep ? (item, amount) : What(r->Game[line.Origin]);
-            reward.Take(new GatherLine(reward, line, item, amount, gameItem, gameAmount));
+            var current = What(line);
+            var game = line.Origin < 0 || (uint)line.Origin >= r->GameCount ? default
+                : line.Change == GatherNative.ChangeKeep ? current : What(r->Game[line.Origin]);
+            // A dynamic amount replaces the whole template component, including its level and rarity.
+            line.PickupLevel = game.Level;
+            line.PickupRarity = game.Rarity;
+            reward.Take(new GatherLine(reward, line, current.Item, current.Amount, game.Item, game.Amount));
         }
         return reward;
     }
 
     // a node may name a loose item's template instead of an item
-    private static (ItemId Item, int Amount) What(GatherNative.Line line)
+    private static (ItemId Item, int Amount, byte Level, byte Rarity) What(GatherNative.Line line)
     {
-        if (line.Item != 0) return (new ItemId(line.Item), (int)Math.Min(line.Amount, int.MaxValue));
+        if (line.Item != 0) return (new ItemId(line.Item), (int)Math.Min(line.Amount, int.MaxValue), 0, 0);
         var template = new Guid(new ReadOnlySpan<byte>(line.Template, 16));
         return template == Guid.Empty ? default : TemplateItem(template);
     }
 
-    private static (ItemId, int) ReadTemplateItem(Guid template)
+    private static (ItemId, int, byte, byte) ReadTemplateItem(Guid template)
     {
         try
         {
@@ -346,11 +348,13 @@ public static unsafe class Gathering
         return default;
     }
 
-    internal static (ItemId, int) ReadPickup(int index, Func<string, object?> read)
+    internal static (ItemId, int, byte, byte) ReadPickup(int index, Func<string, object?> read)
     {
         var data = $"components[{index}].data.";
         return (new ItemId(Convert.ToUInt32(read(data + "itemId"), CultureInfo.InvariantCulture)),
-            Convert.ToInt32(read(data + "pickupAmount"), CultureInfo.InvariantCulture));
+            Convert.ToInt32(read(data + "pickupAmount"), CultureInfo.InvariantCulture),
+            Convert.ToByte(read(data + "level"), CultureInfo.InvariantCulture),
+            Convert.ToByte(read(data + "rarity"), CultureInfo.InvariantCulture));
     }
 }
 
@@ -371,7 +375,9 @@ internal static unsafe class GatherNative
         public fixed byte Template[16];
         public uint Item, Amount;
         public int Origin;
-        public uint Change, Level, Reserved;
+        public uint Change, Level;
+        public byte PickupLevel, PickupRarity;
+        public ushort Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]

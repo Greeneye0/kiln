@@ -371,6 +371,7 @@ struct Blow : Frame {
                       "the game's three parts and the loose item's own word");
                 const auto w = rd<uintptr_t>(more + 80);
                 g.item = rd<uint32_t>(w), g.amount = rd<uint16_t>(w + 6);
+                check(rd<uint8_t>(w + 4) == 19 && rd<uint8_t>(w + 5) == 3, "an amount override preserves template level and rarity");
             }
             g_ground.push_back(g);
         } else {
@@ -400,7 +401,6 @@ void lazy() {
     listen(nullptr);
     kGatherTable.status(&s);
     check(g_mid_calls == 13 && s.hooked && s.listeners == 1, "the first listener puts the thirteen hooks in");
-    gather_pre();
     check(g_rows[kFeature].second.find("hooks in") != std::string::npos, "and the row says so");
     quiet();
     Plant p;
@@ -463,12 +463,13 @@ void plants() {
 void blows() {
     std::printf("-- a blow\n");
     W.templates[800] = kOwnTemplate;
-    Blow plain(5, true);
+    constexpr uint32_t picks = 24;
+    Blow plain(picks, true);
     plain.strike();
     const auto game = g_ground;
     listen(nullptr);
     {
-        Blow b(5, true);
+        Blow b(picks, true);
         b.strike();
         bool same = g_ground.size() == game.size() && b.rng() == plain.rng() && b.scatter == plain.scatter;
         for (size_t i = 0; same && i < game.size(); ++i)
@@ -502,13 +503,18 @@ void blows() {
     for (const auto& g : game) own += g.template_kept;
     listen([](std::vector<KilnGatherLine> l) {
         for (auto& x : l) {
-            if (!x.item) x.item = kResin.id, x = amount(x, 2);  // what the template carries, read by the listener
+            if (!x.item) {
+                x.item = kResin.id;
+                x.pickup_level = 19;
+                x.pickup_rarity = 3;
+                x = amount(x, 2);
+            }
             else x = amount(x, x.amount * 3);
         }
         return l;
     });
     {
-        Blow b(5, true);
+        Blow b(picks, true);
         b.state[2] = 0;
         b.strike();
         check(sum(g_ground, kLog) == (game.size() - own) * 18 && sum(g_ground, kResin) == own * 2 && own > 0 && own < game.size(),
@@ -516,11 +522,11 @@ void blows() {
         check(g_seen.head.flags & KILN_GATHER_LAST, "this one used it up");
     }
     listen(&with_resin);
-    Blow(5, true).strike();
+    Blow(picks, true).strike();
     check(g_ground.size() == game.size() + 1 && sum(g_ground, kResin) == 3, "a tree that gives resin besides");
     listen(&nothing);
     {
-        Blow b(5, true);
+        Blow b(picks, true);
         b.strike();
         check(g_ground.empty() && b.rng() == plain.rng(), "nothing; the random numbers go on as in the game");
     }
@@ -529,14 +535,14 @@ void blows() {
             if (x.item) return std::vector<KilnGatherLine>{amount(x, 100000)};
         return l;
     });
-    Blow(5, true).strike();
+    Blow(picks, true).strike();
     check(sum(g_ground, kLog) == 100000 && g_ground.size() <= kPieces, "a hundred thousand logs: more and bigger pieces, none lost");
     listen(&other_item);
     Blow(1, true).strike();
     check(g_ground.size() == 1 && sum(g_ground, kResin) == 7 && !g_ground[0].template_kept, "another item");
     W.client(true);
     listen(&nothing);
-    Blow(5, true).strike();
+    Blow(picks, true).strike();
     check(g_seen.calls == 0 && g_ground.size() == game.size(), "another world: the game's");
     W.client(false);
 
@@ -752,6 +758,7 @@ void who_listens() {
         other.take();
     }, nullptr, &inner);
     g_seen.calls = 0;
+    g_bag.clear();  // count only the nested pair below
     Plant().take();
     check(g_seen.calls == 1 && nested == 1, "a reward a handler causes itself is not asked about again");
     check(sum(g_bag, kWheat) == 8 && sum(g_bag, kLog) == 4, "a nested plant does not overwrite the outer handler's reward");
@@ -807,7 +814,6 @@ void a_hook_that_fails() {
     g_mid_fail_at = 6;
     KilnHandle h = 0;
     check(kGatherTable.listen(kMod, 0, &listener, nullptr, &h) == KILN_ERR_UNAVAILABLE && !h, "no listener");
-    gather_pre();
     KilnGatherStatus s{};
     s.size = sizeof s;
     kGatherTable.status(&s);

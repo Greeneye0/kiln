@@ -8,7 +8,6 @@ namespace kitems {
 
 void gather_ready();
 void gather_publish();
-void gather_pre();
 void gather_world_stop();
 void gather_cancel_owner(KilnOwner owner);
 
