@@ -5,13 +5,17 @@
 // their own group, "Not installed: kept for when you add it back", read-only (their mod is not there to read a change), each
 // with a Clear (and a Clear all for the group) that moves the files into the settings backups after a confirmation.
 // "Open config folder" (kiln#349) shows the folder the files are in, also when it holds none yet.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+// A Kiln mod's settings show in the mod's own words where its locales/ has them (kiln#505, config_texts, shell/settingsWords.ts):
+// names, descriptions, options and section captions in the launcher's language, and a config's caption as its title in the
+// list, the file name under it. Without texts, as before.
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryOptions } from "@tanstack/react-query";
 import { FileCog, Search, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api/commands";
-import type { ConfigDocument, ConfigFileInfo, ConfigTarget, Json } from "../api/commands";
+import type { ConfigDocument, ConfigFileInfo, ConfigTarget, ConfigTexts, Json } from "../api/commands";
 import { qk } from "../api/hooks";
-import { useT } from "../i18n";
+import { currentLanguage, useT } from "../i18n";
+import { settingsWords } from "../shell/settingsWords";
 import { clearedWords, configName, pickConfig, splitConfigs } from "../shell/configOrphans";
 import { settingsNotes } from "../shell/removeMod";
 import { Badge, Banner, Button, Card, EmptyState, IconButton, Segmented, SchemaForm, Skeleton, TextArea, TextInput, errorText, fmtAgo, toast, type SectionFolds } from "../ui";
@@ -30,6 +34,12 @@ export function ConfigFolderButton({ target, className }: { target: ConfigTarget
   );
 }
 
+/** A config's settings texts (kiln#505): only a Kiln mod's file with a snapshot has any. They are display only, so a refusal
+ *  is not shown (the form keeps the code's words) and not tried again. */
+const textsQuery = (target: ConfigTarget, file: string, enabled = true): UseQueryOptions<ConfigTexts> => ({
+  queryKey: qk.configTexts(target, file), queryFn: () => api.configTexts(target, file), enabled, staleTime: 30_000, retry: false,
+});
+
 /** `initial`: the file, or the mod id whose file, to open first (the main list's Configs). */
 export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarget; readOnly?: boolean; initial?: string }) {
   const t = useT();
@@ -41,6 +51,11 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const list = files.data ?? [];
   const { installed, orphaned } = splitConfigs(list);
+  // the captions of the mods' configs (`config.<file>/name`); a mod that is not installed has no texts to read
+  const withTexts = installed.filter((f) => f.kind === "kiln" && f.hasSchema && f.mod);
+  const texts = useQueries({ queries: withTexts.map((f) => textsQuery(target, f.file)) });
+  const language = currentLanguage();
+  const captions = new Map(withTexts.map((f, i) => [f.file, settingsWords(texts[i]?.data, null, language).file] as const));
   const sel = pickConfig(list, picked, initial);
   const selected = list.find((f) => f.file === sel);
   const canClear = "profile" in target && !readOnly;
@@ -73,7 +88,7 @@ export function ConfigEditor({ target, readOnly, initial }: { target: ConfigTarg
     <div key={f.file} role="option" aria-selected={sel === f.file} tabIndex={0} className={"k-list-item clickable" + (sel === f.file ? " selected" : "") + (f.orphaned ? " k-config-orphan" : "")}
       onClick={() => setPicked(f.file)} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setPicked(f.file); }} style={{ padding: "9px 12px" }}>
       <span className="k-stack" style={{ gap: 1, minWidth: 0, flex: 1 }}>
-        <span className="k-item-title k-ellipsis">{configName(f)}</span>
+        <span className="k-item-title k-ellipsis">{captions.get(f.file) ?? configName(f)}</span>
         <span className="k-item-sub k-mono k-ellipsis">{f.file}</span>
       </span>
       {f.kind === "emf" && <Badge>emf</Badge>}
@@ -128,6 +143,10 @@ function ConfigFile({ target, file, folds, readOnly, orphan, name, onClear }: { 
   const qc = useQueryClient();
   const key = qk.config(target, file);
   const doc = useQuery({ queryKey: key, queryFn: () => api.configRead(target, file) });
+  const kiln = doc.data?.schema?.source === "kiln";
+  const texts = useQuery(textsQuery(target, file, kiln && !orphan));
+  const language = currentLanguage();
+  const words = useMemo(() => settingsWords(texts.data, doc.data?.schema, language), [texts.data, doc.data?.schema, language]);
   const [view, setView] = useState<"form" | "raw">("form");
   const [filter, setFilter] = useState("");
   const onDoc = (d: ConfigDocument) => qc.setQueryData(key, d);
@@ -154,6 +173,7 @@ function ConfigFile({ target, file, folds, readOnly, orphan, name, onClear }: { 
       )}
       {doc.isLoading ? <Skeleton lines={5} /> : doc.error ? <EmptyState title={t("configEditor.cantRead")} hint={errorText(doc.error)} /> : d && (mode === "form" ? (
         <SchemaForm schema={d.schema!} values={d.values} errors={d.errors} disabled={locked || set.isPending} filter={filter} folds={folds}
+          labels={words.labels} optionLabels={words.optionLabels} descriptions={words.descriptions} sectionLabels={words.sectionLabels}
           onChange={(path, value) => set.mutate({ path, value })} onReset={(path) => reset.mutate(path)} />
       ) : (
         <RawEditor doc={d} file={file} readOnly={locked} onSave={async (text) => { onDoc(await api.configWrite(target, file, text)); }} />
