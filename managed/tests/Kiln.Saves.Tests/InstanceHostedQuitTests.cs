@@ -438,6 +438,66 @@ public sealed class InstanceHostedQuitTests : IDisposable
         Assert.Equal(ParkedState.SetAside, Assert.Single(_h.Parked()).State);
     }
 
+    // A save before the extra storage is ready saw only the backpack. The client may still bring that file,
+    // with an older sword the game makes indistinguishable from a later one by cutting its level at the join.
+    [Theory]
+    [InlineData(55, 57)]
+    [InlineData(57, 55)]
+    public void APartialSaveCannotVouchForDifferentSwordsAtTheLevelCap(int earlier, int later)
+    {
+        var ready = false;
+        WithStorage(() => ready);
+        var w = _h.World;
+        w.HighestLevel = 55;
+        var p = w.Join(Hero);
+        var sword = Sword with { PerksAvailable = 4, PerksUnlocked = 2 };
+        var old = w.Give(p, 10, sword with { Level = earlier });
+        SaveAndSend(1, p);
+        w.Move(old, w.Chest(ChestTemplate, A), 0);
+        ready = true;
+        _h.Tick();
+        _h.Tag(w.Give(p, 10, sword with { Level = later }), 7);
+        _h.Tick();
+        _h.Save(2); // the new file never reached the client
+        w.Crash(p);
+        _h.Tick();
+        var back = w.Join(Hero);
+        w.SetFields(w.At(back, 10), sword with { Level = 55 });
+        _h.Tick();
+        Assert.Null(_h.Count(w.At(back, 10)));
+        Assert.Equal(7, Assert.Single(_h.Parked()).Value!.Count);
+        Assert.Empty(_h.Of<InstanceDataRestoredEvent>());
+    }
+
+    [Theory]
+    [InlineData(55, 55, true)]
+    [InlineData(55, 60, true)]
+    [InlineData(60, 55, false)]
+    [InlineData(int.MaxValue, 55, false)] // a record saved without any cap evidence, as in 33.40
+    public void APartialSaveCanOnlyExcludeLookAlikesAtTheCapItChecked(int savedCap, int loadedCap, bool certain)
+    {
+        var ready = false;
+        WithStorage(() => ready);
+        var w = _h.World;
+        w.HighestLevel = savedCap;
+        var p = w.Join(Hero);
+        w.Give(p, 11, Ring);
+        SaveAndSend(1, p);
+        ready = true;
+        _h.Tick();
+        _h.Tag(w.Give(p, 10, Sword with { Level = 57 }), 7);
+        SaveAndSend(2, p);
+        var world = FakeInstanceWorld.Load(w.SaveGame());
+        world.HighestLevel = loadedCap;
+        _h.Restart(2, world);
+        var back = world.Join(Hero);
+        var item = world.At(back, 10);
+        world.SetFields(item, Sword with { Level = Math.Min(57, loadedCap) });
+        _h.Tick();
+        Assert.Equal(certain ? 7 : (int?)null, _h.Count(item));
+        Assert.Equal(certain ? 0 : 1, _h.Parked().Count);
+    }
+
     // The item was of another kind at that save (a lower level), and a look-alike of what it is now stood beside it: the file of
     // that save holds the look-alike.
     [Theory]

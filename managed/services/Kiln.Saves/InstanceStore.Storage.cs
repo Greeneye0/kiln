@@ -62,7 +62,7 @@ internal sealed partial class InstanceStore
             var certain = partReady && wholeReady && whole.Select(i => i.Place.FlatSlot).Distinct().Count() == whole.Count;
             if (certain && validVisit)
             {
-                var id = NextJoinId(entry, whole);
+                var id = NextJoinId(entry, whole, w.HighestLevel);
                 entry.Witness[id] = new Witness(whole.Select(i => new WitnessEntry(i.Place.FlatSlot, i.Fields)).ToList(), true, ++entry.WitnessOrder);
                 entry.States.RemoveAll(st => st.PreInit && st.Entity == player && st.Visit == visit);
                 AddState(entry, id, player, whole, visit: visit);
@@ -89,10 +89,10 @@ internal sealed partial class InstanceStore
                     live.Holder = live.Holder with { Visit = visit };
                 _live.Remove(live.Ref.Entity.Id.Value);
                 Unfollow(live); // Later tracker Gone belongs to the frozen record, not an item destruction.
-                var (seen, slot, alt) = Observe(live, entry);
+                var (seen, slot, alt, blindCap) = Observe(live, entry);
                 var record = new SavedRecord
                 {
-                    Id = live.RecordId, Slot = slot, LastSlot = live.Place.FlatSlot, Fields = live.Fields, Seen = seen, Alt = alt,
+                    Id = live.RecordId, Slot = slot, LastSlot = live.Place.FlatSlot, Fields = live.Fields, Seen = seen, Alt = alt, BlindCap = blindCap,
                     OnlyTrusted = !certain || !validVisit, Since = _owner.Generation,
                     Reason = $"storage {key} parked before its holder was destroyed",
                 };

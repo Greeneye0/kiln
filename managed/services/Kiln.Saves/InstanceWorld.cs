@@ -24,6 +24,8 @@ internal readonly record struct InstanceFields(ItemId Item, int Count, int Level
 /// to be the same item (PLAN D6). Durability and fuel come back from a load as ratios, so they are not in it.</summary>
 internal readonly record struct StableFingerprint(ItemId Item, int Level, ItemId Dye, int PerksAvailable, int PerksUnlocked, ItemId Gem, int GemLevel)
 {
+    public StableFingerprint AtMost(int highest) => Level > highest ? this with { Level = highest } : this;
+
     public override string ToString() =>
         $"{Item} level {Level}{(Dye.IsNone ? "" : $" dye {Dye}")}{(PerksAvailable + PerksUnlocked > 0 ? $" perks {PerksUnlocked}/{PerksAvailable}" : "")}" +
         $"{(Gem.IsNone ? "" : $" gem {Gem} {GemLevel}")}";

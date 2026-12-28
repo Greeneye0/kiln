@@ -240,8 +240,8 @@ internal static class LoadOrder
     /// <summary>Whether a join state's list has look-alikes in two of the character's links and its links were made in the
     /// loader's order (<see cref="InLoaderOrder"/>), so the look-alikes cannot have traded places before the list was read.
     /// Its witness id says so (<see cref="InstanceMatcher.OrderedJoinMark"/>).</summary>
-    internal static bool HasOrderedLookAlikes(IReadOnlyList<InstanceItem> items) =>
-        items.Where(i => !IsStorageSlot(i.Place.FlatSlot)).GroupBy(i => i.Fields.Stable)
+    internal static bool HasOrderedLookAlikes(IReadOnlyList<InstanceItem> items, int highest) =>
+        items.Where(i => !IsStorageSlot(i.Place.FlatSlot)).GroupBy(i => i.Fields.Stable.AtMost(highest))
             .Any(g => g.Select(i => LinkGroup(i.Place.FlatSlot)).Distinct().Skip(1).Any()) &&
         InLoaderOrder(items.Select(i => (i.Place.FlatSlot, i.Ref.Entity.Id.Value)));
 
