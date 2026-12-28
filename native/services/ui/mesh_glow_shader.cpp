@@ -29,6 +29,8 @@
 
 #include "mesh_glow_patch.h"
 #include "mesh_glow_shader.h"
+#include "subsurface_mark.h"
+#include "subsurface_shader.h"
 #include "ui.h"
 
 namespace kui {
@@ -51,6 +53,14 @@ std::atomic<uint32_t> g_m3_off{UINT32_MAX}, g_m4_off{UINT32_MAX};
 __declspec(noinline) bool seh_candidate(const uint32_t* words, size_t count) {
     __try {
         return mesh_glow::candidate(words, count);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+__declspec(noinline) bool seh_mark(const uint32_t* words, size_t count) {
+    __try {
+        return subsurface::mark_candidate(words, count);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -101,6 +111,12 @@ struct Entry {
     uint32_t m4_off = UINT32_MAX;
     std::atomic<bool> usable{false};
     std::atomic<bool> told{false};
+    // The original and one glow copy live on the base. Only the optional combined copy has a back pointer.
+    std::unique_ptr<Entry> marked;
+    Entry* without_mark = nullptr;
+    subsurface::Shader shader() const { return {subsurface::Part::mark, static_cast<size_t>(key.size), key.hash}; }
+    bool has_glow() const { return m3_off != UINT32_MAX; }
+    bool allowed() const { return usable.load() && (!without_mark || !has_glow() || without_mark->usable.load()); }
 };
 
 struct LiveModule {
@@ -261,15 +277,16 @@ Entry* find_live_module(VkDevice device, VkShaderModule mod) {
 
 Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
     try {
-        if (!g_on.load(std::memory_order_acquire) || !info || !info->pCode || info->codeSize < 20 || (info->codeSize & 3))
-            return nullptr;
+        if (!info || !info->pCode || info->codeSize < 20 || (info->codeSize & 3)) return nullptr;
         const size_t words = info->codeSize / 4;
-        if (!seh_candidate(info->pCode, words)) return nullptr;
+        const bool mark = subsurface::wanted() && seh_mark(info->pCode, words);
+        const bool glow = g_on.load(std::memory_order_acquire) && seh_candidate(info->pCode, words);
+        if (!mark && !glow) return nullptr;
         std::vector<uint32_t> code(words);
         if (!seh_copy(code.data(), info->pCode, info->codeSize)) return nullptr;
-        g_candidates.fetch_add(1, std::memory_order_relaxed);
+        if (glow) g_candidates.fetch_add(1, std::memory_order_relaxed);
         const Key key{info->codeSize, fnv64(code.data(), info->codeSize)};
-        std::lock_guard<std::mutex> lk(g_mu);
+        std::unique_lock lk(g_mu);
         for (auto& e : g_cache)
             if (e->key == key && e->original == code) return e.get();
         if (g_cache.size() >= kCacheMax) {
@@ -282,11 +299,11 @@ Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
         auto e = std::make_unique<Entry>();
         e->key = key;
         e->original = std::move(code);
-        if (is_off_locked(key)) {
+        if (glow && is_off_locked(key)) {
             say(KILN_LOG_WARN,
                 "a G-buffer shader (%llu B) was left as the game made it: it is on kiln/state/mesh-glow-patch.off (delete the file to try again)",
                 static_cast<unsigned long long>(key.size));
-        } else {
+        } else if (glow) {
             mesh_glow::Info found;
             const auto verdict = mesh_glow::patch(e->original.data(), e->original.size(), &e->patched, &found);
             if (verdict == mesh_glow::Verdict::patched) {
@@ -309,8 +326,32 @@ Entry* entry_for(const VkShaderModuleCreateInfo* info) noexcept {
                     static_cast<unsigned long long>(key.size), found.why);
             }
         }
+        // Glow first, mark next, then any whole-character overlay. Keep the base intact for a driver retry.
+        subsurface::Info found;
+        auto verdict = subsurface::Verdict::not_candidate;
+        if (mark) {
+            try {
+                auto m = std::make_unique<Entry>();
+                m->key = key;
+                m->without_mark = e.get();
+                m->m3_off = e->m3_off;
+                m->m4_off = e->m4_off;
+                const auto& base = e->usable.load() ? e->patched : e->original;
+                verdict = subsurface::patch_mark(base.data(), base.size(), &m->patched, &found);
+                if (verdict == subsurface::Verdict::patched && !m->patched.empty()) {
+                    m->usable = true;
+                    e->marked = std::move(m);
+                }
+            } catch (...) {
+                verdict = subsurface::Verdict::refused;
+            }
+        }
+        Entry* result = e.get();
         g_cache.push_back(std::move(e));
-        return g_cache.back().get();
+        lk.unlock();  // capability subscribers may immediately query the glow state
+        if (verdict != subsurface::Verdict::patched && verdict != subsurface::Verdict::not_candidate)
+            subsurface::refused(subsurface::Part::mark, found.why);
+        return result;
     } catch (...) {
         return nullptr;
     }
@@ -336,10 +377,16 @@ void told_refused(const Entry& e, VkResult why) {
     add_off(e.key);
 }
 
+void mark_refused(Entry& e, VkResult result) {
+    if (e.usable.exchange(false)) subsurface::driver_refused(e.shader(), result);
+}
+
+// Rebuild just the marked stages with their base. A fresh glow module goes through the ordinary glow pipeline
+// hook below, so its offsets, own crash guard and last retry with the game's code all stay the same.
 bool remake_graphics_with_game_modules(const MeshGlowReal& real, VkDevice device, VkPipelineCache cache, uint32_t count,
                                        const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator,
                                        VkPipeline* pipelines, bool made,
-                                       const std::vector<std::pair<VkShaderModule, Entry*>>& matched, VkResult* result) {
+                                       const std::vector<std::pair<VkShaderModule, Entry*>>& matched, VkResult* result, bool drop_mark = false) {
     if (!real.gdpa || !real.create_shader_module || !real.create_graphics_pipelines) return false;
     const auto destroy_pipeline = reinterpret_cast<PFN_vkDestroyPipeline>(real.gdpa(device, "vkDestroyPipeline"));
     const auto destroy_module = reinterpret_cast<PFN_vkDestroyShaderModule>(real.gdpa(device, "vkDestroyShaderModule"));
@@ -347,11 +394,19 @@ bool remake_graphics_with_game_modules(const MeshGlowReal& real, VkDevice device
 
     std::vector<VkGraphicsPipelineCreateInfo> copy_infos;
     std::vector<std::vector<VkPipelineShaderStageCreateInfo>> copy_stages;
-    std::vector<std::pair<VkShaderModule, VkShaderModule>> replacements;  // patched -> fresh original
+    std::vector<std::pair<VkShaderModule, VkShaderModule>> replacements;
+    const auto cleanup = [&] {
+        for (const auto& [_, m] : replacements) {
+            if (drop_mark) forget_live_module(device, m);
+            destroy_module(device, m, allocator);
+        }
+    };
     try {
         copy_infos.assign(infos, infos + count);
         copy_stages.resize(count);
+        replacements.reserve(matched.size());
         for (const auto& [patched_mod, entry] : matched) {
+            if (drop_mark && !entry->without_mark) continue;
             bool dup = false;
             for (const auto& [k, _] : replacements)
                 if (k == patched_mod) dup = true;
@@ -359,11 +414,30 @@ bool remake_graphics_with_game_modules(const MeshGlowReal& real, VkDevice device
             VkShaderModule own = VK_NULL_HANDLE;
             VkShaderModuleCreateInfo create{};
             create.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-            create.codeSize = entry->original.size() * 4;
-            create.pCode = entry->original.data();
-            if (real.create_shader_module(device, &create, allocator, &own) != VK_SUCCESS) {
-                for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
-                return false;
+            Entry& base = drop_mark ? *entry->without_mark : *entry;
+            if (drop_mark && base.usable.load()) {
+                create.codeSize = base.patched.size() * 4;
+                create.pCode = base.patched.data();
+                const auto r = real.create_shader_module(device, &create, allocator, &own);
+                if (r == VK_SUCCESS) {
+                    replacements.emplace_back(patched_mod, own);
+                    remember_live_module(device, own, &base);
+                    continue;
+                }
+                if (r == VK_ERROR_DEVICE_LOST) {
+                    cleanup();
+                    *result = r;
+                    return true;
+                }
+                told_refused(base, r);
+            }
+            create.codeSize = base.original.size() * 4;
+            create.pCode = base.original.data();
+            const auto r = real.create_shader_module(device, &create, allocator, &own);
+            if (r != VK_SUCCESS) {
+                cleanup();
+                if (drop_mark) *result = r;
+                return drop_mark;
             }
             replacements.emplace_back(patched_mod, own);
         }
@@ -381,7 +455,7 @@ bool remake_graphics_with_game_modules(const MeshGlowReal& real, VkDevice device
             copy_infos[i].pStages = copy_stages[i].data();
         }
     } catch (...) {
-        for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
+        cleanup();
         return false;
     }
 
@@ -389,8 +463,9 @@ bool remake_graphics_with_game_modules(const MeshGlowReal& real, VkDevice device
         if (made && pipelines[i] != VK_NULL_HANDLE) destroy_pipeline(device, pipelines[i], allocator);
         pipelines[i] = VK_NULL_HANDLE;
     }
-    *result = real.create_graphics_pipelines(device, cache, count, copy_infos.data(), allocator, pipelines);
-    for (const auto& [_, m] : replacements) destroy_module(device, m, allocator);
+    *result = drop_mark ? mesh_glow_create_graphics_pipelines(real, device, cache, count, copy_infos.data(), allocator, pipelines)
+                        : real.create_graphics_pipelines(device, cache, count, copy_infos.data(), allocator, pipelines);
+    cleanup();
     return true;
 }
 
@@ -490,7 +565,31 @@ void mesh_glow_shader_present() {
 bool mesh_glow_create_shader_module(const MeshGlowReal& real, VkDevice device, const VkShaderModuleCreateInfo* info,
                                     const VkAllocationCallbacks* allocator, VkShaderModule* module, VkResult* out_result) {
     Entry* const entry = entry_for(info);
-    if (!entry || !entry->usable.load(std::memory_order_acquire) || !module) return false;
+    if (!entry || !module) return false;
+    if (entry->marked && entry->marked->allowed()) {
+        auto& m = *entry->marked;
+        VkShaderModuleCreateInfo marked = *info;
+        marked.codeSize = m.patched.size() * 4;
+        marked.pCode = m.patched.data();
+        bool tried = false;
+        {
+            subsurface::Attempt attempt(m.shader());
+            if (attempt) {
+                tried = true;
+                *out_result = real.create_shader_module(device, &marked, allocator, module);
+            }
+        }
+        if (tried) {
+            if (*out_result == VK_SUCCESS) {
+                remember_live_module(device, *module, &m);
+                subsurface::patched();
+                return true;
+            }
+            if (*out_result == VK_ERROR_DEVICE_LOST) return true;
+            mark_refused(m, *out_result);
+        }
+    }
+    if (!entry->usable.load(std::memory_order_acquire)) return false;
     VkShaderModuleCreateInfo patched = *info;
     patched.codeSize = entry->patched.size() * 4;
     patched.pCode = entry->patched.data();
@@ -524,7 +623,7 @@ void mesh_glow_device_gone(VkDevice device) {
 VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice device, VkPipelineCache cache, uint32_t count,
                                            const VkGraphicsPipelineCreateInfo* infos, const VkAllocationCallbacks* allocator,
                                            VkPipeline* pipelines) {
-    if (!g_on.load(std::memory_order_acquire) || g_live_count.load(std::memory_order_acquire) == 0 || !infos || count == 0 ||
+    if (g_live_count.load(std::memory_order_acquire) == 0 || !infos || count == 0 ||
         !pipelines) {
         return real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
     }
@@ -548,8 +647,34 @@ VkResult mesh_glow_create_graphics_pipelines(const MeshGlowReal& real, VkDevice 
 
     // If any matched entry was already put on the off list since module creation, build directly with original modules.
     bool all_usable = true;
+    Entry* marked = nullptr;
     for (const auto& [_, e] : matched) {
-        if (!e->usable.load(std::memory_order_acquire)) all_usable = false;
+        if (!e->allowed()) all_usable = false;
+        if (e->without_mark) marked = e;
+    }
+    if (marked) {
+        // Only the added mark is on trial. A crash here must never blacklist held-weapon glow.
+        VkResult r = VK_ERROR_INITIALIZATION_FAILED;
+        bool made = false;
+        std::fill_n(pipelines, count, VK_NULL_HANDLE);
+        if (all_usable) {
+            subsurface::Attempt attempt(marked->shader());
+            if (attempt) {
+                made = true;
+                r = real.create_graphics_pipelines(device, cache, count, infos, allocator, pipelines);
+            }
+        }
+        if (made) {
+            if (r == VK_SUCCESS) {
+                for (const auto& [_, e] : matched)
+                    if (e->has_glow()) told_patched(e->without_mark ? *e->without_mark : *e);
+            }
+            if (r >= VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) return r;
+            for (const auto& [_, e] : matched)
+                if (e->without_mark) mark_refused(*e, r);
+        }
+        remake_graphics_with_game_modules(real, device, cache, count, infos, allocator, pipelines, made, matched, &r, true);
+        return r;
     }
     if (!all_usable) {
         VkResult fallback = VK_SUCCESS;
