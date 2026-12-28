@@ -36,3 +36,100 @@ typedef struct KilnVfxSubsurfaceInternalApi {
 } KilnVfxSubsurfaceInternalApi;
 
 }  // extern "C"
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+#include <string>
+
+#include "services/kiln_caps.h"
+
+namespace kvx::subsurface {
+
+// Only the first replacement accepted for a game material is served. Called after serve, under the boot lock.
+inline uint32_t served_count(const auto& materials, const auto& replacements) {
+    uint32_t count = 0;
+    for (const auto& m : materials) {
+        if (!m.subsurface) continue;
+        if (!m.replaces || std::any_of(replacements.begin(), replacements.end(), [&](const auto& r) {
+                return r.served && r.guid == m.guid && r.mod == m.mod && r.name == m.name;
+            })) ++count;
+    }
+    return count;
+}
+uint32_t built_count();  // boot.cpp, after the client file build
+
+// Only kiln.vfx owns this state. The table exposes a count and a report, never STL objects across DLLs.
+class State {
+    struct Row {
+        uint32_t state, reason;
+        std::string text;
+    };
+    const KilnCapsApi* caps_ = nullptr;
+    KilnOwner owner_ = 0;
+    std::atomic<uint32_t> count_{0};
+    std::mutex mu_;
+    Row row_{KILN_CAP_PENDING, KILN_CAP_REASON_SESSION, "Waiting for the mods' materials."};
+    uint32_t ui_ = 0;
+    bool publishing_ = false, again_ = false;
+
+    // A subscriber may report back. Publish unlocked and always finish with the newest row.
+    void refresh(std::unique_lock<std::mutex>& lock) {
+        if (!caps_ || !caps_->report) return;
+        if (publishing_) {
+            again_ = true;
+            return;
+        }
+        do {
+            again_ = false;
+            const Row r = row_;
+            publishing_ = true;
+            lock.unlock();
+            constexpr char name[] = "vfx.subsurface";
+            caps_->report(owner_, {name, sizeof name - 1}, r.state, r.reason, {r.text.data(), r.text.size()});
+            lock.lock();
+            publishing_ = false;
+        } while (again_);
+    }
+
+public:
+    void start(const KilnCapsApi* caps, KilnOwner owner) {
+        std::unique_lock lock(mu_);
+        if (caps && caps->header.size >= offsetof(KilnCapsApi, report) + sizeof(void*)) caps_ = caps;
+        owner_ = owner;
+        refresh(lock);
+    }
+
+    uint32_t wanted() const { return count_.load(std::memory_order_acquire); }
+
+    void publish(uint32_t count, bool has_ui) {
+        std::unique_lock lock(mu_);
+        count_.store(has_ui ? count : 0, std::memory_order_release);
+        if (ui_) return;
+        if (!has_ui)
+            row_ = {KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "Kiln's UI service is missing or disabled."};
+        else if (!count)
+            row_ = {KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SESSION, "No material of a mod asks for light under the skin this start."};
+        else
+            row_ = {KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SESSION, "Waiting for the game's lighting pipeline."};
+        refresh(lock);
+    }
+
+    void report(uint32_t state, uint32_t reason, const char* why) {
+        std::unique_lock lock(mu_);
+        if (state <= ui_ || state > KILN_VFX_SUBSURFACE_OFF) return;
+        if (state == KILN_VFX_SUBSURFACE_OFF)
+            row_ = {KILN_CAP_UNAVAILABLE, reason == KILN_CAP_REASON_POLICY ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_FAULTED,
+                    why && *why ? std::string(why, strnlen(why, 400)) : "The game keeps its own light."};
+        else if (!wanted()) return;
+        else if (state == KILN_VFX_SUBSURFACE_RUNS)
+            row_ = {KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "The game made its lighting pipeline with light under the skin."};
+        else
+            row_ = {KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SESSION, "The driver has the shader and has yet to make its pipeline."};
+        ui_ = state;
+        refresh(lock);
+    }
+};
+
+}  // namespace kvx::subsurface
