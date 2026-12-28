@@ -172,11 +172,13 @@ def to_game(p):
     return (-p[0], p[1], p[2])
 
 
-def mesh_resource(mesh, result, render_positions, render_uvs, render_indices, skin=None):
+def mesh_resource(mesh, result, render_positions, render_uvs, render_indices, skin=None, shapes=0):
     """keen::RenderClothMeshResource of one cloth mesh. mesh: physics.PhysicalMesh (glTF space, bind pose); result: cook()'s;
     render_positions (glTF space), render_uvs, render_indices: the primitive's own vertices and triangles, the ones its
-    RenderModelMesh draws. skin: per particle [(hierarchy joint, u8 weight)] or None (unskinned). Positions come out in the
-    game's space; triangles keep their order, as the model's index buffer does."""
+    RenderModelMesh draws. skin: per particle [(hierarchy joint, u8 weight)] or None (unskinned). shapes: how many blend shapes the
+    model has. Each gets a row of zeros, three half floats per particle: for a raised shape the client reads the row at its place in the
+    model's list and does not look whether it is there. Positions come out in the game's space; triangles keep their order, as the model's
+    index buffer does."""
     nr = len(render_positions)
     if not 1 <= nr <= P.MAX_RENDER_VERTICES or len(mesh.ids) != nr:
         raise FabricError(f"{nr} render vertices for {len(mesh.ids)} particle ids")
@@ -208,7 +210,7 @@ def mesh_resource(mesh, result, render_positions, render_uvs, render_indices, sk
         "simulationStiffnesses": [],
         "simulationVertexWeights": list(result["vertexWeights"]),
         "simulationTriangles": [_u3(t) for t in mesh.triangles],
-        "simulationBlendshapeDeltas": [],
+        "simulationBlendshapeDeltas": [0] * (shapes * len(mesh.positions) * 3),
         "simulationSkinningData": sim_skin,
         "skinnedVertexIndices": [i for i, m in enumerate(inv) if m == 0],
         "renderPositions": [_v3(to_game(p)) for p in render_positions],
