@@ -27,6 +27,11 @@ KilnResult KILN_CALL release(KilnHandle texture);
 KilnResult KILN_CALL clear(KilnOwner owner);
 KilnResult KILN_CALL status(KilnRenderTextureStatus* out);
 
+// Pixel upload (1.0, #440): the texture's own pixels (render.cpp's table).
+KilnResult KILN_CALL set_pixels(KilnHandle texture, const void* rgba, size_t size, uint32_t flags);
+KilnResult KILN_CALL set_png(KilnHandle texture, const void* png, size_t size, uint32_t flags);
+KilnResult KILN_CALL reads(KilnHandle texture, KilnRenderTextureReads* out);
+
 }  // namespace kui::rtex
 
 namespace kui {

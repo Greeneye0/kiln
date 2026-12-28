@@ -216,8 +216,17 @@ static void failures_and_device() {
     CHECK(!r.add(desc(0x999)));
     r.collect(ops);
     CHECK(r.add(desc(0x999)));
+    // render textures have a share of their own (kTextureSets): neither takes from the other, and the pool never runs out
+    auto own = desc(0x2000);
+    own.counted = false;
+    for (uint32_t n = 0; n != kui::img::kTextureSets; ++n) {
+        ids.push_back(r.add(own));
+        CHECK(ids.back());
+    }
+    CHECK(!r.add(own));
     for (const auto id : ids) r.release(id);
     r.collect(ops);
+    CHECK(r.add(own));
 }
 
 // Swapchain recreation and device loss: every texture drops (owners register their images again), never a crash.

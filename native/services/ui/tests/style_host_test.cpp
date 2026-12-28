@@ -689,7 +689,54 @@ static void images() {
     frame();
 }
 
+// image_decode_png (kiln.render's texture_set_png) on real PNG bytes: whole, cut, damaged, and one that holds less than it
+// says. The writer uses stored blocks and leaves the checksums at 0, which stb does not read.
+static std::vector<uint8_t> stored_png(uint32_t w, uint32_t h, uint32_t rows) {
+    std::vector<uint8_t> raw, z{0x78, 0x01}, out{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    for (uint32_t y = 0; y < rows; ++y) {
+        raw.push_back(0);
+        for (uint32_t x = 0; x < w; ++x) raw.insert(raw.end(), {uint8_t(x), uint8_t(y), 7, uint8_t(200 + x)});
+    }
+    const uint16_t n = static_cast<uint16_t>(raw.size()), inv = static_cast<uint16_t>(~n);
+    z.insert(z.end(), {1, uint8_t(n), uint8_t(n >> 8), uint8_t(inv), uint8_t(inv >> 8)});
+    z.insert(z.end(), raw.begin(), raw.end());
+    z.insert(z.end(), 4, 0);
+    const auto be = [&](uint32_t v) { out.insert(out.end(), {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)}); };
+    const auto chunk = [&](const char* id, const std::vector<uint8_t>& d) {
+        be(static_cast<uint32_t>(d.size()));
+        out.insert(out.end(), id, id + 4);
+        out.insert(out.end(), d.begin(), d.end());
+        be(0);
+    };
+    chunk("IHDR", {uint8_t(w >> 24), uint8_t(w >> 16), uint8_t(w >> 8), uint8_t(w), uint8_t(h >> 24), uint8_t(h >> 16), uint8_t(h >> 8),
+                   uint8_t(h), 8, 6, 0, 0, 0});
+    chunk("IDAT", z);
+    chunk("IEND", {});
+    return out;
+}
+
+static void decodes_pngs() {
+    std::vector<uint8_t> px;
+    uint32_t w = 0, h = 0;
+    const auto decode = [&](const std::vector<uint8_t>& f) { return kui::image_decode_png(f.data(), f.size(), &px, &w, &h); };
+    const auto good = stored_png(5, 3, 3);
+    CHECK(decode(good) && w == 5 && h == 3 && px.size() == 60);
+    CHECK(px[(2 * 5 + 4) * 4] == 4 && px[(2 * 5 + 4) * 4 + 1] == 2 && px[(2 * 5 + 4) * 4 + 2] == 7 && px[(2 * 5 + 4) * 4 + 3] == 204);
+    CHECK(!decode(stored_png(5, 3, 1)));          // says 5 x 3 and holds one row
+    CHECK(!decode(stored_png(16384, 16384, 0)));  // says 16384 x 16384 and holds nothing
+    CHECK(!decode(stored_png(16385, 1, 0)));
+    for (size_t n = 0; n < good.size() - 12; ++n) CHECK(!decode({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}) || px.size() == 60);
+    for (size_t i = 0; i < good.size(); ++i) {  // any damaged byte: refused or read, never past a buffer (ASan)
+        auto bad = good;
+        bad[i] ^= 0xFF;
+        const bool ok = decode(bad);
+        CHECK(!ok || px.size() == size_t{w} * h * 4);
+    }
+    CHECK(!kui::image_decode_png(nullptr, 100, &px, &w, &h) && !decode({}));
+}
+
 int main() {
+    decodes_pngs();
     pure();
     button_contrast();
 
