@@ -71,6 +71,26 @@ pub async fn config_read(target: ConfigTarget, file: String) -> Result<ConfigDoc
     blocking(move || config::read(&config_dir(&target)?, &file)).await
 }
 
+/// A mod's own words for one config's settings (kiln#505): its `config.*` texts per language, which the editor picks from in
+/// the launcher's language (launcher/src/shell/settingsWords.ts). The mod is the version the profile lists (on or off), or
+/// the one in the game's or the server's `kiln/mods` (a folder or a `.kiln`). Kept out of `config_read`'s answer, which
+/// `config_set`, `config_write` and `config_reset` give again. No snapshot, no mod or no texts: empty, not an error.
+#[tauri::command]
+pub async fn config_texts(target: ConfigTarget, file: String) -> Result<kiln_manage::config_texts::ConfigTexts, Error> {
+    blocking(move || {
+        let dir = config_dir(&target)?;
+        Ok(kiln_manage::config_texts::read(&dir, &file, |id| match &target {
+            ConfigTarget::Profile(p) => kiln_manage::config_texts::in_profile(&dirs().ok()?, p, id),
+            ConfigTarget::Game(_) | ConfigTarget::Server(_) => {
+                // the folder whose `kiln/config` config_dir found (on this PC): its `kiln/mods`
+                let root = dir.parent()?.parent()?;
+                kiln_manage::config_texts::in_mods_dir(&root.join(kiln_manage::paths::game::DROPIN_KILN), id)
+            }
+        }))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn config_set(target: ConfigTarget, file: String, path: String, value: serde_json::Value) -> Result<ConfigDocument, Error> {
     blocking(move || {

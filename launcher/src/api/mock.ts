@@ -5,7 +5,7 @@ import { mockStoppedFile, readMockStop, type StopScript } from "./mockStoppedSta
 // a fake game that "runs" after Play. Fixtures are built on schema/examples (the contract examples).
 // Commands without a mock reject with not_implemented, like the wave-0 Rust stubs.
 import type {
-  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, CookJob, CookReason, CookedMod, ModCook, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
+  Activation, AddReport, BootSnapshot, CapabilitiesJson, EmfDepProblem, BundlePart, RunSide, AddedMod, AdminEndpoint, AppInfo, BootJson, BootState, ConfigDocument, ConfigTexts, CookJob, CookReason, CookedMod, ModCook, ConfigFileInfo, ConfigTarget, CrashReport, ReportFinding, ReportSaved, Detected, Distribution,
   FoundMod, FoundReport, ModFolder, ModFolders, GameInstall, GameStatus, ImportReport, InstallReceipt, InstallResult, InstallState, Json, KilnError, LastServer, LaunchRequest, NewerKilnMod, GraphicsToolNote, GraphicsStepAside, GraphicsStateFile,
   LaunchResult, LauncherSettings, RenderInfo, SettingsFor, SandboxInfo, DesktopInfo, LibraryEntry, LibraryRef, LibraryVersion, RollbackReport, VersionRef, TakenOver, LogFile, LogTarget, ModKind, ModpackInstallRequest, ModpackInstallResult, ModsJson,
   NativeJson, NativePlanEntry, NativeUserState, PreStart, Profile, ProfileChange, ProfileMod, ProfileSummary, ProxyClass, Rejection, RemoveReport, ResolvePreview, SettingsRemoval, RuntimeBundle, SaveBackup, SaveSlot,
@@ -1492,6 +1492,9 @@ const newItemsSchema: SchemaSnapshot = {
 };
 const configs = new Map<string, Map<string, MockFile>>();
 const targetKey = (t: ConfigTarget) => JSON.stringify(t);
+
+/** A mock mod's settings texts by language (kiln#505), as config_texts gives them; none by default. */
+export const mockConfigTexts = new Map<string, ConfigTexts["languages"]>();
 
 function configFolder(t: ConfigTarget): Map<string, MockFile> {
   const k = targetKey(t);
@@ -3276,6 +3279,14 @@ const handlers: Record<string, Handler> = {
       ({ file, mod: f.mod, kind: f.kind, hasSchema: !!f.schema, modVersion: f.schema?.modVersion ?? null, modified: f.modified, orphaned: "profile" in target && mockOrphaned(installed, file, f.mod) }));
   },
   config_read: (a) => { const f = configFolder(a.target as ConfigTarget).get(S(a.file)) ?? reject("not_found", `No config ${S(a.file)}.`); return doc(S(a.file), f); },
+  // the mock's mods ship no locales/: the editor keeps the code's words (a file without a snapshot or of Kiln: no mod)
+  config_texts: (a): ConfigTexts => {
+    const f = configFolder(a.target as ConfigTarget).get(S(a.file));
+    const id = f?.schema?.id, owner = f?.schema?.mod;
+    if (!id || !owner || owner.toLowerCase() === "kiln" || f.kind !== "kiln") return { mod: null, file: "", languages: {} };
+    const file = id.toLowerCase() === owner.toLowerCase() ? "" : id.toLowerCase().startsWith(owner.toLowerCase() + "-") ? id.slice(owner.length + 1) : id;
+    return { mod: owner, file, languages: mockConfigTexts.get(owner) ?? {} };
+  },
   config_set: (a) => {
     const folder = configFolder(a.target as ConfigTarget);
     // kiln_manage::config::set makes a values file that is not there yet (the lock file of "Locked for players")

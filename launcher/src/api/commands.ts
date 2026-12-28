@@ -1101,6 +1101,16 @@ export interface ConfigDocument {
   schema: SchemaSnapshot | null;
   errors: ValidationError[];
 }
+/** (0.2.0-dev.33.42, kiln#505) A mod's own words for a config's settings: the `config.*` texts of its `locales/<language>.json`, by
+ *  language tag ("de", "pt-br"), as the files have them (blank ones left out). The editor picks the launcher's language
+ *  (shell/settingsWords.ts). `mod` is null, and `languages` empty, when the file has no snapshot, is Kiln's or EMF's, or its
+ *  mod is not here. */
+export interface ConfigTexts {
+  mod: string | null;
+  /** The config's name within its mod, as a key writes it before `/` (`config.server/enabled.name`); "" for the mod's main one. */
+  file: string;
+  languages: Record<string, Record<string, string>>;
+}
 export interface NativeUserState {
   format: number;
   mods: Record<string, { enabled?: boolean }>;
@@ -3377,6 +3387,8 @@ export const libraryLint = (entry: LibraryRef | null, profileId: ProfileId | nul
 // config.rs
 export const configList = (target: ConfigTarget) => call<ConfigFileInfo[]>("config_list", { target });
 export const configRead = (target: ConfigTarget, file: string) => call<ConfigDocument>("config_read", { target, file });
+/** The settings' words of the file's mod (kiln#505); a separate call, so the texts stay when config_set gives the document again. */
+export const configTexts = (target: ConfigTarget, file: string) => call<ConfigTexts>("config_texts", { target, file });
 export const configSet = (target: ConfigTarget, file: string, path: string, value: Json) =>
   call<ConfigDocument>("config_set", { target, file, path, value });
 export const configWrite = (target: ConfigTarget, file: string, text: string) => call<ConfigDocument>("config_write", { target, file, text });
@@ -3932,7 +3944,7 @@ export const COMMANDS = [
   "profile_deactivate", "profile_active", "activation_notices", "notices_unseen", "notices_shown",
   "mod_package_files",
   "library_list", "library_detect", "library_icon", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
-  "config_list", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
+  "config_list", "config_read", "config_texts", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans", "config_copy",
   "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end", "launch_health_log",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read", "registry_pack_level_cap",
