@@ -1,1 +1,25 @@
 #nullable enable
+Kiln.MaterialBlock.Edits.get -> string?
+Kiln.MaterialBlock.Edits.init -> void
+Kiln.MaterialBlock.Subsurface.get -> Kiln.SubsurfaceBlock?
+Kiln.MaterialBlock.Subsurface.init -> void
+Kiln.SubsurfaceBlock
+Kiln.SubsurfaceBlock.<Clone>$() -> Kiln.SubsurfaceBlock!
+Kiln.SubsurfaceBlock.Color.get -> string?
+Kiln.SubsurfaceBlock.Color.init -> void
+Kiln.SubsurfaceBlock.Equals(Kiln.SubsurfaceBlock? other) -> bool
+Kiln.SubsurfaceBlock.Mask.get -> string?
+Kiln.SubsurfaceBlock.Mask.init -> void
+Kiln.SubsurfaceBlock.Radius.get -> double?
+Kiln.SubsurfaceBlock.Radius.init -> void
+Kiln.SubsurfaceBlock.Strength.get -> double?
+Kiln.SubsurfaceBlock.Strength.init -> void
+Kiln.SubsurfaceBlock.SubsurfaceBlock() -> void
+Kiln.SubsurfaceBlock.Thickness.get -> string?
+Kiln.SubsurfaceBlock.Thickness.init -> void
+override Kiln.SubsurfaceBlock.Equals(object? obj) -> bool
+override Kiln.SubsurfaceBlock.GetHashCode() -> int
+override Kiln.SubsurfaceBlock.ToString() -> string!
+static Kiln.SubsurfaceBlock.implicit operator Kiln.SubsurfaceBlock!(bool on) -> Kiln.SubsurfaceBlock!
+static Kiln.SubsurfaceBlock.operator !=(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
+static Kiln.SubsurfaceBlock.operator ==(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool

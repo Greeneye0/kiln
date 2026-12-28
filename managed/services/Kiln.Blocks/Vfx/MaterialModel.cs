@@ -80,6 +80,11 @@ public sealed record MaterialBlock : IBlock
     /// The replacement belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start), and if two mods replace the same
     /// material the first in the load order draws (docs/kiln/modding/materials.md).</summary>
     public string? Replaces { get; init; }
+    /// <summary>Light under the skin on a model. Default off. True uses <see cref="SubsurfaceBlock"/>'s skin settings.</summary>
+    public SubsurfaceBlock? Subsurface { get; init; }
+    /// <summary>The GUID of a game material to keep, adding only <see cref="Subsurface"/>. Leave every other setting out.
+    /// Like <see cref="Replaces"/>, it applies to every use of that material. The first mod in load order wins.</summary>
+    public string? Edits { get; init; }
 
     /// <inheritdoc cref="VfxBlock.Comment"/>
     [EditorBrowsable(EditorBrowsableState.Never)]

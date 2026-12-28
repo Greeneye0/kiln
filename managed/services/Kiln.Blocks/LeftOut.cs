@@ -102,7 +102,7 @@ internal static class LeftOutBlocks
             TamingBlock b => (Of("taming", b.Was), Key(b.Was).ToLowerInvariant()),
             // looks, sounds and the screen
             VfxBlock b => (Of("vfx", b.Was), dotted),
-            MaterialBlock b => (Guid.TryParse(b.Replaces, out var replaced) ? replaced : Of("material", b.Was), dotted),
+            MaterialBlock b => (Guid.TryParse(b.Edits ?? b.Replaces, out var replaced) ? replaced : Of("material", b.Was), dotted),
             ScreenEffectBlock b => (Of("screen", b.Was), dotted),
             SoundBlock => (Compiler.SoundCue(mod, BlocksBridge.ModDirectory(mod), name).Cue, name),
             BodyPlaceBlock b => (Of("body-place", b.Was), Key(b.Was)),
