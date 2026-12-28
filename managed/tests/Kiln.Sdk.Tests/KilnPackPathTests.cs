@@ -76,6 +76,39 @@ public sealed class KilnPackPathTests
     }
 
     [Fact]
+    public void A_failed_release_zip_does_not_replace_the_previous_package_or_leave_a_copy()
+    {
+        InRoot(root =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "mod", "bin", "Release")).FullName;
+            var previous = Path.Combine(dir, "pack-stub-1.2.3.kiln");
+            File.WriteAllText(previous, "last good package");
+            Directory.CreateDirectory(Path.ChangeExtension(previous, ".zip"));
+            var result = Pack(root);
+            Assert.NotEqual(0, result.Code);
+            Assert.Equal("last good package", File.ReadAllText(previous));
+            Assert.Equal([previous], result.Zips);
+            Assert.Empty(Directory.EnumerateFiles(dir, "*.tmp"));
+        });
+    }
+
+    [Fact]
+    public void A_failed_package_publish_restores_the_release_zip()
+    {
+        InRoot(root =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "mod", "bin", "Release")).FullName;
+            var previous = Path.Combine(dir, "pack-stub-1.2.3.zip");
+            File.WriteAllText(previous, "last good zip");
+            Directory.CreateDirectory(Path.ChangeExtension(previous, ".kiln"));
+            var result = Pack(root);
+            Assert.NotEqual(0, result.Code);
+            Assert.Equal("last good zip", File.ReadAllText(previous));
+            Assert.Equal([previous], Directory.GetFiles(dir));
+        });
+    }
+
+    [Fact]
     public void A_service_consumer_omits_host_service_dependencies_but_keeps_its_own_files()
     {
         InRoot(root =>
