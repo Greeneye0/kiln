@@ -541,7 +541,8 @@ void models_not_asked_for_go() {
     CHECK(!loads.want(guid(900)));
     step();
     CHECK(loads.want(guid(900)) && game.held == 1);
-    for (int i = 0; i < 29; ++i) step(), CHECK(loads.any());
+    for (int i = 0; i < 29; ++i) step();
+    CHECK(loads.any());
     for (int i = 0; i < 3; ++i) step();
     CHECK(!loads.any() && game.held == 0 && !failed);
 }

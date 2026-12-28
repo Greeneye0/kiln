@@ -118,7 +118,7 @@ def client_case(steam, path):
                 _, _, features = Resolver(flip_byte(self.image, self.site(name)), self.doc).run()
                 self.assertFalse(features.get(FEATURE), f"client-{steam}: flipping {name} left {FEATURE} on")
 
-    PreviewParts.__name__ = f"PreviewPartsSigdb_client_{steam}"
+    PreviewParts.__name__ = PreviewParts.__qualname__ = f"PreviewPartsSigdb_client_{steam}"
     return PreviewParts
 
 
