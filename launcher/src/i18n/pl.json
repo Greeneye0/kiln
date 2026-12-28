@@ -5485,7 +5485,8 @@
         "dlssBalancedScale": "Skala renderowania DLSS, Zrównoważony",
         "dlssPerformanceScale": "Skala renderowania DLSS, Wydajność",
         "dlssUltraPerformanceScale": "Skala renderowania DLSS, Ultrawydajność",
-        "readout": "Odczyt"
+        "readout": "Odczyt",
+        "subsurface": "Światło pod skórą"
       },
       "upscaler": {
         "title": "Za FSR 3 gry",

@@ -745,6 +745,11 @@
     "listening": "等待输入…",
     "pause_menu": "暂停菜单",
     "keyboard_only": "仅键盘",
+    "window": {
+      "name": "打开 ShroudForge 窗口",
+      "note": "在 ShroudForge 中设置",
+      "info": "此按键在 ShroudForge 自己的窗口中设置，位置是“Compatibility, Hotkeys”。Kiln 在游戏启动时读取它。如果某个模组与它共用按键，可以在这里修改该模组的按键。"
+    },
     "foot": {
       "idle": "选择一项绑定进行修改。"
     },
@@ -931,6 +936,10 @@
     "server_notice": "服务器通知",
     "render_off_errors": "{mod}：一个渲染处理程序因出错而停用",
     "render_off_slow": "{mod}：一个渲染处理程序因耗时过长而停用"
+  },
+  "sharedkey": {
+    "notice": "{key} 会打开 ShroudForge，同时还会触发：{actions}。可在 Kiln 菜单的“按键”中修改。",
+    "action": "{action}（{owner}）"
   },
   "modstart": {
     "title": {
@@ -1648,6 +1657,12 @@
     },
     "inspector": {
       "no_match": "没有与搜索匹配的设置。"
+    },
+    "graphics": {
+      "lighting": "光照",
+      "subsurface": "皮肤透光",
+      "subsurface_about": "皮肤等柔软材质的明暗过渡会更柔和，耳朵等较薄的部位会透光。仅对使用此效果的模组有效。下次启动时生效。",
+      "subsurface_override": "KILN_SUBSURFACE={value} 会覆盖此设置。"
     }
   }
 }

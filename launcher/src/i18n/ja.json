@@ -4231,7 +4231,8 @@
         "dlssBalancedScale": "DLSS レンダースケール（バランス）",
         "dlssPerformanceScale": "DLSS レンダースケール（パフォーマンス）",
         "dlssUltraPerformanceScale": "DLSS レンダースケール（ウルトラパフォーマンス）",
-        "readout": "情報表示"
+        "readout": "情報表示",
+        "subsurface": "肌に透ける光"
       },
       "upscaler": {
         "title": "ゲームの FSR 3 の代わりに",

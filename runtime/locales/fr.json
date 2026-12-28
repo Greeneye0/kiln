@@ -755,6 +755,11 @@
     "listening": "En attente…",
     "pause_menu": "Menu pause",
     "keyboard_only": "Clavier seulement",
+    "window": {
+      "name": "Ouvrir la fenêtre de ShroudForge",
+      "note": "Se règle dans ShroudForge",
+      "info": "Cette touche se règle dans la fenêtre de ShroudForge, sous Compatibility, Hotkeys. Kiln la lit au démarrage du jeu. La touche d'un mod qui la partage peut être changée ici."
+    },
     "foot": {
       "idle": "Sélectionnez une affectation pour la modifier."
     },
@@ -942,6 +947,10 @@
     "server_notice": "Annonce du serveur",
     "render_off_errors": "{mod} : un gestionnaire d'affichage a été désactivé (erreurs)",
     "render_off_slow": "{mod} : un gestionnaire d'affichage a été désactivé (trop lent)"
+  },
+  "sharedkey": {
+    "notice": "{key} ouvre ShroudForge et déclenche aussi : {actions}. Vous pouvez changer cela dans le menu Kiln, sous Touches.",
+    "action": "{action} ({owner})"
   },
   "modstart": {
     "title": {
@@ -1665,6 +1674,12 @@
     },
     "inspector": {
       "no_match": "Aucun réglage ne correspond à la recherche."
+    },
+    "graphics": {
+      "lighting": "Éclairage",
+      "subsurface": "Lumière sous la peau",
+      "subsurface_about": "La peau et les autres matières souples ont des transitions plus douces entre lumière et ombre, et la lumière traverse les parties fines comme les oreilles. Seulement pour les mods qui utilisent cet effet. S'applique au prochain démarrage.",
+      "subsurface_override": "KILN_SUBSURFACE={value} l'emporte sur ce réglage."
     }
   }
 }

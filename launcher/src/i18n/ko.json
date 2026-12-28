@@ -4245,7 +4245,8 @@
         "dlssBalancedScale": "DLSS 렌더링 배율, 균형",
         "dlssPerformanceScale": "DLSS 렌더링 배율, 성능",
         "dlssUltraPerformanceScale": "DLSS 렌더링 배율, 울트라 성능",
-        "readout": "정보 표시"
+        "readout": "정보 표시",
+        "subsurface": "피부 속으로 퍼지는 빛"
       },
       "upscaler": {
         "title": "게임 FSR 3 대체",

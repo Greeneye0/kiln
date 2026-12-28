@@ -960,7 +960,11 @@
     "graphics": {
       "name": "Grafika",
       "preset_default": "Domyślne",
-      "render_scale": "Skala renderowania"
+      "render_scale": "Skala renderowania",
+      "lighting": "Oświetlenie",
+      "subsurface": "Światło pod skórą",
+      "subsurface_about": "Skóra i inne miękkie materiały mają łagodniejsze przejścia między światłem a cieniem, a przez cienkie części, takie jak uszy, prześwituje światło. Tylko dla modów, które używają tego efektu. Zadziała od następnego uruchomienia.",
+      "subsurface_override": "KILN_SUBSURFACE={value} ma pierwszeństwo przed tym ustawieniem."
     }
   },
   "set": {
@@ -1160,6 +1164,11 @@
     "listening": "Czekam na klawisz…",
     "pause_menu": "Menu pauzy",
     "keyboard_only": "Tylko klawiatura",
+    "window": {
+      "name": "Otwórz okno ShroudForge",
+      "note": "Ustawia się w ShroudForge",
+      "info": "Ten klawisz ustawia się we własnym oknie ShroudForge, w Compatibility, Hotkeys. Kiln odczytuje go przy uruchomieniu gry. Tutaj możesz zmienić klawisz moda, który korzysta z tego samego."
+    },
     "foot": {
       "idle": "Wybierz przypisanie, aby je zmienić."
     },
@@ -1354,6 +1363,10 @@
     "server_notice": "Komunikat serwera",
     "render_off_errors": "{mod}: wyłączono obsługę renderowania (błędy)",
     "render_off_slow": "{mod}: wyłączono obsługę renderowania (zbyt wolna)"
+  },
+  "sharedkey": {
+    "notice": "{key} otwiera ShroudForge i uruchamia też: {actions}. Możesz to zmienić w menu Kiln, na stronie Klawisze.",
+    "action": "{action} ({owner})"
   },
   "modstart": {
     "title": {
