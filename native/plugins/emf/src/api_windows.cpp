@@ -758,7 +758,7 @@ void reload_image(uint32_t handle) {
 std::filesystem::path portrait_folder(const std::string& key) { return P.emf / L"cache" / L"portraits" / to_wide(key); }
 
 // Loads the frames of every handle handed out while its portrait was being drawn. Runs on the portrait worker when the
-// drawing finishes (and on a loading thread that lost the race with it). Each pending handle is claimed once.
+// drawing finishes (or the disk thread if registration lost the race). Each pending handle is claimed once.
 void resolve_portraits() {
     std::vector<std::pair<uint32_t, std::string>> todo;
     {
@@ -870,6 +870,12 @@ uint32_t api_image_load(const char* path) {
     if (!can_load_pixels()) return refused("this kiln.ui cannot take pictures (it has no image_load_rgba; update Kiln)");
     if (g_images.size() >= v26::kMaxImages) return refused("128 pictures are loaded already");
     if (!drawing.empty()) {
+        // The worker drops its own lock before calling us. It cannot miss a pending handle added under g_img_mutex
+        // after registration. With no disk thread, a portrait already finished follows the normal first-load path.
+        portraits_when_drawn(&resolve_portraits);
+        if (!io_threaded() && !portraits_drawing(drawing)) drawing.clear();
+    }
+    if (!drawing.empty()) {
         Image im;
         im.pending = drawing;
         im.name = p;
@@ -878,8 +884,8 @@ uint32_t api_image_load(const char* path) {
         const uint32_t handle = static_cast<uint32_t>(g_images.size());
         g_image_keys[key] = handle;
         lock.unlock();
-        portraits_when_drawn(&resolve_portraits);
-        if (!portraits_drawing(drawing)) resolve_portraits();  // the worker finished before it saw this handle
+        if (io_threaded() && !portraits_drawing(drawing))
+            io_post("loading a finished EMF portrait", &resolve_portraits);
         return handle;
     }
     // decoded and handed to kiln.ui without the lock (a window drawing on the render thread does not wait for it)

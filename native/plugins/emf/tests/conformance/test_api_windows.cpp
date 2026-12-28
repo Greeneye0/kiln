@@ -137,10 +137,15 @@ void wheel_world_stopping(uint8_t) {}
 void wheel_world_started(uint8_t) {}
 void wheel_shutdown() {}
 void fill_wheel(EmfApi*) {}
-// a fake portrait worker: nothing is ever being drawn
-bool portraits_wait(const std::string&) { return true; }
-bool portraits_drawing(const std::string&) { return false; }
-void portraits_when_drawn(void (*)()) {}
+static std::string g_drawing;
+static bool g_finish_early = false;
+static void (*g_when_drawn)();
+bool portraits_wait(const std::string& key) { return key != g_drawing; }
+bool portraits_drawing(const std::string& key) { return key == g_drawing; }
+void portraits_when_drawn(void (*fn)()) {
+    if (g_finish_early) g_drawing.clear();  // worker finished before seeing this callback
+    g_when_drawn = fn;
+}
 }  // namespace kemf
 using namespace kemf;
 
@@ -973,6 +978,45 @@ TEST_CASE("image_load: making room for bytes also counts the slots still retirin
     CHECK(has_frames(extra));
     CHECK(g_live.size() == 64);
     CHECK(windows_test_bytes() == v26::kMaxImageBytes);
+}
+
+TEST_CASE("image_load: losing a race with portrait completion queues the decode outside the caller") {
+    Fixture f;
+    Pictures pics("early");
+    write(P.emf / "cache/portraits/early/0.png", png(8, 8));
+    g_drawing = "early";
+    g_finish_early = true;
+    const auto handle = f.table.image_load("portrait:early");
+    g_finish_early = false;
+    REQUIRE(handle != 0);
+    CHECK(g_loaded.empty());
+    CHECK(g_io.size() == 1);
+    run_io();
+    CHECK(windows_test_frames(handle) == 1);
+}
+
+TEST_CASE("image_load: a marker waiting for a portrait keeps its frame through the next marker step") {
+    Fixture f;
+    Pictures pics("pending");
+    marker_store(f);
+    write(P.emf / "cache/portraits/pending/0.png", png(8, 8));
+    pics.add("other", png(8, 8));
+    g_room = 1;
+    g_drawing = "pending";
+    const auto handle = f.table.image_load("portrait:pending");
+    auto m = pin("waiting", handle);
+    REQUIRE(f.table.marker_set(&m));
+    CHECK(icons["waiting"] == 0);
+    g_drawing.clear();
+    REQUIRE(g_when_drawn);
+    g_when_drawn();
+    REQUIRE(has_frames(handle));
+    const auto first = *g_live.begin();
+    CHECK(f.table.image_load("other") != 0);
+    markers_after_step(nullptr, EMF_WORLD_CLIENT);
+    CHECK(icons["waiting"] == first);
+    CHECK(g_live.count(first) == 1);
+    markers_shutdown();
 }
 
 TEST_CASE("image_load: shutdown drains frame and key callbacks without holding their subscription mutex") {
