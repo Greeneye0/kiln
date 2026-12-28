@@ -102,8 +102,11 @@ def client_case(steam, path):
             self.assertEqual(len(hits), 1, f"client-{steam}: {name} hit count")
             return hits[0]
 
+        def missing(self):
+            return [(n, r.get("error")) for part in (self.symbols, self.constants) for n, r in part.items() if not r.get("ok")]
+
         def test_the_feature_and_its_offsets(self):
-            self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off")
+            self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             got = {name: self.constants[name].get("value") for name in WANT}
             self.assertEqual(got, WANT, f"client-{steam}")
 
@@ -115,7 +118,7 @@ def client_case(steam, path):
             self.assertEqual(back if isinstance(back, int) else back["rva"], call + 5)
 
         def test_a_changed_byte_turns_it_off(self):
-            self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off")
+            self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             for name in OWN:
                 for which in range(1, len(self.doc["symbols"][name]["find"])):
                     self.site(name, which)  # each place is there once

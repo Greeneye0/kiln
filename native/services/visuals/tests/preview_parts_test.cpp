@@ -119,7 +119,7 @@ struct Presets {
         int32_t records;
         uint32_t count;
     } list{};
-    std::vector<uint8_t> all = std::vector<uint8_t>(kPresetStride * 2);
+    alignas(16) std::array<uint8_t, kPresetStride * 2> all{};
     alignas(16) uint8_t registry[0x100]{};
 } g_presets;
 std::array<uint8_t, kSelection * 24> g_selections{};
