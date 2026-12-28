@@ -29,6 +29,16 @@ def _text(s):
     return out + bytes([n]) + b
 
 
+def _text_of(b):
+    """The text of a message that is one text: its length, 7 bits a byte, then UTF-8, then maybe filling."""
+    n = at = 0
+    while True:
+        n |= (b[at] & 0x7F) << 7 * at
+        at += 1
+        if not b[at - 1] & 0x80:
+            return b[at:at + n].decode()
+
+
 def _look(lab, who):
     return lab.do("command", who.name, line="csl look", mod=MOD, within_s=30).get("LOOK")
 
@@ -40,7 +50,7 @@ def barber(lab, who, visit, shape):
     def heard(game, msg, body):
         all_told.append([msg, len(body)])
         if msg == OWN_SIZE:
-            told.append(bytes(body).decode("utf-8", "replace"))
+            told.append(_text_of(bytes(body)))
 
     game = lab.game_of(who, CHANNEL, "1", heard)
     before = _look(lab, who)
@@ -52,6 +62,7 @@ def barber(lab, who, visit, shape):
     lab.settle(10)
     game.send(CHANNEL, DRAFT, struct.pack("<Q", visit) + bytes.fromhex(before["setup"]) + _text(json.dumps(dict(Shape=shape))))
     lab.settle(240)  # the server gives the game's own half two seconds
+    lab.pause(1, "the player's game listens only while the lab waits")
     return dict(before=before, after=_look(lab, who), told=told, all_told=all_told)
 
 
@@ -109,6 +120,6 @@ def reached(record, got, height, legs):
     new = b["changes"][len(a["changes"]):]
     j.same("changes of the look that a mod heard of", [(c["source"], round(c["height"], 3)) for c in new], [("Barber", height)])
     j.same("the game's half of the look", b["setup"], a["setup"])
-    j.fact(f"the player's game was told: {got['told'][-1:]}", bool(got["told"]) and (str(height) in got["told"][-1] if height != 1 else got["told"][-1] in ("", "{}") or '"Height":1' in got["told"][-1]))
+    j.fact(f"the player's game was told: {got['told'][-1:]}", bool(got["told"]) and (str(height) in got["told"][-1] if height != 1 else got["told"][-1] == ""))
     j.fact(f"the player stays where they stood: {a['at']}, {b['at']}", all(abs(p - q) < 0.02 for p, q in zip(a["at"], b["at"])))
     return j
