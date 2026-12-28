@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
+## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
+- `FakeVoxelRay()`
+- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
+- `From { get; init; } -> WorldPosition` — Where the ray starts.
+- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
+- `To { get; init; } -> WorldPosition` — Where the ray ends.
+
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -403,6 +410,7 @@
 - `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...
 - `RefuseNext { get; set; } -> RenderTextureReason` — Refuses the next picture a mod sets, once.
 - `ViewRoom { get; set; } -> ViewRoom` — What `Render.ViewRoom` answers a mod: nobody asked for a second view, until a test sets it.
+- `Views { get; } -> IReadOnlyList<TestKit.FakeRenderView>` — The second views of the world that mods have now, oldest first.
 
 ## TestKit.HarnessRepl `0.2.17` — The fake kiln.repl of a harness (`KilnHarness.Repl`): Kiln.Replication's own code runs on it.
 - `AddComponent(TestKit.FakeReplComponent component) -> void` — Adds a component to the world's registry (what Replication.Component reads from the first step, and what a message's...
@@ -429,10 +437,3 @@
 - `Injections { get; } -> IReadOnlyList<(uint Peer, GameChannel Channel, byte[] Bytes)>` — Inject attempts in call order, with copies of the requested bytes, including refused requests.
 - `Touches { get; } -> IReadOnlyList<EntityId>` — Touch requests in call order, including requests for missing entities or entities without a carrier.
 - `ValidateSend { get; set; } -> Func<GameChannel, ReadOnlyMemory<byte>, bool>?` — Supplies the test's verdict for injected bytes and send rewrites.
-
-## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
-- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
-- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
-- `Queued { get; } -> int` — How many changes wait for the next step.
-- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
-- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.

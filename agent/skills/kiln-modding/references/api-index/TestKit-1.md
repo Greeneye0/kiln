@@ -499,6 +499,19 @@ enum: GameFirst, ModsFirst, Off
 - `State { get; init; } -> RenderTextureState` — Its state now.
 - `Width { get; init; } -> int` — Width in pixels.
 
+## TestKit.FakeRenderView `1.0.0` — A second view of the world as the kit's kiln.render holds it (`HarnessRenderTextures.Views`).
+- `FakeRenderView(WorldPosition Position, Quaternion Rotation, float FieldOfViewDegrees, bool ThroughOpening, int Every, bool Hidden, RenderViewFeatures Features, RenderViewState State, long Drawings, string Owner)`
+- `Drawings { get; init; } -> long` — The drawings so far.
+- `Every { get; init; } -> int` — One drawing in this many steps.
+- `Features { get; init; } -> RenderViewFeatures` — What it is drawn with.
+- `FieldOfViewDegrees { get; init; } -> float` — Its lens, up and down.
+- `Hidden { get; init; } -> bool` — Nothing is drawn for it.
+- `Owner { get; init; } -> string` — Who made it: the mod's id, or `kiln`.
+- `Position { get; init; } -> WorldPosition` — Where its eye is.
+- `Rotation { get; init; } -> Quaternion` — How its camera stands.
+- `State { get; init; } -> RenderViewState` — How far it is.
+- `ThroughOpening { get; init; } -> bool` — It looks through four corners, not along `Rotation`.
+
 ## TestKit.FakeReplComponent `0.2.17` — A component of the fake world's registry (`HarnessRepl.AddComponent`): what `Replication.Component` reads, and how a message's component is named and flagged.
 - `FakeReplComponent(string Name, ushort Index, ushort Size, bool Replicated = true, bool Versioned = false, bool CustomCodec = false, bool ClientChannel = true, bool PredictionChannel = false)`
 - `ClientChannel { get; init; } -> bool` — It may travel on the client channel.
@@ -668,10 +681,3 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
-
-## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
-- `FakeVoxelRay()`
-- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
-- `From { get; init; } -> WorldPosition` — Where the ray starts.
-- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
-- `To { get; init; } -> WorldPosition` — Where the ray ends.

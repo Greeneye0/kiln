@@ -3,7 +3,7 @@
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
 ## services/kiln_render.h — service `kiln.render`
-### KilnRenderApi — 632 bytes
+### KilnRenderApi — 648 bytes
 - kiln_render.h `KilnRenderApi.status` @8 `0.2.0`
 - kiln_render.h `KilnRenderApi.acquire_frames` @16 `0.2.0`
 - kiln_render.h `KilnRenderApi.release` @24 `0.2.0`
@@ -82,6 +82,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.mesh_texture` @608 `1.0.0` — mesh_texture: the mesh shows this render texture's picture of the world (KILN_RENDER_CAPTURE_WORLD, one or...
 - kiln_render.h `KilnRenderApi.mesh_texture_read` @616 `1.0.0`
 - kiln_render.h `KilnRenderApi.work_read` @624 `1.0.0`
+- kiln_render.h `KilnRenderApi.view_set` @632 `1.0.0` — view_set: handle 0 makes one, else changes that one; all of 'view' counts each time.
+- kiln_render.h `KilnRenderApi.view_read` @640 `1.0.0`
 
 ## services/kiln_repl.h — service `kiln.repl`, `kiln.repl.lab`, `kiln.repl.net`
 ### KilnReplApi — 104 bytes
