@@ -1138,6 +1138,7 @@ sides and its inputs.
 | `vfx.texture_pool`, `vfx.data_store` | 33.28 | larger stores for effect pictures and effect data ([vfx.md](vfx.md)) |
 | `render.night_light`, `render.night_fog_glow`, `kiln.nightlight` | 33.34 | `NightLight` and `ClientNightLight` ([nightlight.md](nightlight.md)); not seen |
 | `visuals.body_places`, `visuals.body_regions`, `visuals.body_proportions`, `visuals.bone_layer`, `visuals.own_bones` | 33.34 | places for mod body parts, hidden pieces of the body, proportions and bones; not seen |
+| `visuals.figure_lines` | 33.42 | room for 256 swinging lines (bone chains) on the character in the inventory, at the barber and in character creation, instead of 32 ([models.md](../modding/models.md#limits)). Off on a game version Kiln has not measured, or when another mod changed the same code: then the game's own room stays, and lines past it can crash the game there. If only the room could not be changed, the row says that lines past 32 are left out safely; not seen |
 | `creatures.hit_shapes`, `creatures.animation_time` | 33.37 | `CreatureHitShapes`, and `ActorAnimations.TimeOf` / `ScreenTimeOf`; not seen on a player's screen |
 | `gameplay.offer_reach` | 33.37 | `OfferOptions.Reach` and `From`; not seen |
 | `players.input.secondary_button` | 33.37 | `PlayerInputButtons.SecondaryButton`; not seen |
