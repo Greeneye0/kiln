@@ -43,6 +43,7 @@ uint8_t g_code[8192];
 bool g_feature = true;
 uint64_t g_step = 5;
 int g_mid_calls = 0, g_mid_fail_at = -1;
+bool g_item_reads_break = false;
 std::map<uintptr_t, KilnMidFn> g_mid;
 std::map<std::string, std::pair<uint32_t, std::string>> g_rows;
 std::vector<std::string> g_log;
@@ -55,6 +56,7 @@ const std::vector<std::string_view> kSymbols = {
     "gather/NodeBagGive", "gather/NodeNext", "gather/DigGive", "gather/BreakableCall", "gather/BreakableLoot", "gather/BreakableSpawned",
     "gather/BreakableDone", "gather/PieceLoot", "gather/PieceNext", "gather/LootSpawned", "gather/RegrowGive", "gather/RegrowNext"};
 uintptr_t at(std::string_view name) {
+    if (name == "gather/PieceNext") return at("gather/PieceLoot") + 5;
     for (size_t i = 0; i < kSymbols.size(); ++i)
         if (kSymbols[i] == name) return reinterpret_cast<uintptr_t>(g_code) + 64 * (i + 1);
     return 0;
@@ -126,6 +128,7 @@ std::vector<Given> g_ground;   // loose items
 std::vector<Given> g_bag;      // stacks added
 uint32_t g_next_entity = 5000;
 int g_commands = 0;
+size_t g_room = 1000;          // stacks a plant's own inventory takes
 
 void hook(std::string_view name, KilnRegisters* r) {
     const uintptr_t a = at(name);
@@ -174,7 +177,8 @@ struct Fakes {
         }));
         all.push_back(f::items::inventoryAddItems::set_fake(
             [](void* out, void*, uint32_t e, uint64_t, uint32_t item, uint32_t count, void*, void*, void*) -> void* {
-                g_bag.push_back({item, count, e, false});
+                if (g_bag.size() < g_room) g_bag.push_back({item, count, e, false});
+                else std::memcpy(static_cast<uint8_t*>(out) + 8, &count, 4);  // full: no error, the rest at 8
                 return out;
             }));
     }
@@ -718,7 +722,8 @@ void regrowth() {
         }
         void go() {
             hook("gather/RegrowGive", &regs);
-            if (regs.rip != at("gather/RegrowNext")) g_bag.push_back({from_sp<uint32_t>(0x20), from_sp<uint32_t>(0x28), 600, true});
+            if (regs.rip != at("gather/RegrowNext") && g_bag.size() < g_room)
+                g_bag.push_back({from_sp<uint32_t>(0x20), from_sp<uint32_t>(0x28), 600, true});
         }
     };
     listen(&twice);
@@ -727,6 +732,11 @@ void regrowth() {
     listen(&with_resin);
     Bush().go();
     check(sum(g_bag, kWheat) == 2 && sum(g_bag, kResin) == 3, "one more kind of fruit");
+    listen(&with_resin);
+    g_room = 1;
+    Bush().go();
+    g_room = 1000;
+    check(sum(g_bag, kWheat) == 2 && !sum(g_bag, kResin), "room for one stack: the plant's own fruit takes it, not what a mod adds");
     listen(&nothing);
     Bush().go();
     check(g_bag.empty(), "nothing");
@@ -767,6 +777,28 @@ void who_listens() {
     check(g_seen.calls == 1 && nested == 1, "a reward a handler causes itself is not asked about again");
     check(sum(g_bag, kWheat) == 8 && sum(g_bag, kLog) == 4, "a nested plant does not overwrite the outer handler's reward");
     kGatherTable.unlisten(inner);
+    quiet();
+}
+
+void faults_apart() {
+    std::printf("-- a mod's faults are not the game's\n");
+    listen(&twice);
+    KilnHandle bad = 0;
+    kGatherTable.listen(kMod, 1, [](KilnGatherReward*, void*) { throw 1; }, nullptr, &bad);
+    for (uint32_t i = 0; i < 2 * kMaxFaults; ++i) Plant().take();
+    kGatherTable.unlisten(bad);
+    g_bag.clear();
+    g_item_reads_break = true;
+    Plant().take();
+    g_item_reads_break = false;
+    KilnGatherStatus s{};
+    s.size = sizeof s;
+    kGatherTable.status(&s);
+    check(sum(g_bag, kWheat) == 4, "a read that faults: the game's own reward goes out");
+    check(s.available && s.faults >= 2 * kMaxFaults + 1, "a listener's many faults and one of a read: counted together, and still on");
+    g_bag.clear();
+    Plant().take();
+    check(sum(g_bag, kWheat) == 8, "the next reward is changed again");
     quiet();
 }
 
@@ -827,6 +859,18 @@ void a_hook_that_fails() {
     p.take();
     Blow(5, true).strike();
     check(g_bag.size() == 2 && !g_ground.empty(), "the game goes on by itself");
+
+    // No memory near the exe: a 14-byte jump would be needed, and its first place already holds a jump. The hook layer refuses
+    // that one before it writes a byte (gather_hook_test.cpp has the real one do it), so nothing is in and nothing is written.
+    g_off = false;
+    g_mid_calls = g_mid_fail_at = 0;
+    g_mid.clear();
+    gather_ready();
+    const auto rc = kGatherTable.listen(kMod, 0, &listener, nullptr, &h);
+    kGatherTable.status(&s);
+    check(rc == KILN_ERR_UNAVAILABLE && !h && g_mid.empty() && !s.available && !g_marks_work &&
+              std::string(s.reason).find("gather/PlantGive") != std::string::npos,
+          "the first place refused: off, its name in the reason, and no hook in at all");
 }
 }  // namespace
 
@@ -842,6 +886,7 @@ void items_log(int, const char* fmt, ...) {
 const KilnApi* items_api() { return &g_api_table; }
 KilnOwner items_owner() { return kItems; }
 KilnResult items_item_info(uint32_t id, KilnItemInfo* out) {
+    if (g_item_reads_break) throw 1;  // the host's __try is a try (gather_runtime_test.sh)
     for (const Item* i : {&kLog, &kResin, &kWheat})
         if (i->id == id) {
             out->id = id;
@@ -870,6 +915,7 @@ int main() {
     broken_things();
     regrowth();
     who_listens();
+    faults_apart();
     the_marks();
     a_hook_that_fails();
     std::printf("%d failure(s)\n", failures);

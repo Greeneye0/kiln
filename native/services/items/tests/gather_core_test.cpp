@@ -92,6 +92,10 @@ void stacks() {
     check(total(p, kWood) == 65535 && total(p, kResin) == 65536 && p.left_out == 0, "both sides of the u16 boundary fit");
     make_plan({change(KILN_GATHER_AMOUNT, kWood, 65535, 0), change(KILN_GATHER_AMOUNT, kResin, 65536, 1)}, game, 0xFF, stack_of, &p);
     check(total(p, kWood) == 65535 && total(p, kResin) == 65536 && p.left_out == 0, "a byte per broken piece still carries two large lines");
+    const std::vector<Line> wide = {game_line(kWood, 700, 0)};
+    make_plan({wide[0], change(KILN_GATHER_ITEM, kResin, 3, -1)}, wide, 0xFF, stack_of, &p);
+    check(total(p, kWood) == 700 && total(p, kResin) == 3 && std::all_of(p.pieces.begin(), p.pieces.end(), [](const Piece& q) { return q.amount <= 0xFF; }),
+          "an untouched line of the game wider than one loose item: split, not cut off, when a mod adds something beside it");
 }
 
 void through_listeners() {

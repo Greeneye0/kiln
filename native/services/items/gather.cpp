@@ -75,7 +75,7 @@ constexpr size_t kTransform = 0x38;        // kiln-game-value: sigdb gather/Spaw
 constexpr size_t kArgsTransform = 0x18, kArgsSource = 0x50;  // kiln-game-value: sigdb gather/SpawnLoot (its [rsi+0x18], [rsi+0x50])
 // kiln-game-value: sigdb gather/RegrowGive ([rsp+0x20] = item, [rsp+0x28] = count), as items/InventoryAddItems takes them
 constexpr size_t kStackArg0 = 0x20, kStackArg1 = 0x28;
-constexpr size_t kPatch = 14;              // not a game value: the longest jump kiln.hooks writes
+constexpr size_t kPatch = 14;              // not a game value: the longest jump kiln.hooks writes (g_sites below)
 
 // How much one loose item can carry: the game's fields are a u16 (nodes) and one byte (SpawnRandomLoot).
 // kiln-game-value: not a game value: the most a u16 and a byte hold
@@ -105,7 +105,8 @@ struct Places {
 
 Listeners g_listeners;
 std::atomic<bool> g_have{false}, g_hooked{false}, g_off{false};
-std::atomic<uint64_t> g_rewards{0}, g_changed{0}, g_faults{0};
+std::atomic<uint64_t> g_rewards{0}, g_changed{0};
+std::atomic<uint64_t> g_listener_faults{0}, g_read_faults{0};  // apart: a mod's faults never turn the feature off
 std::mutex g_mu;  // the installation and the reason
 std::string g_why = "Kiln is still starting";
 std::atomic<bool> g_said_unknown{false}, g_said_grown{false}, g_said_left{false}, g_said_listener{false}, g_said_regrow{false};
@@ -156,7 +157,7 @@ void turn_off(const char* why) {
 }
 
 void fault(const char* where, unsigned long code) {
-    const uint64_t n = g_faults.fetch_add(1) + 1;
+    const uint64_t n = g_read_faults.fetch_add(1) + 1;
     items_log(KILN_LOG_ERROR, "gathering: reading %s faulted (0x%08lx); the game's own reward goes out", where, code);
     if (n >= kMaxFaults) turn_off("reading the game's rewards faulted too often");
 }
@@ -277,10 +278,10 @@ bool ask(const KilnGatherReward& head, uint32_t biggest, Scratch& s) {
     const auto list = g_listeners.read();
     g_rewards.fetch_add(1, std::memory_order_relaxed);
     t_inside = true;
-    const bool changed = run(head, s.game, *list, guarded_listener, &s.lines, &g_faults);
+    const bool changed = run(head, s.game, *list, guarded_listener, &s.lines, &g_listener_faults);
     t_inside = false;
     if (changed) g_changed.fetch_add(1, std::memory_order_relaxed);
-    if (g_faults.load(std::memory_order_relaxed) && !g_said_listener.exchange(true))
+    if (g_listener_faults.load(std::memory_order_relaxed) && !g_said_listener.exchange(true))
         items_log(KILN_LOG_ERROR, "gathering: a listener faulted; what it wanted is left out");
     if (!changed) return false;
     // ApplyMaterials takes one u32 count per material. InventoryAddItems splits it into bag slots.
@@ -736,8 +737,10 @@ void regrow(KilnRegisters* regs) {
         regs->rip = P.regrow_next;
         return;
     }
-    // the further pieces first, by the same call; the game's own call then gives the first one and answers for the plant
-    for (size_t i = 1; i < s.plan.pieces.size(); ++i) {
+    // In their order, so that the plant's own fruit takes the room before what a mod adds. The game's own call gives the last
+    // piece: its error byte, the only thing the game looks at, still decides over the whole transaction.
+    const Piece last = s.plan.pieces.back();
+    for (size_t i = 0; i + 1 < s.plan.pieces.size(); ++i) {
         const Piece& q = s.plan.pieces[i];
         alignas(8) uint8_t result[16] = {}, level[16] = {}, rarity[16] = {}, fuel[16] = {};
         const auto r = gf::items::inventoryAddItems::call(items_owner(), result, reinterpret_cast<void*>(regs->rdx), entity, regs->r9, q.item,
@@ -746,14 +749,19 @@ void regrow(KilnRegisters* regs) {
         if ((!r.ok() || result[0] || rd<uint32_t>(reinterpret_cast<uintptr_t>(result) + 8)) && !g_said_regrow.exchange(true))
             items_log(KILN_LOG_WARN, "gathering: a plant's own inventory has no room for all the fruit a mod gives it; the rest is left out");
     }
-    wr<uint32_t>(item_at, s.plan.pieces[0].item);
-    wr<uint32_t>(count_at, s.plan.pieces[0].amount);
+    wr<uint32_t>(item_at, last.item);
+    wr<uint32_t>(count_at, last.amount);
 }
 void KILN_CALL on_regrow(KilnRegisters* regs, void*) {
     if (regs && !g_listeners.empty() && !g_off.load(std::memory_order_acquire)) guarded(regrow, regs, "fruit that grew back");
 }
 
 // ---- the hooks ----
+// A place belongs here only when nothing in the game jumps or returns to a byte behind its first that the hook overwrites
+// (gather_sigdb_test.py reads that in the exes). That is so for the 5-byte jump at all of them. The 14-byte jump, which
+// kiln.hooks takes when no memory is free within 2 GB, would cover such a byte at PieceLoot, BreakableSpawned and NodeDrops:
+// the hook library refuses those, because they hold a call or a jump, and writes nothing (gather_hook_test.cpp). PlantGive,
+// the first in the list, is refused the same way, so the feature is off then before any hook is in.
 Site g_sites[] = {
     {"gather/PlantGive", &on_plant, 0},          {"gather/NodeDrops", &on_node, 0},
     {"gather/NodeItemAmount", &on_node_amount, 0}, {"gather/NodeTemplateParts", &on_node_parts, 0},
@@ -817,7 +825,7 @@ KilnResult KILN_CALL t_status(KilnGatherStatus* out) {
     s.listeners = g_listeners.count();
     s.rewards = g_rewards.load();
     s.changed = g_changed.load();
-    s.faults = g_faults.load();
+    s.faults = g_listener_faults.load() + g_read_faults.load();
     if (!s.available) {
         std::lock_guard lock(g_mu);
         std::snprintf(s.reason, sizeof s.reason, "%s", g_why.c_str());

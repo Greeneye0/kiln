@@ -94,8 +94,11 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
     out->grown = false;
     // Leave the later lines room for their entire count, including the second piece of a 65,536-item line.
     // Kept lines always need a slot, even a template without an item number.
-    const auto needed = [biggest](const Line& l) -> uint64_t {
-        return l.change == KILN_GATHER_KEEP ? 1 : (static_cast<uint64_t>(l.amount) + biggest - 1) / biggest;
+    // One of the game's own that is more than a piece can carry here (a broken object rolls a u16, its loose item holds a byte)
+    // is split like any other.
+    const auto whole = [biggest](const Line& l) { return l.change == KILN_GATHER_KEEP && !(l.item && l.amount > biggest); };
+    const auto needed = [&](const Line& l) -> uint64_t {
+        return whole(l) ? 1 : (static_cast<uint64_t>(l.amount) + biggest - 1) / biggest;
     };
     uint64_t after = 0;
     for (const auto& l : lines) after += needed(l);
@@ -105,6 +108,7 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
         const uint64_t minimum = needed(l);
         after -= minimum;
         uint32_t stack = 0;
+        if (l.change == KILN_GATHER_KEEP && !whole(l)) l.change = KILN_GATHER_AMOUNT;
         if (l.change != KILN_GATHER_KEEP) {
             stack = stack_of(l.item);
             if (!stack) {
