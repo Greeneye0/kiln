@@ -785,7 +785,7 @@ through `Making` and `Loading` to `Live`. See `Reason` and `Detail` for why a vi
 | `Failed` | after a refusal, Kiln tries again after 1, 2, 4 ... 64 seconds. If a call into the game faults, all second views become `Ended` until the game restarts. `Detail` names the call |
 
 **What is in the picture.** The terrain as the players built and dug it, buildings on it, the sky with sun, moon and weather,
-grass and snow. Kiln also brings in furniture, props, placed pieces, plant visibility and the current poses of players,
+grass and snow. Kiln also brings in furniture, props, placed pieces, plant visibility and the poses of players,
 villagers and creatures. The player's own game must have the place loaded. Particle effects, flames and light added by
 mods are still absent.
 
@@ -798,7 +798,7 @@ mods are still absent.
 | `Scale` | 1 | 0.01..1 | the largest part of the texture's width and height that is drawn, never under 256 x 256 pixels |
 | `Fixed` | off | | keeps `Every` and `Scale` as they are, whatever that costs |
 | `RenderViewContent.Objects` | on | on or off | copy nearby objects and update plant visibility in matching loaded areas |
-| `RenderViewContent.Actors` | on | on or off | copy players, villagers and creatures with their current poses |
+| `RenderViewContent.Actors` | on | on or off | copy players, villagers and creatures and update their poses in turn |
 | `RenderViewContent.LocalPlayer` | on | on or off | include the local player even if hidden from their own camera. When off, actors wait until Kiln identifies that player |
 | `RenderViewContent.MaxObjects`, `ObjectRange` | 256, 160 m | positive | how many objects to keep and how far away to look for new ones. Plant areas count separately |
 | `RenderViewContent.MaxActors`, `ActorRange` | 96, 120 m | positive | how many actors to keep and how far away to look for new ones |
@@ -809,10 +809,17 @@ mods are still absent.
 | `Quality.Occlusion`, `OcclusionScale` | 0, 0.5 | 0..2, 0.25..1 | ambient occlusion |
 | `Quality.FinestDetail`, `FineDetail`, `CoarseDetail` | 16, 64, 96 m | 1..10000 | how far the terrain keeps its fine shape |
 
-- **Content fills in over several drawings.** Kiln looks for the nearest models first. For each drawing it allows
-  0.3 ms of processor time for objects and plants together, and 0.3 ms for actors. An individual game call or removing
-  stale copies can take longer. Kiln checks plants again half a second after finishing a pass. Higher counts or ranges
-  can cost more time and memory. Kiln logs a warning once and accepts them up to the room in the game's own tables.
+- **Content fills in over several drawings.** Kiln adds nearby models first. Objects and actors already in the picture
+  can stay up to 20 m beyond their respective ranges to avoid flicker at the edge. Lowering the object limit can take
+  several drawings to remove the most distant copies. Kiln checks plant visibility again half a second after each pass.
+  Turning off objects stops these checks. The game can still draw its own vegetation.
+- **Each drawing aims for 0.3 ms of processor time for objects and plants together and 0.3 ms for actors.** Finishing
+  a new actor, checking that copies are safe to draw and removing stale copies can take longer. Higher limits can cost
+  more time and memory. Kiln warns once and accepts them up to the room in the game's own tables.
+- **Actors take turns.** When time runs short, an actor can be both `Shown` and `Waiting` for a new pose. Kiln drops a
+  deferred pose older than half a second. An actor that changes just before recording can cost the view a drawing.
+  After three such cancellations, Kiln draws without actors, reports `Pose` in `Actors.Reasons` and tries again after
+  half a second.
 - **Read the counts** from `view.ReadCost().Objects`, `Plants` and `Actors`. Each gives `Processor` time, `Shown` in the scene
   before the lens culls it, `Waiting` for later drawings, `Omitted`, `Failed`, `Removed`, `Scanned` and combined `Reasons`.
   Plants count matching areas in the last completed pass. A search marked `Scanning` can still find more. `Budget` means
