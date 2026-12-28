@@ -251,8 +251,9 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
             return Ok(());
         }
     };
+    // As before Play: one broken animation or body block is left out, the rest of the mod is cooked.
     let opts = CookOptions { game: Some(install.path.clone()), force: true, clean: true, limits: Limits::LAUNCHER,
-        ..CookOptions::default() };
+        leave_out: true, ..CookOptions::default() };
     let run = crate::cook_pool::cook_play_events(dirs, install, &due, &tools, &opts, &mut |event| {
         let mut m = report.borrow_mut();
         match event {

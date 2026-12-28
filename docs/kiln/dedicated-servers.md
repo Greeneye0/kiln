@@ -375,9 +375,11 @@ several minutes. **Preparing mods** on Overview shows the mod, its number and el
 puts back the interrupted mod's previous files.
 
 The next start checks for changes to the mod or game and for missing or damaged cooked files. It reuses a current
-cook, including a verified hand cook. If a cook fails, the server still starts with the files available and the mod
-stays enabled. Check Overview or the console for the mod and reason. An unchanged failure is reported again without
-repeating the work. Updating the mod, game or Kiln or changing the runner's `KILN_PYTHON` lets it try again.
+cook, including a verified hand cook. If one animation or body block of a mod is broken, that one is left out and the
+rest is cooked, as before Play; `kiln/logs/kiln.log` says why. If a cook fails, the server still starts with the files
+available and the mod stays enabled. Check Overview or the console for the mod and reason. An unchanged failure is
+reported again without repeating the work. Updating the mod, game or Kiln or changing the runner's `KILN_PYTHON` lets
+it try again.
 
 For a manual retry after fixing the problem, stop the server and use the matching command below. Use these commands
 also if you start the server executable directly, after installing or updating the mod or the game.

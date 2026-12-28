@@ -409,6 +409,7 @@ if "-c" in sys.argv:
     sys.exit(0)
 game = Path(sys.argv[sys.argv.index("--game")+1])
 assert game == root / "server"
+assert os.environ.get("KILN_COOK_LEAVE_OUT") == "1"
 recipe = Path(sys.argv[sys.argv.index("recipe")+1])
 mod = recipe.parent.parent
 name = json.loads((mod / "kiln.mod.json").read_text())["id"]
