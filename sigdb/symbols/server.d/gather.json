@@ -61,6 +61,24 @@
         }
       ]
     },
+    "@gather/NodeHeight": {
+      "comment": "Height range passed to the shared random state between weighted world drops.",
+      "find": [
+        {
+          "scope": { "symbol": "gather/NodePut", "size": 160 },
+          "pattern": "F3 41 0F 10 56 {gather/node.height_max:d8} 48 8D 4C 24 68 F3 41 0F 10 4E {gather/node.height_min:d8} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@gather/NodeSpeed": {
+      "comment": "Speed range passed to the same random state after yaw and before spawn.",
+      "find": [
+        {
+          "scope": { "symbol": "gather/NodePut", "size": 576 },
+          "pattern": "F3 41 0F 10 4E {gather/node.speed_min:d8} ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? F3 41 0F 10 56 {gather/node.speed_max:d8} F3 0F 11 6D ?? E8 ?? ?? ?? ??"
+        }
+      ]
+    },
     "gather/NodeNext": {
       "comment": "mining_node_events, where a blow's loop over the drops ends (server 0x1ad35a, client 0x40e21a).",
       "find": [
@@ -260,6 +278,10 @@
     "gather/node.rng_sp": {
       "min_votes": 1
     },
+    "gather/node.height_min": { "min_votes": 1 },
+    "gather/node.height_max": { "min_votes": 1 },
+    "gather/node.speed_min": { "min_votes": 1 },
+    "gather/node.speed_max": { "min_votes": 1 },
     "gather/node.transform_bp": {
       "min_votes": 1
     },
@@ -335,6 +357,10 @@
         "gather/hit.target",
         "gather/node.state_bp",
         "gather/node.rng_sp",
+        "gather/node.height_min",
+        "gather/node.height_max",
+        "gather/node.speed_min",
+        "gather/node.speed_max",
         "gather/node.transform_bp",
         "gather/node.count",
         "gather/node.parts",

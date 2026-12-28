@@ -5296,7 +5296,7 @@ void received_test() {
               "received v5: the first listener asks for the marks");
         check(kReceivedTable.listen_v3(48, sizeof(KilnItemsReceivedV3), &rx_listener_v3, nullptr, &beside) == KILN_OK, "received v5: beside a v3 listener");
         const uint32_t plant = 700;
-        const auto arrive = [&](uint32_t source, bool noted) {
+        const auto arrive = [&](uint32_t source, bool noted, bool failed = false) {
             received_world();
             rx_tx_ctor(big);
             put_inventory_empty_state(*big);
@@ -5304,6 +5304,7 @@ void received_test() {
             std::memcpy(big->b + 0xE0, &P, 4);
             std::memcpy(big->b + 0xE4, &source, 4);
             if (noted) gather::note_tx(big->b, source, 501, 31, KILN_GATHER_PLANT);
+            if (failed) big->b[0xB0] |= 0x40;
             v5rows.clear();
             g_rx_v3.clear();
             call_commit(big->b);
@@ -5317,13 +5318,23 @@ void received_test() {
         check(g_rx_v3.size() == 1 && std::memcmp(&rx3_at(0), &v5rows[0].v3, sizeof(KilnItemsReceivedV3)) == 0, "received v5: the v3 listener gets the same row as ever");
         arrive(plant, false);
         check(v5rows.size() == 1 && v5rows[0].reward == 0, "received v5: the next transaction at the same address has no reward");
+        gather::note_tx(big->b, gather::kAnySource, 501, 30, KILN_GATHER_TERRAIN);
+        kiln::gate::functions::items::inventoryRollback::call(items_owner(), big->b);
+        arrive(0, false);
+        check(v5rows.size() == 1 && !v5rows[0].reward, "received v5: a rolled back dig cannot mark a craft at the same address and step");
         gather::ground().add(800, 32, KILN_GATHER_NODE);
+        arrive(800, false, true);
+        check(v5rows.empty() && gather::ground().find(800).reward == 32, "received v5: a failed pickup leaves the reward on the ground");
         arrive(800, false);
         check(v5rows.size() == 1 && v5rows[0].reward == 32 && v5rows[0].reward_flags == KILN_RECEIVED_REWARD_GROUND, "received v5: a loose item a blow left: picked up from the ground");
+        arrive(800, false);
+        check(v5rows.size() == 1 && !v5rows[0].reward && !gather::ground().find(800).reward,
+              "received v5: a committed pickup consumes its mark before an entity number can be reused");
         arrive(801, false);
         check(v5rows.size() == 1 && v5rows[0].reward == 0, "received v5: a loose item somebody dropped: no reward");
-        gather::ground().clear();
+        gather::ground().add(802, 33, KILN_GATHER_NODE);
         check(kReceivedTable.end(v5) == KILN_OK && !gather::g_marking, "received v5: with the last listener the marks end");
+        check(!gather::ground().size(), "received v5: an unobserved pickup cannot leave stale marks for a later listener");
         arrive(plant, true);
         check(v5rows.empty() && g_rx_v3.size() == 1, "received v5: the v3 listener goes on");
         kReceivedTable.end(beside);

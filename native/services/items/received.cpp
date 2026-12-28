@@ -97,6 +97,7 @@ contents::Step g_contents;             // g_mu: what changed in this step, per h
 std::atomic<bool> g_destroy_in{false};  // the hook on destroyItemStack is in (v4)
 std::atomic<bool> g_off{false};        // turned off (faults) until a restart
 std::atomic<bool> g_installed{false};
+bool g_rollback_in = false;  // g_mu, only v5 needs rollback notes
 std::atomic<uint64_t> g_next{1ull << 41};
 std::atomic<uint64_t> g_step{0};
 std::atomic<uint64_t> g_commits{0}, g_rows{0}, g_dropped{0}, g_truncated{0}, g_faults{0}, g_unread{0}, g_nested{0};
@@ -190,7 +191,7 @@ void fault(unsigned long code) {
         std::lock_guard lock(g_mu);
         g_on.store(false, std::memory_order_release);
         g_watch.store(false, std::memory_order_release);
-        gather::g_marking.store(false, std::memory_order_release);
+        gather::marking(false);
         std::snprintf(g_detail, sizeof g_detail, "%s", b);
     }
     items_log(KILN_LOG_ERROR, "items received: %s", b);
@@ -390,10 +391,6 @@ bool before_impl(void* tx, Scratch* s, bool received_rows, bool watch) {
     const received::Result r = received::classify(s->ops, m, info, s->rows, kMaxRows, s->used);
     if (r.truncated) g_truncated.fetch_add(1, std::memory_order_relaxed);
     s->nrows = r.rows;
-    if (r.rows && gather::g_marking.load(std::memory_order_relaxed)) {
-        if (!s->mark.reward) s->mark = gather::ground().find(info.source);
-        received::apply_reward(s->rows, r.rows, s->mark.reward, s->mark.source, s->mark.ground);
-    }
     return r.rows != 0 || s->contents;
 }
 
@@ -521,6 +518,11 @@ void on_destroy_impl(void* tx, uint64_t slot, Scratch* s) {
 }
 
 void queue(Scratch* s) {
+    // The original commit ran. A cancelled pickup leaves the drop (and its mark) for another attempt.
+    if (gather::g_marking.load(std::memory_order_acquire)) {
+        if (!s->mark.reward) s->mark = gather::ground().take(received::world_source(s->rows, s->nrows));
+        received::apply_reward(s->rows, s->nrows, s->mark.reward, s->mark.source, s->mark.ground);
+    }
     const uint32_t n = received::finish(s->rows, s->nrows);
     std::lock_guard lock(g_mu);
     for (uint32_t i = 0; i < n; ++i) {
@@ -553,6 +555,26 @@ void on_destroy(void* tx, uint64_t slot) {
 
 void on_commit_before(void* tx);
 void on_commit_after(void* tx, bool cancelled);
+
+// An explicit rollback bypasses InventoryCommit. The next transaction on this stack may have
+// the same address, step and source (a dig and a craft both have no source entity).
+void install_rollback_locked() {
+    if (g_rollback_in) return;
+    auto sub = gf::items::inventoryRollback::after(
+        items_owner(),
+        [](gf::items::inventoryRollback::AfterEvent& ev) {
+            if (gather::t_tx.tx == ev.tx) gather::t_tx = {};
+        },
+        0, 0, "items/InventoryRollback");
+    if (!sub) {
+        gather::g_marks_work.store(false, std::memory_order_release);
+        items_log(KILN_LOG_ERROR, "items received: no fresh reward marks without inventory rollback (status %d)",
+                  static_cast<int>(sub.status()));
+        return;
+    }
+    sub.detach();
+    g_rollback_in = true;
+}
 
 // v4: the first contents listener also puts the before hook on destroyItemStack (g_mu held). It is never removed.
 bool install_destroy_locked() {
@@ -618,7 +640,7 @@ void refresh_on_locked() {
         }
     const bool works = !g_off.load() && g_installed.load();
     g_on.store(any && works, std::memory_order_release);
-    gather::g_marking.store(rewards && works, std::memory_order_release);
+    gather::marking(rewards && works && g_rollback_in);
     if (g_watch.exchange(watch && works, std::memory_order_acq_rel) && !watch)
         g_watch_epoch.fetch_add(1, std::memory_order_release);
     if (!any) g_queue.clear();
@@ -646,6 +668,7 @@ KilnResult listen_any(KilnOwner owner, KilnItemsReceivedFn fn, KilnItemsReceived
     if (kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
     if (g_listeners.size() >= kMaxListeners) return KILN_ERR_UNAVAILABLE;
     if (!install_locked() || (contents && !install_destroy_locked())) return KILN_ERR_UNAVAILABLE;
+    if (fn5) install_rollback_locked();
     auto l = std::make_shared<Listener>();
     l->handle = g_next.fetch_add(1);
     l->owner = owner;

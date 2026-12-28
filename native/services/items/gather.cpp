@@ -94,6 +94,7 @@ struct Places {
     uintptr_t node_put = 0, node_next = 0, break_done = 0, piece_next = 0, regrow_next = 0;
     int64_t plant_tx = 0, plant_host = 0;
     int64_t hit_source = 0, hit_root = 0, hit_target = 0;
+    int64_t height_min = 0, height_max = 0, speed_min = 0, speed_max = 0;
     int64_t node_source = 0, node_state = 0, node_rng = 0, node_transform = 0, node_count = 0, node_parts = 0, node_target = 0,
             node_tx = 0;
     int64_t dig_count = 0, dig_list = 0, dig_cap = 0;
@@ -271,8 +272,7 @@ Scratch& scratch() {
     return s;
 }
 // Asks the listeners about s.game. True: s.plan is what to deliver instead. False: nothing changed, s.plan is stale.
-// `always`: a plan also when nothing changed (still false when the last listener left meanwhile).
-bool ask(const KilnGatherReward& head, uint32_t biggest, Scratch& s, bool always = false) {
+bool ask(const KilnGatherReward& head, uint32_t biggest, Scratch& s) {
     if (g_listeners.empty() || t_inside) return false;
     const auto list = g_listeners.read();
     g_rewards.fetch_add(1, std::memory_order_relaxed);
@@ -282,8 +282,13 @@ bool ask(const KilnGatherReward& head, uint32_t biggest, Scratch& s, bool always
     if (changed) g_changed.fetch_add(1, std::memory_order_relaxed);
     if (g_faults.load(std::memory_order_relaxed) && !g_said_listener.exchange(true))
         items_log(KILN_LOG_ERROR, "gathering: a listener faulted; what it wanted is left out");
-    if (!changed && !always) return false;
-    make_plan(s.lines, s.game, biggest, stack_of, &s.plan);
+    if (!changed) return false;
+    // ApplyMaterials takes one u32 count per material. InventoryAddItems splits it into bag slots.
+    // Expanding stacks here would exhaust the heap list and cut off later materials and the undo record.
+    make_plan(s.lines, s.game, biggest, [&](uint32_t item) {
+        const uint32_t stack = stack_of(item);
+        return stack && head.source == KILN_GATHER_TERRAIN ? biggest : stack;
+    }, &s.plan);
     if (s.plan.unknown && !g_said_unknown.exchange(true))
         items_log(KILN_LOG_WARN, "gathering: a mod asked for item %u, which this server does not know; it is left out", s.plan.unknown);
     if (s.plan.grown && !g_said_grown.exchange(true))
@@ -312,7 +317,7 @@ void plant(KilnRegisters* regs) {
     const uintptr_t tx = regs->rbp + static_cast<uintptr_t>(P.plant_tx);
     const auto host = rd<uint32_t>(rd<uintptr_t>(regs->rsp + static_cast<uintptr_t>(P.plant_host)));
     const uint64_t id = next_reward();
-    if (!g_listeners.empty()) {
+    if (!t_inside && !g_listeners.empty()) {
         Scratch& s = scratch();
         s.game.clear();
         for (size_t i = 0; i < n; ++i)
@@ -354,6 +359,7 @@ struct Blow {
     uint64_t id = 0;
     uint32_t entity = 0;
     bool ours = false;     // Kiln feeds the loop
+    bool draw = false;     // each real turn still consumes its weighted draw before scattering
     std::vector<uint8_t> entries;  // kDrop bytes for each piece
     std::vector<Piece> pieces;
     struct {
@@ -389,13 +395,22 @@ void blow_begin(KilnRegisters* regs) {
     const uintptr_t rng_at = regs->rsp + static_cast<uintptr_t>(P.node_rng);
     // kiln-game-value: sigdb @gather/NodePick (the random state: two u32)
     Random rng{rd<uint32_t>(rng_at), rd<uint32_t>(rng_at + 4)};
+    // The placement code uses this very same generator before the next weighted pick.
+    // The disk takes two draws even at fixed radius. Height and speed skip fixed ranges.
+    const int scatter = world ? 3 + (rd<float>(regs->r14 + P.height_min) < rd<float>(regs->r14 + P.height_max)) +
+                                      (rd<float>(regs->r14 + P.speed_min) < rd<float>(regs->r14 + P.speed_max)) : 0;
+    const auto weight = [&](uint32_t j) { return rd<float>(drops + j * kDrop + kDropWeight); };
+    float total = 0;
+    for (uint32_t j = 0; j < kinds; ++j) total += weight(j);
+    t_blow.draw = total > 0;
     Scratch& s = scratch();
     s.game.clear();
     static thread_local std::vector<uint32_t> picked;
     picked.clear();
     for (uint64_t i = 0; i < count; ++i) {
-        const int32_t k = pick(kinds, &rng, [&](uint32_t j) { return rd<float>(drops + j * kDrop + kDropWeight); });
+        const int32_t k = pick(kinds, &rng, weight, total);
         if (k < 0) continue;
+        for (int j = 0; j < scatter; ++j) random_between(&rng, 0, 1);
         const uintptr_t e = drops + static_cast<size_t>(k) * kDrop;
         Line l = line_of(0, 0, s.game.size());
         // kiln-game-value: sigdb gather/NodePut (its movups of the entry's 16-byte template GUID)
@@ -407,7 +422,8 @@ void blow_begin(KilnRegisters* regs) {
             for (size_t b = 0; b < 16; ++b) h = (h ^ rd<uint8_t>(e + kDropItem + b)) * 0x01000193u;
             l.item = h;
             l.amount = rd<uint8_t>(e + kDropAmount);
-            if (!stack_of(h)) continue;  // the game gives nothing for it either
+            // A temporary catalog miss must never suppress a game drop on an unrelated edit.
+            if (!rd<uint64_t>(e + kDropItem) && !rd<uint64_t>(e + kDropItem + 8)) continue;
         }
         s.game.push_back(l);
         picked.push_back(static_cast<uint32_t>(k));
@@ -419,9 +435,8 @@ void blow_begin(KilnRegisters* regs) {
     place_of(frame_at(P.node_transform), &h);
     // kiln-game-value: sigdb @gather/NodeState (the drops left, a byte the program counts down)
     if (const uintptr_t state = frame_at(P.node_state); state && rd<uint8_t>(state + 2) == 0) h.flags |= KILN_GATHER_LAST;
-    // The picks are made: from here on the loop gets these, changed or not. Without a plan the random state is still the
-    // game's own and it picks for itself.
-    if (!ask(h, world ? kNodeMost : kBagMost, s, true)) return;
+    // An observer leaves every register and the original random state to the game.
+    if (!ask(h, world ? kNodeMost : kBagMost, s)) return;
 
     t_blow.pieces = s.plan.pieces;
     t_blow.entries.assign((t_blow.pieces.size() + 1) * kDrop, 0);
@@ -436,9 +451,7 @@ void blow_begin(KilnRegisters* regs) {
         if (q.change == KILN_GATHER_ITEM || !world) guid_of(q.item, to + kDropItem);
         to[kDropAmount] = static_cast<uint8_t>(std::min<uint32_t>(q.amount, 0xFF));
     }
-    wr<uint32_t>(rng_at, rng.a);
-    // kiln-game-value: sigdb @gather/NodePick (the random state: two u32)
-    wr<uint32_t>(rng_at + 4, rng.b);
+    if (t_blow.pieces.empty()) wr(rng_at, rng);
     wr<uint64_t>(regs->rbp + static_cast<uintptr_t>(P.node_count), t_blow.pieces.size());
     t_blow.ours = true;
 }
@@ -455,12 +468,18 @@ void blow_turn(KilnRegisters* regs) {
         return;
     }
     const auto transform = rd<uintptr_t>(regs->rbp + static_cast<uintptr_t>(P.node_transform));
+    if (b->draw) {
+        const uintptr_t at = regs->rsp + static_cast<uintptr_t>(P.node_rng);
+        Random rng = rd<Random>(at);
+        random_between(&rng, 0, 1);
+        wr(at, rng);
+    }
     regs->rdi = reinterpret_cast<uintptr_t>(b->entries.data() + regs->r13 * kDrop);
     regs->rsi = transform;
     regs->rip = P.node_put;
 }
 void KILN_CALL on_node(KilnRegisters* regs, void*) {
-    if (!regs) return;
+    if (!regs || t_inside) return;
     if (regs->r13 == 0 ? !asked() : !t_blow.frame) {
         t_blow.frame = 0;
         return;
@@ -518,7 +537,7 @@ void dig(KilnRegisters* regs) {
     const auto list = rd<uintptr_t>(list_at);
     if (!n || !list || n > kMaxLines || !tx || !items_tx_in_server_world(tx)) return;
     const uint64_t id = next_reward();
-    if (!g_listeners.empty()) {
+    if (!t_inside && !g_listeners.empty()) {
         Scratch& s = scratch();
         s.game.clear();
         for (size_t i = 0; i < n; ++i)
@@ -640,7 +659,7 @@ void break_loot(KilnRegisters* regs) {
     t_broken.id = next_reward();
     t_broken.loot_of = self[0];
     Scratch& s = scratch();
-    if (g_listeners.empty() || !ask_broken(p, self[0], regs->r12, item, amount, level, s)) return;
+    if (t_inside || g_listeners.empty() || !ask_broken(p, self[0], regs->r12, item, amount, level, s)) return;
     if (!s.plan.pieces.empty()) {
         const auto commands = gf::world::jobCommandBuffer::call(items_owner(), p.context);
         if (!commands.ok() || !commands.value) return;
@@ -672,7 +691,7 @@ void piece_loot(KilnRegisters* regs) {
     t_broken.loot_of = entity;
     Scratch& s = scratch();
     const auto level = static_cast<uint32_t>(regs->r8);
-    if (g_listeners.empty() || !ask_broken(p, entity, regs->rcx + kArgsTransform, item, amount, level, s)) return;
+    if (t_inside || g_listeners.empty() || !ask_broken(p, entity, regs->rcx + kArgsTransform, item, amount, level, s)) return;
     if (!put_pieces(s.plan, reinterpret_cast<void*>(regs->rcx), level)) return;
     regs->rip = P.piece_next;
 }
@@ -699,7 +718,7 @@ void KILN_CALL on_break_spawned(KilnRegisters* regs, void*) {
 // ---- fruit that grew back ----
 void regrow(KilnRegisters* regs) {
     Program p;
-    if (g_listeners.empty() || !server_program(regs->r13, &p)) return;
+    if (t_inside || g_listeners.empty() || !server_program(regs->r13, &p)) return;
     const uintptr_t item_at = regs->rsp + kStackArg0, count_at = regs->rsp + kStackArg1;
     const auto entity = static_cast<uint32_t>(regs->r8);
     Scratch& s = scratch();
@@ -831,6 +850,8 @@ const char* resolve() {
     if (!cst("gather/plant.tx", &P.plant_tx) || !cst8("gather/plant.host_sp", &P.plant_host) || !cst("gather/hit.source", &P.hit_source) ||
         !cst("gather/hit.root", &P.hit_root) || !cst("gather/hit.target", &P.hit_target) || !cst8("gather/node.source_bp", &P.node_source) ||
         !cst("gather/node.state_bp", &P.node_state) || !cst8("gather/node.rng_sp", &P.node_rng) ||
+        !cst("gather/node.height_min", &P.height_min) || !cst("gather/node.height_max", &P.height_max) ||
+        !cst("gather/node.speed_min", &P.speed_min) || !cst("gather/node.speed_max", &P.speed_max) ||
         !cst8("gather/node.transform_bp", &P.node_transform) || !cst("gather/node.count", &P.node_count) ||
         !cst("gather/node.parts", &P.node_parts) || !cst8("gather/node.target_sp", &P.node_target) || !cst("gather/node.bag_tx", &P.node_tx) ||
         !cst8("gather/dig.count_sp", &P.dig_count) || !cst8("gather/dig.list_sp", &P.dig_list) || !cst8("gather/dig.cap_bp", &P.dig_cap) ||
@@ -875,7 +896,9 @@ void gather_pre() {
     if (g_row_dirty.exchange(false, std::memory_order_acq_rel)) report_row();
 }
 
-void gather_world_stop() { ground().clear(); }
+void gather_world_stop() {
+    if (gather::g_marking.load(std::memory_order_acquire)) gather::forget_marks();
+}
 
 void gather_cancel_owner(KilnOwner owner) { g_listeners.remove_owner(owner); }
 

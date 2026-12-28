@@ -85,6 +85,12 @@ void stacks() {
           "an unknown item: the game's own line goes out, an added one is left out");
     make_plan({}, game, 0xFF, stack_of, &p);
     check(p.pieces.empty(), "nothing left: nothing");
+    std::vector<Line> many(300, change(KILN_GATHER_ITEM, kWood, 1, -1));
+    make_plan(many, game, 0xFFFF, stack_of, &p);
+    check(p.pieces.size() == kPieces && total(p, kWood) + p.left_out == many.size(),
+          "separate added lines cannot bypass the loose piece limit");
+    make_plan({change(KILN_GATHER_AMOUNT, kWood, 65535, 0), change(KILN_GATHER_AMOUNT, kResin, 65536, 1)}, game, 0xFFFF, stack_of, &p);
+    check(total(p, kWood) == 65535 && total(p, kResin) == 65536 && p.left_out == 0, "both sides of the u16 boundary fit");
 }
 
 void through_listeners() {
@@ -230,6 +236,12 @@ void marks() {
     check(g.find(1000).reward == 8 && g.find(9999999).reward == 9 && g.size() <= Ground::kRoom, "an id noted again counts once, by the newest");
     g.clear();
     check(g.size() == 0 && g.find(1000).reward == 0, "cleared with the world");
+    for (uint32_t i = 1; i <= 10000; ++i) g.add(i, i, KILN_GATHER_NODE);
+    for (uint32_t i = 10001; i < 50000; ++i) {
+        g.add(i, i, KILN_GATHER_NODE);
+        if (g.take(i).reward != i || g.take(i).reward) check(false, "picked up exactly once");
+    }
+    check(g.size() == 10000 && g.take(1).reward == 1, "ten thousand loose drops survive later pickups");
 }
 }  // namespace
 

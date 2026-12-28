@@ -63,6 +63,7 @@ const std::map<std::string_view, int64_t> kConstants = {
     {"gather/plant.tx", 0x220}, {"gather/plant.host_sp", 0x60}, {"gather/hit.source", 0xac}, {"gather/hit.root", 0x98},
     {"gather/hit.target", 0x9c}, {"gather/node.source_bp", 0x90}, {"gather/node.state_bp", 0x350}, {"gather/node.rng_sp", 0x68},
     {"gather/node.transform_bp", 0x80}, {"gather/node.count", 0xb0}, {"gather/node.parts", 0xe0}, {"gather/node.target_sp", 0x78},
+    {"gather/node.height_min", 0x24}, {"gather/node.height_max", 0x28}, {"gather/node.speed_min", 0x34}, {"gather/node.speed_max", 0x38},
     {"gather/node.bag_tx", 0x360}, {"gather/dig.count_sp", 0x78}, {"gather/dig.list_sp", 0x70}, {"gather/dig.cap_bp", 0x80},
     {"gather/breakable.item_sp", 0x50}, {"gather/breakable.amount_sp", 0x54}, {"gather/breakable.level_sp", 0x58},
     {"gather/breakable.rng_bp", 0x58}, {"gather/piece.event_at", 0x10}, {"gather/piece.event_bp", 0xe8},
@@ -302,6 +303,7 @@ struct Blow : Frame {
     uint32_t source = 3, seed = 1;
     uint8_t state[4] = {0, 0, 40, 0};
     Transform where;
+    std::vector<uint64_t> scatter;
     Blow(uint32_t picks, bool world) {
         drops.rel = 16;
         drops.n = 2;
@@ -345,6 +347,16 @@ struct Blow : Frame {
             g_bag.push_back({static_cast<uint32_t>(regs.rbx), static_cast<uint32_t>(regs.rdi), hit[1], false});
             return;
         }
+        // NodePut interleaves each pick with two disk draws, height, yaw and speed.
+        scatter.push_back(rng());
+        Random r{from_sp<uint32_t>(0x68), from_sp<uint32_t>(0x6c)};
+        const auto field = [&](int n) { return rd<float>(regs.r14 + n); };
+        random_between(&r, 0, 1);
+        random_between(&r, 0, 1);
+        random_between(&r, field(0x24), field(0x28));
+        random_between(&r, -3, 3);
+        random_between(&r, field(0x34), field(0x38));
+        sp(0x68, r.a), sp(0x6c, r.b);
         const uint32_t made = g_next_entity++;
         if (rd<uint64_t>(reinterpret_cast<uintptr_t>(e.own))) {
             alignas(8) uint8_t parts[3 * 24];
@@ -458,14 +470,33 @@ void blows() {
     {
         Blow b(5, true);
         b.strike();
-        bool same = g_ground.size() == game.size() && b.rng() == plain.rng();
+        bool same = g_ground.size() == game.size() && b.rng() == plain.rng() && b.scatter == plain.scatter;
         for (size_t i = 0; same && i < game.size(); ++i)
             same = g_ground[i].item == game[i].item && g_ground[i].amount == game[i].amount && g_ground[i].template_kept == game[i].template_kept;
         check(same && !game.empty(), "a listener that changes nothing: the same picks, the same random numbers after");
+        check(!t_blow.ours, "a read-only handler leaves the original drop loop in charge");
         check(g_seen.calls == 1 && g_seen.lines.size() == game.size(), "one reward for a blow, with every pick");
         check(g_seen.head.source == KILN_GATHER_NODE && g_seen.head.causer == 3 && g_seen.head.root == 900 && g_seen.head.entity == 800, "who and what");
         check(g_seen.head.has_position && g_seen.head.position[0] == 10 && g_seen.head.position[2] == -29.5, "where");
         check((g_seen.head.flags & KILN_GATHER_LAST) == 0, "not used up yet");
+    }
+    for (int mask = 0; mask < 4; ++mask) {
+        quiet();
+        Blow original(24, true), edited(24, true);
+        for (auto* b : {&original, &edited}) {
+            if (mask & 1) wr<float>(b->regs.r14 + 0x28, 1.0f);
+            if (mask & 2) wr<float>(b->regs.r14 + 0x38, 2.0f);
+        }
+        original.strike();
+        const auto expected = g_ground;
+        listen(&twice);
+        edited.strike();
+        bool exact = g_seen.lines.size() == expected.size() && expected.size() == g_ground.size();
+        for (size_t i = 0; exact && i < expected.size(); ++i)
+            exact = g_seen.lines[i].item == expected[i].item && g_ground[i].amount == 2 * expected[i].amount &&
+                    g_ground[i].template_kept == expected[i].template_kept;
+        check(exact && original.scatter == edited.scatter && original.rng() == edited.rng(),
+              "the handler sees the actual weighted picks including scatter, and changing amounts preserves scatter");
     }
     size_t own = 0;
     for (const auto& g : game) own += g.template_kept;
@@ -576,6 +607,14 @@ void digging() {
     listen(&nothing);
     Dig(8).go();
     check(g_bag.empty(), "nothing");
+    listen(&mountain);
+    {
+        Dig d(12);
+        d.go();
+        check(d.from_sp<uintptr_t>(0x70) == reinterpret_cast<uintptr_t>(d.list) &&
+              d.from_sp<uint64_t>(0x78) == 1 && sum(g_bag, kLog) == 5000,
+              "a heap dig keeps the full material count in one undo entry even above twelve stacks");
+    }
     listen(&twice);
     {
         Dig d(8);
@@ -706,14 +745,16 @@ void who_listens() {
     KilnHandle inner = 0;
     static int nested;
     nested = 0;
-    kGatherTable.listen(kMod, -5, [](KilnGatherReward*, void*) {
+    kGatherTable.listen(kMod, 5, [](KilnGatherReward*, void*) {
         if (nested++) return;
-        g_edit = nullptr;
-        Plant().take();
+        Plant other;
+        wr<uint32_t>(other.regs.rdi + 0x10, kLog.id);
+        other.take();
     }, nullptr, &inner);
     g_seen.calls = 0;
     Plant().take();
     check(g_seen.calls == 1 && nested == 1, "a reward a handler causes itself is not asked about again");
+    check(sum(g_bag, kWheat) == 8 && sum(g_bag, kLog) == 4, "a nested plant does not overwrite the outer handler's reward");
     kGatherTable.unlisten(inner);
     quiet();
 }
@@ -728,6 +769,9 @@ void the_marks() {
     const auto tx = [&](Frame& f, int64_t o) { return reinterpret_cast<const void*>(f.regs.rbp + static_cast<uintptr_t>(o)); };
     const Mark a = take_tx(tx(p, 0x220), 600, g_step);
     check(a.reward && a.source == KILN_GATHER_PLANT, "a plant's transaction, without any listener");
+    p.take();
+    gather_world_stop();
+    check(!take_tx(tx(p, 0x220), 600, g_step).reward, "a reused transaction, source and step after world stop have no mark");
     g_ground.clear();
     Blow b(5, true);
     b.strike();

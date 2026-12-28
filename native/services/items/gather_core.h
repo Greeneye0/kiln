@@ -34,10 +34,7 @@ inline float random_between(Random* r, float lo, float hi) {
 
 // The index of the entry the game would take, or -1. weight_of(i) for i < n.
 template <typename W>
-int32_t pick(uint32_t n, Random* r, W weight_of) {
-    if (!n) return -1;
-    float total = 0;
-    for (uint32_t i = 0; i < n; ++i) total += weight_of(i);
+int32_t pick(uint32_t n, Random* r, W weight_of, float total) {
     float at = random_between(r, 0.0f, total);
     for (uint32_t i = 0; i < n; ++i) {
         const float w = weight_of(i);
@@ -45,6 +42,13 @@ int32_t pick(uint32_t n, Random* r, W weight_of) {
         at -= w;
     }
     return -1;
+}
+
+template <typename W>
+int32_t pick(uint32_t n, Random* r, W weight_of) {
+    float total = 0;
+    for (uint32_t i = 0; i < n; ++i) total += weight_of(i);
+    return pick(n, r, weight_of, total);
 }
 
 // ---- stacks ----
@@ -65,7 +69,7 @@ uint64_t split(uint32_t amount, uint32_t stack, uint32_t biggest, uint32_t room,
     return left;
 }
 
-constexpr uint32_t kPieces = 256;  // stacks one reward makes before they grow
+constexpr uint32_t kPieces = 256;  // loose entities per reward, or stacks before inventory calls grow
 
 struct Piece {
     int32_t origin = -1;  // the game's line, -1: added
@@ -86,8 +90,17 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
     out->left_out = 0;
     out->unknown = 0;
     out->grown = false;
+    // Leave the later lines room for their entire count, including the second piece of a 65,536-item line.
+    // Kept lines always need a slot, even a template without an item number.
+    const auto needed = [biggest](const Line& l) -> uint64_t {
+        return l.change == KILN_GATHER_KEEP ? 1 : (static_cast<uint64_t>(l.amount) + biggest - 1) / biggest;
+    };
+    uint64_t after = 0;
+    for (const auto& l : lines) after += needed(l);
+    const bool loose = biggest <= UINT16_MAX;
     for (size_t i = 0; i < lines.size(); ++i) {
         Line l = lines[i];
+        after -= needed(l);
         uint32_t stack = 0;
         if (l.change != KILN_GATHER_KEEP) {
             stack = stack_of(l.item);
@@ -97,11 +110,15 @@ void make_plan(const std::vector<Line>& lines, const std::vector<Line>& game, ui
                 l = game[static_cast<size_t>(l.origin)];
             }
         }
+        const size_t used = out->pieces.size();
+        if (loose && used >= kPieces) {
+            out->left_out += l.amount;
+            continue;
+        }
         if (l.change == KILN_GATHER_KEEP) {
             out->pieces.push_back({l.origin, l.change, l.item, l.amount});
             continue;
         }
-        const size_t used = out->pieces.size(), after = lines.size() - i - 1;
         const uint32_t room = used + after < kPieces ? static_cast<uint32_t>(kPieces - used - after) : 1u;
         out->left_out += split(l.amount, stack, biggest, room, [&](uint32_t n) {
             out->grown = out->grown || n > stack;

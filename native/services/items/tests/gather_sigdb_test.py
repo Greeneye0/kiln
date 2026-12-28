@@ -98,6 +98,7 @@ def check_exe(side: str, path: Path) -> str:
     assert c["gather/dig.count_sp"] == c["gather/dig.list_sp"] + 8, c
     assert c["gather/breakable.amount_sp"] == c["gather/breakable.item_sp"] + 4 and c["gather/breakable.level_sp"] == c["gather/breakable.item_sp"] + 8, c
     assert c["gather/hit.target"] == c["gather/hit.root"] + 4, c
+    assert [c["gather/node." + field] for field in ("height_min", "height_max", "speed_min", "speed_max")] == [0x24, 0x28, 0x34, 0x38], c
     # a five byte jump at the loop's head: the loop comes back to its first byte only
     head = s["gather/NodeDrops"]
     inside = jumps_into(image, s["gather/NodeNext"] - 0x40, s["gather/NodeNext"], head, head + 5)
