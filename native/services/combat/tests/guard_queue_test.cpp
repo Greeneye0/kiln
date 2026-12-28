@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <vector>
 
 #include "../combat_internal.h"
@@ -17,6 +18,14 @@ Engine E;
 #include "revive_queue_under_test.h"
 
 static int g_fail = 0;
+static size_t g_allocs = 0;  // every operator new of this test
+void* operator new(size_t n) {
+    ++g_allocs;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
 #define CHECK(c)                                                    \
     do {                                                            \
         if (!(c)) {                                                 \
@@ -177,6 +186,29 @@ int main() {
         CHECK(parries[11].attacker == 7011 && parries[11].blocker == 12 && parries[11].stamina == 41);
         kc::E.parry.rec = -1;
         CHECK(!kc::walk_parry_queue(raw(q), parries, 16, &n) && n == 0);
+    }
+
+    // the most crowded step: more blocks and parries than one step takes (256 and 128, combat.cpp). No more than that come
+    // out, and neither the walks nor the events made of them allocate, however many hits there are
+    {
+        set_engine(8);
+        std::vector<std::vector<uint8_t>> hits, drains;
+        for (uint32_t i = 0; i < 400; ++i) hits.push_back(record({i % 2 ? kBlocked : 0x8u, 5000 + i, 5000 + i, 7, 9, 1000 + i, -1}));
+        for (uint32_t i = 0; i < 300; ++i) hits.push_back(record({kBlocked, 6000 + i, 6000 + i, 7, 9, 2000 + i, -1}));
+        for (uint32_t i = 0; i < 300; ++i) drains.emplace_back(24, uint8_t{1});
+        FakeQueue hq, pq;
+        auto hmem = fill(&hq, 8, hits), pmem = fill(&pq, 8, drains);
+        static kc::BlockedHit blocks[256 + 1];
+        static kc::Parry parries[128 + 1];
+        blocks[256].target = parries[128].blocker = 0xEEEEEEEEu;
+        uint32_t made = 0, blocked = 0, parried = 0;
+        const size_t before = g_allocs;
+        const bool ok = kc::walk_blocked_queue(raw(hq), blocks, 256, &blocked) && kc::walk_parry_queue(raw(pq), parries, 128, &parried);
+        for (uint32_t i = 0; i < blocked; ++i) made += kc::guard::blocked(KilnCombatEvent{}, blocks[i], 0xCB000000u).attacker == 7;
+        const size_t after = g_allocs;
+        CHECK(ok && blocked == 256 && made == 256 && parried == 128);
+        CHECK(blocks[256].target == 0xEEEEEEEEu && parries[128].blocker == 0xEEEEEEEEu);
+        CHECK(before > 0 && after == before);
     }
 
     // the events
