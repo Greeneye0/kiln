@@ -25,7 +25,25 @@ public readonly record struct FrameCost(bool Ready, long Frame, TimeSpan? Graphi
 {
     /// <summary>Kiln's processor time, all four parts together.</summary>
     public TimeSpan KilnTotal => Pictures + Copies + Meshes + Views;
+
+    /// <summary>The graphics command lists of the frame that carry the game's time stamps. The game has room for 256 a frame;
+    /// above that <see cref="Graphics"/> is null. Above 128 the game's own frame time, which steers its dynamic resolution, is
+    /// wrong. Zero when it is not known.</summary>
+    public int CommandLists { get; init; }
 }
+
+/// <summary>What the last measured drawing of a second view cost (<see cref="RenderView.ReadCost"/>). Since 1.0.</summary>
+/// <param name="Ready">A drawing has been measured.</param>
+/// <param name="Frame">The game's number of the frame it was drawn in, the count of <see cref="Render.GpuFrames"/>. The same
+/// number means the same measurement.</param>
+/// <param name="Graphics">The graphics card's work for the drawing, from the game's own time stamps. Null when it is not
+/// known.</param>
+/// <param name="CommandLists">How many of the frame's stamped command lists belong to the drawing.</param>
+/// <param name="WholeFrame">The newest finished frame as <see cref="Render.ReadFrameCost"/> gives it. It is the frame of the
+/// drawing only when both numbers are the same: most frames have no drawing of the view.</param>
+/// <param name="Detail">Why a number is missing, in words; empty when none is.</param>
+public readonly record struct RenderViewCost(bool Ready, long Frame, TimeSpan? Graphics, int CommandLists, FrameCost WholeFrame,
+    string Detail);
 
 public static partial class Render
 {
@@ -40,21 +58,28 @@ public static partial class Render
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static FrameCost ReadFrameCost()
     {
-        if (!ModContext.TryReader("Render.ReadFrameCost", Assembly.GetCallingAssembly(), out _))
-            return new(false, 0, null, default, default, default, default, UiModCalls.Unloaded);
-        RenderNative.Work w = default;
+        if (!ModContext.TryReader("Render.ReadFrameCost", Assembly.GetCallingAssembly(), out _)) return NoCost(UiModCalls.Unloaded);
+        return CostOf(0, out _);
+    }
+
+    internal static FrameCost NoCost(string why) => new(false, 0, null, default, default, default, default, why);
+
+    internal static FrameCost CostOf(ulong view, out RenderNative.Work w)
+    {
+        w = default;
         if (!RenderNative.HasPictures)
-            return new(false, 0, null, default, default, default, default,
-                UiCaps.DedicatedServer ? "a dedicated server draws no frames"
+            return NoCost(UiCaps.DedicatedServer ? "a dedicated server draws no frames"
                 : !RenderNative.Available ? "kiln.render is not here"
                 : "kiln.render cannot measure frames (older than 1.0)");
-        var rc = RenderNative.ReadWork(0, ref w, out var detail);
+        var rc = RenderNative.ReadWork(view, ref w, out var detail);
         if (rc != 0 || w.State == 0)
-            return new(false, 0, null, default, default, default, default,
-                detail.Length > 0 ? detail : $"kiln.render could not measure the frame (result {rc})");
+        {
+            w = default;
+            return NoCost(detail.Length > 0 ? detail : $"kiln.render could not measure the frame (result {rc})");
+        }
         return new(true, (long)w.Frame, w.GpuNs < 0 ? null : Span(w.GpuNs), Span(w.PicturesNs), Span(w.CopiesNs),
-            Span(w.MeshesNs), Span(w.ViewsNs), detail);
-
-        static TimeSpan Span(long ns) => TimeSpan.FromTicks(Math.Max(0, ns) / TimeSpan.NanosecondsPerTick);
+            Span(w.MeshesNs), Span(w.ViewsNs), detail) { CommandLists = (int)w.Pairs };
     }
+
+    internal static TimeSpan Span(long ns) => TimeSpan.FromTicks(Math.Max(0, ns) / TimeSpan.NanosecondsPerTick);
 }

@@ -733,6 +733,68 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, Work*, int> WorkRead;
     }
 
+    // ---- a second view of the world (1.0) ----
+    // kiln-game-value: not a game value: Kiln's own C ABI numbers (KILN_RENDER_VIEW_* flags)
+    public const uint ViewHidden = 1, ViewCut = 2, ViewCorners = 4, ViewFixed = 8;
+
+    /// <summary>KilnRenderView (232 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct View
+    {
+        public uint Size, Flags;
+        public ulong Texture;
+        public fixed double Position[3];
+        public fixed double Corners[12];
+        public fixed float Rotation[4];
+        public float Fov, NearPlane, FarPlane;
+        public uint Every;
+        public float BudgetMs, Scale;
+        public uint Features, ShadowMaps, ShadowSize, ShadowQuality, LightShadows, Fog, Occlusion;
+        public float OcclusionScale;
+        public uint Reflections, Water;
+        public fixed float Detail[3];
+        public uint Reserved;
+    }
+
+    /// <summary>KilnRenderViewState (360 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ViewState
+    {
+        public uint Size, State, Reason, Flags;
+        public ulong Texture, Drawn, Skipped, Age;
+        public uint Width, Height, UsedWidth, UsedHeight, Every;
+        public float Scale;
+        public fixed double Position[3];
+        public fixed float Rotation[4];
+        public float Fov, Aspect, NearPlane, FarPlane, ShiftX, ShiftY, DrawingMs, AverageMs, StepMs, RecordMs;
+        public uint Features, Made;
+        public fixed byte Detail[200];
+    }
+
+    /// <summary>1.0: the two functions after work_read.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableSecondViews
+    {
+        public TablePictures Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, View*, ulong*, int> ViewSet;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ViewState*, int> ViewRead;
+    }
+
+    /// <summary>The 1.0 second view functions, or null without their complete tail (an older kiln-core).</summary>
+    public static TableSecondViews* SecondViews
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableSecondViews)) return null;
+            var v = (TableSecondViews*)t;
+            return v->ViewSet != null && v->ViewRead != null ? v : null;
+        }
+    }
+
+    /// <summary>The 1.0 second view functions are here (<see cref="SecondViews"/> is not null).</summary>
+    public static bool HasSecondViews => SecondViews != null;
+
     /// <summary>The 1.0 picture and cost functions, or null without their complete tail (an older kiln-core).</summary>
     public static TablePictures* Pictures
     {

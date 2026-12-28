@@ -496,6 +496,63 @@ Use a client or both-sides mod. With no request at startup, a later registry req
 `OnRegistry` will be late on every launch, so move it into the file before restarting. Check `room.Room > room.Views` before
 asking for another view. See [Room for a second view](../render.md#room-for-a-second-view-since-10) for the costs and reasons.
 
+## Look into another place (since 1.0)
+
+`Render.CreateView` draws a second view of the world into a texture of its own while the game goes on: a window into the
+cellar, a screen that shows the gate, a portal with the other side in it. First [ask for room](#ask-for-room-for-a-second-view-since-10).
+Then make the view and put its texture on a model whose picture coordinates go from zero to one:
+
+```csharp
+using System.Numerics;
+using Kiln;
+
+private RenderView? _view;
+
+// Shows on the pane what an eye at `eye` sees along `look`. Null: it is on its way; otherwise why it can't be done.
+public string? ShowPlace(SceneMesh pane, WorldPosition eye, Quaternion look)
+{
+    if (_view is { } old && old.Read().State != RenderViewState.Ended) return old.Move(eye, look);
+    _view?.Dispose();
+    _view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, DisplayName = "Cellar window" });
+    return pane.SetTexture(_view.Texture);
+}
+
+// Once a second: is the pane in sight, and how is the view?
+public void Look(bool inSight)
+{
+    if (_view is not { } view) return;
+    view.Hidden = !inSight;     // hidden costs no frame time
+    var now = view.Read();
+    if (now.State != RenderViewState.Live) Log.Info($"{view.DisplayName}: {now.DisplayName} {now.Detail}");
+}
+
+public void EndView() => _view?.Dispose();
+```
+
+A door or portal should look right from where the player stands. Give the view the opening's four corners on the other side, as
+the moved eye sees them, and call `LookThrough` in every frame. The picture then belongs exactly on those corners:
+
+```csharp
+private RenderView? _portal;
+
+// `eye`: the player's camera, moved to the other side the way the portal moves things. The corners lie on the other side too.
+public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
+{
+    _portal ??= Render.CreateView(eye, there, new() { Width = 768, Height = 1024, DisplayName = "Portal" });
+    return _portal.LookThrough(eye, there);
+}
+```
+
+- **The place has to be loaded** in the player's own game: near them, or kept there by the server. The first picture needs some
+  seconds, because the terrain of the place loads first. Keep a still picture on the model until `Read().Drawings` is above zero.
+- **What you don't see in it:** creatures, players, effects and flames.
+- **Cheap first.** Kiln's own settings aim at 1.5 ms of graphics time a frame on average and make the picture smaller or rarer to
+  keep to it. `Every`, `Scale`, `BudgetMilliseconds` and everything in `Quality` are yours to change
+  ([the table](../render.md#a-second-view-of-the-world-since-10)). `ReadCost` says what a drawing took.
+- **Hide it** when nobody looks: too far away, behind the player, behind a wall. That is the biggest saving there is.
+- **After a change of world** the view has ended with its texture. Make a new one, as `ShowPlace` does.
+- Not yet seen in a real game.
+
 ## Good to know
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
@@ -527,6 +584,6 @@ asking for another view. See [Room for a second view](../render.md#room-for-a-se
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
 - **Scope.** Use `SceneMesh.SetMaterial` for your own triangles. Overlay surfaces still use Kiln's stock pass.
-  A second camera and a picture on a creature's or prop's shared game material remain in the service page's Held table.
+  A picture on a creature's or prop's shared game material remains in the service page's Held table.
 - **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame: a
   model that shows the world appears in the next picture with the one before it.

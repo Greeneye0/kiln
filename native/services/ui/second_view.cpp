@@ -180,7 +180,9 @@ struct Game final : Machine {
         s.world = world_;
         return KILN_RENDER_VIEWS_OK;
     }
-    uint32_t reserve(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char**) override {
+    uint32_t reserve(uint32_t slot, KilnOwner owner, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) override {
+        if (uint32_t tw = 0, th = 0; !rtex::texture_size(owner, v.texture, &tw, &th))
+            return *why = "its render texture ended", uint32_t(KILN_RENDER_VIEWS_TEXTURE);
         return reserve_slot(slots[slot], v, w, h);
     }
     uint32_t pictures(uint32_t slot, KilnOwner owner, uint32_t w, uint32_t h, const char** why) override {
@@ -617,6 +619,12 @@ KilnResult KILN_CALL view_read(KilnOwner owner, KilnHandle handle, KilnRenderVie
     return rc;
 } catch (...) {
     return KILN_ERR_INTERNAL;
+}
+
+void views_count(uint32_t* open, uint32_t* live) {
+    const auto c = views().counts();
+    *open = c.open;
+    *live = c.live;
 }
 
 void views_ready(bool cleanup) { g_accepting.store(cleanup, std::memory_order_release); }

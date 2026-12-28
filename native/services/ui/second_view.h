@@ -9,6 +9,9 @@ namespace kui::wview {
 KilnResult KILN_CALL view_set(KilnOwner owner, KilnHandle handle, const KilnRenderView* view, KilnHandle* out);
 KilnResult KILN_CALL view_read(KilnOwner owner, KilnHandle handle, KilnRenderViewState* out);
 
+// The views of all mods, and those of them whose pictures arrive (registry localRender: views.open, views.live). Any thread.
+void views_count(uint32_t* open, uint32_t* live);
+
 // The end of a mod is told to kiln.ui on this build: without that no view is taken.
 void views_ready(bool cleanup);
 void views_retire(KilnOwner owner);  // a mod is unloading: its views are over for it at once

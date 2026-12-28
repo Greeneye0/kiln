@@ -41,6 +41,13 @@ public enum ViewRoomReason
     SwitchedOff = 9,
     /// <summary>This PC has too little free memory for a second view now. Closing another program can be enough.</summary>
     Memory = 10,
+    /// <summary>Only for a <see cref="RenderView"/>: its render texture ended, or takes no pictures of the world now.</summary>
+    Texture = 11,
+    /// <summary>Only for a <see cref="RenderView"/>: the graphics card stopped answering. Nothing more is drawn until the game
+    /// starts again.</summary>
+    GraphicsLost = 12,
+    /// <summary>Only for a <see cref="RenderView"/>: the game could not make it. Kiln tries again.</summary>
+    Failed = 13,
 }
 
 /// <summary>Room for a second view of the world on this client (<see cref="Render.ViewRoom"/>). The game makes its scenes, task

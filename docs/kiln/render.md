@@ -685,6 +685,8 @@ on a dedicated server, or if the startup check failed, expect `Off` with `Unsupp
 | `Off` | `Memory` | Windows reports less than the estimated image cost plus 512 MiB of available commit space |
 | `Off` | `Unsupported`, `Layout` | Kiln doesn't know this build of the game well enough, or this is a server |
 
+A view itself has three more reasons: `Texture`, `GraphicsLost` and `Failed` ([below](#a-second-view-of-the-world-since-10)).
+
 `Room` includes `Views`, the views being created, shown or released. Check both before asking for another.
 Zero for `Scenes`, `TaskQueues` or `ViewsPerFrame` means unknown. The initial scene estimate can fall when a world loads.
 `FogRoom` is false until Kiln has seen enough fog tiles. A snapshot does not reserve a place or guarantee enough memory.
@@ -737,6 +739,84 @@ allocations, which can stop the game on exhaustion. Kiln never repeats a request
   `managed/tests/Kiln.Ui.Tests/ViewRoomTests.cs`. Not yet tried in a real game. The numbers come from Town Portals 2.0.14
   (MIT, Copyright (c) 2026 GreeneyeDS).
 
+## A second view of the world (since 1.0)
+`Render.CreateView` has the game's own renderer draw another place while the player plays on: its terrain, buildings, sky and
+light, with settings of its own. The picture goes into a [render texture](#render-textures-since-020-dev3214), so it can hang on a
+model ([`SceneMesh.SetTexture`](modding/scene-textures-and-surfaces.md#show-the-world-on-your-model)) or in a panel
+(`RenderTexture.Image`). A mod asks for [room](#room-for-a-second-view-since-10) first. An example is in
+[Look into another place](modding/scene-textures-and-surfaces.md#look-into-another-place-since-10).
+
+```csharp
+// a view from `eye` along `look`, 1024 x 768, drawn in every third frame of the game
+RenderView view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, Every = 3 });
+pane.SetTexture(view.Texture);
+```
+
+| member | what it does |
+|---|---|
+| `Render.CreateView(position, rotation, options)` | a view along a camera's own +Z |
+| `Render.CreateView(eye, opening, options)`, `LookThrough` | a view through four corners: every point of the picture belongs on the opening, however the eye stands to it |
+| `Move`, `LookThrough` | the next drawing is from there. More than 8 m at once is another place, not a movement; `cut` says so for less |
+| `Update(options)`, `Options` | new settings while it runs |
+| `Hidden` | keeps the view and does nothing for it. Hide it whenever the player can't see its picture |
+| `Read()` | how far it is, what is in the way, and the pose, lens and size of its last drawing |
+| `ReadCost()` | what its last measured drawing took on the graphics card, beside the whole frame |
+| `Dispose()` | ends the view and its texture. A mod's unload does it too |
+
+`CreateView` never returns null, and nothing about it throws but a setting out of its range. `Read().State` goes from `Waiting`
+through `Making` and `Loading` to `Live`. While it waits, `Reason` and `Detail` say for what: every reason of `Render.ViewRoom`,
+and three of a view's own.
+
+| `Reason` | what it means |
+|---|---|
+| `Texture` | the view's texture ended, or it shows a picture the mod put there. Kiln makes no scene for a picture nobody sees |
+| `GraphicsLost` | the graphics card stopped answering. Nothing more is drawn until the game starts anew |
+| `Failed` | the game could not make the view or a drawing went wrong. Kiln tries again after 1, 2, 4 ... 64 seconds |
+
+**What is in the picture.** The terrain as the players built and dug it, buildings on it, the sky with sun, moon and weather,
+grass and snow. Not in it: creatures, players, particle effects, flames, and light that a mod adds. The place must be one the
+player's own game has loaded; there is no picture of a place at the other end of the world.
+
+**The settings** (`RenderViewOptions`). The view never inherits the player's own.
+
+| setting | from Kiln | range | what it does to the time |
+|---|---|---|---|
+| `Every` | 3 | 1..600 | one drawing in this many of the game's frames; nothing at all in the others |
+| `BudgetMilliseconds` | 1.5 | 0.05..1000 | average graphics time for each of the game's frames. Above it the drawing gets smaller, then rarer, then the picture stands still for up to a second at a time |
+| `Scale` | 1 | 0.01..1 | the largest part of the texture's width and height that is drawn, never under 256 x 256 pixels |
+| `Fixed` | off | | keeps `Every` and `Scale` as they are, whatever that costs |
+| `Quality.Features` | `Standard` | | what is drawn at all: shadows, fog, ambient occlusion, grass, moving grass, contact shadows, snow. Off: bloom, water, reflections, bounced light, the world's distance field |
+| `Quality.ShadowMaps`, `ShadowSize` | 3, 512 | 1..6, 256..4096 | each shadow map draws the terrain once more |
+| `Quality.Fog`, `Reflections`, `Water` | `Low` | `Low`..`Ultra` | the game's own steps |
+| `Quality.Occlusion`, `OcclusionScale` | 0, 0.5 | 0..2, 0.25..1 | ambient occlusion |
+| `Quality.FinestDetail`, `FineDetail`, `CoarseDetail` | 16, 64, 96 m | 1..10000 | how far the terrain keeps its fine shape |
+
+- **Even steps.** The game draws the player's far shadows in every second frame. With three or more shadow maps an even `Every`
+  would put the view onto the same frames again and again, so Kiln moves a drawing by one frame now and then.
+- **What takes the view anew.** Water: the scene is made again, some seconds without new pictures. Every other setting is taken
+  while it runs, with a cut in the picture. `Read().Features` says what is in use, `TimesMade` counts the scenes.
+- **The picture always fills the texture**, also when Kiln draws it smaller. `Read().UsedWidth` and `UsedHeight` say how many
+  pixels were drawn.
+- **A picture is a little old.** It is copied after the drawing and shown from the next frame on. `Read().Age` counts the frames
+  since, and `Position`, `Rotation`, `FieldOfViewDegrees` and `LensShift` belong to that drawing, not to the last `Move`.
+- **Its terrain needs time.** The first picture comes once the terrain around the eye is fine, or after twenty seconds with what
+  is there. A hidden view gives its scene back when the player's own terrain has to wait for it, and is made again when shown.
+- **Bounced light and the world's distance field.** Graphics cards have hung with them in a second view (reported on the Radeon
+  RX 7900 XTX). They are a mod's to switch on; Kiln writes a warning to the log the first time.
+- **Several views.** Kiln takes as many as there is room for and draws at most one in a frame. One is what this was made for.
+- **Read it without the mod.** The registry rows `localRender.views.open` and `localRender.views.live` count the views of every
+  mod on this client.
+- C: `kiln.render` `view_set(owner, handle, const KilnRenderView*, out)` at 632 and `view_read(owner, handle,
+  KilnRenderViewState*)` at 640 (check `header.size`). `view_set` with handle 0 makes one. `view_read` with no state ends one.
+- Capability `render.second_view` (`Render.SecondViewsAvailable`): the client's code was found. It needs `render.scene_views`,
+  `render.frame_stages` and `render.terrain_region`.
+- Sources: `native/services/ui/second_view_core.h` (what is done when), `second_view_scene.h` (the game's records),
+  `second_view_lens.h`, `second_view_pace.h`, `second_view.cpp` (the calls), sigdb `client.d/second-view.json`. Tests:
+  `native/services/ui/tests/second_view_test.cpp`, `second_view_scene_test.cpp`, `second_view_glue_test.cpp`,
+  `second_view_sigdb_test.py`, `managed/tests/Kiln.Ui.Tests/RenderViewTests.cs`. Not yet tried in a real game: what a view costs
+  is calculated so far. Much of what the game has to be asked for comes from Town Portals 2.0.14 (MIT, Copyright (c) 2026
+  GreeneyeDS).
+
 ## What a frame costs (since 1.0)
 `Render.ReadFrameCost()` reports the sum of the game's timed graphics command lists for one finished frame and Kiln's
 processor time in the renderer. The graphics sum excludes separate compute queues. Lists can overlap, so use a frame
@@ -758,6 +838,10 @@ else
 - **Null means not known.** `Graphics` is null when the game's counter reaches its limit of 256 stamped lists,
   when a stamp is missing, or when this game build does not name its stamps (capability
   `render.work_time`). Kiln's processor time still comes then. `Detail` says why.
+- **How full the counter is.** `CommandLists` is the number of stamped lists of the frame. A second view and water add some.
+  The game has room for 256. Above 128 its own frame time, which steers its dynamic resolution, is wrong already.
+- **One view's part.** `RenderView.ReadCost()` gives `Graphics` and `CommandLists` of the view's last measured drawing with the
+  number of its frame, and the newest finished frame as `WholeFrame`. Both are of one frame only when the numbers are the same.
 - **Free while nobody asks.** The first call starts the measuring and answers not `Ready`. It ends about two seconds after
   the last call. Kiln never waits for the graphics card and puts nothing into the game's command lists.
 - C: `kiln.render` `work_read(KilnHandle view, KilnRenderWork*)`, at 624 (check `header.size`). `view` 0 is the whole frame

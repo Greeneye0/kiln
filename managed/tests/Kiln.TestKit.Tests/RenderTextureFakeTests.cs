@@ -304,6 +304,41 @@ public sealed class RenderTextureFakeTests
     }
 
     [Fact]
+    public void ASecondViewLivesOnceThereIsRoom()
+    {
+        using var kiln = new KilnHarness();
+        var nobodys = kiln.Run(() => Render.CreateView(default, Quaternion.Identity));  // no mod behind it
+        Assert.Contains("no mod", nobodys.Read().Detail);
+        var mod = kiln.Load<TkFakesMod>();
+        kiln.Step();
+        var eye = new WorldPosition(100, 50, 200);
+        var view = kiln.As(mod, () => Render.CreateView(eye, Quaternion.Identity, new() { Width = 512, Height = 256, Every = 2 }));
+        kiln.Step();
+        var r = kiln.As(mod, view.Read);
+        Assert.Equal((RenderViewState.Waiting, ViewRoomReason.NeedsRestart, (long?)null), (r.State, r.Reason, r.Age));
+        Assert.NotEmpty(r.Detail);
+        kiln.RenderTextures.ViewRoom = new() { State = ViewRoomState.Ready, Room = 1 };
+        kiln.Step(5);
+        r = kiln.As(mod, view.Read);
+        Assert.Equal((RenderViewState.Live, ViewRoomReason.None, 3L, 512, 256, eye, 1), (r.State, r.Reason, r.Drawings, r.UsedWidth, r.UsedHeight, r.Position, r.TimesMade));
+        var fake = Assert.Single(kiln.RenderTextures.Views);
+        Assert.Equal((eye, 2, false, false, RenderViewFeatures.Standard), (fake.Position, fake.Every, fake.Hidden, fake.ThroughOpening, fake.Features));
+        // hidden: kept, and nothing is drawn
+        kiln.As(mod, () => view.Hidden = true);
+        kiln.Step(5);
+        Assert.Equal(3, kiln.As(mod, view.Read).Drawings);
+        kiln.As(mod, () => view.Hidden = false);
+        Assert.Null(kiln.As(mod, () => view.Move(new(1, 2, 3), Quaternion.Identity)));
+        kiln.Step();
+        Assert.Equal((4L, new WorldPosition(1, 2, 3)), (kiln.As(mod, view.Read).Drawings, kiln.As(mod, view.Read).Position));
+        // the world ends its texture, and the view with it
+        kiln.RenderTextures.EndWorld();
+        Assert.Equal((RenderViewState.Ended, ViewRoomReason.Texture), (kiln.As(mod, view.Read).State, kiln.As(mod, view.Read).Reason));
+        kiln.Step();
+        Assert.Empty(kiln.RenderTextures.Views);
+    }
+
+    [Fact]
     public void ATestSaysWhatRoomThereIsForASecondView()
     {
         var off = new ViewRoom

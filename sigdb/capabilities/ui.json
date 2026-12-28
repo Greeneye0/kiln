@@ -1233,6 +1233,50 @@
       "confidence": "checked",
       "note": "The render thread can ask for another read once per revision. The three node strides and mark targets must agree."
     },
+    "render.second_view": {
+      "kind": "sigdb-feature",
+      "sides": ["client"],
+      "producer": "core",
+      "class": 4,
+      "inputs": {
+        "capabilities": ["kiln.render", "render.scene_views", "render.frame_stages", "render.terrain_region", "render.view_target", "render.scene_picture"]
+      },
+      "hooks": [
+        {"symbol": "render/ViewDestroy", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/SceneBind", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/SceneTick", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "preview/InnerRender", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"},
+        {"symbol": "render/RenderScale", "mode": "steer", "at": "native/services/ui/second_view.cpp#Game::links"}
+      ],
+      "writes": [
+        {
+          "what": "a second view of the game's own, made, stepped, drawn and taken down with the game's own calls: the description and the quality block it is made from are Kiln's copies",
+          "via": ["render/ViewCreate", "render/ViewUpdate", "render/SceneBind", "render/SceneTick", "render/SceneEnvironment", "render/TerrainRequest", "render/ViewDestroy"],
+          "constants": ["second/asked.quality", "second/view.quality"],
+          "at": "native/services/ui/second_view_scene.h#describe"
+        },
+        {
+          "what": "camera, focus, weather and glass of the drawing's input, which the game keeps on its caller's stack, for the length of the second view's drawing and put back after it; the elapsed time in the step's description likewise",
+          "constants": ["second/input.camera", "second/input.focus", "second/focus.own", "second/input.weather", "second/input.glass"],
+          "at": "native/services/ui/second_view_scene.h#InputPatch"
+        },
+        {
+          "what": "in the second view's own objects: where its terrain tree starts, and that its mesher waits while the tree settles",
+          "constants": ["second/tree.factor", "second/mesher.ready"],
+          "at": "native/services/ui/second_view.cpp#Game"
+        }
+      ],
+      "api": ["Render.CreateView", "Render.SecondViewsAvailable", "RenderView", "localRender.views.open", "localRender.views.live", "kiln_render.h view_set", "kiln_render.h view_read"],
+      "evidence": [
+        "sigdb/symbols/client.d/second-view.json#render.second_view",
+        "native/services/ui/second_view.cpp#Game::links",
+        "native/services/ui/second_view_core.h#SecondViews",
+        "native/services/ui/second_view_scene.h#game_quality",
+        "native/services/ui/tests/second_view_sigdb_test.py#needed"
+      ],
+      "confidence": "checked",
+      "note": "A second view of the world (1.0), drawn by the game's own renderer into a mod's render texture. The links go in with the first view and out with the last. The player's view, its settings, history and clock are never written. Without the row Render.CreateView gives a view that says why it has no picture. Read on client 27410447; not yet seen in a running game"
+    },
     "render.scene_views": {
       "kind": "sigdb-feature",
       "sides": [

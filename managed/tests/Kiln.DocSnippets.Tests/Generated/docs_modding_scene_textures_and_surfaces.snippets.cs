@@ -319,3 +319,55 @@ public bool RoomForAView()
 #line default
     }
 }
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_12
+{
+    using System.Numerics;
+    using Kiln;
+    public sealed partial class Snippet : Mod
+    {
+#line 506 "docs/kiln/modding/scene-textures-and-surfaces.md"
+
+
+
+private RenderView? _view;
+
+// Shows on the pane what an eye at `eye` sees along `look`. Null: it is on its way; otherwise why it can't be done.
+public string? ShowPlace(SceneMesh pane, WorldPosition eye, Quaternion look)
+{
+    if (_view is { } old && old.Read().State != RenderViewState.Ended) return old.Move(eye, look);
+    _view?.Dispose();
+    _view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, DisplayName = "Cellar window" });
+    return pane.SetTexture(_view.Texture);
+}
+
+// Once a second: is the pane in sight, and how is the view?
+public void Look(bool inSight)
+{
+    if (_view is not { } view) return;
+    view.Hidden = !inSight;     // hidden costs no frame time
+    var now = view.Read();
+    if (now.State != RenderViewState.Live) Log.Info($"{view.DisplayName}: {now.DisplayName} {now.Detail}");
+}
+
+public void EndView() => _view?.Dispose();
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_13
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 536 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderView? _portal;
+
+// `eye`: the player's camera, moved to the other side the way the portal moves things. The corners lie on the other side too.
+public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
+{
+    _portal ??= Render.CreateView(eye, there, new() { Width = 768, Height = 1024, DisplayName = "Portal" });
+    return _portal.LookThrough(eye, there);
+}
+#line default
+    }
+}

@@ -166,7 +166,7 @@ bool target(const Lease& lease, uintptr_t graph, uint64_t, ktarget::Target* out,
 }
 }  // namespace scene_pictures
 namespace rtex {
-bool texture_size(KilnOwner, KilnHandle t, uint32_t* w, uint32_t* h) { return *w = 1024, *h = 768, t == 70; }
+bool texture_size(KilnOwner, KilnHandle t, uint32_t* w, uint32_t* h) { return *w = 1024, *h = 768, t == 70 && g_texture_there; }
 KilnResult feed(KilnOwner, KilnHandle, uint64_t view) { return g_texture_there ? (g_fed.insert(view), KILN_OK) : KILN_ERR_NOT_FOUND; }
 bool fed(uint64_t view) { return g_texture_there && g_fed.count(view); }
 bool view_wanted(uint64_t view) { return fed(view); }
@@ -536,9 +536,15 @@ void an_opening() {
 }
 
 void what_goes_wrong() {
+    // Its texture ended (with the last world, or by the mod) before there is a scene: none is made for a picture nobody can see.
+    KilnHandle h = set(asked());
+    g_texture_there = false;
+    CHECK(frame(200).find('c') == std::string::npos && state(h).reason == KILN_RENDER_VIEWS_TEXTURE && !scenes().counts().views());
+    CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+    g_texture_there = true;
     // The game does not make it: what was taken for it goes back in the same step, and the reason is there.
     g->refuses_create = true;
-    KilnHandle h = set(asked(), 0);
+    h = set(asked());
     CHECK(frame() == "TcD" && state(h).reason == KILN_RENDER_VIEWS_FAILED && !g_leases && !g_memory_links && !scenes().counts().views());
     g->refuses_create = false;
     live(h);

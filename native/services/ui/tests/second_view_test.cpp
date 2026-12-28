@@ -58,7 +58,7 @@ struct Book final : Machine {
     unsigned asked_starving = 0;
     uint64_t world() override { ++calls; return world_; }
     bool lost() override { ++calls; return lost_; }
-    uint32_t reserve(uint32_t s, const KilnRenderView&, uint32_t, uint32_t, const char**) override {
+    uint32_t reserve(uint32_t s, KilnOwner, const KilnRenderView&, uint32_t, uint32_t, const char**) override {
         ++calls;
         uint32_t held = 0;
         for (auto& [n, x] : slots) held += x.scene;
@@ -208,7 +208,9 @@ void life() {
     CHECK(r.book.trace == "rpc");  // a breath between making and joining
     r.frame(10);
     CHECK(r.book.trace == "rpcj" && r.state(h).state == KILN_RENDER_VIEW_LOADING);
+    CHECK(r.views.counts().open == 1 && !r.views.counts().live);  // the registry's views.open and views.live
     CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
+    CHECK(r.views.counts().live == 1);
     r.frame(3);
     CHECK(r.book.fed.count(h));
     const unsigned ticks = r.book.ticks, draws = r.book.draws, touches = r.book.touches;
@@ -225,6 +227,7 @@ void life() {
     CHECK(r.views.end(1, h) == KILN_OK && r.views.end(1, h) == KILN_ERR_NOT_FOUND);
     KilnRenderViewState gone{};
     CHECK(r.views.read(1, h, &gone) == KILN_ERR_NOT_FOUND && r.book.fed.empty());
+    CHECK(!r.views.counts().open && !r.views.counts().live);  // over for the mod at once, before the game has taken it down
     r.frame(10);
     CHECK(r.book.trace == "rpcjdqu" && r.book.empty() && !r.views.counts().views && r.book.links_out == 1);
     const unsigned calls = r.book.calls;

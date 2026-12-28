@@ -628,7 +628,8 @@
       "7": { "wrap": "members" },
       "8": { "wrap": "members" },
       "9": { "wrap": "members" },
-      "10": { "wrap": "members" }, "11": { "wrap": "members" }
+      "10": { "wrap": "members" }, "11": { "wrap": "members" },
+      "12": { "wrap": "members" }, "13": { "wrap": "members" }
     } },
     "docs/kiln/services/render-textures.md": { "cover": "listed", "fences": {
       "2": { "wrap": "members" },
@@ -662,7 +663,8 @@
       "6": { "wrap": "file" },
       "7": { "wrap": "method", "stubs": ["ItemId chest", "WorldPosition place"] },
       "8": { "wrap": "file" },
-      "10": { "wrap": "method" }
+      "10": { "wrap": "method", "stubs": ["WorldPosition eye", "System.Numerics.Quaternion look", "SceneMesh pane"] },
+      "11": { "wrap": "method" }
     } }
   }
 }

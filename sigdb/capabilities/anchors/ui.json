@@ -764,6 +764,24 @@
       "report(kui::g_owner, KilnStr{kPassRow",
       "report(kui::g_owner, KilnStr{kDepthRow"
     ],
+    "native/services/ui/second_view.cpp#Game": [
+      "struct Game final : Machine"
+    ],
+    "native/services/ui/second_view.cpp#Game::links": [
+      "uint32_t links(bool in"
+    ],
+    "native/services/ui/second_view_core.h#SecondViews": [
+      "class SecondViews {"
+    ],
+    "native/services/ui/second_view_scene.h#InputPatch": [
+      "class InputPatch {"
+    ],
+    "native/services/ui/second_view_scene.h#describe": [
+      "template <size_t N> bool"
+    ],
+    "native/services/ui/second_view_scene.h#game_quality": [
+      "inline ViewQuality game_quality"
+    ],
     "native/services/ui/self_invisible.cpp#report": [
       "if (on) caps->report"
     ],
@@ -790,6 +808,9 @@
     ],
     "native/services/ui/tests/scene_test.sh": [
       "check(vk.index('scene::plan(ff)')"
+    ],
+    "native/services/ui/tests/second_view_sigdb_test.py#needed": [
+      "def needed(symbols):"
     ],
     "native/services/ui/tests/ui_screen_rows_sigdb_test.py#client_case": [
       "def test_sites_are_safe_mid_hook_sites"
@@ -852,6 +873,9 @@
     ],
     "sigdb/symbols/client.d/scene-picture.json#render.scene_picture": [
       "\"render.scene_picture"
+    ],
+    "sigdb/symbols/client.d/second-view.json#render.second_view": [
+      "\"render.second_view\":"
     ],
     "sigdb/symbols/client.d/sites-ui-core-client.json": [
       "{\n\"format\": 1,"

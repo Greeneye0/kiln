@@ -22,6 +22,20 @@ public sealed partial class KilnHarness
 public sealed record FakeRenderTexture(int Width, int Height, RenderTextureState State, RenderTextureReason Reason,
     RenderTextureContent Content, int MipLevels, bool Pending, string Owner);
 
+/// <summary>A second view of the world as the kit's kiln.render holds it (<see cref="HarnessRenderTextures.Views"/>). Since 1.0.</summary>
+/// <param name="Position">Where its eye is.</param>
+/// <param name="Rotation">How its camera stands.</param>
+/// <param name="FieldOfViewDegrees">Its lens, up and down.</param>
+/// <param name="ThroughOpening">It looks through four corners, not along <paramref name="Rotation"/>.</param>
+/// <param name="Every">One drawing in this many steps.</param>
+/// <param name="Hidden">Nothing is drawn for it.</param>
+/// <param name="Features">What it is drawn with.</param>
+/// <param name="State">How far it is.</param>
+/// <param name="Drawings">The drawings so far.</param>
+/// <param name="Owner">Who made it: the mod's id, or <c>kiln</c>.</param>
+public sealed record FakeRenderView(WorldPosition Position, System.Numerics.Quaternion Rotation, float FieldOfViewDegrees, bool ThroughOpening,
+    int Every, bool Hidden, RenderViewFeatures Features, RenderViewState State, long Drawings, string Owner);
+
 /// <summary>
 /// The render textures of a harness (<see cref="KilnHarness.RenderTextures"/>): Kiln.Ui's own <see cref="RenderTexture"/> runs
 /// on them. Since 1.0.
@@ -32,7 +46,9 @@ public sealed record FakeRenderTexture(int Width, int Height, RenderTextureState
 /// until the next step, and the one before it stays until then. <see cref="Pixels"/> gives what a texture shows,
 /// <see cref="RefuseNext"/> refuses the next picture, <see cref="EndWorld"/> and <see cref="EndDevice"/> end every texture, and a
 /// mod's unload ends its own. <see cref="FinishWorldPicture"/> stands in for a finished picture of the world on a mesh.</para>
-/// <para><b>Set by the test.</b> <see cref="ViewRoom"/>: the room for a second view of the world.</para>
+/// <para><b>Second views of the world</b> (<c>Render.CreateView</c>). <see cref="Views"/> has every live one as its mod asked
+/// for it. The test says whether there is room with <see cref="ViewRoom"/>: <c>new ViewRoom { State = ViewRoomState.Ready }</c>
+/// makes them live at the next step, and every n-th step counts as a drawing.</para>
 /// <para><b>Not modelled.</b> Captures: there is no picture of the game, so <see cref="RenderTexture.Capture"/> answers
 /// <see cref="RenderTextureReason.Unreadable"/>, <see cref="RenderTexture.CaptureWorld"/>
 /// <see cref="RenderTextureReason.NoWorldSource"/>, and <c>ui.render_texture</c> is off. Drawing and scene surfaces.</para>
@@ -121,8 +137,26 @@ public sealed class HarnessRenderTextures
     /// (<see cref="RenderTextureReason.DeviceChanged"/>).</summary>
     public void EndDevice() => RenderTextureFake.End(State, (uint)RenderTextureReason.DeviceChanged, "the game's graphics device changed");
 
-    /// <summary>What <see cref="Render.ViewRoom"/> answers a mod: nobody asked for a second view, until a test sets it. The kit
-    /// draws no world, so this is only the answer. Since 1.0.</summary>
+    /// <summary>The second views of the world that mods have now, oldest first. Since 1.0.</summary>
+    public IReadOnlyList<FakeRenderView> Views
+    {
+        get
+        {
+            var st = KitFakes.State<RenderViewFakeState>(_harness);
+            lock (st.Lock) return st.All.Select(View).ToArray();
+        }
+    }
+
+    private static unsafe FakeRenderView View(RenderViewFakeState.View v)
+    {
+        var w = v.Wish;
+        return new(new(w.Position[0], w.Position[1], w.Position[2]), new(w.Rotation[0], w.Rotation[1], w.Rotation[2], w.Rotation[3]),
+            w.Fov * (180f / MathF.PI), (w.Flags & RenderNative.ViewCorners) != 0, (int)w.Every, (w.Flags & RenderNative.ViewHidden) != 0,
+            (RenderViewFeatures)w.Features, (RenderViewState)v.State, (long)v.Drawings, HarnessOutlines.OwnerName(v.Owner));
+    }
+
+    /// <summary>What <see cref="Render.ViewRoom"/> answers a mod: nobody asked for a second view, until a test sets it. A
+    /// <see cref="RenderView"/> lives from the step after it is <see cref="ViewRoomState.Ready"/>. Since 1.0.</summary>
     public ViewRoom ViewRoom
     {
         get { lock (State.Lock) return State.Room; }

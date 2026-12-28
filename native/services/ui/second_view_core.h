@@ -73,7 +73,8 @@ struct Machine {
     virtual uint64_t world() = 0;          // the player's view of the world now, joined; 0: none. Another one: another number
     virtual bool lost() = 0;               // the graphics card stopped answering
     // KILN_RENDER_VIEWS_OK or why not (*why: more words, or null). Each of these undoes itself when it fails.
-    virtual uint32_t reserve(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) = 0;  // a scene and memory
+    // A scene and memory; TEXTURE when its render texture is gone: no scene is made for a picture nobody can see.
+    virtual uint32_t reserve(uint32_t slot, KilnOwner owner, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) = 0;
     virtual uint32_t pictures(uint32_t slot, KilnOwner owner, uint32_t w, uint32_t h, const char** why) = 0;
     virtual uint32_t create(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h, const char** why) = 0;
     virtual Did join(uint32_t slot, const char** why) = 0;
@@ -287,12 +288,17 @@ public:
         leave();
     }
 
-    struct Counts { uint32_t views = 0, made = 0, stranded = 0; bool linked = false; };
+    struct Counts { uint32_t views = 0, open = 0, live = 0, made = 0, stranded = 0; bool linked = false; };
     Counts counts() const {
         std::lock_guard lock(mu_);
         Counts c;
         c.views = uint32_t(items_.size());
-        for (const auto& i : items_) c.made += i->has_view;
+        for (const auto& i : items_) {
+            c.made += i->has_view;
+            if (i->closed.load()) continue;
+            ++c.open;
+            c.live += i->state.state == KILN_RENDER_VIEW_LIVE;
+        }
         c.stranded = stranded_;
         c.linked = linked_;
         return c;
@@ -515,7 +521,7 @@ private:
         uint64_t again = kAgain;
         while (slot != kSlots && slots_[slot]) ++slot;
         if (slot != kSlots) {
-            reason = m_.reserve(slot, i.want, i.width, i.height, &why);
+            reason = m_.reserve(slot, i.owner, i.want, i.width, i.height, &why);
             if (reason == KILN_RENDER_VIEWS_OK) {
                 reason = m_.pictures(slot, i.owner, i.width, i.height, &why);
                 if (reason == KILN_RENDER_VIEWS_OK) {

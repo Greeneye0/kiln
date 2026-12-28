@@ -11934,6 +11934,32 @@
           "max": 2147483647,
           "save": "session",
           "replicates": "none"
+        },
+        "views.open": {
+          "id": 1024,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647,
+          "save": "session",
+          "replicates": "none"
+        },
+        "views.live": {
+          "id": 1025,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647,
+          "save": "session",
+          "replicates": "none"
         }
       },
       "retired": {},

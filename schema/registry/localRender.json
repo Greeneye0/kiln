@@ -82,6 +82,26 @@
           "state": "proven",
           "save": "session",
           "joinedClient": "localOnly"
+        },
+        "open": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 2147483647,
+          "doc": "Second views of the world the mods on this client hold now, hidden and waiting ones too.",
+          "state": "proven",
+          "save": "session",
+          "joinedClient": "localOnly"
+        },
+        "live": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 2147483647,
+          "doc": "Of these, the ones whose pictures arrive.",
+          "state": "proven",
+          "save": "session",
+          "joinedClient": "localOnly"
         }
       }
     }

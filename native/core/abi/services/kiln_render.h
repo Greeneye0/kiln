@@ -1165,7 +1165,7 @@ typedef struct KilnRenderViewState {
     uint64_t skipped;         /* times it was its turn and it could not be drawn */
     uint64_t age;             /* game frames since the last drawing; UINT64_MAX: none yet */
     uint32_t width, height;   /* the picture's */
-    uint32_t used_width, used_height; /* what the last drawing filled of it, from the upper left */
+    uint32_t used_width, used_height; /* the last drawing's own size; the picture is stretched over the whole texture */
     uint32_t every;           /* the step in use now */
     float scale;              /* in use now */
     double position[3];       /* the last drawing's, with everything below */

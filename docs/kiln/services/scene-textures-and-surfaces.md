@@ -16,10 +16,11 @@ Client only. These features complement [render textures](render-textures.md).
   [material](#mesh-materials-since-10) can animate UVs and colour or project light.
 - **Pictures of the world on a model (since 1.0).** `SceneMesh.SetTexture` shows a render texture's world capture on such a
   model, drawn by the game's own passes. See [Kept pictures](#kept-pictures-since-10).
+- **Another viewpoint in a texture (since 1.0).** `Render.CreateView` has the game's own renderer draw a second place into a
+  render texture ([render.md](../render.md#a-second-view-of-the-world-since-10)).
 
-Two more asks of the same request (REQUESTS.md line 326) are **held** in this build: an independent second viewpoint
-rendered into a texture (`render.scene_view`) and a texture bound to one game model instance's material slot
-(`render.model_texture`). No public API, row or switch exists for them; see [Held](#held).
+One more ask of the same request (REQUESTS.md line 326) is **held** in this build: a texture bound to one game model
+instance's material slot (`render.model_texture`). No public API, row or switch exists for it; see [Held](#held).
 
 | Layer | Where |
 |---|---|
@@ -37,11 +38,12 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 | `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. A frame without the upscaler's pass (main menu, loading screens, an anti-aliasing path that does not upscale) refuses the capture with `NoWorldSource` |
 | `render.scene_picture` | client | `render.capture_world`, `ui.native_images` and the game's own declaration of a compute output are known on this build | a mesh cannot show a render texture (`mesh_texture` says why); every other use of a world capture stays |
 | `render.work_time` | client | the game's time stamps are known on this build (`requires` `render.gpu_frames`) | `Render.ReadFrameCost` has Kiln's processor time alone |
+| `render.second_view` | client | the game's code that makes, steps, draws and ends a view of the world is known on this build (`requires` `render.scene_views`, `render.frame_stages`, `render.terrain_region`) | `Render.CreateView` gives a view that has ended and says why |
 | `render.view_target` | client | `ui.native_images` and the description of the game's scene depth are known on this build | internal: Kiln has no colour and depth image to draw a second view into |
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
-The overlay shader slot, second camera and vanilla material override remain
+The overlay shader slot and the vanilla material override remain
 [held](#held). For user geometry, `SceneMesh.SetMaterial` supplies a pair of
 cooked stages through the render table. Its status is local to the model.
 
@@ -333,7 +335,6 @@ non-null pointers; the version stays 9.
 | Capability | Ask | Why held | What qualifying needs |
 |---|---|---|---|
 | `render.surface_shader` | replace the overlay SceneSurface program | the overlay has a different set layout and push block from the game-frame mesh pass | a validated overlay program and pipeline per output format |
-| `render.scene_view` | render another viewpoint into a texture without moving the player camera | independent secondary submission of the game's scene is not proved: the one known implementation (a native mod) hooks about 45 renderer functions (view create and destroy, world bind, projection, culling, allocators, water, glow, instance mirroring) and none of them is pinned in Kiln | pinned scene builder, recorder and release sites with client frame provenance; its own transient state, depth, history and target; a recursion guard; the player camera and all renderer state restored; proof by recording |
 | `render.model_texture` | bind a render texture to a material slot of one model instance | a render instance carries no material or texture of its own (group, transparency, dissolve, mask and view mask only); textures come from the model's material table, so an override would mutate shared material data | a per-instance material redirect with generation-pinned images, restoration on LOD, streaming and teardown, and no shared material mutation |
 
 ## Remaining real-client observations
