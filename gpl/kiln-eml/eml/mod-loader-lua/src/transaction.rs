@@ -451,6 +451,8 @@ pub fn atomic_write(dst: &Path, bytes: &[u8]) -> io::Result<()> {
 // kiln-eml: identity comes from an open handle, not an interchangeable caller path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FileIdentity {
+    // A FAT directory slot can be reused. Never use this identity alone once the hold has ended.
+    pub(crate) index_only: bool,
     #[cfg(unix)]
     id: (u64, u64),
     #[cfg(windows)]
@@ -488,11 +490,11 @@ thread_local! {
     pub(crate) static FILE_ID_ERROR: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
 }
 
-/// kiln-eml: on FAT and exFAT the identity comes from the place of the file's entry in its folder (Microsoft's
+/// kiln-eml: on FAT the identity comes from the place of the file's entry in its folder (Microsoft's
 /// documentation of `nFileIndexLow`), so a rename can give the file another one, and a deleted file's place can be taken
 /// by a new file. An identity is therefore only ever compared with one of the same path from before any rename of it:
-/// the game folder, a stage and the lock file are not renamed while Kiln works, and files that are moved are compared by
-/// their bytes.
+/// the game folder and stage are not renamed while Kiln works, and files that are moved are compared by
+/// their bytes. Treat every fallback index, including exFAT's, as reusable.
 impl FileIdentity {
     pub(crate) fn of(file: &File) -> io::Result<Self> {
         #[cfg(unix)] {
@@ -501,22 +503,25 @@ impl FileIdentity {
             #[cfg(test)]
             if let Some(code) = FILE_ID_ERROR.with(|e| e.get()) {
                 let (volume, id) = choose_identity(Err(io::Error::from_raw_os_error(code)), || Ok((m.dev() as u32, m.ino())))?;
-                return Ok(Self { id: (volume, u64::from_le_bytes(id[..8].try_into().unwrap())) });
+                return Ok(Self { index_only: true, id: (volume, u64::from_le_bytes(id[..8].try_into().unwrap())) });
             }
-            Ok(Self { id: (m.dev(), m.ino()) })
+            Ok(Self { index_only: false, id: (m.dev(), m.ino()) })
         }
         #[cfg(windows)] {
-            Ok(Self { id: choose_identity(file_id_info(file), || volume_and_index(file))? })
+            let full = file_id_info(file);
+            Ok(Self { index_only: full.is_err(), id: choose_identity(full, || volume_and_index(file))? })
         }
         #[cfg(not(any(unix, windows)))]
         { let _ = file; Err(io::Error::other("archive identity unsupported on this platform")) }
     }
     /// A stable text form for durable records (cleanup proof): equal tokens <=> equal identities on this platform.
     pub(crate) fn token(&self) -> String {
+        // Keep 33.41's spelling for full ids. A copied cleanup record must never confuse the two kinds.
+        let prefix = if self.index_only { "index:" } else { "" };
         #[cfg(unix)]
-        { format!("unix:{:x}:{:x}", self.id.0, self.id.1) }
+        { format!("{prefix}unix:{:x}:{:x}", self.id.0, self.id.1) }
         #[cfg(windows)]
-        { format!("win:{:x}:{}", self.id.0, self.id.1.iter().map(|b| format!("{b:02x}")).collect::<String>()) }
+        { format!("{prefix}win:{:x}:{}", self.id.0, self.id.1.iter().map(|b| format!("{b:02x}")).collect::<String>()) }
         #[cfg(not(any(unix, windows)))]
         { String::new() }
     }
@@ -645,6 +650,8 @@ impl HeldDir {
                 fn SetFileInformationByHandle(handle: *mut std::ffi::c_void, class: i32, info: *const std::ffi::c_void, size: u32) -> i32;
             }
             let held = self.identity()?;
+            // Once the hold is released, even a different file can occupy this directory slot.
+            if held.index_only { return Ok(false); }
             drop(self.file);
             #[cfg(test)]
             HOLD_RELEASED.with(|hook| { if let Some(hook) = hook.take() { hook(&self.path); } });
