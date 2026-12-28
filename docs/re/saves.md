@@ -182,6 +182,11 @@ the client has the same code, a hosted world runs it.
 - **One record each.** The save being built keeps one handle for a thing (family u8, slot u16, turn u32, block) in one map. A writer that finds a handle **doesn't compare its
   family**: the chests' writer (0x88 bytes a record) on a prop's handle (0x78) would write past the record. `saves/TakeOutRecord` (server `0x72e870`) takes a record out by its
   own family and forgets the handle. So: the old record out, then the other writer.
+- **Space for chests.** The map at save +0x178 is shared across the world. Insert (server `0x714720`, client `0xe157b0`) grows it at the
+  threshold. Rehash (`0x73eb40`, `0xe47410`) quadruples the bucket count below 0x20000 buckets and doubles it thereafter.
+  Chest 121 needs another 0x4000-byte block (`0x6e8477`, `0xddbdd7`). The game takes one from the pool or allocates more.
+  Writer error 0x27 (`0x6e84a8`, `0xddbe08`) means it could not get the record. There is no fixed chest quota per base.
+  This happens before file serialization. A failed rebuild can already have freed a prior inventory's pages.
 - **What a prop's record has:** transform, template, `UsedItem`, `KnowledgeTrigger`, the interaction lock, a bed's villager. No inventory and no name.
 - **A chest's record** (`saves/chest.*`): the transform, the name's id at +0x38 and whether there is one at +0x40, `UsedItem` at +0x48 (+0x4c), the lock, the area deposit's
   switch, the loot lock, the template's place + 1 at +0x56 (0: none), the inventory at +0x58. While it is built the inventory is a chain of pages (8 slots each, 0x38 bytes a

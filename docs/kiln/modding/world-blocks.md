@@ -554,9 +554,11 @@ The game has no place in a save for what a cabinet holds. So Kiln saves a piece 
 | A mod or admin calls `Build.RemoveProp` | Set `KeepFilledContainers` to protect filled pieces. Otherwise the items go with the piece. `Build.Undo` of that removal restores both. |
 | You copy and paste a schematic | The copy is empty. The original keeps its contents. |
 | You give up the base | Empty the pieces first. The world save drops pieces outside a base, including chests. |
-| The game build lacks a required hook | No piece gets new storage. Filled pieces already saved as boxes remain boxes. |
+| The game build lacks a required hook or the world has no usable box template | No piece gets new storage. Filled pieces already saved as boxes remain boxes. |
 | Kiln reports that a piece could not be saved safely | **Stop playing and restart immediately.** World saves stop for that session. Changes since the last successful world save, including later deposits, will be lost. |
 | The server stops during a save | Recovery depends on the last complete world file. Tests stopped the server before and after a write. They did not interrupt the file write itself. |
+
+If saving stops, Kiln warns players as they play or join and repeats the warning every five minutes. Mods can read [`Saves.SavingStopped`](../services/saves.md#when-world-saving-stops) or listen for `WorldSavingStoppedEvent`.
 
 A player name also makes an empty piece save as a box. A mod's default title alone does not. The largest game box has 72 slots. Saved rows beyond that can survive a round trip, but the box window may hide them. Empty those rows before removing the mod. This covers items the game still knows. A mod's own `InstanceData` may stay behind when the holder changes between a box and a piece.
 
