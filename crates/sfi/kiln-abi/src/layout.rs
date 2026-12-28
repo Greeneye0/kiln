@@ -1849,7 +1849,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnHitStatus, killing_blow) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnHitStatus, reserved) == 17);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnHitStatus, steps) == 20);
-    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatEvent>() == 224);
+    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatEvent>() == 232);
     assert!(core::mem::align_of::<crate::services::kiln_combat::KilnCombatEvent>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, size) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, kind) == 4);
@@ -1888,6 +1888,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, hit_shape_present) == 156);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, reserved4) == 157);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, hit_shape_name) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, stamina) == 224);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatEvent, weapon_category_id) == 228);
     assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatStatus>() == 224);
     assert!(core::mem::align_of::<crate::services::kiln_combat::KilnCombatStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, size) == 0);
@@ -1917,7 +1919,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, regen) == 145);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, attr_heals) == 146);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, revives) == 147);
-    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, reserved3) == 148);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, blocks) == 148);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, parries) == 149);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, reserved3) == 150);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls_seen) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls_canceled) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatStatus, falls_modified) == 168);
