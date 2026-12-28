@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 #[cfg(not(windows))]
 use std::time::SystemTime;
@@ -200,43 +201,53 @@ pub fn flush() {
 // ---------------------------------------------------------------- parsed values
 
 /// A value parsed from one file per path, reused while the file's [`FileKey`] is the same. `T` is cloned out (wrap
-/// big values in an `Arc`).
+/// big values in an `Arc`). When `cap` files are in it, the one not used for the longest time goes; the others stay.
 pub struct Memo<T> {
-    map: Mutex<HashMap<PathBuf, (FileKey, T)>>,
+    map: Mutex<HashMap<PathBuf, Kept<T>>>,
+    uses: AtomicU64,
     cap: usize,
+}
+
+struct Kept<T> {
+    key: FileKey,
+    value: T,
+    used: u64,
 }
 
 impl<T: Clone> Memo<T> {
     pub fn new(cap: usize) -> Memo<T> {
-        Memo { map: Mutex::new(HashMap::new()), cap }
+        Memo { map: Mutex::new(HashMap::new()), uses: AtomicU64::new(0), cap }
     }
 
     /// What [`Memo::get`] remembered for `path`, while the file is unchanged. Reads nothing.
     pub fn peek(&self, path: &Path) -> Option<T> {
-        let key = FileKey::of(path)?;
-        let m = self.map.lock().ok()?;
-        m.get(path).filter(|(have, _)| *have == key).map(|(_, v)| v.clone())
+        self.kept(path, FileKey::of(path)?)
+    }
+
+    fn kept(&self, path: &Path, key: FileKey) -> Option<T> {
+        let mut m = self.map.lock().ok()?;
+        let k = m.get_mut(path).filter(|k| k.key == key)?;
+        k.used = self.uses.fetch_add(1, Ordering::Relaxed);
+        Some(k.value.clone())
     }
 
     /// `parse(path)` unless the file is unchanged since the last call that succeeded; errors are never remembered.
     pub fn get<E>(&self, path: &Path, parse: impl FnOnce(&Path) -> Result<T, E>) -> Result<T, E> {
         let key = FileKey::of(path);
-        if let Some(k) = key
-            && let Ok(m) = self.map.lock()
-            && let Some((have, v)) = m.get(path)
-            && *have == k
-        {
-            return Ok(v.clone());
+        if let Some(v) = key.and_then(|k| self.kept(path, k)) {
+            return Ok(v);
         }
         let v = parse(path)?;
         if let Some(k) = key
             && FileKey::of(path) == Some(k)
             && let Ok(mut m) = self.map.lock()
         {
-            if m.len() >= self.cap {
-                m.clear();
+            if m.len() >= self.cap && !m.contains_key(path)
+                && let Some(oldest) = m.iter().min_by_key(|(_, k)| k.used).map(|(p, _)| p.clone())
+            {
+                m.remove(&oldest);
             }
-            m.insert(path.to_path_buf(), (k, v.clone()));
+            m.insert(path.to_path_buf(), Kept { key: k, value: v.clone(), used: self.uses.fetch_add(1, Ordering::Relaxed) });
         }
         Ok(v)
     }
@@ -355,6 +366,26 @@ mod tests {
         assert_eq!(m.get(&p, read).unwrap(), "two");
         std::fs::remove_file(&p).unwrap();
         assert!(m.get(&p, read).is_err(), "deleted: read again");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A full memo used to forget everything: a value read a moment ago was gone because of one more file.
+    #[test]
+    fn a_full_memo_drops_only_the_file_not_used_for_the_longest_time() {
+        let d = tmp("memo-full");
+        let m: Memo<String> = Memo::new(3);
+        let get = |n: &str| m.get(&d.join(n), |p| std::fs::read_to_string(p)).unwrap();
+        for n in ["a", "b", "c", "d"] {
+            std::fs::write(d.join(n), n).unwrap();
+        }
+        for n in ["a", "b", "c", "a", "d"] {
+            assert_eq!(get(n), n);
+        }
+        let kept: Vec<_> = ["a", "b", "c", "d"].into_iter().filter(|n| m.peek(&d.join(n)).is_some()).collect();
+        assert_eq!(kept, ["a", "c", "d"], "b was used least recently");
+        std::fs::write(d.join("a"), "changed").unwrap();
+        assert_eq!(get("a"), "changed");
+        assert!(m.peek(&d.join("c")).is_some() && m.peek(&d.join("d")).is_some(), "a changed file takes its own place");
         let _ = std::fs::remove_dir_all(&d);
     }
 
