@@ -63,7 +63,7 @@ internal static class VfxCaps
             : (CapabilityReason.ServiceMissing, "kiln.vfx is not here (a dedicated server has no VFX; in a game client kiln-vfx.dll is missing or off)");
         if (skin)
         {
-            if (Client.IsDedicatedServer)
+            if (Client.Available && Client.IsDedicatedServer)
                 ServiceCaps.Report(SubsurfaceRow, CapabilityState.Unavailable, CapabilityReason.WrongSide, "A dedicated server draws no lighting.");
             else
                 ServiceCaps.Static(SubsurfaceRow, false, reason, VfxNative.T != null
