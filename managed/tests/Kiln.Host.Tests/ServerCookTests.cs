@@ -284,6 +284,7 @@ public sealed class ServerCookTests : IDisposable
         };
         var cfg = ServerCookConfig.Default with { Download = true };
         var r1 = ServerCookPython.Resolve(game, data, cfg, (_, _) => { }, ov);
+        using var r1Copy = r1.Python;
         Assert.Equal(PythonResolutionStatus.Ok, r1.Status);
         Assert.Equal(1, downloads);
         Assert.NotNull(r1.Python);
@@ -291,6 +292,7 @@ public sealed class ServerCookTests : IDisposable
 
         // A second start verifies the cached zip again with downloads disabled.
         var r2 = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { }, ov);
+        using var r2Copy = r2.Python;
         Assert.Equal(PythonResolutionStatus.Ok, r2.Status);
         Assert.Equal(1, downloads);
     }
@@ -733,6 +735,60 @@ public sealed class ServerCookTests : IDisposable
 
 
     [Fact]
+    public void Restart_Retries_Only_The_Interrupted_Mod_After_An_Earlier_Publication()
+    {
+        var py = FindSystemPython();
+        if (py is null) return;
+        var (game, kiln, mods, data, config, _) = MakeServer("restart");
+        var tools = MakeFakeTools(Path.Combine(kiln, "cooktools"));
+        foreach (var id in new[] { "first", "later" })
+        {
+            var mod = WriteMod(mods, id);
+            var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+            File.WriteAllText(Path.Combine(assets, "cook.json"), """{"tool":"modelcook"}""");
+            if (id == "later") File.WriteAllBytes(Path.Combine(assets, "extra.bin"), new byte[1024]);
+        }
+        File.WriteAllText(Path.Combine(tools, "tools", "modelcook", "modelcook.py"), """
+            import hashlib, json, os
+            from pathlib import Path
+            cooked = Path(os.environ["KILN_SERVER_WORK"]) / "assets/cooked"
+            cooked.mkdir(parents=True, exist_ok=True)
+            (cooked / "part.bin").write_bytes(b"complete")
+            receipt = {"format":1, "mod":os.environ["KILN_SERVER_MOD"], "tool":"modelcook",
+                       "recipe":"assets/cook.json", "files":{"cooked/part.bin":hashlib.sha256(b"complete").hexdigest()}}
+            (Path(os.environ["KILN_SERVER_RECEIPTS"]) / ("1"*24+".json")).write_text(json.dumps(receipt))
+            """);
+        var host = new TestHost();
+        var env = new ServerCookPython.EnvironmentOverrides { EnvRepo = "", EnvPython = py,
+            Prober = (_, _, _) => new(true, 3, 14, "stdlib", false, null) };
+        var budget = new ServerCookPool.Budget { Threads = 2, FreeMemoryOverride = 8L << 30, PlacesDir = Path.Combine(_root, "places") };
+        var calls = new List<string>();
+        ServerCookPreflight.Summary Start()
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+            return ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, env, budget, (job, places, ct) =>
+            {
+                calls.Add(job.Id);
+                if (job.Id == "later")
+                {
+                    stop.Cancel();
+                    ct.ThrowIfCancellationRequested();
+                }
+                return ServerCookPool.CookOneMod(game, ServerCookHash.GameBuild(game), job, new(tools, "1.0.0", "test"),
+                    new(py, 3, 14, "stdlib", "test"), ServerCookConfig.Default, places, host.Log, ct);
+            }, stop.Token);
+        }
+        var first = Start();
+        Assert.True(first.CookedCount == 1, string.Join(" | ", host.Logs.Select(x => x.Text)));
+        Assert.Equal("later", Assert.Single(first.CookWarnings).Key);
+        var next = Start();
+        Assert.Equal(1, next.DueCount);
+        Assert.Equal(["first", "later", "later"], calls);
+        Assert.Equal((1, true), ServerCookHash.CheckReceipts(game, Path.Combine(mods, "first")));
+    }
+
+    [Fact]
     public void Python_Does_Not_Probe_The_Game_Or_A_Mod_On_Path()
     {
         var (game, kiln, mods, data, _, _) = MakeServer("bad-path");
@@ -767,10 +823,12 @@ public sealed class ServerCookTests : IDisposable
             }
         };
         var first = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { }, ov);
+        using var firstCopy = first.Python;
         var program = first.Python!.Program;
         File.WriteAllText(program, "changed");
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(program)!, "python314.zip"), "changed");
         var again = ServerCookPython.Resolve(game, data, ServerCookConfig.Default, (_, _) => { }, ov);
+        using var againCopy = again.Python;
         Assert.Equal(PythonResolutionStatus.Ok, again.Status);
     }
 
@@ -915,7 +973,7 @@ public sealed class ServerCookTests : IDisposable
         var job = new ServerCookJob("broken", "Broken", mod, null, ServerCookHash.ModIdentity(mod), null,
             ServerCookReason.NotCooked, null, false, false, false, [recipe]);
         bool visible = false;
-        var result = ServerCookPool.CookOneMod(game, "build", job, new(root, "1.0.0", "test", null),
+        var result = ServerCookPool.CookOneMod(game, "build", job, new(root, "1.0.0", "test"),
             new(py, 3, 14, "stdlib", "test"), ServerCookConfig.Default, Path.Combine(_root, "places"),
             (_, _) => { visible = File.Exists(old); File.WriteAllText(own, "author save"); },
             TestContext.Current.CancellationToken);
@@ -1018,7 +1076,7 @@ public sealed class ServerCookTests : IDisposable
         var root = MakeFakeTools(Path.Combine(kiln, "cooktools"));
         var job = new ServerCookJob("incomplete", "Incomplete", mod, null, ServerCookHash.ModIdentity(mod), null,
             ServerCookReason.NotCooked, null, false, false, false, [recipe]);
-        var result = ServerCookPool.CookOneMod(game, "build", job, new(root, "1.0.0", "test", null),
+        var result = ServerCookPool.CookOneMod(game, "build", job, new(root, "1.0.0", "test"),
             new(py, 3, 14, "stdlib", "test"), ServerCookConfig.Default, Path.Combine(_root, "places"),
             (_, _) => { }, TestContext.Current.CancellationToken);
         Assert.False(result.Ok);
