@@ -26,12 +26,22 @@ game's start does not wait for it: in requests of at most 32 pictures and 32 Mi 
 in the same start (a mod with 59 pictures has them all after its first start). A mod that calls
 `image_load("portrait:<key>")` while its DLL loads waits until the request with that picture is done (at most 120 s
 for all the requests of a start together). Any other thread (a tick, a window callback) gets a handle at once while that picture is being drawn. The
-handle draws nothing until the drawing finishes, then shows the picture; no retry is needed. If the picture cannot be
-loaded after drawing, the log says so once and the handle stays empty. Handles fill in as each request finishes.
-The pictures of every EMF mod share EMF's 64 MB of pixels (18 portraits of 24 frames at 192 x 192) and `kiln.ui`'s 960
-pictures. A picture that does not fit lets go of the pictures used longest ago instead of being refused (kiln#498): never
-one drawn in the last 2 seconds or 30 frames, nor one on a map marker or canvas. A picture that was let go keeps its handle,
-draws nothing for a moment and loads again when it is drawn, so a mod with 59 portraits can show them a window at a time. A failed picture is remembered until the manifest, game archive or renderer changes. A full cache (over
+handle stays empty until the request finishes and the frames load. A picture that fails to decode is named in the log.
+
+All EMF mods together can have 128 picture handles and 64 MiB of loaded pixels. That fits 18 portraits of 24 frames
+at 192 × 192. Each frame also takes one of the 960 overlay slots shared by all mods. When space runs short, Kiln
+should let go of the pictures used longest ago (kiln#498, not yet seen in a real game). It keeps pictures drawn in
+the last two seconds and, while a window is open, in the last 30 overlay frames. A local marker keeps its picture
+until the mod replaces or removes the marker, clears its markers or leaves the world. A canvas can keep a copy of
+the first frame's handle, so a picture handed to a canvas stays loaded until shutdown, even after the canvas goes.
+
+A picture that was let go keeps its EMF handle. Drawing it or asking for it on a marker or canvas starts a reload on
+the disk thread. It can be blank briefly. If too few pictures can go, a new `image_load` over the pixel limit returns
+0. A portrait that already has a handle waits for room and tries again when drawn. If the overlay refuses a frame,
+Kiln retries on demand at most every 100 ms for about three seconds, then logs once and waits for another
+`image_load`. If the disk thread cannot start, Kiln keeps loaded pictures and refuses those that do not fit.
+
+The disk cache has separate limits. A failed picture is remembered until the manifest, game archive or renderer changes. A full cache (over
 128 folders or 512 MiB) or an entry the renderer refuses is remembered while the folders in `emf/cache/portraits`
 stay as they are: the log says so once, with how many pictures that start leaves undrawn; delete unused folders there
 and the next start draws again. Cache contention (another generator holds the cache) and an I/O error on the cache (a
@@ -50,4 +60,4 @@ Read-only archive checks through the actual Windows DLL drew textured wolf frame
 and mounted Z: paths. Only synthetic nonredirecting Wine volume ancestors are accepted; symbolic links, junctions and
 redirecting parents are refused, and cache paths must remain regular. These checks observed no external mutation.
 Dedicated-server archives omit render models, including creature-pack models. Automatic startup and drawing custom-pack
-client pictures in Beastmaster's window still need the corresponding client archive and an in-game check.
+client pictures in a mod window still need the corresponding client archive and an in-game check.
