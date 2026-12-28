@@ -258,7 +258,6 @@ public static unsafe class ContentSync
         public int MaxKiB;
         public bool SendContent;
         public uint KilnTemplates;      // Kiln-only templates when it was built: what a client that acks it can have
-        public IReadOnlyList<IReadOnlyList<string>> OlderErrors = [];  // what an older game reports for it though it applied it (SequenceParts)
     }
 
     private static Export? _export, _withoutBalance;
@@ -1029,7 +1028,7 @@ public static unsafe class ContentSync
         }
         json = WithoutMachineLocal(json, MachineLocal(), out _);
         json = UncheckedReferences.Apart(json);
-        json = SequenceParts.Apart(json, out var olderErrors);
+        json = SequenceParts.ForOlderGames(json);
         var eligible = EligibleMods();
         json = WithDefinitions(json, eligible, out var defCount);
         json = OfferTextSync.WithDefinitions(json);
@@ -1041,16 +1040,16 @@ public static unsafe class ContentSync
         json = WithPrograms(json, out var programCount);
         json = WithItemIndex(json);  // last: the one part a client can go without, left out when it alone passes maxContentKiB
         var filtered = WithoutBalance(json, out var balanceFields);
-        _export = BuildExport(json, st, templates, _export, defCount, programCount, sw, olderErrors);
+        _export = BuildExport(json, st, templates, _export, defCount, programCount, sw);
         _hasBalanceChanges = balanceFields != 0;
-        _withoutBalance = filtered != json ? BuildExport(filtered, st, templates, _withoutBalance, defCount, programCount, sw, olderErrors) : _export;
+        _withoutBalance = filtered != json ? BuildExport(filtered, st, templates, _withoutBalance, defCount, programCount, sw) : _export;
         _eligibleBuilt = eligible;
         return true;
     }
 
     // Same wire format and delivery machinery for both peer views; unsupported peers get only the non-balance content.
     private static Export BuildExport(string json, ContentStatus st, uint templates, Export? previous, int defCount, int programCount,
-        System.Diagnostics.Stopwatch sw, IReadOnlyList<IReadOnlyList<string>> olderErrors)
+        System.Diagnostics.Stopwatch sw)
     {
         var exportMs = sw.Elapsed.TotalMilliseconds;
         var raw = Encoding.UTF8.GetBytes(json);
@@ -1062,7 +1061,7 @@ public static unsafe class ContentSync
             {
                 StateId = old.StateId, RawId = id, Generation = st.Generation, Changed = st.Changed, Fields = old.Fields,
                 RawLength = old.RawLength, Parts = old.Parts, NotSynced = old.NotSynced, MaxKiB = old.MaxKiB, SendContent = old.SendContent,
-                KilnTemplates = templates, OlderErrors = olderErrors,
+                KilnTemplates = templates,
             };
             // The same document with more Kiln-only templates: they came from a mod the server sends nothing of (a client has
             // it or not). A client that acked this document has all it can get.
@@ -1104,7 +1103,7 @@ public static unsafe class ContentSync
         {
             StateId = notSynced is null ? id : id ^ 0x5EED5EEDu, RawId = id, Generation = st.Generation, Changed = st.Changed,
             Fields = fields, RawLength = raw.Length, Parts = parts, NotSynced = notSynced, MaxKiB = settings.MaxContentKiB,
-            SendContent = settings.SendContent, KilnTemplates = templates, OlderErrors = olderErrors,
+            SendContent = settings.SendContent, KilnTemplates = templates,
         };
         var compressed = parts.Sum(p => p.Length);
         Log(notSynced is null ? LogLevel.Info : LogLevel.Warn,
@@ -1390,7 +1389,6 @@ public static unsafe class ContentSync
     private static void OnAck(AckMsg a, NetContext ctx)
     {
         Export current;
-        bool parts;
         lock (Sent)
         {
             // An answer of this connection's delivery, checked against the export that delivery carries (the per-peer one: with
@@ -1399,19 +1397,12 @@ public static unsafe class ContentSync
                 !ServedNow(d.Served)) return;
             current = d.Served;
             d.Answered = true;
-            parts = SequenceParts.Explain(a, current.OlderErrors, programs: !AnswersWhileHeld(ctx.Sender));
-            if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || parts || OlderClientAppliedWhole(a, ctx.Sender);
+            if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || OlderClientAppliedWhole(a, ctx.Sender);
         }
         if (OlderClientAppliedWhole(a, ctx.Sender))
         {
             Log(LogLevel.Info, $"{ctx.Sender.Name}: content state {a.StateId:x8}: its older Kiln reports \"{a.Detail}\", " +
                                "which a joined game answers for programs it never runs: taken as applied");
-            a = a with { Result = 0, Errors = 0, Detail = "" };
-        }
-        else if (parts)
-        {
-            Log(LogLevel.Info, $"{ctx.Sender.Name}: content state {a.StateId:x8}: its older Kiln reports only the {a.Errors} known error(s) of a change to one part of a sequence: " +
-                               "taken as applied. Some of this server's moves can run differently in that game until its Kiln is updated");
             a = a with { Result = 0, Errors = 0, Detail = "" };
         }
         var what = a.Result switch
@@ -2026,7 +2017,7 @@ public static unsafe class ContentSync
         t->RevertOwner(_owner);
         var e1 = ExportJson(Kinds, out _) ?? "";
         var fields = JsonNode.Parse(e1)?["@fields"]?.GetValue<int>() ?? 0;
-        var (a1, err1, rc1) = ApplyJson(e1, "sync round-trip: same state");
+        var (a1, err1, rc1) = ApplyJson(SequenceParts.ForOlderGames(e1), "sync round-trip: same state");
         var e2 = ExportJson(Kinds, out _) ?? "";
         if (rc1 != ContentNative.Ok || err1.Count > 0) problems.Add($"applying the exported state: {Counted(err1)}");
         if (e2 != e1) problems.Add($"the state changed when applied on top: {Difference(e1, e2)}");
@@ -2046,9 +2037,9 @@ public static unsafe class ContentSync
         return r;
     }
 
-    // How many errors, and the first few. An apply reports no more than SequenceParts.Reported of them
+    // How many errors, and the first few. packs.cpp apply_result_json returns up to eight per document.
     private static string Counted(List<string> errors) =>
-        $"{(errors.Count >= SequenceParts.Reported ? "at least " : "")}{errors.Count} error(s): {string.Join("; ", errors.Take(4))}";
+        $"{(errors.Count >= 8 ? "at least " : "")}{errors.Count} error(s): {string.Join("; ", errors.Take(4))}";
 
     // What differs between two exported documents, by path ("templates.<name>.<field>: a -> b"), the first few; the text's first difference when
     // they do not parse. The "add" lists of definitions come first in a document and hide the field that changed.

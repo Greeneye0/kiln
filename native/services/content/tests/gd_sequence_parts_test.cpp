@@ -5,7 +5,7 @@
 //  - a server's state changes the part it names, for a sequence of two parts, a clone of one, three parts, and a later part alone;
 //  - the document that puts local changes back (matchServer) puts back the part it names;
 //  - the same document as a data pack still means every part, with the errors it always had;
-//  - the export lists, apart, the very errors a game with an older Kiln reports for the state (Kiln.Content SequenceParts.cs).
+//  - the first part keeps its plain key for matchServer and uses the explicit selector to write on an older game.
 // Over the real registries (gamedata_res.cpp, its own unit), walker, rules code and store, with made-up types and sequences.
 // gd_sequence_parts_test.sh builds and runs it. No game, no Wine.
 #include "../gamedata_walk.cpp"
@@ -286,7 +286,7 @@ void a_joined_game_changes_the_part_it_is_told() {
 void a_later_part_alone() {
     const gjson state = state_of({{"Dodge_End", {{"length", 300}, {"events[SetAnimationEvent#0].value", 70}}}});
     check(state["sequences"].contains(TWO + "#1") && state["sequences"].size() == 1, "the second part is <guid>#1: " + state.dump());
-    check(!state.contains("@parts"), "a later part's own change is misread by nobody");
+    check(!state["sequences"][TWO + "#1"].contains("@parts"), "a later part already names just one part");
     const ApplyResult r = apply(SYNC, state, "server sync");
     check(r.errors.empty(), "a change of the second part:" + text(r.errors));
     check(value("Dodge_End", "length") == 300 && value("Dodge_End", "events[SetAnimationEvent#0].value") == 70 && untouched("Dodge"), "the second part, and only it");
@@ -336,26 +336,33 @@ void a_pack_still_means_every_part() {
     clean();
 }
 
-// "@parts": the errors an older game reports for the state, so that its server knows them. They are what a pack's reading of the
-// same document reports, line for line.
+// Even a length-only change needs the old game's selector confined to part zero.
 void what_an_older_game_reports() {
-    for (const auto& [name, guid, want] : std::vector<std::tuple<std::string, std::string, size_t>>{{"Dodge", TWO, 4}, {"mod.throw", CLONE, 4}, {"Spin", THREE, 7}, {"Smash", ONE, 0}}) {
-        gjson state = state_of({{name, FIRST}});
-        std::vector<std::string> said;
-        if (state.contains("@parts") && state["@parts"].contains(guid))
-            for (const auto& [path, lines] : state["@parts"][guid].items()) {
-                check(state["sequences"][guid].contains(path), name + ": " + path + " is a path of the state");
-                for (const gjson& line : lines) said.push_back(line.get<std::string>());
+    for (const auto& [name, guid, count] : std::vector<std::tuple<std::string, std::string, size_t>>{
+             {"Dodge", TWO, 2}, {"mod.throw", CLONE, 2}, {"Spin", THREE, 3}, {"Smash", ONE, 1}}) {
+        for (const auto& changes : {FIRST, gjson{{"length", 250}}}) {
+            const gjson state = state_of({{name, changes}});
+            const auto& rule = state.at("sequences").at(guid);
+            check(rule.value("@parts", 1u) == count, name + ": the export marks the first part of a multi-part move");
+            // The wire form from SequenceParts.cs. PACK takes the old game's path through the real selector and rule code.
+            auto sent = state;
+            auto& seq = sent["sequences"];
+            seq[guid].erase("@parts");
+            if (count > 1) {
+                auto first = seq[guid];
+                seq[guid]["@where"] = {{"length", gjson::array()}};
+                seq[guid + "#0"] = std::move(first);
             }
-        std::sort(said.begin(), said.end());
-        check(state.contains("@parts") == (want != 0), name + ": listed only where a later part lacks something: " + state.dump());
-        const ApplyResult older = apply(PACK, state, "an older game");
-        check(older.errors.size() == want && said == older.errors, name + ": the state lists" + text(said) + ", an older game reports" + text(older.errors));
-        clean();
+            for (const auto who : {PACK, SYNC}) {
+                const ApplyResult r = apply(who, sent, "server sync");
+                check(r.errors.empty() && r.applied == changes.size(), name + ": one write per field:" + text(r.errors));
+                check(value(name, "length") == 250 && (changes.size() == 1 || first_is_there(name)), name + ": first part applied");
+                for (size_t i = 1; i < count; ++i) check(untouched(guid + "#" + std::to_string(i)), name + ": later part stayed original");
+                off(who);
+            }
+            clean();
+        }
     }
-    const gjson state = state_of({{"Dodge", {{"length", 250}}}});
-    check(!state.contains("@parts"), "a value every part has is no error there: " + state.dump());
-    clean();
 }
 
 }  // namespace

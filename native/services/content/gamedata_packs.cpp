@@ -2271,26 +2271,21 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
         // kiln.content's "items" section would refuse a game item's reference without its own opt-in
         const bool item_ref = sec == KILN_GD_ITEMS && si.f.ref && s.sub != kSubAdd;
         gjson& body = doc[item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)];
-        if (!body.contains("@name")) body["@name"] = e->name;
+        if (!body.contains("@name")) {
+            body["@name"] = e->name;
+            // Only the first part needs a second selector on the wire, even for a field all parts have (length).
+            // Keep the export and the keys matchServer compares in their original form. See SequenceParts.cs.
+            if (sec == KILN_GD_SEQUENCES && e->sub == 0) {
+                const size_t parts = greg(sec).select(entry_key(sec, *e)).size();
+                if (parts > 1) body["@parts"] = parts;
+            }
+        }
         if (item_ref) body["@refs"] = true;
         // a target Kiln could not confirm: Kiln before 0.2.0-dev.33.33 refuses it, and with it the whole state. The server sends what
         // is listed here apart, where such a client does not look (Kiln.Content UncheckedReferences.cs)
         const auto unchecked = [&](const std::string& path, const Field& f, const uint8_t* b) {
             if (f.ref && !g_unconfirmed.empty() && g_unconfirmed.count({f.type_name, guid_text(b)}))
                 doc["@unchecked"][item_ref ? "itemdata" : section_name(sec)][entry_key(sec, *e)].push_back(path);
-        };
-        // Kiln before 0.2.0-dev.33.42 takes the plain GUID of a sequence's part 0 in a server's state for every part, as a data pack's, and
-        // reports each path a later part lacks as an error. Its words, by path: the server knows that answer by them, and takes the list
-        // out of what it sends (Kiln.Content SequenceParts.cs)
-        const auto later_parts = [&](const std::string& path) {
-            if (sec != KILN_GD_SEQUENCES || e->sub != 0) return;
-            const std::string key_of = entry_key(sec, *e);
-            for (const GEntry* part : greg(sec).select(key_of)) {
-                std::vector<Resolved> rr;
-                std::string rerr;
-                if (part->sub > 0 && !resolve(greg(sec).root, root_of(sec, *part), path, &rr, &rerr))
-                    doc["@parts"][key_of][path].push_back(std::string(section_name(sec)) + " " + part->name + ": " + rerr);
-            }
         };
         if (s.sub == kSubUi) {  // a whole list of rows: the receiver makes the same list
             int32_t crel = 0;
@@ -2319,7 +2314,6 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
                 rows.push_back(std::move(row));
             }
             body[si.path] = std::move(rows);
-            later_parts(si.path);
             ++n;
             return;
         }
@@ -2351,14 +2345,12 @@ uint32_t gd_export(gjson& doc, uint32_t kinds) {
                 const std::string path = (prefix.empty() ? "" : prefix + ".") + config_name(id);
                 body[path] = leaf_json(lf, b, true);
                 unchecked(path, lf, b);
-                later_parts(path);
                 ++n;
             }
             return;
         }
         body[key] = leaf_json(si.f, s.current, true);
         unchecked(key, si.f, s.current);
-        later_parts(key);
         ++n;
     });
     return n;

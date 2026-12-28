@@ -851,28 +851,22 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.Equal("kiln.abilities did not register the programs (4); definition essai.essai-rage: refused", RejectTo(Peer));
     }
 
-    // A change to the first part of a sequence whose second part has none of six of its events, as kiln.content exports it: a Kiln before
-    // 0.2.0-dev.33.42 takes its key for both parts
+    // The first part of a two-part move, as exported by gd_export.
     private const string Combo = "8ed80490-d28b-4118-935a-dedd55d2dd4a";
     private static string ComboError(int i) => $"sequences Move#1: events: no ApplyImpulseEvent #{i} (0 of that type)";
     private static void ChangeCombo(JsonObject doc)
     {
-        var values = new JsonObject { ["@name"] = "Move" };
-        var parts = new JsonObject();
-        for (var i = 0; i < 10; i++)
-        {
-            values[$"events.ApplyImpulseEvent#{i}.impulse"] = i;
-            parts[$"events.ApplyImpulseEvent#{i}.impulse"] = new JsonArray(ComboError(i));
-        }
+        var values = new JsonObject { ["@name"] = "Move", ["@parts"] = 2 };
+        for (var i = 0; i < 10; i++) values[$"events[ApplyImpulseEvent#{i}].time"] = i;
         doc["sequences"] = new JsonObject { [Combo] = values };
-        doc["@parts"] = new JsonObject { [Combo] = parts };
+        doc["@fields"] = 10;
     }
 
     [Theory]
-    [InlineData("1", "")]
-    [InlineData("0", "")]
-    [InlineData("0", "kiln.abilities did not register the programs (4); ")]  // before 0.2.0-dev.30 both can be in one answer
-    public void An_older_game_that_reports_a_sequences_known_errors_and_no_other_is_let_in(string heldAnswer, string first)
+    [InlineData("1", false)]
+    [InlineData("0", false)]
+    [InlineData("0", true)]
+    public void A_game_can_ack_the_exact_part_with_or_without_the_old_program_message(string heldAnswer, bool programs)
     {
         HostAccess.Current = null;
         Network.SetHandshakeProperty(HeldAnswer, () => heldAnswer);
@@ -880,19 +874,42 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         var p = Join();
         NetAdmission.Step(DateTime.UtcNow);
         var id = SendPlaceholderState(p, ChangeCombo);
-        var own = first.Length > 0 ? 1u : 0;
-        var shown = first + string.Join("; ", Enumerable.Range(0, 4 - (int)own).Select(ComboError));
-
-        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 40, 0, 8 + own, 3, shown));  // ten errors: a report has eight at most
+        var state = (ContentSync.Export)typeof(ContentSync).GetField("_export", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var raw = ContentSync.Decompress(state.Parts.SelectMany(b => b).ToArray(), state.RawLength);
+        Assert.Equal(id, ContentSync.Fnv(raw));
+        var doc = JsonNode.Parse(raw)!.AsObject();
+        Assert.Empty(doc["sequences"]![Combo]!["@where"]!["length"]!.AsArray());
+        Assert.Equal(9, (int)doc["sequences"]![Combo + "#0"]!["events[ApplyImpulseEvent#9].time"]!);
+        Assert.Equal(2, doc["buffs"]!["add"]!.AsArray().Count);
+        Assert.Equal(0, ContentSync.AddResets(doc, JsonNode.Parse(_registryExport!)!.AsObject()));
+        ContentChannel.SendToServer(ContentSync.MakeApplyAck(id, ContentNative.Ok, 10, 0,
+            programs ? [ContentSync.OlderClientProgramRefresh] : [], 3));
         _loop.Pump();
         Assert.Null(RejectTo(Peer));
         Assert.Equal(id, ContentSync.AckedStateOf(p));
-        Assert.True(Logged($"its older Kiln reports only the {8 + own} known error(s) of a change to one part of a sequence: taken as applied"));
+    }
 
-        // the same four shown, one more behind them: something else failed too
-        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 40, 0, 9 + own, 3, shown));
+    [Theory]
+    [InlineData("1", false)]
+    [InlineData("0", false)]
+    [InlineData("0", true)]
+    public void A_full_report_can_hide_a_failed_write_even_with_the_right_count_and_four_examples(string heldAnswer, bool programs)
+    {
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(HeldAnswer, () => heldAnswer);
+        HostAccess.Current = Mod;
+        var p = Join();
+        NetAdmission.Step(DateTime.UtcNow);
+        var id = SendPlaceholderState(p, ChangeCombo);
+        // apply_result_json takes eight from this apply, before MakeApplyAck takes four. A final store_flush failure
+        // follows the sequence errors, and even the number of fields applied was counted before that write.
+        var failures = Enumerable.Range(0, 10).Select(ComboError).Append("writing: buff field could not be written").Take(8).ToList();
+        if (programs) failures.Insert(0, ContentSync.OlderClientProgramRefresh);
+        var answer = ContentSync.MakeApplyAck(id, ContentNative.Ok, 40, 0, failures, 3);
+        ContentChannel.SendToServer(answer);
         _loop.Pump();
-        Assert.Equal(shown, RejectTo(Peer));
+        Assert.Equal(answer.Detail, RejectTo(Peer));
+        Assert.Null(ContentSync.AckedStateOf(p));
     }
 
     [Fact]
