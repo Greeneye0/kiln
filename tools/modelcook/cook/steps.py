@@ -409,7 +409,7 @@ def _chains(t, physics, target, attach, weighted, features, global_scale, mod, a
 def _bound(k, t, gltf_files, target, attach, shared, sources=None, shaped_in_pose=False):
     """A model step's glTF files, bound to its skeleton. sources: a set that takes the files beside them that were read. shaped_in_pose: as model's.
     -> (docs, the joint "attach" names, warnings)"""
-    docs = [gltf.read(f, sources=sources) for f in gltf_files]
+    docs = [gltf.read(f, sources=sources, check_vertices=RM.check_vertices) for f in gltf_files]
     warnings = []
     if attach is not None and target is None:
         raise StepError(f"attach: {attach!r} is a joint of a skeleton: name it with \"skeleton\" in the step")

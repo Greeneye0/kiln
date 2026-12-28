@@ -250,6 +250,8 @@ def world_matrices(nodes):
     def world(i):
         chain = []
         while i is not None and out[i] is None:
+            if len(chain) >= len(nodes):
+                raise GltfError("cycle in the node parents")
             chain.append(i)
             i = parent[i]
         m = out[i] if i is not None else None
@@ -290,7 +292,7 @@ def _skins(doc, buffers):
     return out
 
 
-def read(path, *, sources=None, layouts=None, worlds=None):
+def read(path, *, sources=None, layouts=None, worlds=None, check_vertices=None):
     """-> {"primitives": [{"material": index|None, "material_name", "positions", "normals"|None, "tangents"|None,
     "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "node_parents", "world"}
     in glTF space (right-handed, y up, metres). `ancestors` lists the nodes above the primitive's node, nearest first. "mesh" and "primitive" are the
@@ -298,7 +300,8 @@ def read(path, *, sources=None, layouts=None, worlds=None):
     has them, one per POSITION element in its order, which is what physics.json's particleIds count.
     A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space.
     With layouts, collect the accessor descriptions and transforms instead of expanding the vertex buffers. The compiled model maker
-    reads those buffers directly. worlds: a dict in which the calls of one cook keep the world matrices of equal nodes."""
+    reads those buffers directly. worlds: a dict in which the calls of one cook keep the world matrices of equal nodes.
+    check_vertices: the destination format's count check, before a sparse accessor expands to the full vertex list."""
     doc, buffers = _load(path, sources=sources)
     scene = doc.get("scenes", [{}])[doc.get("scene", 0)] if doc.get("scenes") else {"nodes": list(range(len(doc.get("nodes", []))))}
     prims = []
@@ -320,6 +323,8 @@ def read(path, *, sources=None, layouts=None, worlds=None):
                     prims.append({"material": mi, "material_name": mname, "ancestors": above})
                     layouts.append((doc, buffers, mesh, p, m, skin))
                     continue
+                if check_vertices is not None:
+                    check_vertices(doc["accessors"][at["POSITION"]]["count"])
                 raw_pos = _accessor(doc, buffers, at["POSITION"])
                 raw_nrm = _accessor(doc, buffers, at["NORMAL"]) if "NORMAL" in at else None
                 raw_tan = _accessor(doc, buffers, at["TANGENT"]) if "TANGENT" in at else None

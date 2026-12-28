@@ -100,6 +100,19 @@ class Models(CM.Both):
 
 
 class Lines(Models, M.Base):
+    def test_unreachable_parent_cycle_ends_the_world_walk(self):
+        class Parents(list):
+            reads = 0
+
+            def __getitem__(self, i):
+                self.reads += 1
+                if self.reads > 10:
+                    raise AssertionError("cycle did not stop")
+                return super().__getitem__(i)
+        nodes = [{}, {"children": [2]}, {"children": [1]}]
+        with mock.patch.object(G, "node_parents", return_value=Parents(G.node_parents(nodes))), self.assertRaisesRegex(G.GltfError, "cycle"):
+            G.world_matrices(nodes)
+
     def test_replacing_a_file_with_a_null_transform_misses_the_memo(self):
         (files, _), _, _ = self.model("replace", random.Random(9), lods=1)
         path = Path(files[0])

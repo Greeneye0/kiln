@@ -87,6 +87,17 @@ class Shapes(L.Models, P.Models, M.Base):
         with mock.patch.object(native, "MAX_DELTAS", 16):
             self.assertEqual(native.Request(self.k, self.t, mesh, files, kw).deltas, 16)
 
+    def test_oversized_implicit_positions_fail_before_expansion(self):
+        job = self.small("large")
+        path = Path(job[0][0][0])
+        doc = json.loads(path.read_text())
+        doc["accessors"][0].pop("bufferView")
+        doc["accessors"][0]["count"] = 2**32 - 1
+        path.write_text(json.dumps(doc))
+        with L.CM.python_only(), mock.patch.object(W.gltf, "_accessor", side_effect=AssertionError("expanded before checking")), \
+                self.assertRaisesRegex(W.RM.CookError, "primitive with 4294967295 vertices: split it"):
+            self.make([job])
+
     @L.needs_kiln
     def test_ignored_targets_still_have_to_be_readable(self):
         for name, kw in (("Hat", {}), ("unknown", dict(target=W.target_with(), attach="j2"))):
