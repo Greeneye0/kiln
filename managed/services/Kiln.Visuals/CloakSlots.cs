@@ -15,8 +15,8 @@ public static partial class Visuals
     /// <c>CosmeticBlock</c> for <c>CosmeticSlot.Cloak</c> (only a look). A mod with one of those gets the slot without this
     /// call. After the last requester unloads Kiln waits 1,800 server steps for a reload, then tries to return eligible items
     /// to the backpack. If the backpack is full the record waits for space.</remarks>
-    /// <returns>The slot, or null while no loaded mod has a cloak (the slot comes with the first one, at the next server step)
-    /// or while this game can't keep one (logged once with the reason; Kiln keeps trying). After your
+    /// <returns>The slot, empty until a loaded mod defines a cloak, or null while registration is unavailable
+    /// (Kiln logs the reason and keeps trying). After your
     /// mod unloaded or on a client joined to another server, the call does nothing and returns null.</returns>
     /// <example><code>
     /// ExtraEquipmentSlot? cloaks = Visuals.AddCloakSlot();
@@ -49,7 +49,7 @@ internal static class CloakSlots
     internal static readonly uint Number = BodyPlaceCatalog.NumberOf(Place);
 
     private static readonly SharedSlot Shared = new("cloak", "cloak_slot", CloakSlot.Id, CloakSlot.Name, CloakSlot.Group, order: 1,
-        GameCloak, VisualSlot.Cloak, static item => IsCloak(item.Id), needsItem: true, static () => BodyPlaceCatalog.Forget(CloakSlot.Owner));
+        GameCloak, VisualSlot.Cloak, static item => IsCloak(item.Id), refreshDuringGrace: true, static () => BodyPlaceCatalog.Forget(CloakSlot.Owner));
 
     internal static ExtraEquipmentSlot? Slot => Shared.Slot;
 

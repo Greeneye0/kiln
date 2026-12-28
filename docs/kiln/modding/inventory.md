@@ -852,10 +852,10 @@ slot, including a player joining with something in it. Adding another glider to 
 and sends no extra change event.
 
 **A slot for a cloak** (since 1.0; tests only, not yet seen in the game). A mod with a [cloak](cosmetics.md#a-cloak) gives every
-player the slot without a call, and all mods share the one. To have it whenever another mod brings a cloak, ask in `OnLoad`:
+player the slot without a call, and all mods share the one. To show it even before a mod provides a cloak, ask in `OnLoad`.
 
 ```csharp
-Visuals.AddCloakSlot();   // null until a loaded mod has a cloak; then Visuals.CloakSlot
+Visuals.AddCloakSlot();   // read Visuals.CloakSlot later if registration has to wait
 ```
 
 Only the mods' cloaks fit. Kiln draws the worn one on the back and gives the wearer what it says, so your mod does neither.

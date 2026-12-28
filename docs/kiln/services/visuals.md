@@ -589,7 +589,7 @@ another mod did: there is never a second one. It takes any glider, the game's, a
 Kiln waits 1,800 server steps for a reload, then [tries to return the item](player-storage.md#saving-travel-removal-and-trust).
 If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Status(player).Restored` before using it.
 `Visuals.AddCloakSlot()` is the same for a [cloak](../modding/cosmetics.md#a-cloak), read back with `Visuals.CloakSlot`. Only the mods'
-own cloaks fit, so the slot opens with the first one: until then both are null, and nothing is registered. `VisualSlot.Cloak` is
+own cloaks fit. An explicit request opens the slot even before any are defined. Until then it accepts nothing. `VisualSlot.Cloak` is
 Kiln's own. It is drawn beside the chest piece and needs nothing worn in its place. Its overrides have owners and priorities like
 every slot's, and go to clients with the body parts (`kiln:body-parts`). A Kiln 1.0 client with the cloak's mod draws them;
 a 33.x client has no such cloak and draws none.

@@ -119,15 +119,20 @@ public sealed class CloakSlotTests : IDisposable
     }
 
     [Fact]
-    public void A_mod_that_asks_before_there_is_a_cloak_gets_the_slot_with_the_first_one()
+    public void AddCloakSlot_alone_opens_an_empty_slot_that_accepts_only_later_definitions()
     {
-        Assert.Null(As(_a, Visuals.AddCloakSlot));
+        var asked = As(_a, Visuals.AddCloakSlot);
+        Assert.NotNull(asked);
         _kit.Step(200);
-        Assert.Null(Visuals.CloakSlot);
-        Assert.Empty(_kit.Run(PlayerStorageRuntime.EquipmentSlots));
+        Assert.Same(asked, Visuals.CloakSlot);
+        Assert.Same(asked, Assert.Single(_kit.Run(PlayerStorageRuntime.EquipmentSlots)));
+        Assert.False(_kit.Run(() => asked.Accepts(_wool)));
+        Assert.False(_kit.Run(() => asked.Accepts(_hat)));
         _kit.Run(() => CloakSlots.AskFor(_blocks, _wool));
         _kit.Step(2);
-        Assert.Equal(CloakSlot.FullId, Visuals.CloakSlot?.FullId);
+        Assert.Same(asked, Visuals.CloakSlot);
+        Assert.True(_kit.Run(() => asked.Accepts(_wool)));
+        Assert.False(_kit.Run(() => asked.Accepts(_hat)));
         // the cloak's mod goes while the other still asks: the slot stays for what is in it
         _kit.Run(() => CloakSlots.Forget(_blocks));
         _kit.Step(SharedSlot.GraceSteps + 10);

@@ -18,11 +18,10 @@ namespace Kiln;
 /// <param name="icon">The game item whose picture the empty box shows.</param>
 /// <param name="shown">Where its item is shown.</param>
 /// <param name="fits">What goes in. It runs under the storage service's lock.</param>
-/// <param name="needsItem">Only a mod's own items fit, so the slot waits for the first one: before that nothing could go in,
-/// and a storage takes no filter that nothing passes.</param>
+/// <param name="refreshDuringGrace">Keep the allowed list current even when there are no askers left.</param>
 /// <param name="unwanted">Called when the last asker is gone, before the grace period.</param>
 internal sealed class SharedSlot(string what, string ownerName, string id, string name, string group, int order, string icon,
-    VisualSlot shown, Func<ItemInfo, bool> fits, bool needsItem = false, Action? unwanted = null)
+    VisualSlot shown, Func<ItemInfo, bool> fits, bool refreshDuringGrace = false, Action? unwanted = null)
 {
     internal const int GraceSteps = 1800;    // a mod that reloads keeps its players' items where they are
     private const int RetrySteps = 30, TellAfter = 20;
@@ -83,7 +82,7 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
             if (!mod.TryWatchRetirement(_watched, Forget)) return false;
             _askers.Add(mod);
             _alone = 0;
-            if (_open || _changing || _refused != 0 || Waits) return true;
+            if (_open || _changing || _refused != 0) return true;
             _changing = true;
         }
         Open();
@@ -117,8 +116,6 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
 
     /// <summary>Whether a loaded mod made this item for the slot. Any thread, without a lock.</summary>
     internal bool Has(ItemId item) => _looks.ContainsKey(item.Value);
-
-    private bool Waits => needsItem && _looks.IsEmpty;
 
     // ---- the slot ----
 
@@ -198,7 +195,7 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
             else
             {
                 // During the grace period keep the contents, but close admission when the last cloak goes.
-                if (_askers.Count == 0 && (!needsItem || ReferenceEquals(_looks, _catalogLooks))) return;
+                if (_askers.Count == 0 && (!refreshDuringGrace || ReferenceEquals(_looks, _catalogLooks))) return;
                 _steps++;
                 if (_open)
                 {
@@ -207,7 +204,6 @@ internal sealed class SharedSlot(string what, string ownerName, string id, strin
                     if (_refused != 0 && _steps % RefreshRetrySteps != 0) return;
                     refresh = _slot!.Storage;
                 }
-                else if (Waits) return;
                 else if (_refused != 0 && _steps % (ulong)(_refused < TellAfter ? RetrySteps : RetrySteps * TellAfter) != 0) return;
             }
             _changing = true;
