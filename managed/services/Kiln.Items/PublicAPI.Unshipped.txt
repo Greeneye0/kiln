@@ -1,4 +1,5 @@
 #nullable enable
+Kiln.ExtraEquipmentSlot.EquipWorn(Kiln.EntityId player, Kiln.EquipmentSlot worn) -> System.Threading.Tasks.Task<Kiln.MoveResult!>!
 Kiln.StationUsedEvent
 Kiln.StationUsedEvent.DisplayName.get -> string!
 Kiln.StationUsedEvent.Involves(Kiln.EntityId entity) -> bool

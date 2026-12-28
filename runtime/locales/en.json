@@ -4,6 +4,7 @@
   },
   "equipment_manager": {
     "cosmetic_glider": "Cosmetic glider",
+    "cloak": "Cloak",
     "appearance": "Appearance",
     "no_answer": "The server didn't answer. Try again.",
     "loading": "Loading your equipment…",

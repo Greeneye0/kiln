@@ -649,7 +649,7 @@ internal static unsafe class VisualsNative
 
     public static VisualOverride? FromNative(in OverrideEntry raw, in ColorsData colors)
     {
-        if (raw.Slot >= SlotCount) return null;
+        if (raw.Slot >= VisualsRuntime.ManagedSlotCount) return null;
         var slot = (VisualSlot)raw.Slot;
         var publicFlags = (VisualOverrideFlags)(raw.Flags & PublicFlagsMask);
         var dye = (raw.Flags & FlagOverrideDye) != 0 && raw.DyeItemId != 0 ? new ItemId(raw.DyeItemId) : (ItemId?)null;

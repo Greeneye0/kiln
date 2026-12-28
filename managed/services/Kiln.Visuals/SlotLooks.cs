@@ -5,7 +5,7 @@
 // the worn item (VisualsItemColors: base layer, priority 0). So any mod's Visuals.Set wins over the extra slot, the extra slot
 // wins over the worn item, and a client's local try-on wins over all. The entries reach Kiln clients like every override.
 // Reading the slot is what makes join, restore, change, leave and world end work alike: nothing is remembered of a player but
-// what is applied now. GliderSlots.cs has Kiln's own slot for a glider.
+// what is applied now. SharedSlots.cs has Kiln's own slots, for a glider and a cloak.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -32,12 +32,13 @@ public static partial class Visuals
     /// <para>The place must hold something for the look to apply, unless <paramref name="flags"/> has
     /// <see cref="VisualOverrideFlags.ApplyWhenEmpty"/>. A glider is always needed to glide. <see cref="VisualSlot.MainHand"/>
     /// covers whatever is held, tools too. Let the slot accept only items that fit the place (its filter); in
-    /// <see cref="VisualSlot.Glider"/> anything but a glider is left out.</para>
+    /// <see cref="VisualSlot.Glider"/> anything but a glider is left out, in <see cref="VisualSlot.Cloak"/> anything but a mod's
+    /// cloak. A cloak needs nothing in its place.</para>
     /// <para>The link goes when your mod or the slot's mod unloads. Without <see cref="EquipmentCapability"/> (or
     /// <see cref="GliderCapability"/>) nothing is shown, which is logged once, and the slot works as before. On a joined client
     /// the call does nothing: the server decides.</para></remarks>
     /// <param name="slot">The extra slot, yours or another mod's.</param>
-    /// <param name="shown">An armour slot, the shield, the main hand or the glider.</param>
+    /// <param name="shown">An armour slot, the shield, the main hand, the glider or the cloak.</param>
     /// <param name="flags">How the item is shown. <see cref="VisualOverrideFlags.ClearDye"/> has no effect here.</param>
     /// <exception cref="ArgumentException"><paramref name="shown"/> is a body slot or no slot, or the flags are unknown.</exception>
     [AnyThread, MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
@@ -115,13 +116,13 @@ internal static class SlotLooksRuntime
     internal static void Set(ExtraEquipmentSlot slot, VisualSlot shown, VisualOverrideFlags flags, ModContext? mod)
     {
         ArgumentNullException.ThrowIfNull(slot);
-        if (shown is < VisualSlot.Head or > VisualSlot.Glider)
-            throw new ArgumentException($"Visuals.SetSlotLook: {shown} shows no equipment (use an armour slot, Shield, MainHand or Glider)", nameof(shown));
+        if (shown is not (>= VisualSlot.Head and <= VisualSlot.Glider or VisualSlot.Cloak))
+            throw new ArgumentException($"Visuals.SetSlotLook: {shown} shows no equipment (use an armour slot, Shield, MainHand, Glider or Cloak)", nameof(shown));
         if ((flags & ~KnownFlags) != 0)
             throw new ArgumentException($"Visuals.SetSlotLook: unknown flags {flags & ~KnownFlags}", nameof(flags));
-        if (mod is not null && slot.FullId == CosmeticGliderSlot.FullId)
+        if (mod is not null && slot.FullId is CosmeticGliderSlot.FullId or CloakSlot.FullId)
         {
-            Tell("own:" + mod.Info.Id, $"{mod.Info.Id} tried to move Kiln's own glider slot, which all mods share. It stays as it is.");
+            Tell($"own:{slot.FullId}:{mod.Info.Id}", $"{mod.Info.Id} tried to move Kiln's own slot {slot.FullId}, which all mods share. It stays as it is.");
             return;
         }
         VisualsRuntime.EnsureStarted();
@@ -237,7 +238,8 @@ internal static class SlotLooksRuntime
         var key = (player.Value, (int)look.Shown);
         if (wanted.ContainsKey(key)) return;
         var glider = look.Shown == VisualSlot.Glider;
-        if (glider ? !VisualsRuntime.IsGliderAvailable() : !VisualsRuntime.IsEquipmentAvailable())
+        var cloak = look.Shown == VisualSlot.Cloak;
+        if (!cloak && (glider ? !VisualsRuntime.IsGliderAvailable() : !VisualsRuntime.IsEquipmentAvailable()))
         {
             var capability = glider ? Visuals.GliderCapability : Visuals.EquipmentCapability;
             Tell("cap:" + capability, $"the look of an extra slot ({look.Slot.FullId}) can't be shown: {capability} is not available here. The item stays in its slot.");
@@ -250,21 +252,26 @@ internal static class SlotLooksRuntime
             Tell($"glider:{look.Slot.FullId}:{cell.Item.Value}", $"{cell.DisplayName} in {look.Slot.FullId} is no glider, or its mod is gone: it is not shown.");
             return;
         }
+        if (cloak && !CloakSlots.IsCloak(cell.Item))
+        {
+            Tell($"cloak:{look.Slot.FullId}:{cell.Item.Value}", $"{cell.DisplayName} in {look.Slot.FullId} is no cloak, or its mod is gone: it is not shown.");
+            return;
+        }
         var flags = look.Flags & ~VisualOverrideFlags.ClearDye;
         // a glider has neither dye nor colours; any other piece is drawn with its own, as in the game's cosmetic slots
-        var (dye, colors) = glider ? (ItemId.None, null) : Paint(cell.Ref);
+        var (dye, colors) = glider ? (ItemId.None, null) : Paint(cell.Ref, cloak);
         if (!glider && dye.IsNone) flags |= VisualOverrideFlags.ClearDye;
         wanted[key] = VisualOverride.Show(look.Shown, cell.Item, dye.IsNone ? null : dye, flags, Priority) with { Colors = colors };
     }
 
-    private static (ItemId Dye, VisualColors? Colors) Paint(ItemInstanceRef item)
+    private static (ItemId Dye, VisualColors? Colors) Paint(ItemInstanceRef item, bool cloak)
     {
         if (item.IsNone || !Capabilities.Is("items.instances")) return default;
         try
         {
             var dye = ItemInstances.Read(item)?.Record.Dye ?? ItemId.None;
             var host = LiveItemColorHost.Instance;
-            return (dye, host.Available && VisualsRuntime.IsColorsAvailable() && host.TryGet(item, out var c) ? c : null);
+            return (dye, host.Available && (cloak || VisualsRuntime.IsColorsAvailable()) && host.TryGet(item, out var c) ? c : null);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException) { return default; }
     }
