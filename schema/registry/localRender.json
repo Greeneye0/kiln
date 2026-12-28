@@ -102,6 +102,26 @@
           "state": "proven",
           "save": "session",
           "joinedClient": "localOnly"
+        },
+        "objects": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 2147483647,
+          "doc": "Objects shown in the last drawings of live second views on this client.",
+          "state": "proven",
+          "save": "session",
+          "joinedClient": "localOnly"
+        },
+        "actors": {
+          "type": "int",
+          "readOnly": true,
+          "min": 0,
+          "max": 2147483647,
+          "doc": "Posed groups in the last drawings of live second views on this client.",
+          "state": "proven",
+          "save": "session",
+          "joinedClient": "localOnly"
         }
       }
     }
