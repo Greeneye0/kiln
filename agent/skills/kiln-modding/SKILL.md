@@ -18,7 +18,7 @@ Enshrouded is a trademark of Keen Games GmbH. Kiln is unofficial.
    A mark like **dev.33.23+** means that runtime and its MDK or newer (check `Game.KilnVersion` for the build
    and `Mods.RuntimeApiVersion` for the mod API).
 3. **Declare the mod API you use.** A mod calling an API newer than 0.2 states the mod API that added the newest member
-   (`"apiVersion": "0.2.81"`); a bare `"0.2"` loads on an older Kiln and fails at the first call. Kiln.Sdk writes its own
+   (`"apiVersion": "0.2.82"`); a bare `"0.2"` loads on an older Kiln and fails at the first call. Kiln.Sdk writes its own
    `KilnApiVersion`. Set it in a hand-written kiln.mod.json too. A bare version accepts that API and later ones
    with the same major version. Check the range with `kiln_versions`.
 4. **Decide the side and what players need**:
