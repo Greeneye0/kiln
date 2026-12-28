@@ -150,6 +150,7 @@ struct Pool { uint32_t max = 0; std::set<uint64_t> sets; };
 struct Commands {
     std::vector<std::function<void()>> run;
     std::vector<uint64_t> images, buffers, samples;
+    unsigned dispatches{};
 };
 struct Flight { uint64_t fence = 0; Commands work; };
 
@@ -373,6 +374,7 @@ void VKAPI_CALL CmdBindPipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline
 void VKAPI_CALL CmdBindDescriptorSets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32_t, uint32_t, const VkDescriptorSet* s, uint32_t, const uint32_t*) { bound = id(*s); }
 void VKAPI_CALL CmdPushConstants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32_t, uint32_t, const void*) {}
 void VKAPI_CALL CmdDispatch(VkCommandBuffer cb, uint32_t, uint32_t, uint32_t) {
+    ++of(cb).dispatches;
     const uint64_t image = set_image[bound];
     of(cb).images.push_back(image);
     CHECK(!images[image].sampled);
@@ -1831,7 +1833,7 @@ static void failed_kept_pair() {
     o.game = {};
     gpu::fail_set = 2;
     CHECK(pass(o, 5) == 1 && !gpu::fail_set);
-    CHECK(o.game.images.size() == 1);  // only the ordinary copy, never half of a kept pair
+    CHECK(o.game.dispatches == 1);  // only the ordinary copy, never half of a kept pair
     o.frames(2);
     gpu::finish();
     gf::completed = gf::next;
@@ -1840,7 +1842,7 @@ static void failed_kept_pair() {
     game_images_are_general();
     o.game = {};
     CHECK(pass(o, 5, true, 1280, 720, true, [] { sp::core.invalidate(); }) == 1);
-    CHECK(o.game.images.size() == 1);  // an old command cannot write images after invalidation
+    CHECK(o.game.dispatches == 1);  // an old command cannot write images after invalidation
     o.frames(2);
     gpu::finish();
     gf::completed = gf::next;
