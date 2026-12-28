@@ -507,7 +507,10 @@ class Request:
         if list(shapes) != sorted(self.shapes):
             raise ValueError
         self.warnings = []
+        self.checked_streams = []
         for doc in self.docs:
+            level = []
+            self.checked_streams.append(level)
             rest = {}
             for pi, p in enumerate(doc["primitives"]):
                 p["sphere"] = (get("3d"), get("d")[0])
@@ -538,10 +541,13 @@ class Request:
                     j, node = p["parent"]
                     rest.setdefault(j, node)
                 n = p["n"]
+                start = at
                 p["vb"] = bytes(take(24 * n))
                 p["sb"] = bytes(take(8 * n)) if nj else b""
                 p["mb"] = bytes(take(6 * n * len(shapes)))
                 p["ib"] = bytes(take(2 * p["ni"]))
+                # Keep the identity of the streams checked against this source primitive, before build groups them.
+                level.append((n, p["ni"], hashlib.sha256(view[start:at]).digest()))
             if rest:
                 self.warnings += skin._check_rest(doc, self.target, rest)
         self.errors = get("4d")

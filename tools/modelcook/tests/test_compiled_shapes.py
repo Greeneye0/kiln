@@ -125,6 +125,33 @@ class Shapes(L.Models, P.Models, M.Base):
         with self.assertRaises(IndexError):
             W.gltf.read(path)
 
+    @L.needs_kiln
+    def test_check_reads_the_stored_shapes_and_names(self):
+        job = self.small("readback", target=W.target_with(), attach="j2")
+        build = W.RM.build
+        for damage in ("names", "data", "weights", "indices"):
+            def changed(*args, **kwargs):
+                desc, blob = build(*args, **kwargs)
+                if damage == "names":
+                    desc["blendShapes"].reverse()
+                else:
+                    offset = desc[{"data": "blendShapeData", "weights": "skinningData", "indices": "indexData"}[damage]]["start"]
+                    raw = bytearray(blob)
+                    if damage == "weights":
+                        raw[offset + 4] -= 1
+                        raw[offset + 5] = 1  # still adds to 255
+                    else:
+                        raw[offset:offset + 2] = struct.pack("<e", 3.) if damage == "data" else struct.pack("<H", 1)
+                    blob = bytes(raw)
+                    h = W.RM.content_hash(blob)
+                    desc["renderData"]["hash"].update(zip(("size", "hash0", "hash1", "hash2"), h))
+                return desc, blob
+            with self.subTest(damage=damage), L.CM.compiled_only(), mock.patch.object(W.RM, "build", changed):
+                report = json.loads(self.make([job])[0][0][2])
+                self.assertFalse(report["ok"])
+                self.assertTrue(report["checks"]["content_hash_matches_blob"])
+                self.assertTrue(report["problems"])
+
     def test_a_model_without_a_skeleton_leaves_them_out(self):
         with L.CM.python_only():
             ((_, _, report),), _ = self.make([self.small("alone")])

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Offline validation of a cooked RenderModel: decode with tools/kfc and compare with the input and a vanilla model."""
+import hashlib
 import math
 import struct
 import sys
@@ -322,6 +323,36 @@ def _vanilla(kfc, types, against, th, dec):
     return vk, vd, kmesh.triangles(vm, 0).vertex_count, kmesh.winding_check(kmesh.triangles(vm, 0))
 
 
+def _packed_problems(d, blob, packed):
+    """Follow the stored offsets back to the streams checked against each glTF primitive, including shared groups."""
+    names = [guid for i, guid in enumerate(kmesh.BLEND_SHAPES.values()) if i in packed.shapes]
+    if [shape["id"] for shape in d["blendShapes"]] != names:
+        return ["blend shapes differ from the glTF"]
+    if d["skinningMap"] != packed.smap:
+        return ["the skinning map differs from the bound influences"]
+    for key, expected in (("positionScale", packed.scale), ("positionOffset", packed.off)):
+        if struct.pack("<3f", *(d[key][k] for k in "xyz")) != struct.pack("<3f", *expected):
+            return [f"stored {key} differs from the one used to pack the vertices"]
+    if len(d["lods"]) != len(packed.checked_streams):
+        return ["levels differ from the glTF"]
+    raw = memoryview(blob)
+    for li, (lod, level) in enumerate(zip(d["lods"], packed.checked_streams)):
+        meshes = d["meshes"][lod["meshOffset"]:lod["meshOffset"] + lod["meshCount"]]
+        if len(meshes) != len(level):
+            return [f"LOD {li}: meshes differ from the glTF"]
+        for pi, (ms, (n, ni, expected)) in enumerate(zip(meshes, level)):
+            digest = hashlib.sha256()
+            for section, offset, size in (("vertexData", ms["vertexDataByteOffset"], 24 * n),
+                                          ("skinningData", ms["skinVertexOffset"] * 8, 8 * n if packed.target else 0),
+                                          ("blendShapeData", ms["blendShapeByteOffset"], 6 * n * len(names)),
+                                          ("indexData", ms["indexOffset"] * 2, 2 * ni)):
+                start = d[section]["start"] + offset
+                digest.update(raw[start:start + size])
+            if (ms["vertexCount"], ms["indexCount"]) != (n, ni) or digest.digest() != expected:
+                return [f"LOD {li} primitive {pi}: stored streams differ from those checked against the glTF"]
+    return []
+
+
 def _roundtrip(d, blob, m, gltf_docs, palette, packed=None):
     """The cooked render data against the glTF it was made from: ({check: ok}, problems, what the report says)."""
     checks, problems = {}, []
@@ -330,6 +361,7 @@ def _roundtrip(d, blob, m, gltf_docs, palette, packed=None):
     worst_p, worst_n, worst_uv, worst_m = 0.0, 1.0, 0.0, 0.0
     if packed is not None:
         # The helper read back each stream with the stored f32 scale and offset.
+        problems.extend(_packed_problems(d, blob, packed))
         worst_p, worst_n, worst_uv, worst_m = packed.errors
         gltf_docs = ()
     worst_h = 0.0  # P/8/none meshes: beyond what an f16 keeps (about 1 part in 2048)
