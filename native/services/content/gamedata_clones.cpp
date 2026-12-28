@@ -43,6 +43,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -131,7 +132,8 @@ struct Def {
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
     bool placeholder = false; // made inert (Kiln.Content's missing-content record)
-    bool keeps = false;       // a buff's placeholder whose mod is here ("placeholder": {"kept": {...}}): a character's save keeps it
+    bool keeps = false;       // only while this world needs the refused buff in character saves
+    std::shared_ptr<const Def> refused_buff;  // retry the mod's definition, not this world's stand-in, in the next world
     bool starts_on_ground = false;  // templates: "startsOnGround", a new body with Flying starts in NotFlying (ground_start.h)
     bool strip_combat_colliders = false;  // templates: "stripCombatColliders", clears Combat flag from root ColliderResourceComponent shapes
     bool rebuild = false;     // a placeholder taken over by its mod: build the record again from the base
@@ -3369,6 +3371,24 @@ bool take_retired() {  // g_mu held
     return !r.empty();
 }
 
+// The process keeps the record. Permission to save this inert effect ends with its world or the
+// definition that needed it. Clear the game's flag too, even when no new registration follows.
+void stop_keeping(Def& d) {
+    if (!d.keeps) return;
+    d.keeps = false;
+    d.body["placeholder"].erase("kept");
+    ++d.version;
+    ++g_export_changes;
+    if (const TType* t = greg(KILN_GD_BUFFS).type; t && d.data) {
+        auto set = [&](const char* name, uint8_t value) {
+            if (const TField* f = t->field(name); f && f->offset < BM.stride)
+                *reinterpret_cast<volatile uint8_t*>(d.data + f->offset) = value;
+        };
+        set("isSaved", 0);
+        set("despawnOnDeath", 1);
+    }
+}
+
 // A clone record in active use: a loaded mod's (or Kiln's) definition with its record. Everything else that holds a
 // record (a placeholder, an orphan, a definition whose registration failed after it took one, a mod that is gone) is
 // reserved: records are never freed in a process.
@@ -3430,7 +3450,12 @@ void publish_budget() {
     bool lost_saved_clone = false;
     BM.placeholders = 0;
     std::unordered_map<std::string, const Def*> by_guid;
-    for (const Def& d : g_defs) {
+    for (Def& d : g_defs) {
+        if (d.refused_buff && g_gone.count(d.refused_buff->owner)) {
+            lost_saved_clone |= d.keeps;
+            stop_keeping(d);
+            d.refused_buff.reset();
+        }
         kiln += active_record(d);
         if (d.section == KILN_GD_BUFFS && d.placeholder && d.state == "registered") ++BM.placeholders;
         if (check_retired && d.section == KILN_GD_BUFFS && g_gone.count(d.owner) &&
@@ -4249,6 +4274,15 @@ void clones_world_reset() {
     if (std::any_of(g_defs.begin(), g_defs.end(), [](const Def& d) { return d.state == "registered"; })) ++g_export_changes;
     g_defs_layered.clear();  // the store forgets every layer with the world
     for (Def& d : g_defs) {
+        stop_keeping(d);
+        if (auto original = d.refused_buff) {
+            const auto slot = d.slot;
+            const auto version = d.version;
+            d = *original;
+            d.slot = slot;
+            d.version = version + 1;
+            ++g_export_changes;
+        }
         if (d.state == "registered" || d.state == "waiting") d.state = "pending";  // the next world registers them again
         if (d.section == KILN_GD_SEQUENCES && d.data) { d.state = "pending"; d.problem.clear(); }
         d.sequence_failures.clear();
@@ -4649,6 +4683,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             rc->second.reason = refused_def->problem;
         }
     }
+    if (!it->placeholder) it->refused_buff.reset();
+    else if (refused_def && section == KILN_GD_BUFFS) it->refused_buff = std::make_shared<Def>(std::move(*refused_def));
     const bool err = it->state == "error";
     r["ok"] = !err;
     r["state"] = err ? "error" : it->state == "waiting" ? "waiting" : state;
@@ -5326,6 +5362,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
         it->owner = was.owner, it->source = was.source, it->fields = was.fields, it->body = was.body, it->orphan = was.orphan;
         it->texts = was.texts, it->placeholder = was.placeholder, it->starts_on_ground = was.starts_on_ground,
             it->strip_combat_colliders = was.strip_combat_colliders, it->mod = was.mod, it->reg_id = was.reg_id, it->keeps = was.keeps;
+        it->refused_buff = was.refused_buff;
         it->warnings = was.warnings, it->parse_notes = was.parse_notes;
         note_ground_start(*it);
         ++it->version;
@@ -5346,12 +5383,17 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
 void clones_packs_end() {
     std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label below takes it
     std::lock_guard lock(g_mu);
-    for (Def& d : g_defs)
+    for (Def& d : g_defs) {
+        if (d.refused_buff && owner_label(d.refused_buff->owner).rfind("pack ", 0) == 0 && !g_seen_pack.count(guid_text(d.guid))) {
+            stop_keeping(d);
+            d.refused_buff.reset();
+        }
         if (owner_label(d.owner).rfind("pack ", 0) == 0) {
             const bool orphan = !g_seen_pack.count(guid_text(d.guid));
             if (orphan != d.orphan) ++g_export_changes;
             d.orphan = orphan;
         }
+    }
     publish_budget();  // an orphan's record is reserved, not in use
     sync_buff_capture_locked();
     buff_slots_notify_content_changed();
