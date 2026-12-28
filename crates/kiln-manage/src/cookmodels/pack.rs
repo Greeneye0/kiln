@@ -4,8 +4,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use super::geometry::{V, bounds, complete, cross, dot, points, sphere, sub};
-use super::input::{Model, Part};
+use super::geometry::{Largest, V, abs_key, bounds, complete, cross, dot, hypot3, mirror, points, sphere, sub};
+use super::input::{Line, Model, Part};
 use crate::cookclips::num::py_sum;
 
 const Q: f64 = 2_097_151.;
@@ -15,10 +15,6 @@ fn doubles(out: &mut Vec<u8>, values: &[f64]) {
     for x in values {
         out.extend(x.to_le_bytes());
     }
-}
-
-fn mirror([x, y, z]: V) -> V {
-    [-x, y, z]
 }
 
 fn position(v: V, off: V, scale: V) -> [u32; 2] {
@@ -56,7 +52,7 @@ fn unpack_half(b: &[u8]) -> f64 {
     (if h & 32768 == 0 { scale } else { -scale }) * f64::from(m)
 }
 
-fn streams(p: &Part, off: V, scale: V, palette: &[u16], out: &mut Vec<u8>) -> Option<()> {
+fn streams(p: &Part, off: V, scale: V, slot_of: &[u8], out: &mut Vec<u8>) -> Option<()> {
     for &v in &p.pos {
         for word in position(mirror(v), off, scale) {
             out.extend(word.to_le_bytes());
@@ -80,7 +76,7 @@ fn streams(p: &Part, off: V, scale: V, palette: &[u16], out: &mut Vec<u8>) -> Op
         let mut packed = [0; 8];
         for (i, &(j, w)) in row.iter().enumerate() {
             if w != 0 {
-                packed[i] = palette.binary_search(&j).ok()? as u8;
+                packed[i] = slot_of[j as usize];
                 packed[i + 4] = w;
             }
         }
@@ -134,20 +130,6 @@ fn turned(a: V, b: V, c: V) -> [KeyV; 3] {
         .min_by(|x, y| cmp_v(x[0], y[0]).then_with(|| cmp_v(x[1], y[1])).then_with(|| cmp_v(x[2], y[2])))
         .unwrap();
     [key_v(best[0]), key_v(best[1]), key_v(best[2])]
-}
-
-fn hypot3([x, y, z]: V) -> f64 {
-    let (ax, ay, az) = (x.abs(), y.abs(), z.abs());
-    let m = ax.max(ay).max(az);
-    if m == 0.0 {
-        return 0.0;
-    }
-    let (sx, sy, sz) = (ax / m, ay / m, az / m);
-    m * py_sum(&[sx * sx, sy * sy, sz * sz]).sqrt()
-}
-
-fn abs_key(v: V) -> [u64; 3] {
-    v.map(|x| x.abs().to_bits())
 }
 
 fn write_quantile_band(out: &mut Vec<u8>, deltas: &mut [(f64, V)], rank: usize) {
@@ -283,6 +265,21 @@ impl Checks {
     }
 }
 
+/// The skeleton joint of every slot of the skin stream (chains.palette): the joints that carry weight and don't
+/// swing, with the anchors, then the swinging ones in the order of their lines. Whether the model has any line.
+fn palette(weighted: &BTreeSet<u16>, lines: &[Line]) -> (Vec<u16>, bool) {
+    let mut plain = weighted.clone();
+    let mut swinging = Vec::new();
+    for line in lines.iter().filter(|l| !l.of_set || l.joints.iter().any(|j| weighted.contains(j))) {
+        plain.insert(line.anchor);
+        swinging.extend(&line.joints);
+    }
+    for j in &swinging {
+        plain.remove(j);
+    }
+    (plain.into_iter().chain(swinging.iter().copied()).collect(), !swinging.is_empty())
+}
+
 pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
     fn vertices(p: &Part) -> impl Iterator<Item = V> + '_ {
         p.pos.iter().copied().map(mirror)
@@ -296,25 +293,31 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
         return None;
     }
     let (center, radius) = sphere(lo, hi, model.parts.iter().flat_map(vertices));
-    let used: BTreeSet<_> = model.parts.iter().flat_map(|p| p.weights.iter().flatten()).filter(|x| x.1 > 0).map(|x| x.0).collect();
-    if used.len() > 256 {
+    let weighted: BTreeSet<_> = model.parts.iter().flat_map(|p| p.weights.iter().flatten()).filter(|x| x.1 > 0).map(|x| x.0).collect();
+    let (palette, swings) = palette(&weighted, &model.lines);
+    if palette.len() > 256 {
         return None;
     }
-    let palette: Vec<_> = used.into_iter().collect();
+    let mut slot_of = vec![0; model.joints.len()];
+    for (slot, &j) in palette.iter().enumerate() {
+        slot_of[j as usize] = slot as u8;
+    }
     let mut out = Vec::new();
     for v in [lo, hi, off, scale, center] {
         doubles(&mut out, &v);
     }
     doubles(&mut out, &[radius]);
-    out.extend((palette.len() as u32).to_le_bytes());
-    for &j in &palette {
-        out.extend(j.to_le_bytes());
+    let weighted: Vec<_> = weighted.into_iter().collect();
+    for joints in [&weighted[..], if swings { &palette[..] } else { &[] }] {
+        out.extend((joints.len() as u32).to_le_bytes());
+        for j in joints {
+            out.extend(j.to_le_bytes());
+        }
     }
     let mut checks = Checks { pos: 0., normal: 1., uv: 0., total: 0, agree: 0, lod0: Vec::new() };
     let mut seen_groups: HashMap<u64, Vec<(usize, usize)>> = HashMap::new();
     let mut all_deltas: Vec<(f64, V)> = Vec::new();
-    let mut max_sq = -1.0f64;
-    let mut radius_cands: Vec<(f64, V)> = Vec::new();
+    let mut longest = Largest::default();
     for mut p in model.parts.drain(..) {
         complete(&mut p);
         let (lo, hi) = bounds(vertices(&p))?;
@@ -325,8 +328,11 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
         for &s in &p.slots {
             out.extend((s as u32).to_le_bytes());
         }
+        if let Some(said) = &p.posed {
+            said.write(&mut out);
+        }
         let start = out.len();
-        streams(&p, off, scale, &palette, &mut out)?;
+        streams(&p, off, scale, &slot_of, &mut out)?;
         let mut new_group = false;
         if !model.joints.is_empty() {
             let group_len = 32 * p.pos.len();
@@ -354,14 +360,7 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
             if !sq.is_finite() {
                 return None;
             }
-            if sq > max_sq {
-                max_sq = sq;
-                let keep = max_sq * (1.0 - 8.0 * f64::EPSILON);
-                radius_cands.retain(|c| c.0 >= keep);
-                radius_cands.push((sq, pos));
-            } else if sq >= max_sq * (1.0 - 8.0 * f64::EPSILON) {
-                radius_cands.push((sq, pos));
-            }
+            longest.add(sq, pos);
         }
     }
     let away = checks.away_count();
@@ -369,17 +368,7 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
     for v in [checks.total, checks.agree, away] {
         out.extend(v.to_le_bytes());
     }
-    let mut uniq_radius: HashMap<[u64; 3], V> = HashMap::new();
-    for (_, pos) in radius_cands {
-        uniq_radius.entry(abs_key(pos)).or_insert(pos);
-    }
-    if uniq_radius.is_empty() {
-        return None;
-    }
-    out.extend((uniq_radius.len() as u32).to_le_bytes());
-    for (_, pos) in uniq_radius {
-        doubles(&mut out, &pos);
-    }
+    longest.write(&mut out);
     if !model.joints.is_empty() {
         let m = all_deltas.len();
         if m == 0 {

@@ -5,6 +5,7 @@
 mod geometry;
 mod input;
 mod pack;
+mod pose;
 
 use std::ffi::OsString;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -44,7 +45,7 @@ fn batch(mut r: impl Read, mut w: impl Write) -> io::Result<()> {
     let mut magic = [0; 4];
     r.read_exact(&mut magic)?;
     let count = word(&mut r)?;
-    if &magic != b"KMM2" || !(1..=MAX_BATCH).contains(&count) {
+    if &magic != b"KMM3" || !(1..=MAX_BATCH).contains(&count) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     thread::scope(|scope| {
@@ -70,7 +71,7 @@ fn batch(mut r: impl Read, mut w: impl Write) -> io::Result<()> {
                 pack::encode(model)
             })?);
         }
-        w.write_all(b"KMR2")?;
+        w.write_all(b"KMR3")?;
         for worker in workers {
             if let Ok(Some(body)) = worker.join() {
                 w.write_all(&(body.len() as u32).to_le_bytes())?;
@@ -92,19 +93,83 @@ mod tests {
     fn framing() {
         assert!(is_cli_arg_os(&["kiln".into(), "--cook-models".into()]));
         assert!(!is_cli_arg_os(&["kiln".into(), "--cook-models".into(), "".into()]));
-        for bad in [b"junk".as_slice(), b"KMM2\x11\0\0\0", b"KMM2\x01\0\0\0\xff\xff\xff\xff", b"KMM2\x01\0\0\0\x08\0\0\0abc"] {
+        for bad in [b"junk".as_slice(), b"KMM3\x11\0\0\0", b"KMM3\x01\0\0\0\xff\xff\xff\xff", b"KMM3\x01\0\0\0\x08\0\0\0abc"] {
             assert!(batch(bad, Vec::new()).is_err());
         }
         let mut out = Vec::new();
-        let mut input = b"KMM2\x02\0\0\0".to_vec();
+        let mut input = b"KMM3\x02\0\0\0".to_vec();
         input.extend([0; 24]);
         batch(&input[..], &mut out).unwrap();
-        assert_eq!(out, b"KMR2\0\0\0\0\0\0\0\0");
+        assert_eq!(out, b"KMR3\0\0\0\0\0\0\0\0");
         for (offset, cap) in [(8, MAX_INPUT), (12, MAX_VERTICES), (16, MAX_INDICES)] {
             let mut bad = input.clone();
             bad[offset..offset + 4].copy_from_slice(&(cap as u32).to_le_bytes());
             bad[offset + 12] = 1;
             assert!(batch(&bad[..], Vec::new()).is_err());
+        }
+    }
+
+    fn words(out: &mut Vec<u8>, values: &[u32]) {
+        out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    }
+
+    fn floats(out: &mut Vec<u8>, values: impl IntoIterator<Item = f32>) {
+        out.extend(values.into_iter().flat_map(f32::to_le_bytes));
+    }
+
+    fn doubles(out: &mut Vec<u8>, values: impl IntoIterator<Item = f64>) {
+        out.extend(values.into_iter().flat_map(f64::to_le_bytes));
+    }
+
+    /// Two triangles between three bones, two of them a line, bent when `shaped`.
+    fn frame(shaped: bool) -> Vec<u8> {
+        let mut f = Vec::new();
+        words(&mut f, &[4]);
+        doubles(&mut f, (0..12).map(f64::from));
+        words(&mut f, &[shaped as u32, 1, 1, 0, 2, 2, 3]);
+        words(&mut f, &[0, 4, 6, 3]);
+        for j in 1..4u32 {
+            words(&mut f, &[j, 1]);
+            let turned = [0., -1., 0., f64::from(j), 1., 0., 0., 0., 0., 0., 1., 0.5];
+            doubles(&mut f, turned);
+            if shaped {
+                doubles(&mut f, [0., 1., 0., 0., -1., 0., 0., f64::from(j), 0., 0., 1., -0.5, 1.]);
+                words(&mut f, &[2]);
+            }
+            doubles(&mut f, [1., 0., 0., 0., 1., 0., 0., 0., 1.]);
+        }
+        words(&mut f, &[5121, 4, 0, 4]);
+        f.extend([0, 1, 0, 0, 1, 2, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0]);
+        words(&mut f, &[5126, 4, 0, 16]);
+        floats(&mut f, [0.5, 0.5, 0., 0., 0.7, 0.3, 0., 0., 0.4, 0.3, 0.3, 0., 1., 0., 0., 0.]);
+        for _ in 0..2 {
+            words(&mut f, &[5126, 3, 0, 12]);
+            floats(&mut f, [0., 0., 1., 1., 0., 0., 0., 1., 0., 1., 1., 1.]);
+        }
+        words(&mut f, &[0, 0, 0]);
+        words(&mut f, &[5123, 1, 0, 2]);
+        f.extend([0, 0, 1, 0, 2, 0, 2, 0, 1, 0, 3, 0]);
+        f
+    }
+
+    /// A frame that says anything at all is declined or cooked, and never ends the helper.
+    #[test]
+    fn every_word_broken_in_turn() {
+        let cook = |f: &[u8]| input::read(f, 4, 6).and_then(pack::encode);
+        for shaped in [false, true] {
+            let good = frame(shaped);
+            assert!(cook(&good).is_some());
+            let mut kept = 0;
+            for at in (0..good.len()).step_by(4) {
+                assert!(cook(&good[..at]).is_none());
+                for word in [0, 1, 3, 9, 0xffff, 0x7f7f_ffff, 0x7ff0_0000, 0x7fef_ffff, 0x8000_0000, 0x7fff_ffff, u32::MAX] {
+                    let mut bad = good.clone();
+                    let end = good.len().min(at + 4);
+                    bad[at..end].copy_from_slice(&word.to_le_bytes()[..end - at]);
+                    kept += cook(&bad).is_some() as usize;
+                }
+            }
+            assert!(kept > 0);
         }
     }
 }

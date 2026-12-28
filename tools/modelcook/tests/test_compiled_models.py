@@ -7,6 +7,7 @@ import random
 import struct
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock, skipUnless
 
@@ -22,7 +23,48 @@ from cook import recipe, steps  # noqa: E402
 EXE = os.environ.get("KILN_TEST_MODELS")
 
 
-class Compiled(M.Base):
+def python_only():
+    return mock.patch.dict(os.environ, KILN_COOK_MODELS="")
+
+
+@contextmanager
+def compiled_only():
+    """Every mesh from the compiled maker, or the test fails."""
+    with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), mock.patch.object(steps, "_bound", side_effect=AssertionError("Python made the mesh")):
+        yield
+
+
+class Both:
+    """Model steps made both ways, for a test case with a game (k, t)."""
+
+    def make(self, jobs, want=1, **kw):
+        plan = [{"model": j, "blocks": None} for j in jobs]
+        read = set()
+        cooked = [answer for _, answer in recipe._make_models(self.k, self.t, plan, want, None, read, **kw)]
+        # Preserve signed zero, float text and insertion order as the report writer does.
+        return [(files, entries, json.dumps(report)) for files, entries, report in cooked], read
+
+    def compare(self, jobs):
+        with python_only():
+            reference = self.make(jobs)
+        with compiled_only():
+            made = self.make(jobs, 4)
+        for i, (a, b) in enumerate(zip(reference[0], made[0])):
+            self.assertEqual(a, b, f"model {i}")
+        self.assertEqual(made, reference)
+        return reference[0]
+
+    def refused(self, job, said):
+        """The step fails with the same words both ways."""
+        for path in ("", EXE):
+            with self.subTest(path or "Python"), mock.patch.dict(os.environ, KILN_COOK_MODELS=path), self.assertRaisesRegex(Exception, said) as e:
+                self.make([job])
+            if path:
+                self.assertEqual((type(e.exception), str(e.exception)), first)
+            first = type(e.exception), str(e.exception)
+
+
+class Compiled(Both, M.Base):
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_whole_recipe_and_reports_including_multiple_looks(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
@@ -71,21 +113,6 @@ class Compiled(M.Base):
             files = [str(path)] * (1 + i % 2)
             jobs.append(((files, None), kw, steps.mesh_id(files)))
         self.compare(jobs)
-
-    def compare(self, jobs):
-        plan = [{"model": j, "blocks": None} for j in jobs]
-
-        def make(want):
-            read = set()
-            cooked = [answer for _, answer in recipe._make_models(self.k, self.t, plan, want, None, read)]
-            # Preserve signed zero, float text and insertion order as the report writer does.
-            return [(files, entries, json.dumps(report)) for files, entries, report in cooked], read
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
-            reference = make(1)
-        with mock.patch.dict(os.environ, KILN_COOK_MODELS=EXE), \
-                mock.patch.object(steps, "_bound", side_effect=AssertionError("Python made the mesh")):
-            self.assertEqual(make(4), reference)
-        return reference[0]
 
     @skipUnless(EXE, "set KILN_TEST_MODELS to kiln")
     def test_external_buffers_integer_weights_and_halfway_uvs(self):
@@ -276,7 +303,7 @@ class Compiled(M.Base):
         from cook import native
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             reference = self.cook(jobs=1)
-        for i, body in enumerate(("exit 1", "printf 'KMR2\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
+        for i, body in enumerate(("exit 1", "printf 'KMR3\\377\\377\\377\\177'", "exec sleep 60", "exec cat /dev/zero")):
             exe = self.root / f"broken{i}"
             exe.write_text("#!/bin/sh\n" + body + "\n")
             exe.chmod(0o700)
@@ -352,7 +379,7 @@ import hashlib, os, signal, struct, sys
 data = sys.stdin.buffer.read()
 count, = struct.unpack_from('<I', data, 4)
 out = sys.stdout.buffer
-out.write(b'KMR2' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
+out.write(b'KMR3' + struct.pack('<I', 1) + hashlib.sha256(b'x').digest() + b'x')
 out.flush()
 if count > 1:
     out.write(struct.pack('<I', 1024) + b'partial')

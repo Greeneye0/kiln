@@ -220,7 +220,10 @@ def chunks(jobs, helpers):
 
 
 def _say(line):
-    print(line, file=sys.stderr, flush=True)
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except UnicodeEncodeError:  # a path or a message of Windows in letters its console hasn't got
+        print(line.encode("ascii", "replace").decode("ascii"), file=sys.stderr, flush=True)
 
 
 class Farm:

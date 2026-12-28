@@ -149,10 +149,14 @@ changes: the cooked files, `assets/assets.json`, the report and the error of a f
   `KILN_DATA_DIR` / `KILN_OUT`), prints `modelcook: N of M model(s) from cache` when hits are reused, and prunes its
   oldest entries automatically above 1024 MiB (`KILN_MODEL_CACHE_MB`). Pass `--no-cache` to `kiln cook` or
   `modelcook.py`, or set `KILN_MODEL_CACHE=0`, to turn it off (`KILN_MODEL_CACHE=<dir>` picks another folder).
-- **Kiln makes ordinary rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
-  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Python handles cloth,
-  bone chains, blend shapes, transparent surfaces and other unsupported inputs. If a batch fails or takes more than
-  two minutes, Python repeats the work. There is no extra program to install. A dedicated server still uses Python.
+- **Kiln makes rigid and skinned meshes in batches.** The launcher or `kiln` reads the vertex data, binds the
+  skin, builds missing normals and tangents, packs the mesh and checks it against the source. Since 1.0 this includes
+  models with bone chains, their own or a bone set's, and models with `"shapedInPose"`. If a batch fails or takes more
+  than two minutes, the log says so in one line and Python repeats the work. There is no extra program to install. A
+  dedicated server still uses Python.
+- **Python makes the whole model** when it has cloth, blend shapes, a transparent surface, more than four bones per
+  vertex (`JOINTS_1`) or sparse accessors, or more than 1,000,000 vertices in all its levels. That takes many times as
+  long, so keep cloth in a small model of its own, and export with at most four bones per vertex.
 - **Different meshes are made side by side.** Every cook running for this user (parallel mod cooks,
   model helpers, and the compiled clip helper) draws from one shared budget of places (`kiln-cook-slots<uid>` on Unix,
   `kiln-cook-slots` on Windows): half the machine's threads in the background at lowest priority (capped at two places

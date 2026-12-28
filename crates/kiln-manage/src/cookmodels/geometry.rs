@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! The operations of cook/{geometry,gltf,skin}.py in source order. In particular, a dot
 //! product written out in Python is different from one computed with sum().
+use std::collections::BTreeMap;
+
 use super::input::Part;
 use crate::cookclips::num::py_sum;
 
 pub(super) type V = [f64; 3];
+pub(super) type Affine = [[f64; 4]; 3];
 pub(super) type Weights = [(u16, u8); 4];
 
 pub(super) fn add(a: V, b: V) -> V {
@@ -21,6 +24,63 @@ pub(super) fn dot(a: V, b: V) -> f64 {
 
 pub(super) fn cross([x, y, z]: V, [a, b, c]: V) -> V {
     [y * c - z * b, z * a - x * c, x * b - y * a]
+}
+
+pub(super) fn mirror([x, y, z]: V) -> V {
+    [-x, y, z]
+}
+
+pub(super) fn direction(m: &Affine, v: V) -> V {
+    m.map(|[x, y, z, _]| dot([x, y, z], v))
+}
+
+pub(super) fn point(m: &Affine, v: V) -> V {
+    let [x, y, z] = direction(m, v);
+    [x + m[0][3], y + m[1][3], z + m[2][3]]
+}
+
+pub(super) fn det([a, b, c]: &Affine) -> f64 {
+    a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+}
+
+/// The length of a vector, right to its last few places. Python's own differs there from version to version.
+pub(super) fn hypot3(v: V) -> f64 {
+    let v = v.map(f64::abs);
+    let most = v[0].max(v[1]).max(v[2]);
+    if most == 0. {
+        return 0.;
+    }
+    most * py_sum(&v.map(|x| x / most * (x / most))).sqrt()
+}
+
+pub(super) fn abs_key(v: V) -> [u64; 3] {
+    v.map(|x| x.abs().to_bits())
+}
+
+/// The vectors that may be the longest, for Python to measure in its own way.
+#[derive(Default)]
+pub(super) struct Largest(f64, Vec<(f64, V)>);
+
+impl Largest {
+    /// size: of v, or its square: only the order counts, to a few units in the last place.
+    pub fn add(&mut self, size: f64, v: V) {
+        let keep = |most: f64| most * (1. - 8. * f64::EPSILON);
+        if size > self.0 {
+            self.0 = size;
+            self.1.retain(|x| x.0 >= keep(size));
+        }
+        if size >= keep(self.0) {
+            self.1.push((size, v));
+        }
+    }
+
+    pub fn write(&self, out: &mut Vec<u8>) {
+        let once: BTreeMap<_, _> = self.1.iter().map(|&(_, v)| (abs_key(v), v)).collect();
+        out.extend((once.len() as u32).to_le_bytes());
+        for x in once.values().flatten() {
+            out.extend(x.to_le_bytes());
+        }
+    }
 }
 
 pub(super) fn unit(v: V) -> V {
