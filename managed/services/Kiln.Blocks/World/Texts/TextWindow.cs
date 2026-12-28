@@ -3,38 +3,44 @@
 // Kiln.Ui's SurfaceTexts for drawing.
 using System.Globalization;
 using System.Numerics;
-using System.Text;
 
 namespace Kiln;
 
 /// <summary>The window a player types in, in the look the player chose (the game's by default). It closes when the server took the text;
-/// a refusal shows in it, so nothing typed is lost.</summary>
+/// a refusal shows in it, so nothing typed is lost. With a mouse it is <see cref="TextEditor"/>'s: it opens with room for every line, and
+/// the player can make it larger or smaller. With a controller it is the letter board, as large as that needs.</summary>
 internal static class TextWindow
 {
     internal const long AnswerWaitMs = 10_000;
     private static readonly object Gate = new();
-    private static UiWindow? _window;
+    private static UiWindow? _window, _padWindow;
+    private static TextEditor? _editor;
+    private static int _fits;
     private static TextAsk? _ask;
     private static string _text = "", _told = "";
-    private static bool _waiting, _focus, _caret;
+    private static bool _waiting, _focus, _pads;
     private static UiLetterBoard? _pad;
     private static long _sentAt;
 
     internal static void Show(TextAsk ask)
     {
         if (!Ui.Available) return;
-        UiWindow? w;
+        var pads = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+        UiWindow? w, other;
         lock (Gate)
         {
             _ask = ask;
             _text = ask.Text;
             _told = "";
             _waiting = false;
-            _focus = _caret = true;
+            _focus = true;
+            _pads = pads;
+            _editor = new(ask);
             _pad?.Close();
             _pad = null;
-            w = _window;
+            (w, other) = pads ? (_padWindow, _window) : (_window, _padWindow);
         }
+        if (other is not null) other.Open = false;
         if (w is null)
         {
             var outer = ModContext.CurrentMod;
@@ -42,11 +48,17 @@ internal static class TextWindow
             try
             {
                 using var noModFlow = ModAttribution.WithoutModFlow();
-                w = Ui.Window(ask.Title, Draw, new UiWindowOptions { Width = 460, Position = (0.5f, 0.45f), AutoResize = true, StartOpen = false, PlacementId = "kiln-text" });
+                w = Ui.Window(ask.Title, Draw, pads
+                    ? new UiWindowOptions { Width = 460, Position = (0.5f, 0.45f), AutoResize = true, StartOpen = false, PlacementId = "kiln-text-pad" }
+                    : new UiWindowOptions { Width = 860, Height = 460, Position = (0.5f, 0.45f), StartOpen = false, PlacementId = "kiln-text", RememberPlacement = true });
             }
             finally { ModContext.CurrentMod = outer; }
-            lock (Gate) _window = w;
+            lock (Gate) (pads ? ref _padWindow : ref _window) = w;
         }
+        // its size is Kiln's until the player drags a corner; what it needs is known once it was drawn
+        var fits = pads || w.Placer.SizedByPlayer ? 0 : 3;
+        lock (Gate) _fits = fits;
+        if (fits > 0) w.Placer.Fit(860, 460);
         w.Title = ask.Title;
         w.Open = true;
     }
@@ -63,7 +75,7 @@ internal static class TextWindow
                 _waiting = false;
                 if (a.Ok)
                 {
-                    (close, _ask) = (_window, null);
+                    (close, _ask) = (_pads ? _padWindow : _window, null);
                     _pad?.Close();
                     _pad = null;
                 }
@@ -76,14 +88,15 @@ internal static class TextWindow
 
     internal static void Close()
     {
-        UiWindow? w;
+        UiWindow? w, pads;
         lock (Gate)
         {
-            (w, _ask, _waiting) = (_window, null, false);
+            (w, pads, _ask, _waiting) = (_window, _padWindow, null, false);
             _pad?.Close();
             _pad = null;
         }
         if (w is not null) w.Open = false;
+        if (pads is not null) pads.Open = false;
     }
 
     /// <summary>What the button does (tests press it without a screen).</summary>
@@ -124,58 +137,77 @@ internal static class TextWindow
         if (UiNative.ChatInput() is not null) return;
         // A replacement window must not inherit the active buffer, undo history or capacity of the old one.
         using var id = d.Id(ask.Token.ToString(CultureInfo.InvariantCulture));
-        var most = Math.Min(Math.Max(ask.Letters * 4 + ask.Lines, Encoding.UTF8.GetByteCount(ask.Text)) + 64, 1 << 16);
-        var controller = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+        var most = TextEditor.Most(ask);
         UiLetterBoard? pad;
-        bool focus, caret;
+        TextEditor? editor;
         lock (Gate)
         {
             if (_ask != ask) return;
-            if (_focus && controller)
+            if (_focus && _pads)
             {
                 _pad = new UiLetterBoard(most);
                 _pad.Open(text);
             }
-            (focus, caret, pad, _focus) = (_focus, _caret, _pad, false);
+            (pad, editor, _focus) = (_pad, _editor, false);
         }
-        bool submit = false;
-        if (pad is not null)
+        if (pad is null)
         {
-            var result = pad.Draw(d, TextTexts.Confirm.ToString());
-            if (result == UiLetterBoardResult.Cancelled) { Close(); return; }
-            submit = result == UiLetterBoardResult.Submitted;
-            text = pad.Text;
-        }
-        else
-        {
+            if (editor is null) return;
             if (d.KeyPressed(UiKey.Escape, claim: true) || d.KeyPressed(UiKey.GamepadB, claim: true)) { Close(); return; }
-            if (focus) d.FocusKeyboardHere();
-            if (ask.Lines == 1) d.InputText("##kiln-text", ref text, most);
-            else d.InputMultiline("##kiln-text", ref text, most, -1, Math.Clamp(ask.Lines, 2, 12) * 24 * d.Scale + 12 * d.Scale);
-            if (caret && TextGlyphs.CaretEnd()) lock (Gate) if (_ask == ask) _caret = false;
+            editor.Draw(d, ref text, most, (ui, now) => Under(ui, ask, now, told, waiting, pad: false));
+            Fit(d, editor);
+            return;
         }
+        var result = pad.Draw(d, TextTexts.Confirm.ToString());
+        if (result == UiLetterBoardResult.Cancelled) { Close(); return; }
+        var over = Under(d, ask, pad.Text, told, waiting, pad: true);
+        if (result == UiLetterBoardResult.Submitted && !over && !waiting) Confirm(TextNet.SendWrite, Environment.TickCount64, ask);
+    }
+
+    // Takes the text over, and what stands under it. True: it is too long to go.
+    private static bool Under(UiDraw d, TextAsk ask, string text, string told, bool waiting, bool pad)
+    {
         lock (Gate)
         {
-            if (_ask != ask) return;
+            if (_ask != ask) return true;
             if (!waiting) _text = text;
         }
-        var count = PlainText.Letters(PlainText.Of(text, 20_000, ask.Lines));
-        var words = string.Format(CultureInfo.CurrentCulture, TextTexts.Letters.ToString(), count, ask.Letters);
-        var over = count > ask.Letters;
+        var (words, over) = TextEditor.Count(text, ask);
         if (over) d.Text(new Color(230, 90, 70), words);
         else d.TextDisabled(words);
         if (told.Length > 0) d.TextWrapped(told);
-        if (pad is null) submit = d.Button($"{TextTexts.Confirm}##kiln-text-ok");
-        if (submit && !over && !waiting) Confirm(TextNet.SendWrite, Environment.TickCount64, ask);
-        if (pad is not null) return;
+        if (pad) return over;
+        if (d.Button($"{TextTexts.Confirm}##kiln-text-ok") && !over && !waiting) Confirm(TextNet.SendWrite, Environment.TickCount64, ask);
         d.SameLine();
         if (d.Button($"{TextTexts.Cancel}##kiln-text-no")) Close();
+        return over;
+    }
+
+    /// <summary>The window as large as the sign's lines need and the screen has room for, in Kiln's pixels at scale 1.</summary>
+    internal static (float Width, float Height) SizeFor(float em, float wanted, float scale, float screenWidth, float screenHeight) =>
+        (MathF.Floor(MathF.Min(em * 50, screenWidth * 0.94f) / scale), MathF.Floor(MathF.Min(wanted, screenHeight * 0.9f) / scale));
+
+    // The first frames measure: how high the buttons stand depends on how wide the window is.
+    private static void Fit(UiDraw d, TextEditor editor)
+    {
+        UiWindow? w;
+        lock (Gate)
+        {
+            if (_fits == 0) return;
+            _fits--;
+            w = _window;
+        }
+        var screen = Ui.Status;
+        if (w is null || screen.Width == 0 || screen.Height == 0) return;
+        var size = SizeFor(d.Cursor.FontSize, editor.Wanted, d.Scale, screen.Width, screen.Height);
+        var now = d.OuterWindowRect;
+        if (MathF.Abs(now.Width - size.Width * d.Scale) > 1 || MathF.Abs(now.Height - size.Height * d.Scale) > 1) w.Placer.Fit(size.Width, size.Height);
     }
 
     internal static void ResetForTests()
     {
         Close();
-        lock (Gate) (_window, _ask, _text, _told, _waiting, _focus) = (null, null, "", "", false, false);
+        lock (Gate) (_window, _padWindow, _editor, _ask, _text, _told, _waiting, _focus, _fits) = (null, null, null, null, "", "", false, false, 0);
     }
 }
 

@@ -902,6 +902,51 @@ public sealed class PlacedTextTests : IDisposable
     }
 
     [Fact]
+    public void The_window_counts_what_is_read_and_says_when_tags_are_too_many()
+    {
+        var ask = new TextAsk(1, "Sign", "", 5, 2, TextStyleRow.Of(0, Board(letters: 5)));
+        Assert.Equal(("5 of 5 letters", false), Counted("[center][b]a[/b]bcde"));
+        Assert.True(Counted("[b]abcdef[/b]").Over);
+        Assert.Equal((TextTexts.TooManyTags.ToString(), true), Counted(string.Concat(Enumerable.Repeat("[b][/b]", 60)) + "a"));
+        ask = ask with { Style = null };
+        Assert.True(Counted("[b]a[/b]").Over);  // letters like any other
+        Assert.True(TextEditor.Most(ask) < TextEditor.Most(ask with { Style = TextStyleRow.Of(0, Board()) }));
+        (string, bool Over) Counted(string text)
+        {
+            var (words, over) = TextEditor.Count(text, ask);
+            return (words, over);
+        }
+    }
+
+    [Fact]
+    public void A_button_hands_the_field_its_text_and_mark_back()
+    {
+        var editor = new TextEditor(new(1, "Sign", "", 80, 3, TextStyleRow.Of(0, Board())));
+        var text = "caf\u00e9 \U0001f600 x";
+        editor.Apply(ref text, TextMarks.Toggle(text, 0, 4, italic: false));
+        Assert.Equal(("[b]caf\u00e9[/b] \U0001f600 x", (3, 7)), (text, editor.Marked));
+        Assert.Equal(8, TextEditor.Bytes(text, 7));
+        for (var i = 0; i <= text.Length; i++)
+            if (i == text.Length || !char.IsLowSurrogate(text[i])) Assert.Equal(i, TextEditor.Characters(text, TextEditor.Bytes(text, i)));
+        Assert.Equal(TextEditor.Bytes(text, text.Length), TextEditor.Bytes(text, int.MaxValue));
+    }
+
+    [Theory]
+    [InlineData(18, 1, 1280, 800, 3)]
+    [InlineData(18, 1, 1920, 1080, 12)]
+    [InlineData(36, 2, 3840, 2160, 12)]
+    [InlineData(25.2f, 1, 1280, 800, 3)]   // text size 1.4
+    [InlineData(18, 1, 1280, 800, 60)]     // more lines than the screen has room for
+    public void The_window_opens_with_room_for_the_signs_lines_and_inside_the_screen(float em, float scale, float width, float height, int lines)
+    {
+        var wanted = (TextEditor.Rows(lines) + 1) * em + em * 14;
+        var (w, h) = TextWindow.SizeFor(em, wanted, scale, width, height);
+        Assert.True(w * scale <= width && h * scale <= height);
+        Assert.True(h * scale >= MathF.Min(wanted, height * 0.9f) - scale);
+        Assert.True(w * scale >= MathF.Min(em * 50, width * 0.94f) - scale);
+    }
+
+    [Fact]
     public void Every_line_is_there_in_every_language()
     {
         foreach (var text in TextTexts.All)

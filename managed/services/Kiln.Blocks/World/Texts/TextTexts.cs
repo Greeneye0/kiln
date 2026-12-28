@@ -19,6 +19,12 @@ internal static class TextTexts
         ("ja", "{0}/{1}文字"), ("ko", "{0}/{1}자"), ("zh", "{0}/{1}个字符"), ("zh-tw", "{0}/{1}個字元"), ("uk", "Символів: {0} з {1}"),
         ("tr", "{0}/{1} karakter"), ("th", "{0}/{1} ตัวอักษร"));
 
+    // The buttons of the text window. English until the texts of 1.0 are translated together: not in All.
+    internal static readonly UiText Left = UiText.Of(("en", "Left")), Center = UiText.Of(("en", "Center")), Right = UiText.Of(("en", "Right")),
+        Bold = UiText.Of(("en", "Bold")), Italic = UiText.Of(("en", "Italic")), List = UiText.Of(("en", "List")),
+        AsTheSign = UiText.Of(("en", "As the sign")), OtherPaint = UiText.Of(("en", "Other paint")),
+        TooManyTags = UiText.Of(("en", "Too much formatting for this sign: take some of it away."));
+
     internal static readonly UiText NotAllowed = UiText.Of(
         ("en", "You can't write here."), ("de", "Du kannst hier nichts schreiben."), ("fr", "Vous ne pouvez pas écrire ici."),
         ("es", "No puedes escribir aquí."), ("pt", "Não podes escrever aqui."), ("it", "Non puoi scrivere qui."), ("pl", "Nie możesz tu pisać."),
