@@ -33,6 +33,7 @@ for name, value in sorted(constants.items()):
         print(f'    {{"{name}", {int(str(value), 0)}}},')
 PY
 "$cxx" "${flags[@]}" "$here/line_wind_service_test.cpp" "$here/../line_wind.cpp" -o "$out/service"
-for scenario in none late early unknown_build lost_offset held server no_assets old_assets no_direction fault; do
+for scenario in none late early unknown_build lost_offset held server no_assets old_assets no_direction fault \
+                no_direct no_queued refused stale_notice quit_direction quit_install quit_draw; do
     "$out/service" "$scenario"
 done

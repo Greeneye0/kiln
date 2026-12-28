@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <utility>
 
 #include "../assets/kiln_assets_internal.h"
 #include "game_functions/visuals.g.h"
@@ -44,9 +45,10 @@ KilnOwner g_owner = 0;
 Game& g_game = *new Game();
 
 struct State {
-    std::mutex mu;
-    const char* off = "not started";  // why there is no wind here; null: this game can do it
-    bool told = false;                // a mod's model has a line with a wind
+    const char* off = "not started";  // fixed before the assets listener goes in
+    std::atomic<bool> told{false};
+    std::atomic<bool> stopped{false};
+    std::mutex mu;  // only for handing over the subscription, never held across a call out
     gf::Subscription hook;
 };
 State& g_state = *new State();
@@ -88,29 +90,34 @@ void on_update(gf::visuals::chainUpdate::AfterEvent& e) {
 }
 
 void KILN_CALL on_fault(KilnHandle, void*) {
+    if (g_state.stopped) return;
     logf(KILN_LOG_WARN, "visuals: the wind on swinging lines faulted and is off until the game starts again: they hang as if they had none");
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, "the hook on the game's update of swinging lines faulted");
 }
 
-// Under the state's lock. Why the hook is not in; null: it is.
+// Exit can race either call. If it wins, the local subscription comes back out after dropping the lock.
 const char* put_in() {
     float to[3] = {};
     if (!gf::visuals::breezeDirection::call_unhooked(g_owner, to).ok() || !g_game.breeze.set(to[0], to[1], to[2]))
         return "the game's breeze has no direction";
-    g_state.hook = gf::visuals::chainUpdate::after<&on_update>(g_owner, 0, 0, kCap, [](KilnHandle h) { on_fault(h, nullptr); });
-    return g_state.hook ? nullptr : "the Gate refused the hook on the game's update of swinging lines";
+    if (g_state.stopped) return nullptr;
+    auto hook = gf::visuals::chainUpdate::after<&on_update>(g_owner, 0, 0, kCap, [](KilnHandle h) { on_fault(h, nullptr); });
+    if (!hook) return "the Gate refused the hook on the game's update of swinging lines";
+    const std::lock_guard lock(g_state.mu);
+    if (!g_state.stopped) g_state.hook = std::move(hook);
+    return nullptr;
 }
 
 // kiln.assets, once: a mod registered a model with a line that has a wind. Any thread, none of its locks held.
 void KILN_CALL on_windy_model(void*) {
-    const std::lock_guard lock(g_state.mu);
-    if (g_state.told) return;
-    g_state.told = true;
-    if (!g_state.off) {
-        g_state.off = put_in();
-        if (g_state.off) report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, g_state.off);
+    if (g_state.told.exchange(true) || g_state.stopped) return;
+    const char* off = g_state.off;
+    if (!off) {
+        off = put_in();
+        if (g_state.stopped) return;
+        if (off) report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, off);
     }
-    if (g_state.off) logf(KILN_LOG_WARN, "visuals: a mod's model asks for wind on its swinging lines, and there is none here: %s. They hang as if they had none", g_state.off);
+    if (off) logf(KILN_LOG_WARN, "visuals: a mod's model asks for wind on its swinging lines, and there is none here: %s. They hang as if they had none", off);
     else logf(KILN_LOG_INFO, "visuals: wind on the swinging lines of mods' models");
 }
 
@@ -135,24 +142,24 @@ void wind_ready(const KilnCapsApi* caps) {
     } else {
         g_game.queued = reinterpret_cast<QueuedFn>(gf::visuals::chainWindQueued::address());
         g_game.direct = reinterpret_cast<DirectFn>(gf::visuals::chainWindDirect::address());
+        if (!g_game.queued || !g_game.direct)
+            reason = KILN_CAP_REASON_SYMBOL_MISSING, off = "a swinging line wind setter is missing";
     }
     g_assets = static_cast<const KilnAssetsInternalApi*>(g_api->service(ks(KILN_ASSETS_INTERNAL_SERVICE), KILN_ASSETS_INTERNAL_VERSION));
     if (g_assets && (g_assets->header.size < offsetof(KilnAssetsInternalApi, on_windy_model) + sizeof(void*) || !g_assets->on_windy_model)) g_assets = nullptr;
     if (!off && !g_assets) reason = KILN_CAP_REASON_SERVICE_MISSING, off = "kiln.assets is missing";
-    {
-        const std::lock_guard lock(g_state.mu);
-        g_state.off = off;
-    }
+    g_state.off = off;
     report(off ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE, reason, off ? off : "");
     if (g_assets) g_assets->on_windy_model(&on_windy_model, nullptr);  // now, when there is one already
 }
 
 void wind_unload() {
+    if (g_state.stopped.exchange(true)) return;
     if (g_assets) g_assets->on_windy_model(nullptr, nullptr);
     g_assets = nullptr;
+    gf::Subscription hook;
     const std::lock_guard lock(g_state.mu);
-    g_state.hook.reset();
-    g_state.off = "stopped";
+    hook = std::move(g_state.hook);
 }
 
 }  // namespace klw

@@ -3,8 +3,10 @@
 // capability row say. One scenario per process (argv[1]): the service keeps its state for the life of the process.
 #undef NDEBUG
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <future>
 #include <map>
 #include <string>
 #include <thread>
@@ -50,6 +52,11 @@ struct Hook {
 };
 Hook g_hook;
 int g_subscribed = 0, g_breeze_calls = 0;
+uint32_t g_no_address = 0;
+bool g_refuse = false;
+void (*g_during_direction)() = nullptr;
+void (*g_during_install)() = nullptr;
+void (*g_during_draw)() = nullptr;
 float g_direction[3] = {-0.0174524064f, 0.f, 0.999847695f};
 KilnGateFunctionsApi g_gate{};
 KilnCapsApi g_caps{};
@@ -62,7 +69,10 @@ struct Set {
 };
 std::vector<Set> g_queued, g_direct;
 void set_queued(void* queue, uint32_t id, const float* air) { g_queued.push_back({queue, id, {air[0], air[1], air[2]}}); }
-void set_direct(void* pool, uint32_t index, const float* air) { g_direct.push_back({pool, index, {air[0], air[1], air[2]}}); }
+void set_direct(void* pool, uint32_t index, const float* air) {
+    if (g_direct.empty() && g_during_draw) g_during_draw();
+    g_direct.push_back({pool, index, {air[0], air[1], air[2]}});
+}
 
 const std::map<std::string, int64_t> kOffsets = {
 #include "chain_offsets.inc"
@@ -99,6 +109,7 @@ void start() {
                    : KILN_GF_STATE_UNRESOLVED;
     };
     g_gate.address = [](uint32_t id) -> uintptr_t {
+        if (id == g_no_address) return 0;
         if (id == gf::visuals::chainWindQueued::kStableId) return reinterpret_cast<uintptr_t>(&set_queued);
         if (id == gf::visuals::chainWindDirect::kStableId) return reinterpret_cast<uintptr_t>(&set_direct);
         return 0;
@@ -106,13 +117,16 @@ void start() {
     g_gate.call_ex = [](KilnOwner, uint32_t id, KilnCallFrame* frame, int32_t, uint32_t) -> KilnResult {
         assert(id == gf::visuals::breezeDirection::kStableId);
         ++g_breeze_calls;
+        if (g_during_direction) g_during_direction();
         std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(frame->gpr[0])), g_direction, sizeof g_direction);
         frame->rax = frame->gpr[0];
         return KILN_OK;
     };
     g_gate.subscribe = [](KilnOwner owner, const KilnGameFuncSubDesc* d, KilnGameFuncFn fn, void* user, KilnHandle* out) -> KilnResult {
         assert(owner == kOwner && d->func_id == gf::visuals::chainUpdate::kStableId && d->phase == KILN_GF_PHASE_AFTER && !g_hook.fn);
+        if (g_refuse) return KILN_ERR_UNAVAILABLE;
         g_hook = {fn, user, d->destroy_user, d->on_disabled}, ++g_subscribed;
+        if (g_during_install) g_during_install();
         *out = 77;
         return KILN_OK;
     };
@@ -230,6 +244,8 @@ void off(uint32_t reason, bool told = true) {  // there is no wind here: a reaso
     klw::wind_unload();
 }
 void unknown_build() { g_feature = false, off(KILN_CAP_REASON_SYMBOL_MISSING); }
+void no_direct() { g_no_address = gf::visuals::chainWindDirect::kStableId, off(KILN_CAP_REASON_SYMBOL_MISSING); }
+void no_queued() { g_no_address = gf::visuals::chainWindQueued::kStableId, off(KILN_CAP_REASON_SYMBOL_MISSING); }
 void lost_offset() { g_missing = "models/render.line_pool", off(KILN_CAP_REASON_SYMBOL_MISSING); }
 void held() { g_held = true, off(KILN_CAP_REASON_POLICY); }
 void server() {
@@ -250,6 +266,48 @@ void no_direction() {  // the game's function gives something else than a direct
     windy_model();
     assert(!g_subscribed && g_row.state == KILN_CAP_UNAVAILABLE && g_row.reason == KILN_CAP_REASON_FAULTED && g_log.size() == 1);
 }
+void refused() {
+    g_refuse = true;
+    start();
+    windy_model();
+    windy_model();
+    assert(!g_hook.fn && g_breeze_calls == 1 && g_row.reason == KILN_CAP_REASON_FAULTED && g_log.size() == 1);
+    klw::wind_unload();
+}
+void stale_notice() {
+    start();
+    const auto pending = g_sink;  // the store has copied the callback and released its lock
+    klw::wind_unload();
+    pending(nullptr);
+    assert(!g_sink && !g_subscribed && !g_breeze_calls && g_log.empty());
+}
+void unload_during_call() {
+    // Exit can run on another thread while the game or Gate is still in the call.
+    auto exit = std::async(std::launch::async, klw::wind_unload);
+    assert(exit.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+    exit.get();
+}
+void quit_during_direction() {
+    start();
+    g_during_direction = &unload_during_call;
+    windy_model();
+    assert(!g_sink && !g_subscribed && !g_hook.fn && g_log.empty());
+}
+void quit_during_install() {
+    start();
+    g_during_install = &unload_during_call;
+    windy_model();
+    assert(!g_sink && g_subscribed == 1 && !g_hook.fn && g_log.empty());
+}
+void quit_during_draw() {
+    start();
+    windy_model();
+    g_during_draw = &unload_during_call;
+    Model figure(false);
+    figure.drawn();
+    figure.drawn();
+    assert(!g_sink && !g_hook.fn && g_direct.size() == 2);  // only the call in flight finishes
+}
 void fault() {  // the Gate switched the hook off
     start();
     windy_model();
@@ -263,7 +321,10 @@ void fault() {  // the Gate switched the hook off
 int main(int argc, char** argv) {
     const std::map<std::string, void (*)()> scenarios = {{"none", &none}, {"late", &late}, {"early", &early}, {"unknown_build", &unknown_build},
                                                          {"lost_offset", &lost_offset}, {"held", &held}, {"server", &server}, {"no_assets", &no_assets},
-                                                         {"old_assets", &old_assets}, {"no_direction", &no_direction}, {"fault", &fault}};
+                                                         {"old_assets", &old_assets}, {"no_direction", &no_direction}, {"fault", &fault},
+                                                         {"no_direct", &no_direct}, {"no_queued", &no_queued}, {"refused", &refused},
+                                                         {"stale_notice", &stale_notice}, {"quit_direction", &quit_during_direction},
+                                                         {"quit_install", &quit_during_install}, {"quit_draw", &quit_during_draw}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("line-wind-service %s: PASS\n", argv[1]);
