@@ -217,7 +217,7 @@ public sealed record WornLook : IBlock
     public IReadOnlyList<double>? PixelSizes { get; init; }
 
     /// <summary>What draws it: a glTF material's name to a material block's name or a game material's GUID, and <c>"*"</c> for every material. A glTF material it leaves out becomes a block of its own.</summary>
-    public IDictionary<string, string> Materials { get; init; } = new Dictionary<string, string>();
+    public IDictionary<string, string> Materials { get; init => field = value ?? new Dictionary<string, string>(); } = new Dictionary<string, string>();
 
     /// <summary>The icon: a PNG in the mod's folder, or <c>item:&lt;name&gt;</c>. Null: the game draws the model.</summary>
     [ClientsModWhen("(?i)\\.png$")]

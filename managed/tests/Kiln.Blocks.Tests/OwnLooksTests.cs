@@ -58,8 +58,9 @@ public sealed class OwnLooksTests : IDisposable
     /// <summary>As the cook leaves a look's own model: its side file, and what kiln.assets serves.</summary>
     private Guid Cooked(string key, bool served = true, string file = "models/hat")
     {
-        File.WriteAllText(Path.Combine(_dir, "assets", "cooked", $"{file.Replace('/', '_')}-look-{key}.model.json"), "{}");
         var guid = BlockIds.Derive(ModId, "model", $"{file}-look-{key}");
+        File.WriteAllText(Path.Combine(_dir, "assets", "cooked", $"{file.Replace('/', '_')}-look-{key}.model.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { name = file, guid }));
         if (served) _served.Add(guid);
         return guid;
     }
@@ -78,8 +79,41 @@ public sealed class OwnLooksTests : IDisposable
             Model = Hat, Attach = "Hips", Lods = [@"models\hat1.gltf", "models/hat2.gltf"], PixelSizes = [0.01, 0.0000025, 3],
             Materials = new Dictionary<string, string> { ["b"] = "x", ["a"] = "y", ["*"] = "z", ["\u00e9"] = "w", ["\U0001f600"] = "v", ["\uffee"] = "u" },
         };
-        Assert.Equal("295bea43", Compiler.LookKey(all, true));
-        Assert.NotEqual("295bea43", Compiler.LookKey(all, false));   // another body's file has no levels
+        Assert.Equal("a1266550", Compiler.LookKey(all, true));
+        Assert.NotEqual("a1266550", Compiler.LookKey(all, false));   // another body's file has no levels
+    }
+
+    [Fact]
+    public void Parsed_omissions_and_thresholds()
+    {
+        var omitted = BlockJson.Parse<WornLook>("""
+            { "model": "models/hat.gltf", // same as absent
+              "materials": null, "lods": null }
+            """);
+        Assert.Equal([Plain()], Shown("plain", omitted));
+        var blue = BlockJson.Parse<WornLook>("""{ "model":"models/hat.gltf", "attach":"Head", "materials":{"*":"red","*":"blue"} }""");
+        Assert.Equal("90f17e2b", Compiler.LookKey(blue, true));
+    }
+
+    [Fact]
+    public void Inherited_levels_may_set_distinct_thresholds()
+    {
+        var a = Look("blue") with { PixelSizes = [0, 0.0000011] };
+        var b = a with { PixelSizes = [0, 0.0000012] };
+        Assert.NotEqual(Compiler.LookKey(a, true), Compiler.LookKey(b, true));
+        Shown("first", Look("red") with { Lods = ["models/far.gltf"] });
+        Assert.Equal([Cooked(Compiler.LookKey(a, true))], Shown("other", a));
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("""{"name":"models/hat-look-90f17e2b","guid":"d953dfb1-dfc3-5ab1-a2ed-9784ede1f9c1"}""")]
+    [InlineData("""{"name":"models/hat","guid":"afc4fa5a-877e-5012-9256-4e07e46c6a63"}""")]
+    public void A_side_file_must_belong_to_the_look(string side)
+    {
+        Cooked("90f17e2b");
+        File.WriteAllText(Path.Combine(_dir, "assets", "cooked", "models_hat-look-90f17e2b.model.json"), side);
+        Assert.Equal([Plain()], Shown("blue", Look("blue")));
     }
 
     [Fact]

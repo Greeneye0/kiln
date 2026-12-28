@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -26,7 +27,7 @@ internal static partial class Compiler
         var said = new List<string> { "attach", look.Attach ?? "", "lods" };
         if (isModel) said.AddRange((look.Lods ?? []).Select(f => f.Replace('\\', '/')));
         said.Add("pixelSizes");
-        if (isModel) said.AddRange((look.PixelSizes ?? []).Select(s => ((long)Math.Round(s * 1e6, MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture)));
+        if (isModel) said.AddRange((look.PixelSizes ?? []).Select(s => BitConverter.SingleToUInt32Bits(s == 0 ? 0 : (float)s).ToString("x8", CultureInfo.InvariantCulture)));
         said.Add("materials");
         foreach (var (name, material) in look.Materials.OrderBy(m => Encoding.UTF8.GetBytes(m.Key), Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b))))
         {
@@ -37,15 +38,33 @@ internal static partial class Compiler
     }
 
     /// <summary>The GUID and the cooked files' name of the model a look shows of a file: its own, or the file's.</summary>
-    private static (Guid Model, string Stem) WornModelOf(BlockContext ctx, Lowered low, WornLook look, string owner, string file, string path, bool isModel)
+    private static (Guid Model, string Stem, JsonElement? Side) WornModelOf(BlockContext ctx, Lowered low, WornLook look, string owner, string file, string path, bool isModel)
     {
-        var plain = (WornModelGuid(owner, file), WornStem(file));
+        var plain = (WornModelGuid(owner, file), WornStem(file), (JsonElement?)null);
         var dir = LooksDrawnHere() ? ModFiles.ContentDirectory(ctx.Mod.DirectoryOf(owner)) : "";
         if (dir.Length == 0) return plain;
         isModel |= look.Model is { } model && model.Replace('\\', '/') == file.Replace('\\', '/');
         var end = "-look-" + LookKey(look, isModel);
         var own = BlockIds.Derive(owner, "model", WornModelName(file) + end);
-        if (File.Exists(Path.Combine(dir, "assets", "cooked", plain.Item2 + end + ".model.json")) && Served(own, ModelType)) return (own, plain.Item2 + end);
+        var side = Path.Combine(dir, "assets", "cooked", plain.Item2 + end + ".model.json");
+        if (File.Exists(side) && Served(own, ModelType))
+        {
+            // A regular glTF can already have this suffix. Check the original name and GUID, then use
+            // this same snapshot for the skeleton check even if another cook replaces the file.
+            try
+            {
+                using var input = File.OpenRead(side);
+                if (input.Length <= 1 << 20)
+                {
+                    using var doc = JsonDocument.Parse(input);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("name", out var name) && name.ValueEquals(WornModelName(file))
+                        && root.TryGetProperty("guid", out var id) && id.TryGetGuid(out var guid) && guid == own)
+                        return (own, plain.Item2 + end, root.Clone());
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        }
         var here = new WornBy(ctx.Block, look, isModel);
         var first = FirstWorn.GetOrCreateValue(ctx.Mod).AddOrUpdate((owner, file), here, (_, f) => f.Block == here.Block ? here : f);
         if (first.Block != here.Block && !WornAlike(here, first))

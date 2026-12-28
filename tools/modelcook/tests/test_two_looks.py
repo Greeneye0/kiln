@@ -315,6 +315,24 @@ class TwoLooks(Base):
         self.assertIn("cosmetics.b", str(report.get("warnings")))
         self.assertEqual(self.cooked(root, look("red"), other)["materials"], [self.block("red")])
 
+    def test_different_draw_thresholds_do_not_share_a_key(self):
+        first = look("red", lods=["models/hat1.gltf"], pixelSizes=[0, 0.0000011])
+        second = dict(first, pixelSizes=[0, 0.0000012])
+        root = self.mod("threshold", cosmetics(a=first, b=second))
+        self.cook(root)
+        self.assertNotEqual(W.look_key(first), W.look_key(second))
+        self.assertNotEqual(self.cooked(root, first)["guid"], self.cooked(root, second)["guid"])
+
+    def test_slashes_comments_null_and_material_precedence(self):
+        root = self.mod("slash", cosmetics(a=look("red")))
+        b = root / "blocks/m.json"
+        text = json.dumps({"materials": MATERIALS, **cosmetics(z=look("red"), a={"model": "models\\hat.gltf", "lods": None,
+                            "materials": {"*": "red", "cloth": "blue"}})})
+        b.write_text("// z comes first\n" + text.replace('"cloth": "blue"', '"cloth": "red", "cloth": "blue"'))
+        self.cook(root)
+        self.assertEqual(self.drawn_with(root, {"materials": {"cloth": "blue", "*": "red"}}), [self.block("blue")])
+        self.assertEqual(self.drawn_with(root, look("red")), [self.block("red")])
+
     def test_the_key(self):
         """Kiln.Blocks (OwnLooksTests.cs) and the launcher (modded_looks.rs) work out the same."""
         for said, key in KEYS:
@@ -324,7 +342,7 @@ class TwoLooks(Base):
 
 KEYS = [
     (look("red"), "6ed0ede2"), (look("blue"), "90f17e2b"), ({"model": HAT}, "92d3006d"),
-    ({"model": HAT, "attach": "Hips", "lods": ["models\\hat1.gltf", "models/hat2.gltf"], "pixelSizes": [0.01, 0.0000025, 3], "materials": {"b": "x", "a": "y", "*": "z", "\u00e9": "w", "\U0001f600": "v", "\uffee": "u"}}, "295bea43"),
+    ({"model": HAT, "attach": "Hips", "lods": ["models\\hat1.gltf", "models/hat2.gltf"], "pixelSizes": [0.01, 0.0000025, 3], "materials": {"b": "x", "a": "y", "*": "z", "\u00e9": "w", "\U0001f600": "v", "\uffee": "u"}}, "a1266550"),
 ]
 
 

@@ -219,7 +219,6 @@ def load(path, given=None, *, extra_looks=True):
             raise RecipeError(f"step {i} (boneClip): name and gltf, the file relative to the mod's folder")
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
     own_worn = [st for st in doc.get("steps", []) if st.get("op") == "worn"]
-    named = {st.get("model") for st in own_worn}
     from . import placed as PL
     mod_dir = _mod_dir(p)
     blocks = []
@@ -235,6 +234,7 @@ def load(path, given=None, *, extra_looks=True):
                 blocks.append((f, rest))
 
     W.mark_own_looks([st for st in own_worn if tool_of(doc, st) == TOOL])
+    named = {st.get("model") for st in own_worn}
     others = [] if extra_looks else None  # looks that wear another look's file in their own way
     try:
         looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others)

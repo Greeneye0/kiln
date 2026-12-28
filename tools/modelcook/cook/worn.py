@@ -19,6 +19,7 @@ mod, the same on every machine, and an older Kiln's cook makes no such models. T
 import hashlib
 import os
 import re
+import struct
 from pathlib import Path
 
 from kfc import modjson as J
@@ -60,7 +61,7 @@ def look_key(st):
     """What tells the looks of one file apart: a hash of the materials, slot and levels a look or its step says, as written. "bones" is not in it:
     a file has one skeleton. Kiln.Blocks and the launcher's preview work out the same."""
     said = ["attach", st.get("attach") or "", "lods", *(f.replace("\\", "/") for f in st.get("lods") or []),
-            "pixelSizes", *(str(round(x * 1e6)) for x in st.get("pixelSizes") or []), "materials"]
+            "pixelSizes", *(struct.pack(">f", x or 0).hex() for x in st.get("pixelSizes") or []), "materials"]
     for name, material in sorted((st.get("materials") or {}).items(), key=lambda m: m[0].encode()):
         said += [name, material]
     return hashlib.sha256("\0".join(said).encode()).hexdigest()[:8]
@@ -83,6 +84,8 @@ def _with_defaults(st, first):
 def mark_own_looks(own):
     """The worn steps of a recipe that name one file in different ways (looks in code): the last one's model has the file's name, as it always
     had, and an earlier step that says something else makes a model of its own (its "look")."""
+    for st in own:
+        _paths(st)
     last = {st.get("model"): st for st in own if _reads(st)}
     for st in own:
         if _reads(st) and (extra := _with_defaults(st, last[st.get("model")])):
@@ -106,6 +109,16 @@ def steps_of_look(look):
                 st[k] = look[k]
         out.append(st)
     return out
+
+
+def _paths(st):
+    """WornLook file names always use the game's slash convention, including on a Linux cook."""
+    if isinstance(st.get("model"), str):
+        st["model"] = st["model"].replace("\\", "/")
+    if st.get("lods") is None:
+        st.pop("lods", None)
+    elif _texts(st["lods"]):
+        st["lods"] = [f.replace("\\", "/") for f in st["lods"]]
 
 
 def _in_mod(mod_dir, f):
@@ -140,9 +153,9 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
             if not isinstance(look, dict):
                 continue
             for at, st in enumerate(steps_of_look(look)):
-                st["lods"] = [f for f in st.get("lods", []) if _in_mod(mod_dir, f)] if "lods" in st else st.get("lods")
-                if st.get("lods") is None:
-                    st.pop("lods", None)
+                _paths(st)
+                if "lods" in st:
+                    st["lods"] = [f for f in st["lods"] if _in_mod(mod_dir, f)]
                 if not _in_mod(mod_dir, st["model"]):
                     continue
                 bones, first = on.setdefault(st["model"], (_set_name(st.get("bones")), f"blocks/{f.name}"))
@@ -154,7 +167,7 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     out.append(st)
                     continue
                 first, there = seen[st["model"]]
-                if others is None or st["model"] in recipes or at and st["model"] == look.get("model") or not _reads(st) or not _reads(first) or not (extra := _with_defaults(st, first)):
+                if others is None or st["model"] in recipes or at and st["model"] == str(look.get("model")).replace("\\", "/") or not _reads(st) or not _reads(first) or not (extra := _with_defaults(st, first)):
                     continue
                 key = extra["look"]
                 if (st["model"], key) not in apart:

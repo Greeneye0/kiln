@@ -95,7 +95,8 @@ fn look_key(look: &Value, levels: bool) -> Option<String> {
     }
     said.push("pixelSizes".into());
     for size in list("pixelSizes")? {
-        said.push(((size.as_f64()? * 1e6).round_ties_even() as i64).to_string());
+        let n = size.as_f64()? as f32;
+        said.push(format!("{:08x}", if n == 0.0 { 0 } else { n.to_bits() }));
     }
     said.push("materials".into());
     if let Some(v) = look.get("materials").filter(|v| !v.is_null()) {
@@ -253,7 +254,7 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
         let variants = look.get("variants").and_then(Value::as_object).into_iter().flat_map(Map::values);
         let model = files[0].and_then(Value::as_str);
         for f in files.into_iter().flatten().chain(variants).filter_map(Value::as_str) {
-            let key = look_key(look, model == Some(f));
+            let key = look_key(look, model.is_some_and(|m| m.replace('\\', "/") == f.replace('\\', "/")));
             out.push((model_name(f), attach.map(str::to_string), Some(mats.clone()), Some(bones.map(str::to_string)), key));
         }
     }
@@ -279,14 +280,21 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
             _ => {}
         }
     }
+    // serde_json maps may sort keys. Preserve the cook's file and declaration order, including
+    // the first position but last value of a repeated key.
+    fn ordered(object: &crate::jsonc::Node) -> impl Iterator<Item = &crate::jsonc::Node> {
+        let mut last: HashMap<_, _> = object.members().iter().map(|m| (&m.key, &m.value)).collect();
+        object.members().iter().filter_map(move |m| last.remove(&m.key))
+    }
     for f in block_files(tree) {
-        let Some(doc) = read_jsonc(tree, &f, MAX_BLOCKS) else { continue };
-        let entries = |sec: &str| doc.get(sec).and_then(Value::as_object).into_iter().flat_map(Map::values);
-        entries("wornLooks").for_each(|v| take(&mut out, v));
+        let Ok(bytes) = tree.read(Path::new(&f), MAX_BLOCKS) else { continue };
+        let Ok((_, doc)) = crate::jsonc::parse_tree_bytes(&bytes) else { continue };
+        let entries = |sec: &str| doc.get(sec).into_iter().flat_map(ordered);
+        entries("wornLooks").for_each(|v| take(&mut out, &v.to_value()));
         for sec in ["cosmetics", "armor", "hair", "beards", "bodyParts"] {
-            entries(sec).filter_map(|c| c.get("look")).for_each(|v| take(&mut out, v));
+            entries(sec).filter_map(|c| c.get("look")).for_each(|v| take(&mut out, &v.to_value()));
         }
-        entries("armorSets").filter_map(Value::as_object).flat_map(Map::values).for_each(|v| take(&mut out, v));
+        entries("armorSets").flat_map(ordered).for_each(|v| take(&mut out, &v.to_value()));
     }
     out
 }
@@ -440,7 +448,7 @@ impl<'a> Models<'a> {
         // (what the mod's own files say of that comes first: an older cook may say another)
         for v in sidecars(&tree, mod_id, data) {
             let (Some(guid), Some(name)) = (v.get("guid").and_then(Value::as_str), v.get("name").and_then(Value::as_str)) else { continue };
-            if own_looks.contains_key(&guid.to_ascii_lowercase()) {
+            if own_looks.contains_key(&guid.to_ascii_lowercase()) && !guid.eq_ignore_ascii_case(&derive_guid(mod_id, "model", name)) {
                 continue;
             }
             let key = name.replace('\\', "/").to_ascii_lowercase();
@@ -460,7 +468,6 @@ impl<'a> Models<'a> {
         }
         // one that fits is there too (a package's own beside those the cook made)
         strays.retain(|ours, _| !by_guid.contains_key(ours));
-        by_guid.extend(own_looks);
         for (name, ..) in &named {
             let key = name.to_ascii_lowercase();
             if let Some(file) = lower.get(&key) {
@@ -478,6 +485,9 @@ impl<'a> Models<'a> {
             by_guid.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| {
                 (f.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned())
             });
+        }
+        for (guid, own) in own_looks {
+            by_guid.entry(guid).or_insert(own);
         }
         let rigs = if boned.is_empty() { HashMap::new() } else { bone_set_models(&tree) };
         Models {
@@ -689,7 +699,7 @@ fn game_styles() -> &'static HashMap<String, u32> {
 /// not.
 fn jsonc(tree: &ModTree, rel: &str, max: u64) -> std::result::Result<Value, String> {
     let b = tree.read(Path::new(rel), max)?;
-    super::modded::parse_jsonc(&String::from_utf8_lossy(&b)).map_err(|e| e.message)
+    super::modded::parse_jsonc(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).map_err(|e| e.message)
 }
 
 fn read_jsonc(tree: &ModTree, rel: &str, max: u64) -> Option<Value> {
@@ -699,6 +709,7 @@ fn read_jsonc(tree: &ModTree, rel: &str, max: u64) -> Option<Value> {
 /// The mod's `blocks/*.json` and `blocks/generated/*.json` (Kiln.Blocks reads both), sorted.
 fn block_files(tree: &ModTree) -> Vec<String> {
     let mut v = tree.list("blocks", "json");
+    v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     v.extend(tree.list("blocks/generated", "json"));
     v
 }
@@ -1617,9 +1628,10 @@ mod tests {
         assert_eq!(look_key(&json!({ "model": "models/hat.gltf", "attach": null }), true).as_deref(), Some("92d3006d"));
         let all = json!({ "model": "models/hat.gltf", "attach": "Hips", "lods": ["models\\hat1.gltf", "models/hat2.gltf"], "pixelSizes": [0.01, 0.0000025, 3],
             "materials": { "b": "x", "a": "y", "*": "z", "\u{e9}": "w", "\u{1f600}": "v", "\u{ffee}": "u" } });
-        assert_eq!(look_key(&all, true).as_deref(), Some("295bea43"));
-        assert_ne!(look_key(&all, false).as_deref(), Some("295bea43"));
+        assert_eq!(look_key(&all, true).as_deref(), Some("a1266550"));
+        assert_ne!(look_key(&all, false).as_deref(), Some("a1266550"));
         assert_eq!(look_key(&json!({ "materials": [] }), true), None);
+        assert_ne!(look_key(&json!({"pixelSizes": [0, 0.0000011]}), true), look_key(&json!({"pixelSizes": [0.0, 0.0000012]}), true));
     }
 
     /// Two looks of one file, each with a cooked model of its own or (an older cook) both with the file's.
@@ -1636,9 +1648,11 @@ mod tests {
         let look = |file: &str, m: &str, attach: &str| json!({ "model": file, "attach": attach, "materials": { "*": m } });
         let coat = json!({ "model": "models/hat.glb", "attach": "Neck" });
         let dye = json!({ "model": "models/hat.glb", "materials": { "*": blue } });
-        put(&dir.join("blocks/hats.json"), serde_json::to_vec(&json!({ "format": 1, "cosmetics": {
-            "a": { "slot": "head", "look": look("models/hat.glb", red, "Head") }, "b": { "slot": "head", "look": look("models/hat.glb", blue, "Hips") },
-            "c": { "look": coat }, "d": { "look": dye } } })).unwrap().as_slice());
+        let blocks = format!(r#"{{ "format": 1, "cosmetics": {{
+            "z": {{ "look": {} }}, // first even when a JSON map would sort it last
+            "a": {{ "look": {} }}, "c": {{ "look": {coat} }}, "d": {{ "look": {dye} }},
+        }} }}"#, look("models/hat.glb", red, "Head"), look("models/hat.glb", blue, "Hips"));
+        put(&dir.join("blocks/hats.json"), format!("\u{feff}{blocks}").as_bytes());
         let step = |m: &str| json!({ "op": "worn", "model": "models/cap.glb", "attach": "Head", "materials": { "*": m } });
         put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [step(red), step(blue)] })).unwrap().as_slice());
         let own = |file: &str, look: &Value| derive_guid(id, "model", &format!("{file}-look-{}", look_key(look, true).unwrap()));
