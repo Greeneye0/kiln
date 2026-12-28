@@ -862,9 +862,7 @@
     "now": "Now",
     "applies_next": "Applies at the next launch",
     "needs": {
-      "line": "Only with {setting}: {value}",
-      "or": "{first} or {last}",
-      "more": "{first}, {last}"
+      "line": "Only with {setting}: {value}"
     },
     "actions": "{mod} actions",
     "actions_failed": "Something went wrong here. The mod's log says what.",

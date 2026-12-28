@@ -1642,15 +1642,16 @@
     "found": "设置：{settings}",
     "form_search": "搜索这些设置",
     "form_none": "这里没有与“{term}”匹配的设置。清除搜索即可查看全部。",
+    "marker": {
+      "error": "无效的值"
+    },
     "empty": {
       "title": "没有匹配的设置",
       "hint": "试试其他模组名或设置名。",
       "clear": "清除搜索"
     },
     "needs": {
-      "line": "仅限{setting}：{value}",
-      "or": "{first}或{last}",
-      "more": "{first}、{last}"
+      "line": "仅限{setting}：{value}"
     },
     "reset": {
       "button": "恢复默认",

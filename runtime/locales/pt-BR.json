@@ -1658,15 +1658,16 @@
     "found": "Ajustes: {settings}",
     "form_search": "Buscar nestes ajustes",
     "form_none": "Nenhum ajuste aqui corresponde a \"{term}\". Limpe a busca para ver todos.",
+    "marker": {
+      "error": "Valor inválido"
+    },
     "empty": {
       "title": "Nenhum ajuste correspondente",
       "hint": "Tente outro nome de mod ou de ajuste.",
       "clear": "Limpar busca"
     },
     "needs": {
-      "line": "Só com {setting}: {value}",
-      "or": "{first} ou {last}",
-      "more": "{first}, {last}"
+      "line": "Só com {setting}: {value}"
     },
     "reset": {
       "button": "Restaurar padrões",

@@ -1660,15 +1660,16 @@
     "found": "Ajustes: {settings}",
     "form_search": "Buscar en estos ajustes",
     "form_none": "Ningún ajuste de aquí coincide con \"{term}\". Borra la búsqueda para verlos todos.",
+    "marker": {
+      "error": "Valor no válido"
+    },
     "empty": {
       "title": "No hay ajustes que coincidan",
       "hint": "Prueba con otro nombre de mod o de ajuste.",
       "clear": "Borrar búsqueda"
     },
     "needs": {
-      "line": "Solo con {setting}: {value}",
-      "or": "{first} o {last}",
-      "more": "{first}, {last}"
+      "line": "Solo con {setting}: {value}"
     },
     "reset": {
       "button": "Restablecer valores",

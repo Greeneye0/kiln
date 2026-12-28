@@ -1658,15 +1658,16 @@
     "found": "Réglages : {settings}",
     "form_search": "Chercher dans ces réglages",
     "form_none": "Aucun réglage ici ne correspond à \"{term}\". Effacez la recherche pour tous les voir.",
+    "marker": {
+      "error": "Valeur non valide"
+    },
     "empty": {
       "title": "Aucun réglage correspondant",
       "hint": "Essayez un autre nom de mod ou de réglage.",
       "clear": "Effacer la recherche"
     },
     "needs": {
-      "line": "Seulement avec {setting} : {value}",
-      "or": "{first} ou {last}",
-      "more": "{first}, {last}"
+      "line": "Seulement avec {setting} : {value}"
     },
     "reset": {
       "button": "Valeurs par défaut",

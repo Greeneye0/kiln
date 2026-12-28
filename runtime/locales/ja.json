@@ -1642,15 +1642,16 @@
     "found": "設定: {settings}",
     "form_search": "この設定内を検索",
     "form_none": "「{term}」に一致する設定はここにはありません。検索を消すとすべて表示されます。",
+    "marker": {
+      "error": "無効な値"
+    },
     "empty": {
       "title": "一致する設定がありません",
       "hint": "別の Mod 名か設定名で試してください。",
       "clear": "検索を消す"
     },
     "needs": {
-      "line": "{setting}：{value} のみ",
-      "or": "{first}または{last}",
-      "more": "{first}、{last}"
+      "line": "{setting}：{value} のみ"
     },
     "reset": {
       "button": "既定値に戻す",

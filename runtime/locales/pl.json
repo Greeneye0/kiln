@@ -867,9 +867,7 @@
     "now": "Teraz",
     "applies_next": "Zadziała przy następnym uruchomieniu",
     "needs": {
-      "line": "Tylko gdy {setting}: {value}",
-      "or": "{first} lub {last}",
-      "more": "{first}, {last}"
+      "line": "Tylko gdy {setting}: {value}"
     },
     "actions": "Akcje: {mod}",
     "actions_failed": "Coś tu poszło nie tak. Log moda mówi, co.",

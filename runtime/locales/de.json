@@ -1660,15 +1660,16 @@
     "found": "Einstellungen: {settings}",
     "form_search": "Diese Einstellungen durchsuchen",
     "form_none": "Keine Einstellung hier passt zu \"{term}\". Leere die Suche, um alle zu sehen.",
+    "marker": {
+      "error": "Ungültiger Wert"
+    },
     "empty": {
       "title": "Keine passenden Einstellungen",
       "hint": "Versuche einen anderen Mod- oder Einstellungsnamen.",
       "clear": "Suche leeren"
     },
     "needs": {
-      "line": "Nur bei {setting}: {value}",
-      "or": "{first} oder {last}",
-      "more": "{first}, {last}"
+      "line": "Nur bei {setting}: {value}"
     },
     "reset": {
       "button": "Auf Standard zurücksetzen",

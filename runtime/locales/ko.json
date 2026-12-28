@@ -1642,15 +1642,16 @@
     "found": "설정: {settings}",
     "form_search": "이 설정에서 검색",
     "form_none": "여기에는 \"{term}\"와 일치하는 설정이 없습니다. 검색을 지우면 모두 표시됩니다.",
+    "marker": {
+      "error": "잘못된 값"
+    },
     "empty": {
       "title": "일치하는 설정 없음",
       "hint": "다른 모드 이름이나 설정 이름을 입력해 보세요.",
       "clear": "검색 지우기"
     },
     "needs": {
-      "line": "{setting}: {value}일 때만",
-      "or": "{first} 또는 {last}",
-      "more": "{first}, {last}"
+      "line": "{setting}: {value}일 때만"
     },
     "reset": {
       "button": "기본값으로 재설정",
