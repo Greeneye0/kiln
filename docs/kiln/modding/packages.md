@@ -29,10 +29,13 @@ An unreadable or malformed package is reported, not silently installed as anothe
 entry names, encrypted entries, overlapping entries and dishonest expanded sizes are refused. The archive's own
 entry count and declared sizes provide the integrity bounds; there are no arbitrary mod-size or compression-ratio
 caps on direct `.kiln` package installation. When a `.kiln` is wrapped inside a `.zip`, `.7z`, `.rar`, or an extracted
-folder, the launcher accepts up to 4 GiB in total and at most 4 GiB minus one byte per file.
-Loose DLLs, ASI files, manifests and other files read into memory stay capped at 512 MiB.
-ZIP64 outer archives remain unsupported. Kiln checks free space before unpacking or copying
-when it knows the size and the destination volume.
+folder, the launcher accepts up to 64 GiB per file, ZIP64 included (since 0.2.0-dev.33.43). A folder may hold 128 GiB.
+An archive may unpack to 128 times the packed size, with a minimum allowance of 4 GiB and a maximum of 128 GiB.
+Loose DLLs, ASI files, manifests and other files read into memory stay capped at 512 MiB. Kiln checks free space before
+unpacking or copying when it knows the size and the destination volume.
+
+The game and a dedicated server read a whole `.kiln` into memory when they load it, so the package itself must be
+under 2 GiB. The launcher can hold a larger one, save it and put it in a modpack, but this Kiln cannot load it in the game.
 
 Kiln unpacks a package into `kiln/data/<id>/.kiln-content/<sha256>/` (the profile's data folder when it has its own)
 and reads the files there. Since 0.2.0-dev.33.35 the package's bytes are in memory only while Kiln reads and unpacks
@@ -63,6 +66,10 @@ For managed mods both commands produce:
 `KilnPackageOutputPath` chooses the output directory; a relative value is relative to the project, not the shell's
 current directory. `kiln pack --json` returns `package` for the `.kiln` and keeps `zip` for the release ZIP.
 Native projects still produce their existing folder-layout ZIP, not a `.kiln`.
+
+Both commands check the free space first: for a managed build, room for the staged files, the `.kiln` and the release
+ZIP, each at the size of the input files. The previous outputs stay until the new archives are ready. Deploying a
+package also needs space for a copy at the destination.
 
 KilnPack includes the output of the build-time bake, such as `blocks/generated/<id>.json`, after the build finishes.
 `KilnPackExclude` applies to all of it; its default leaves out `assets/cooked/**`. Those are game-derived outputs made on each player's machine, not

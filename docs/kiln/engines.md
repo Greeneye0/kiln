@@ -370,8 +370,9 @@ engines' mods") and 5.8.
   MiB). `.rar` needs a tool that is already on the PC (`unrar`, `7zz`/`7z`, `bsdtar`, Windows' `tar.exe`), found by
   absolute path, started with an empty private working folder, stopped when its output passes the import limits, and its
   output is checked like a folder; without one the reason says "Extract this .rar first, then drop the folder".
-  Archives obey the zip limits (10,000 entries, 32 levels, 4 GiB − 1 per file with loose DLLs capped at 512 MiB, 4 GiB total, no links, no `..`); a modpack must
-  be a `.zip`.
+  Imports allow 10,000 entries, 32 levels and 64 GiB per file. Links and `..` are refused. A folder may contain
+  128 GiB in all. An archive may expand to 128 times its packed size, with a minimum allowance of 4 GiB and
+  a maximum of 128 GiB. Kiln checks free space as well. A modpack must be a `.zip`.
 - **Library.** `engines::builtin_loaders` registers `engine_mods::import_engine_mod` for every engine kind: `eml`,
   `shroudforge`, `set`, `greeneye`, `flame`, `shroudtopia`, `enshwick`, `shroudlink` and `ember`
   (`engine_mods::IMPORTED`). The item goes to `library/<kind>/<id>/<version>+<hash8>/` with its kdh1, like a Kiln
@@ -400,8 +401,8 @@ engines' mods") and 5.8.
   place when Ember ships; `engine_mods::runs_yet` is false for `ember`, and the launcher says so on the Library,
   the profile's Engines tab and the Deck.
   Folder and archive imports refuse symlinks, including hidden links and Windows reparse points: Wine's plugins
-  cannot read file symlinks. The same bounded import rules apply as for Kiln mods (4 GiB − 1 per file with loose DLLs capped at 512 MiB, 4 GiB total,
-  10,000 entries, 32 levels; ZIP64 refused). An id that is no Kiln id gets a Kiln id and its own stays in the import
+  cannot read file symlinks. The same import limits apply as above, including 512 MiB for a loose DLL or ASI
+  inspected in memory. ZIP64 is supported. An id that is no Kiln id gets a Kiln id and its own stays in the import
   record (above); an empty id, or one with control characters, is refused; missing ids use the normalized name. Versions are canonical semantic versions, `0.0.0` when
   absent, or a `0.0.0` prerelease for engine versions that are not semantic versions (`0.0.0-beta`, with an
   `import-` prefix when needed to make the prerelease valid, such as `0.0.0-import-001`).
