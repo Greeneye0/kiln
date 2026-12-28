@@ -116,11 +116,16 @@ fn server_step(p: &crate::start_progress::Progress, pid: u32, start: SystemTime,
     let (position, name) = step.detail.as_deref()?.strip_prefix("cook: ")?.split_once(' ')?;
     let (number, total) = position.split_once('/')?;
     let (number, total) = (number.parse::<usize>().ok()?, total.parse::<usize>().ok()?);
+    let since_ms = boot + step.ms as i64;
+    // Older hosts have no per-mod age. Their open services step is the best available start.
+    let (name, active_since) = name.strip_suffix(" s)").and_then(|s| s.rsplit_once(" ("))
+        .and_then(|(name, age)| Some((name, age.parse::<u64>().ok()?.checked_mul(1000)?)))
+        .filter(|(_, ms)| *ms <= p.at_ms - step.ms)
+        .map_or((name, since_ms), |(name, ms)| (name, boot + (p.at_ms - ms) as i64));
     let name = crate::start_progress::clean_mod_name(name);
     if number == 0 || number > total || name.is_empty() || step.total.is_some_and(|n| n != total as u64)
         || step.done.is_some_and(|n| n >= total as u64) { return None; }
-    let since_ms = boot + step.ms as i64;
-    Some(Status { pid, total, since_ms: Some(since_ms), active: vec![Active { name, number, since_ms }], warnings: vec![] })
+    Some(Status { pid, total, since_ms: Some(since_ms), active: vec![Active { name, number, since_ms: active_since }], warnings: vec![] })
 }
 
 /// Count only intervals outside preparation. A second cook cannot erase time already spent loading.
@@ -471,6 +476,9 @@ fn only_a_current_open_server_cook_pauses_the_world_clock() {
     let live = read(&json).unwrap();
     assert_eq!(live.total, 4);
     assert_eq!(live.active, [Active { number: 2, name: "Long mod".into(), since_ms: unix_ms(start) + 5000 }]);
+    let mut age = json.clone();
+    age["steps"][0]["detail"] = "cook: 2/4 Long mod (45 s)".into();
+    assert_eq!(read(&age).unwrap().active, [Active { number: 2, name: "Long mod".into(), since_ms: unix_ms(start) + 645_000 }]);
     for (key, value) in [("pid", 41.into()), ("side", "client".into()), ("state", "ready".into()),
         ("atMs", 600_000.into()), ("atMs", 790_000.into()), ("started", fmt_ms(unix_ms(start)-10).into())] {
         let mut doc = json.clone();

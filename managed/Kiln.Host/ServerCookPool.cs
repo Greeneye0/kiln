@@ -240,7 +240,8 @@ internal sealed class ServerCookPool
         private readonly IReadOnlyList<ServerCookJob> _jobs;
         private readonly Action<LogLevel, string> _log;
         private readonly Action<string, ulong, ulong> _step;
-        private readonly Dictionary<int, int> _running = new();
+        private readonly Dictionary<int, (int Position, long Start)> _running = new();
+        private readonly long _preparing = Environment.TickCount64;
         private readonly Timer _timer;
         private int _started;
         private bool _disposed;
@@ -250,6 +251,8 @@ internal sealed class ServerCookPool
             _jobs = jobs;
             _log = log;
             _step = step;
+            // Even finding or unpacking Python can outlast a short readiness wait.
+            if (jobs.Count > 0) Report(0, (1, _preparing), log: false);
             var interval = TimeSpan.FromSeconds(30);
             _timer = new Timer(_ => Pulse(), null, interval, interval);
         }
@@ -258,8 +261,9 @@ internal sealed class ServerCookPool
         {
             lock (_running)
             {
-                _running.Add(index, ++_started);
-                Report(index, _started);
+                var active = (++_started, Environment.TickCount64);
+                _running.Add(index, active);
+                Report(index, active);
             }
         }
 
@@ -270,8 +274,8 @@ internal sealed class ServerCookPool
                 _running.Remove(index);
                 if (_running.Count > 0)
                 {
-                    var (next, position) = _running.First();
-                    Report(next, position, log: false);
+                    var (next, active) = _running.First();
+                    Report(next, active, log: false);
                 }
             }
         }
@@ -281,16 +285,19 @@ internal sealed class ServerCookPool
             lock (_running)
             {
                 if (_disposed) return;
-                if (_started == 0) Report(0, 1); // still preparing Python or the work list
-                foreach (var (index, position) in _running) Report(index, position);
+                if (_started == 0 && _jobs.Count > 0) Report(0, (1, _preparing)); // still preparing Python or the work list
+                foreach (var (index, active) in _running) Report(index, active);
             }
         }
 
-        private void Report(int index, int position, bool log = true)
+        private void Report(int index, (int Position, long Start) active, bool log = true)
         {
-            var detail = $"cook: {position}/{_jobs.Count} {_jobs[index].Id}";
+            var detail = $"cook: {active.Position}/{_jobs.Count} {_jobs[index].Id}";
             if (log) _log(LogLevel.Info, detail);
-            _step(detail, (ulong)(_started - _running.Count), (ulong)_jobs.Count);
+            // The services step covers all mods. Give Overview this job's own age, even when
+            // several jobs overlap or the launcher attaches halfway through a long cook.
+            var seconds = (Environment.TickCount64 - active.Start) / 1000;
+            _step($"{detail} ({seconds} s)", (ulong)(_started - _running.Count), (ulong)_jobs.Count);
         }
 
         public void Dispose()

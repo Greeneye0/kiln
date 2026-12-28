@@ -462,7 +462,9 @@ public sealed class ServerCookTests : IDisposable
         progress.Finish(0);
         progress.Pulse();
         Assert.Equal(["cook: 1/2 small", "cook: 2/2 large", "cook: 2/2 large"], host.Logs.Select(l => l.Text));
-        Assert.Equal(("cook: 2/2 large", 1UL, 2UL), steps[^1]);
+        Assert.StartsWith("cook: 1/2 large (", steps[0].Detail);
+        Assert.Matches(@"^cook: 2/2 large \(\d+ s\)$", steps[^1].Detail);
+        Assert.Equal((1UL, 2UL), (steps[^1].Done, steps[^1].Total));
     }
 
     [Fact]
@@ -1008,6 +1010,18 @@ public sealed class ServerCookTests : IDisposable
         var next = Run();
         Assert.Single(next.CookWarnings);
         Assert.False(next.RanCook);
+        // A launcher failure has the same mod and build, but a different Python environment.
+        var last = ServerCookHash.ReadCookedState(game).Mods["bad-recipe"];
+        var key = "launcher:" + new string('a', 64);
+        last.RetryKey = key;
+        ServerCookHash.RecordCookedMod(game, "bad-recipe", last);
+        var afterLauncher = Run();
+        Assert.Single(afterLauncher.CookWarnings);
+        Assert.False(afterLauncher.RanCook);
+        Assert.StartsWith(key + ":", ServerCookHash.ReadCookedState(game).Mods["bad-recipe"].RetryKey);
+        Assert.False(Run().RanCook);
+        File.WriteAllText(Path.Combine(config, "cook.json"), "{}");
+        Assert.True(Run().RanCook);
         File.WriteAllText(recipe, "{ changed");
         Assert.True(Run().RanCook);
     }
