@@ -1100,6 +1100,22 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     });
 
     [Fact]
+    public void A_player_who_has_the_servers_buffs_from_the_sync_stays_when_the_server_switches_it_off() => WithSwitchOff("", () =>
+    {
+        _ready = 1;
+        var p = Join();
+        _definitions = Own(owner: "server sync", buffs: [Rage, Hunt]);  // what applying the state registers in this game
+        SendModState(p);
+        BothRolesStep();
+        Assert.Equal(ContentSyncState.Applied, ContentSync.Status.State);
+        SyncSettings.Current.SendContent = false;
+        BothRolesStep();
+        Assert.Equal(2, Assert.Single(Told()).Buffs.Count);
+        Assert.Null(RejectTo(Peer));
+        Assert.Equal(NetPeerState.Ready, p.State);
+    });
+
+    [Fact]
     public void A_failed_apply_is_still_refused_with_its_own_reason_after_the_buffs_were_told()
     {
         _definitions = Own(buffs: [Rage, Hunt]);

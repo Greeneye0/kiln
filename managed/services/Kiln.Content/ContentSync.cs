@@ -207,7 +207,7 @@ public static unsafe class ContentSync
     internal sealed record OwnBuffsMsg(uint StateId, byte Why, IReadOnlyList<Guid> Buffs)
     {
         internal const int MaxBuffs = 4096;  // the buff room (kiln.gamedata)
-        internal const byte AcceptOff = 1, TooBig = 2;
+        internal const byte AcceptOff = 1, TooBig = 2;  // kiln-game-value: Why in Kiln's own wire message (acceptContent off), no game offset
 
         public void Encode(NetWriter w)
         {
