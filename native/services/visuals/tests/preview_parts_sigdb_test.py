@@ -44,6 +44,7 @@ WANT = {
     "preview/update.hair_color": 0xA10, "preview/update.beard_color": 0xA14, "preview/update.turn": 0xA1C,
     "preview/figure.slots": 0x102, "preview/figure.slot_guid": 0xFA, "preview/figure.slot_handle": 0xA, "preview/figure.slot_stride": 0x28,
 }
+NO_CREATOR = 26430625  # its list of characters is another: the feature is off there, as character_editor.ui's is
 
 
 def bin_dir():
@@ -62,12 +63,20 @@ BINS = bin_dir()
 
 def subdoc(doc):
     feature = doc["features"][FEATURE]
-    measures = [name for name, symbol in doc["symbols"].items()  # where the feature's constants are read
-                if any("{%s:" % c in f.get("pattern", "") for f in symbol["find"] for c in feature["constants"])]
-    symbols, pending = {}, [*feature["symbols"], "preview/PresetFind", *measures]
+
+    def captured_by(*names):  # the symbols whose patterns read these constants or name these functions
+        return [name for name, symbol in doc["symbols"].items()
+                if any("{%s:" % n in f.get("pattern", "") for f in symbol["find"] for n in names)]
+
+    symbols, seen = {}, set()
+    pending = [*feature["symbols"], "preview/PresetFind", *captured_by(*feature["constants"])]
     while pending:
         name = pending.pop()
-        if name in symbols or name not in doc["symbols"]:
+        if name in seen:
+            continue
+        seen.add(name)
+        if name not in doc["symbols"]:
+            pending += captured_by(name)
             continue
         symbols[name] = doc["symbols"][name]
         pending += [f["scope"]["symbol"] for f in doc["symbols"][name]["find"] if "scope" in f]
@@ -106,6 +115,10 @@ def client_case(steam, path):
             return [(n, r.get("error")) for part in (self.symbols, self.constants) for n, r in part.items() if not r.get("ok")]
 
         def test_the_feature_and_its_offsets(self):
+            if steam == NO_CREATOR:
+                self.assertFalse(self.features.get(FEATURE))
+                self.assertEqual([n for n, _ in self.missing() if n in self.doc["features"][FEATURE]["symbols"]], ["ui/CharSelAppearancePrefixRet"])
+                return
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             got = {name: self.constants[name].get("value") for name in WANT}
             self.assertEqual(got, WANT, f"client-{steam}")
@@ -118,6 +131,8 @@ def client_case(steam, path):
             self.assertEqual(back if isinstance(back, int) else back["rva"], call + 5)
 
         def test_a_changed_byte_turns_it_off(self):
+            if steam == NO_CREATOR:
+                self.skipTest("off there anyway")
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             for name in OWN:
                 for which in range(1, len(self.doc["symbols"][name]["find"])):
