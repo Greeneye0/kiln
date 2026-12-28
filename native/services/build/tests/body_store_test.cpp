@@ -18,6 +18,8 @@
 #include <vector>
 
 #include "../body_store.h"
+#include "../store_growth.h"
+#include "../../../core/abi/services/kiln_bodies.h"
 
 using namespace kb::vstore_dyn;
 namespace bd = kb::bodies;
@@ -111,6 +113,7 @@ void test_places() {
     CHECK(!bd::raise_places(nullptr, o, World::Server, {0, 4096}, plenty).at);
     // never past the 16-bit list, never for the prediction, never another number than the game's, never without the memory
     CHECK(bd::places_for(World::Client, 0x800, 0x800, 1000000, 0xfd0, plenty) == bd::kMaxPlaces);
+    CHECK(bd::places_for(World::Server, 2048, 2048, 20000, 4048, plenty) == 20000);
     CHECK(bd::places_for(World::Prediction, 0x800, 0x800, 4096, 0xfd0, plenty) == 0x800);
     CHECK(bd::places_for(World::Server, 8, 0x800, 4096, 0xfd0, plenty) == 8);
     CHECK(bd::places_for(World::Server, 0x800, 0x800, 4096, 0xfd0, 0) == 0x800);
@@ -192,6 +195,7 @@ struct Harness {
     }
     ~Harness() {
         const DestroyOutcome d = dynamic_destroy_impl(slot, &alloc, off, ops);
+        bd::release_reserve(slot);
         CHECK(d.kind == StoreKind::Bodies && ops.live_mappings.empty());
         CHECK(alloc.stats.pool_count == 1 && alloc.stats.total_capacity_bytes == alloc.primary_size);
         CHECK(::munmap(primary, alloc.primary_size) == 0);
@@ -241,6 +245,173 @@ void game_free(void* self, void* ptr, uint8_t) {
 }
 
 constexpr uint8_t kNullOk = kFlagAllowNull | 0x08, kFatal = 0;
+
+namespace hooks {
+using kb::StoreAttach;
+using kb::BodyStoreNotes;
+Harness* heap;
+int copies, installs, logs, attaches;
+bool seh_copy(void* out, const void* src, size_t n) {
+    ++copies;
+    std::memcpy(out, src, n);
+    return true;
+}
+void logf(int, const char*, ...) { ++logs; }
+#define KB_I(...) logf(KILN_LOG_INFO, __VA_ARGS__)
+#define KB_W(...) logf(KILN_LOG_WARN, __VA_ARGS__)
+[[maybe_unused]] uint64_t GetTickCount64() { return 50000; }
+const Offsets& store_growth_offsets() { return heap->off; }
+size_t store_growth_index(const InstanceSlot&) { return 0; }
+InstanceSlot& store_growth_slot(size_t) { return heap->slot; }
+void store_growth_yield() noexcept { mock_yield(); }
+OsMemBudget store_growth_os_budget(uint64_t) { return heap->ops.budget; }
+StoreAttach store_growth_attach(void*, void*, StoreKind, StoreSide, uint64_t) {
+    ++attaches;
+    return StoreAttach::Attached;
+}
+InstanceSlot* store_growth_pin(void* alloc, SlotPin& pin) {
+    return pin.acquire(heap->slot, alloc) ? &heap->slot : nullptr;
+}
+struct StoreOps {
+    void (*yield_thread)() noexcept = &mock_yield;
+    OsMemBudget query_os_budget() { return heap->ops.query_os_budget(); }
+    void* virtual_alloc(uint64_t n) { return heap->ops.virtual_alloc(n); }
+    void virtual_free(void* p) { heap->ops.virtual_free(p); }
+    void* tlsf_add_pool(void* c, void* p, uint64_t n) { return heap->ops.tlsf_add_pool(c, p, n); }
+    bool tlsf_free(void* c, void* p) { return heap->ops.tlsf_free(c, p); }
+};
+bool qualified = true;
+bool qualified_build() { return qualified; }
+std::string install() { ++installs; return qualified ? "" : "unmeasured"; }
+#include "body_store_hooks.inc"
+#undef KB_I
+#undef KB_W
+
+void test_demand() {
+    Harness h(kClientStock);
+    heap = &h;
+    g_boff = game_offsets();
+    Params p(2048, 1);
+    void* a = &h.alloc;
+    std::memcpy(p.b, &a, sizeof a);
+    const auto name = bd::kClientHeap;
+    const char* text = name.data();
+    const auto len = name.size();
+    std::memcpy(h.alloc.name_storage, &text, sizeof text);
+    std::memcpy(h.alloc.name_storage + 8, &len, sizeof len);
+    const auto saved = p;
+    const auto original = h.alloc;
+    CHECK(api_ask(0, 0) == KILN_OK);
+    before_create(p.b);
+    after_create(nullptr, false);
+    CHECK(!installs && !copies && !attaches && !logs && api_state() == KILN_BODIES_GAME);
+    CHECK(!std::memcmp(&p, &saved, sizeof p) && !std::memcmp(&original, &h.alloc, sizeof original));
+    CHECK(api_ask(0, 16384) == KILN_OK && installs == 1);
+    h.ops.fail_valloc = true;  // OS figures say yes, but the records cannot actually be mapped
+    before_create(p.b);
+    CHECK(attaches == 1 && p.places() == 2048);
+    after_create(nullptr, false);
+    CHECK(!notes_of(h.slot).system.load());
+    h.ops.fail_valloc = false;
+    before_create(p.b);
+    CHECK(p.places() == 16384 && h.slot.extra_pool_count.load() > 0);
+    before_create(nullptr);  // nested, ignored call must not consume the outer restore
+    after_create(nullptr, false);
+    CHECK(p.places() == 16384);
+    after_create(nullptr, false);
+    CHECK(!std::memcmp(&p, &saved, sizeof p));
+    CHECK(api_ask(0, 0) == KILN_OK && api_state() == KILN_BODIES_GAME);
+    const auto graph = guid(5);
+    CHECK(api_want({"mod", 3}, {"graph", 5}, graph.data()) == KILN_OK && api_state() == KILN_BODIES_ON);
+    CHECK(api_want({"mod", 3}, {}, graph.data()) == KILN_OK && api_state() == KILN_BODIES_GAME);
+    CHECK(installs == 1);
+    body_store_closing(0);
+    g_tried = false;
+    qualified = false;
+    CHECK(api_ask(0, 0) == KILN_OK && api_state() == KILN_BODIES_OFF && g_why == "unmeasured");
+}
+}  // namespace hooks
+
+namespace mixed {
+using kb::StoreAttach;
+using hooks::seh_copy;
+Offsets g_off = make_mock_offsets();
+std::mutex g_reg_mu;
+std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
+std::atomic<void*> g_orig_vtable_ptr{nullptr};
+TlsfVtable g_dyn_vtable{};
+bool verify_five_slot_vtable(const TlsfVtable& vt) { return vt.alloc == &game_alloc && vt.free == &game_free; }
+void yield_win_thread() noexcept { mock_yield(); }
+StoreKind expected;
+unsigned calls;
+void* route(InstanceSlot& st, void* self, StoreKind kind) {
+    CHECK(st.alloc_ptr.load() == self && kind == expected && st.kind == kind);
+    ++calls;
+    return self;
+}
+void* body_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint8_t) { return route(st, a, StoreKind::Bodies); }
+void body_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Bodies); }
+void* water_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint8_t) { return route(st, a, StoreKind::Water); }
+void water_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Water); }
+#include "body_store_dispatch.inc"
+
+void test_registry() {
+    MockHostOps ops;
+    MockTlsfControl control;
+    // All first/last kinds, including a switch with both hosted worlds alive and reusing the same addresses.
+    std::array<FakeTlsfAllocator, 18> stores{};
+    std::array<size_t, 18> order{};
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::mt19937 rng(4321);
+    for (unsigned round = 0; round < 48; ++round) {
+        std::shuffle(order.begin(), order.end(), rng);
+        auto kind = [](size_t i) { return static_cast<StoreKind>(std::min<size_t>((i % 9) / 2, 3)); };
+        for (auto i : order) {
+            if (round % 2 && kind(i) == StoreKind::Bodies) continue;
+            auto& a = stores[i];
+            a.vtable = &g_game_vt;
+            a.control = &control;
+            a.primary_ptr = &a;
+            a.primary_size = kMiB;
+            CHECK(attach_store(&a, &a, kind(i), StoreSide::Server, kMiB, nullptr) == StoreAttach::Attached);
+        }
+        std::shuffle(order.begin(), order.end(), rng);
+        for (auto i : order) {
+            if (round % 2 && kind(i) == StoreKind::Bodies) continue;
+            auto& a = stores[i];
+            expected = kind(i);
+            calls = 0;
+            CHECK(a.vtable == &g_dyn_vtable && g_dyn_vtable.alloc(&a, 8, 8, 0, 0) == &a);
+            g_dyn_vtable.free(&a, &a, 0);
+            CHECK(calls == 2);
+            InstanceSlot* st;
+            { SlotPin pin; st = pin_slot(&a, pin); }
+            CHECK(st && dynamic_destroy_impl(*st, &a, g_off, ops).kind == expected);
+            st->alloc_ptr.store(nullptr);
+            st->store_ptr.store(nullptr);
+            CHECK(!g_dyn_vtable.alloc(&a, 8, 8, 0, 0));
+            restore_after_destroy(&a, &g_dyn_vtable, &g_game_vt);
+            CHECK(a.vtable == &g_game_vt);
+        }
+    }
+}
+}  // namespace mixed
+
+void test_reserve_bound() {
+    Harness h(kMiB);
+    h.no_spare();
+    const auto big = h.take(5 * kMiB, kFatal);
+    CHECK(!big.ptr && !big.from_reserve && h.ops.total_allocs == 0);
+    const auto small = h.take(2 * kMiB, kFatal);
+    CHECK(small.ptr && small.from_reserve && h.slot.extra_pool_bytes <= bd::kLastPieceBytes);
+    CHECK(!h.take(2 * kMiB, kFatal).ptr && h.slot.extra_pool_bytes <= bd::kLastPieceBytes);
+    Harness other(kMiB);
+    other.no_spare();
+    CHECK(!other.take(2 * kMiB, kFatal).ptr && other.ops.total_allocs == 0);
+    h.give(small.ptr);
+    h.ops.budget.safe_headroom = 1ULL << 30;
+    CHECK(h.take(257 * kMiB, kNullOk).still);
+}
 
 // Room in the game's own memory: the game's answer, and no memory of Kiln's.
 void test_growth() {
@@ -316,7 +487,7 @@ void test_threads() {
     std::thread reader([&] {
         while (!done.load()) {
             const bd::Ranges r = bd::ranges_of(h.slot, &h.alloc, h.off, &mock_yield);
-            CHECK(r.n >= 1 && r.at[0].size == h.alloc.primary_size);
+            CHECK(!r.at.empty() && r.at[0].size == h.alloc.primary_size);
         }
     });
     for (int t = 0; t < kThreads; ++t)
@@ -433,9 +604,53 @@ void test_contents() {
     CHECK(!m.read().ok);
 }
 
+void test_lifetime() {
+    Harness h(kMiB);
+    hooks::heap = &h;
+    hooks::g_boff = game_offsets();
+    Model m(h, 64);
+    auto& notes = hooks::notes_of(h.slot);
+    hooks::t_depth = 1;
+    hooks::t_creating = {&h.alloc, notes.order.load(), {}};
+    hooks::after_create(m.system, true);
+    CHECK(notes.system.load() == m.system);
+    hooks::copies = hooks::logs = 0;
+    auto* p = hooks::body_store_alloc(h.slot, &h.alloc, 680 * 1024, 16, kNullOk, 0);
+    CHECK(p && !hooks::copies && !hooks::logs);
+    hooks::body_store_free(h.slot, &h.alloc, p, 0);
+    hooks::report_pending();
+    CHECK(hooks::logs == 1 && hooks::copies > 0);
+    hooks::body_store_free(h.slot, &h.alloc, m.slots, 0);
+    CHECK(!notes.system.load());
+    hooks::body_store_free(h.slot, &h.alloc, m.data, 0);
+    hooks::body_store_free(h.slot, &h.alloc, m.system, 0);
+    CHECK(!notes.system.load());
+    hooks::body_store_closing(0);
+}
+
+void test_torn_bounds() {
+    Harness h(kMiB);
+    Model m(h, 64);
+    const auto end = h.slot.primary_base + h.slot.primary_size;
+    const auto short_list = end - 8;
+    std::memcpy(m.system + 0x68, &short_list, 8);
+    bool crossed = false;
+    const auto c = bd::contents(reinterpret_cast<uintptr_t>(m.system), m.o,
+        bd::ranges_of(h.slot, &h.alloc, h.off, &mock_yield), [&](uintptr_t a, void* out, size_t n) {
+            if (a >= end || n > end - a) { crossed = true; return false; }
+            return read_mem(a, out, n);
+        });
+    CHECK(!c.ok && !crossed);
+}
+
 }  // namespace
 
 int main() {
+    hooks::test_demand();
+    mixed::test_registry();
+    test_lifetime();
+    test_torn_bounds();
+    test_reserve_bound();
     test_offsets();
     test_places();
     test_steps_and_fill();

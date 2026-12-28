@@ -9,6 +9,20 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/build-body-store
 mkdir -p "$out"
 cxx=${CXX:-g++}
+# Compile the production callbacks against the host heap. The test supplies the OS and Gate boundaries.
+sed -n -e '/^constexpr uint64_t kFullLogIntervalMs/,/^\/\/ ---- install:/ { /^bool is_client(/d; p; }' \
+    -e '/^void ensure_on(/,/^}/p' -e '/^int32_t KILN_CALL api_state(/,/^$/p' \
+    -e '/^KilnResult KILN_CALL api_want(/,/^}/p' -e '/^KilnResult KILN_CALL api_ask(/,/^}/p' \
+    -e '/^void\* body_store_alloc(/,/^}/p' -e '/^void body_store_free(/,/^}/p' \
+    -e '/^BodyStoreNotes body_store_closing(/,/^}/p' "$here/../body_store.cpp" > "$out/body_store_hooks.inc"
+# Exercise the actual registry and routing decisions, substituting probes for the individual engines.
+sed -n -e '/^InstanceSlot\* pin_slot(/,/^}/p' -e '/^StoreAttach attach_store(/,/^}/p' \
+    -e '/^void\* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(/,/return body_store_alloc/{p; /return body_store_alloc/a\
+    return route(*st, self, st->kind); }
+    }' -e '/^void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(/,/return body_store_free/{p; /return body_store_free/a\
+    (void)route(*st, self, st->kind); }
+    }' "$here/../voxel_store_dynamic.cpp" > "$out/body_store_dispatch.inc"
+export CPLUS_INCLUDE_PATH="$out${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
 "$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
     "$here/body_store_test.cpp" -o "$out/body-store-test"
 "$out/body-store-test"

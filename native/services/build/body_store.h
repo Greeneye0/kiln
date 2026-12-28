@@ -6,8 +6,7 @@
 // the body that asked, or ends when a small list cannot grow. Since 1.0 (docs/re/build.md "The heap of animated bodies"):
 //   - growth on demand: the heap is a grown heap of the shared registry (store_growth.h). Nothing is reserved ahead: the
 //     first piece comes when the game's own memory is full.
-//   - a caller that cannot take null (it would end the game) gets a small piece out of the machine's reserve when the normal
-//     growth stopped there; a caller that can take null gets null, which is the game's own way to leave one body still.
+//   - one small emergency piece across all body heaps for calls that may need the memory even when normal growth stops.
 //   - the number of places (2,048 a world) can be raised at the store's creation, when a value asks for it.
 //   - what is in it: the bodies by animation graph, with what each takes, read from the game's records.
 // All of it only when a mod's states or graphs or a limits value ask (body_store.cpp): else no hook, and no byte of the game's
@@ -16,9 +15,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,8 +56,8 @@ inline const char* world_label(World w) noexcept {
     return w == World::Server ? "server world" : w == World::Client ? "display" : "prediction";
 }
 
-// The most places a limits value can ask for: the game's list of free places is 16 bits wide (0xffff ends it).
-inline constexpr uint32_t kMaxPlaces = 16384;
+// The free list ends at 0xffff. With that many places the final index is 0xfffe.
+inline constexpr uint32_t kMaxPlaces = UINT16_MAX;
 inline constexpr uint64_t kLastPieceBytes = 4ULL * vd::kMiB;  // the piece out of the reserve for a caller that cannot take null
 inline constexpr uint32_t kNearlyFullPercent = 85;
 
@@ -128,23 +130,43 @@ struct AllocOutcome {
     vd::ExpandOutcome engine{};
     void* ptr = nullptr;
     bool from_reserve = false;  // served by the small piece out of the machine's reserve
-    bool still = false;         // null to a caller that can take it: the game leaves this body still
+    bool still = false;         // null on an AllowNull request. Its caller decides what to do.
     bool game_answered = false; // the game's own call with the caller's flags
 };
 
-// The engine's Ops with the reserve opened for one small piece.
+// Only one emergency piece across the process, including concurrent growth and worlds that overlap.
+// The claim survives a failed allocation retry if the pool was already linked. Return it only after unmapping.
+inline std::atomic<vd::InstanceSlot*> reserve_owner{nullptr};
+inline std::mutex mapping_mu;  // serialize the last headroom check and commit across body heaps
+inline void release_reserve(vd::InstanceSlot& st) noexcept {
+    auto* expected = &st;
+    reserve_owner.compare_exchange_strong(expected, nullptr);
+}
+
 template <typename Ops>
-struct ReserveOps {
+struct BodyOps {
     Ops& ops;
-    uint64_t need;
+    vd::InstanceSlot* emergency = nullptr;
     void (*yield_thread)() noexcept = ops.yield_thread;
     vd::OsMemBudget query_os_budget() noexcept {
         vd::OsMemBudget b = ops.query_os_budget();
-        b.safe_headroom = std::min(b.avail_commit, std::max(kLastPieceBytes, need));
+        b.safe_headroom = emergency ? std::min(b.avail_commit, kLastPieceBytes) : std::min(b.safe_headroom, vd::kMaxStepBytes);
         return b;
     }
-    void* virtual_alloc(uint64_t bytes) noexcept { return ops.virtual_alloc(bytes); }
-    void virtual_free(void* p) noexcept { ops.virtual_free(p); }
+    void* virtual_alloc(uint64_t bytes) noexcept {
+        std::lock_guard lock(mapping_mu);
+        if (bytes > query_os_budget().safe_headroom) return nullptr;
+        if (!emergency) return ops.virtual_alloc(bytes);
+        vd::InstanceSlot* empty = nullptr;
+        if (bytes > kLastPieceBytes || !reserve_owner.compare_exchange_strong(empty, emergency)) return nullptr;
+        void* p = ops.virtual_alloc(bytes);
+        if (!p) release_reserve(*emergency);
+        return p;
+    }
+    void virtual_free(void* p) noexcept {
+        ops.virtual_free(p);
+        if (emergency) release_reserve(*emergency);
+    }
     void* tlsf_add_pool(void* c, void* m, uint64_t n) noexcept { return ops.tlsf_add_pool(c, m, n); }
     bool tlsf_free(void* c, void* p) noexcept { return ops.tlsf_free(c, p); }
 };
@@ -154,23 +176,31 @@ inline AllocOutcome alloc(vd::InstanceSlot& st, void* self, size_t size, size_t 
                           const vd::Offsets& off, Ops& ops) noexcept {
     AllocOutcome out{};
     const vd::Config cfg{};
-    out.engine = vd::dynamic_alloc_impl(st, self, size, align, flags, tag, off, cfg, ops);
+    if (!size) {  // the game rounds zero up to one. Never retry it with different flags.
+        out.game_answered = true;
+        out.ptr = st.orig_vt.alloc(self, size, align, flags, tag);
+        return out;
+    }
+    BodyOps<Ops> normal{ops};
+    out.engine = vd::dynamic_alloc_impl(st, self, size, align, flags, tag, off, cfg, normal);
     out.ptr = out.engine.ptr;
     if (out.ptr) return out;
-    const bool can_grow = size > 0 && out.engine.deny != vd::PoolDeny::FrozenOrDestroying;
+    const bool can_grow = out.engine.deny != vd::PoolDeny::FrozenOrDestroying;
+    // AllowNull alone does not guarantee a caller handles failure. In particular the two auxiliary arrays in
+    // body setup use it and setup can still return success. The zeroed, optional pose and node buffers check null.
+    const bool optional = (flags & vd::kFlagAllowNull) && (flags & 8);
+    if (can_grow && !optional && size < kLastPieceBytes && out.engine.deny != vd::PoolDeny::RequestTooLarge &&
+        !reserve_owner.load(std::memory_order_relaxed)) {
+        BodyOps<Ops> last{ops, &st};
+        const vd::ExpandOutcome r = vd::dynamic_alloc_impl(st, self, size, align, flags, tag, off, cfg, last);
+        if (r.expanded) out.engine = r;
+        out.ptr = r.ptr;
+        out.from_reserve = r.expanded;
+        if (r.ptr) return out;
+    }
     if (can_grow && (flags & vd::kFlagAllowNull)) {
         out.still = true;
         return out;
-    }
-    if (can_grow && out.engine.deny != vd::PoolDeny::RequestTooLarge) {
-        ReserveOps<Ops> last{ops, 2 * static_cast<uint64_t>(size) + vd::kMiB};
-        const vd::ExpandOutcome r = vd::dynamic_alloc_impl(st, self, size, align, flags, tag, off, cfg, last);
-        if (r.ptr) {
-            out.engine = r;
-            out.ptr = r.ptr;
-            out.from_reserve = true;
-            return out;
-        }
     }
     out.game_answered = true;
     out.ptr = st.orig_vt.alloc(self, size, align, flags, tag);
@@ -203,22 +233,26 @@ struct Range {
 };
 // The heap's pieces, copied under its lock (the list only gains nodes while the slot is pinned).
 struct Ranges {
-    std::array<Range, 64> at{};
-    size_t n = 0;
+    std::vector<Range> at;
     const Range* of(uintptr_t p) const noexcept {
-        for (size_t i = 0; i < n; ++i)
-            if (p >= at[i].base && p - at[i].base < at[i].size) return &at[i];
+        for (const auto& range : at)
+            if (p >= range.base && p - range.base < range.size) return &range;
         return nullptr;
     }
+    bool contains(uintptr_t p, uint64_t bytes) const noexcept {
+        const auto* r = of(p);
+        return r && bytes <= r->size - (p - r->base);
+    }
 };
-inline Ranges ranges_of(vd::InstanceSlot& st, void* self, const vd::Offsets& off, void (*yield)() noexcept) noexcept {
+inline Ranges ranges_of(vd::InstanceSlot& st, void* self, const vd::Offsets& off, void (*yield)() noexcept) {
     Ranges r;
-    r.at[r.n++] = {st.primary_base, st.primary_size};
+    r.at.push_back({st.primary_base, st.primary_size});
     auto* word = reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(self) + off.tlsf_spinlock);
     vd::acquire_tlsf_spinlock(word, yield);
-    for (const vd::ExtraPoolNode* p = st.extra_pools_head; p && r.n < r.at.size(); p = p->next)
-        r.at[r.n++] = {reinterpret_cast<uintptr_t>(p->base), p->size};
+    const vd::ExtraPoolNode* head = st.extra_pools_head;
     vd::release_tlsf_spinlock(word);
+    // Links after the published head are immutable until the last pin leaves.
+    for (const auto* p = head; p; p = p->next) r.at.push_back({reinterpret_cast<uintptr_t>(p->base), p->size});
     return r;
 }
 
@@ -245,14 +279,16 @@ struct Contents {
 // Reads the store's records: which places are taken, each body's graph, and the heap blocks its record points at. No lock of
 // the game is taken: a body that comes or goes during the read may be missed or counted. `read` copies guarded memory.
 template <typename Read>
-inline Contents contents(uintptr_t system, const Offsets& o, const Ranges& heap, Read&& read) {
+inline Contents contents(uintptr_t system, const Offsets& o, const Ranges& heap, Read&& read, uint32_t sample = UINT32_MAX) {
     Contents c;
     const uintptr_t pool = system + static_cast<uintptr_t>(o.records);
     uintptr_t data = 0, slots = 0;
     uint16_t count = 0;
-    if (!system || !read(pool + static_cast<uintptr_t>(o.records_data), &data, sizeof data) ||
+    if (!system || !heap.contains(system, o.records + std::max({o.records_data, o.records_slots, o.records_count}) + 8) ||
+        !read(pool + static_cast<uintptr_t>(o.records_data), &data, sizeof data) ||
         !read(pool + static_cast<uintptr_t>(o.records_slots), &slots, sizeof slots) ||
-        !read(pool + static_cast<uintptr_t>(o.records_count), &count, sizeof count) || !heap.of(data) || !heap.of(slots) || !count)
+        !read(pool + static_cast<uintptr_t>(o.records_count), &count, sizeof count) || !count ||
+        !heap.contains(data, static_cast<uint64_t>(o.record_size) * count) || !heap.contains(slots, count * 4u))
         return c;
     std::vector<uint16_t> list(static_cast<size_t>(count) * 2);
     if (!read(slots, list.data(), list.size() * sizeof(uint16_t))) return c;
@@ -260,12 +296,14 @@ inline Contents contents(uintptr_t system, const Offsets& o, const Ranges& heap,
     const uintptr_t data_end = data + size * count;
     std::vector<uint64_t> record(size / sizeof(uint64_t));
     std::vector<uintptr_t> seen;
+    std::map<Guid, size_t> by_graph;
     for (uint32_t i = 0; i < count; ++i) {
         if (list[i * 2 + 1] != i) continue;  // a free place names the next free one, a taken one itself
+        ++c.bodies;
+        if (c.bodies > sample) continue;
         if (!read(data + size * i, record.data(), size)) continue;
         Guid graph;
         std::memcpy(graph.data(), reinterpret_cast<const uint8_t*>(record.data()) + o.record_graph, graph.size());
-        ++c.bodies;
         if (graph == Guid{}) continue;  // taken a moment ago: the game writes its graph in the next frame
         uint64_t bytes = 0;
         seen.clear();
@@ -278,11 +316,12 @@ inline Contents contents(uintptr_t system, const Offsets& o, const Ranges& heap,
             seen.push_back(p);
             bytes += block;
         }
-        auto it = std::find_if(c.kinds.begin(), c.kinds.end(), [&](const Kind& k) { return k.graph == graph; });
-        if (it == c.kinds.end()) it = c.kinds.insert(c.kinds.end(), Kind{graph, 0, 0, 0});
-        ++it->count;
-        it->bytes += bytes;
-        it->largest = std::max(it->largest, bytes);
+        const auto [it, added] = by_graph.try_emplace(graph, c.kinds.size());
+        if (added) c.kinds.push_back(Kind{graph, 0, 0, 0});
+        Kind& kind = c.kinds[it->second];
+        ++kind.count;
+        kind.bytes += bytes;
+        kind.largest = std::max(kind.largest, bytes);
     }
     std::sort(c.kinds.begin(), c.kinds.end(),
               [](const Kind& a, const Kind& b) { return a.bytes != b.bytes ? a.bytes > b.bytes : a.graph < b.graph; });

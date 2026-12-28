@@ -68,6 +68,10 @@ unsigned long long mib(uint64_t bytes) noexcept { return static_cast<unsigned lo
 // Per slot, beside the engine's state. Indexed as the registry's slots; reset as the slot closes.
 struct Notes {
     std::atomic<void*> system{nullptr};  // the game's store object, once it is made
+    std::atomic<void*> slots{nullptr};
+    std::mutex records;  // only for readers and the first structural free
+    std::atomic<uint64_t> asked{0};
+    std::atomic<unsigned> events{0};
     std::atomic<uint8_t> world{0};
     std::atomic<uint32_t> order{0};      // the newest of two stores of one world (a world switch)
     std::atomic<bool> near_full_said{false};
@@ -75,6 +79,8 @@ struct Notes {
 };
 std::array<Notes, kMaxTrackedInstances> g_notes{};
 std::atomic<uint32_t> g_order{0};
+constexpr unsigned kCheck = 1, kGrew = 2, kReserve = 4, kDenied = 8;
+std::atomic<bool> g_pending{false};
 std::array<std::atomic<bool>, bd::kWorlds> g_attach_said{};
 
 Notes& notes_of(const InstanceSlot& st) noexcept { return g_notes[store_growth_index(st)]; }
@@ -84,10 +90,11 @@ void refresh_needed_locked() noexcept {
     g_needed.store(!g_sources.empty() || g_ask.bytes || g_ask.places, std::memory_order_release);
 }
 
-bd::Contents contents_of(InstanceSlot& st, void* alloc) {
+bd::Contents contents_of(InstanceSlot& st, void* alloc, uint32_t sample = UINT32_MAX) {
+    std::lock_guard lock(notes_of(st).records);
     const auto system = reinterpret_cast<uintptr_t>(notes_of(st).system.load(std::memory_order_acquire));
     if (!system) return {};
-    return bd::contents(system, g_boff, bd::ranges_of(st, alloc, off(), &store_growth_yield), read_game);
+    return bd::contents(system, g_boff, bd::ranges_of(st, alloc, off(), &store_growth_yield), read_game, sample);
 }
 
 // "in use: 12 on graph ...; states and graphs of: ...", for the lines about a store that fills.
@@ -99,53 +106,50 @@ std::string inside_text(InstanceSlot& st, void* alloc) {
         sources = g_sources;
         ask = g_ask;
     }
-    const bd::Contents c = contents_of(st, alloc);
-    std::string s = c.ok ? std::to_string(c.bodies) + " of " + std::to_string(c.places) + " places taken: " + bd::kinds_text(c.kinds, sources)
+    const bd::Contents c = contents_of(st, alloc, 256);
+    std::string s = c.ok ? std::to_string(c.bodies) + " of " + std::to_string(c.places) + " places taken, sample of up to 256: " + bd::kinds_text(c.kinds, sources)
                          : std::string("its bodies could not be read");
     if (const std::string from = bd::sources_text(sources, ask); !from.empty()) s += ". More room was asked for by " + from;
     return s;
 }
 
-const char* deny_text(const ExpandOutcome& r) noexcept {
-    if (r.virtual_alloc_failed) return "the system gave no memory";
-    if (r.tlsf_add_pool_failed) return "the game's allocator did not take the new piece";
-    switch (r.deny) {
-        case PoolDeny::RequestTooLarge: return "one request above 4 GiB";
-        case PoolDeny::OsHeadroomExhausted: return "this machine has no memory to spare";
-        default: return "the request still failed after growing";
-    }
-}
-
-void say_near_full(InstanceSlot& st, void* self) noexcept {
-    Notes& notes = notes_of(st);
-    if (notes.near_full_said.load(std::memory_order_relaxed)) return;
-    uint64_t used = 0;
-    const auto* base = static_cast<const uint8_t*>(self);
-    std::memcpy(&used, base + off().tlsf_stats_used, sizeof used);
-    if (!bd::nearly_full(used, st.primary_size) || notes.near_full_said.exchange(true, std::memory_order_acq_rel)) return;
-    try {
-        const std::string inside = inside_text(st, self);
-        KB_I("animated bodies (%s): %s MiB of the game's own %llu MiB are in use, Kiln adds memory when it is full; %s",
-             bd::world_label(world_of(st)), bd::tenths_of_mib(used).c_str(), mib(st.primary_size), inside.c_str());
-    } catch (...) {
-    }
-}
-
-void say_full(InstanceSlot& st, void* self, const ExpandOutcome& r, size_t size, bool still) noexcept {
-    {
-        std::lock_guard<std::mutex> lock(st.grow_mu);
-        const uint64_t now = GetTickCount64();
-        if (st.last_exhausted_log_ms != 0 && now - st.last_exhausted_log_ms < kFullLogIntervalMs) return;
-        st.last_exhausted_log_ms = now;
-    }
-    try {
-        const std::string inside = inside_text(st, self);
-        KB_W("animated bodies (%s): full, and Kiln could not add memory (%s; request %zu B, %llu MiB added so far, %llu MiB "
-             "free): %s; %s",
-             bd::world_label(world_of(st)), deny_text(r), size, mib(st.extra_pool_bytes.load(std::memory_order_relaxed)),
-             mib(r.os_avail_phys), still ? "this body is not animated" : "the game answers as without Kiln, which can end it",
-             inside.c_str());
-    } catch (...) {
+// Only publish bits on allocator threads. Sample the peak under the allocator lock on the next tick.
+void report_pending() noexcept {
+    if (!g_pending.exchange(false, std::memory_order_acq_rel)) return;
+    for (size_t i = 0; i < g_notes.size(); ++i) {
+        Notes& n = g_notes[i];
+        if (!n.events.load(std::memory_order_acquire)) continue;
+        InstanceSlot& st = store_growth_slot(i);
+        void* a = st.alloc_ptr.load(std::memory_order_acquire);
+        SlotPin pin;
+        if (!pin.acquire(st, a) || st.kind != StoreKind::Bodies || !n.system.load()) continue;
+        const unsigned events = n.events.exchange(0);
+        if (!events) continue;
+        try {
+            const auto stats = snapshot_stats(a, off(), &store_growth_yield);
+            const char* label = bd::world_label(world_of(st));
+            const bool near = bd::nearly_full(stats.peak_used_bytes, st.primary_size) && !n.near_full_said.exchange(true);
+            bool full = false;
+            if (events & kDenied) {
+                const uint64_t now = GetTickCount64();
+                std::lock_guard lock(st.grow_mu);
+                if (!st.last_exhausted_log_ms || now - st.last_exhausted_log_ms >= kFullLogIntervalMs) {
+                    st.last_exhausted_log_ms = now;
+                    full = true;
+                }
+            }
+            if (events & kGrew)
+                logf(events & kReserve ? KILN_LOG_WARN : KILN_LOG_INFO,
+                     "animated bodies (%s): %llu MiB added in %u piece(s) so far%s", label,
+                     mib(st.extra_pool_bytes.load()), st.extra_pool_count.load(),
+                     events & kReserve ? ", including an emergency piece from the machine's reserve" : "");
+            if (near || full)
+                logf(full ? KILN_LOG_WARN : KILN_LOG_INFO,
+                     "animated bodies (%s): peak %s MiB, game heap %llu MiB, %u requests refused%s. %s", label,
+                     bd::tenths_of_mib(stats.peak_used_bytes).c_str(), mib(st.primary_size), n.refused.load(),
+                     full ? ". A failed allocation can stop animation or end the game" : "", inside_text(st, a).c_str());
+        } catch (...) {
+        }
     }
 }
 
@@ -163,14 +167,30 @@ std::string name_of(const void* alloc) {
 }
 
 // ---- build/AnimatedBodiesCreate ----
-// The game makes one store a call on this thread and never inside another one; Before and After are one call.
+// Callers own a stack parameter block. A nested creation cannot consume the outer restore.
 struct Creating {
     void* alloc = nullptr;
+    uint32_t order = 0;
     bd::Raised raised{};
 };
 thread_local Creating t_creating;
+thread_local unsigned t_depth = 0;
+
+// The constructor ignores the result of record initialization. While this heap is private, try
+// the array with space for the system, generation, slot and pointer arrays. Keep only the pool.
+bool room_for_places(InstanceSlot& st, void* alloc, uint64_t count) noexcept {
+    if (snapshot_stats(alloc, off(), &store_growth_yield).live_alloc_count) return false;
+    const size_t bytes = count * (static_cast<size_t>(g_boff.record_size) + 16) + 65536;
+    StoreOps ops{};
+    bd::BodyOps<StoreOps> normal{ops};
+    const auto trial = dynamic_alloc_impl(st, alloc, bytes, 16, kFlagAllowNull, 0, off(), Config{}, normal);
+    if (!trial.ptr) return false;
+    bd::free(st, alloc, trial.ptr, 0, off(), ops);
+    return true;
+}
 
 void before_create(void* params) {
+    if (t_depth++ != 0) return;
     t_creating = {};
     if (!params || !g_needed.load(std::memory_order_acquire)) return;
     const auto* p = static_cast<const uint8_t*>(params);
@@ -214,20 +234,27 @@ void before_create(void* params) {
     }
     Notes& notes = notes_of(*st);
     notes.world.store(static_cast<uint8_t>(world), std::memory_order_release);
-    notes.order.store(g_order.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_release);
+    t_creating.order = g_order.fetch_add(1, std::memory_order_relaxed) + 1;
+    notes.order.store(t_creating.order, std::memory_order_release);
+    notes.asked.store(world == World::Prediction ? 0 : ask.bytes);
     {
         std::lock_guard<std::mutex> lock(st->grow_mu);
         st->next_step = bd::first_step(world == World::Prediction ? 0 : ask.bytes, stock);
     }
     t_creating.alloc = alloc;
     if (world != World::Prediction && ask.places > static_cast<uint64_t>(g_boff.count)) {
-        t_creating.raised = bd::raise_places(params, g_boff, world, ask, store_growth_os_budget(0).safe_headroom);
+        uint64_t now = 0;
+        const uint64_t spare = store_growth_os_budget(0).safe_headroom;
+        if (seh_copy(&now, p + g_boff.params_count, sizeof now)) {
+            const uint64_t count = bd::places_for(world, now, g_boff.count, ask.places, g_boff.record_size, spare);
+            if (count > now && room_for_places(*st, alloc, count))
+                t_creating.raised = bd::raise_places(params, g_boff, world, ask, spare);
+        }
         if (t_creating.raised.at)
             KB_I("animated bodies (%s): %u places instead of %lld (limits.animatedBodies)", bd::world_label(world),
                  std::min(ask.places, bd::kMaxPlaces), static_cast<long long>(g_boff.count));
         else
-            KB_W("animated bodies (%s): %lld places, not the %u asked for (limits.animatedBodies): this machine has no memory "
-                 "to spare for them",
+            KB_W("animated bodies (%s): keeping the game's %lld places. Could not verify room for %u (limits.animatedBodies)",
                  bd::world_label(world), static_cast<long long>(g_boff.count), ask.places);
     }
     const bool first = !g_attach_said[static_cast<size_t>(world)].exchange(true, std::memory_order_acq_rel);
@@ -237,12 +264,21 @@ void before_create(void* params) {
 }
 
 void after_create(void* system, bool made) noexcept {
+    if (!t_depth || --t_depth != 0) return;
     Creating c = t_creating;
     t_creating = {};
     bd::put_back(c.raised);
     if (!c.alloc || !made || !system) return;
     SlotPin pin;
-    if (InstanceSlot* st = store_growth_pin(c.alloc, pin)) notes_of(*st).system.store(system, std::memory_order_release);
+    InstanceSlot* st = store_growth_pin(c.alloc, pin);
+    if (!st || st->kind != StoreKind::Bodies) return;
+    Notes& n = notes_of(*st);
+    if (n.order.load() != c.order) return;
+    void* slots = nullptr;
+    if (!seh_copy(&slots, static_cast<uint8_t*>(system) + g_boff.records + g_boff.records_slots, sizeof slots) || !slots) return;
+    n.slots.store(slots, std::memory_order_release);
+    n.system.store(system, std::memory_order_release);
+    if (n.events.load()) g_pending.store(true, std::memory_order_release);
 }
 
 // ---- install: when the first one asks ----
@@ -269,16 +305,17 @@ bool resolve_offsets() noexcept {
     return ok && g_boff.valid(is_client());
 }
 
+bool qualified_build() noexcept {
+    return g_api && g_api->feature && g_api->feature(kstr("qualified/build.body_store_dynamic")) &&
+           (!is_client() || g_api->feature(kstr("qualified/build.body_store_display"))) && resolve_offsets() &&
+           gf::build::animatedBodiesCreate::is_resolved();
+}
+
 // Why it stays off, "" when the hook is in.
 std::string install() {
     if (!g_api) return "Kiln has not started";
     if (!enabled_in_config()) return "it is off in kiln/config/build.json (bodyStoreDynamic)";
-    // Only the game builds the store was read and measured on (the features' "qualification" in sigdb): the patterns also match
-    // older ones, where nobody looked at what a body's record holds.
-    if (!g_api->feature || !g_api->feature(kstr("qualified/build.body_store_dynamic")) ||
-        (is_client() && !g_api->feature(kstr("qualified/build.body_store_display"))) || !resolve_offsets() ||
-        !gf::build::animatedBodiesCreate::is_resolved())
-        return "Kiln has not measured this game build's animated bodies";
+    if (!qualified_build()) return "Kiln has not measured this game build's animated bodies";
     const char* why = nullptr;
     if (!store_growth_install(&why)) return why ? why : "grown heaps are unavailable";
     auto after = gf::build::animatedBodiesCreate::after(
@@ -301,12 +338,17 @@ std::string install() {
     if (!before) return "the game's function could not be hooked (build/AnimatedBodiesCreate)";
     (void)after.detach();
     (void)before.detach();
+    KilnHandle tick = 0;
+    if (!g_api->subscribe_world_tick ||
+        g_api->subscribe_world_tick(g_owner, is_client() ? KILN_WORLD_CLIENT : KILN_WORLD_SERVER, KILN_TICK_POST,
+                                    [](const KilnTickInfo*, void*) { report_pending(); }, nullptr, &tick) != KILN_OK)
+        KB_W("animated bodies: could not subscribe to world ticks for memory reports");
     return {};
 }
 
-void ensure_on() {
+void ensure_on(bool check_only = false) {
     std::lock_guard<std::mutex> one(g_install_mu);
-    if (g_tried) return;
+    if (g_tried || (check_only && qualified_build())) return;
     g_tried = true;
     std::string why;
     try {
@@ -318,7 +360,7 @@ void ensure_on() {
     {
         std::lock_guard<std::mutex> lock(g_mu);
         g_why = why;
-        from = bd::sources_text(g_sources, g_ask);
+        from = check_only ? "a limits edit" : bd::sources_text(g_sources, g_ask);
     }
     g_state.store(why.empty() ? KILN_BODIES_ON : KILN_BODIES_OFF, std::memory_order_release);
     if (why.empty())
@@ -343,7 +385,8 @@ InstanceSlot* pin_world(World world, SlotPin& pin, void*& alloc) noexcept {
     if (best == kMaxTrackedInstances) return nullptr;
     InstanceSlot& slot = store_growth_slot(best);
     alloc = slot.alloc_ptr.load(std::memory_order_acquire);
-    return pin.acquire(slot, alloc) && slot.kind == StoreKind::Bodies && world_of(slot) == world ? &slot : nullptr;
+    return pin.acquire(slot, alloc) && slot.kind == StoreKind::Bodies && world_of(slot) == world &&
+                   g_notes[best].order.load() == order && g_notes[best].system.load() ? &slot : nullptr;
 }
 
 KilnResult put_text(const std::string& s, char* out, size_t capacity, size_t* out_len) noexcept {
@@ -353,7 +396,10 @@ KilnResult put_text(const std::string& s, char* out, size_t capacity, size_t* ou
     return KILN_OK;
 }
 
-int32_t KILN_CALL api_state() { return g_state.load(std::memory_order_acquire); }
+int32_t KILN_CALL api_state() {
+    const int32_t state = g_state.load(std::memory_order_acquire);
+    return state == KILN_BODIES_ON && !g_needed.load(std::memory_order_acquire) ? KILN_BODIES_GAME : state;
+}
 
 KilnResult KILN_CALL api_why(char* out, size_t capacity, size_t* out_len) {
     try {
@@ -379,7 +425,8 @@ KilnResult KILN_CALL api_store(uint32_t world, KilnBodiesStore* out) {
         InstanceSlot* st = pin_world(static_cast<World>(world), pin, alloc);
         if (!st) return KILN_OK;
         const AllocatorStatsSnapshot s = snapshot_stats(alloc, off(), &store_growth_yield);
-        const bd::Contents c = contents_of(*st, alloc);
+        const bd::Contents c = contents_of(*st, alloc, 0);
+        if (!notes_of(*st).system.load()) return KILN_OK;
         out->open = 1;
         out->bodies = c.bodies;
         out->places = c.places;
@@ -390,8 +437,7 @@ KilnResult KILN_CALL api_store(uint32_t world, KilnBodiesStore* out) {
         out->used_bytes = s.used_bytes;
         out->peak_bytes = s.peak_used_bytes;
         out->spare_bytes = store_growth_os_budget(kBudgetCacheMs).safe_headroom;
-        std::lock_guard<std::mutex> lock(g_mu);
-        out->asked_bytes = world == KILN_WORLD_PREDICTION ? 0 : g_ask.bytes;
+        out->asked_bytes = notes_of(*st).asked.load();
         return KILN_OK;
     } catch (...) {
         return KILN_ERR_INTERNAL;
@@ -458,7 +504,9 @@ KilnResult KILN_CALL api_ask(uint64_t bytes, uint32_t places) {
             g_ask = {bytes, places};
             refresh_needed_locked();
         }
-        if (bytes || places) ensure_on();
+        // A refused limits edit can arrive with no usable base value. Publish why without
+        // installing a hook for a zero request on a supported build.
+        ensure_on(!bytes && !places);
         return KILN_OK;
     } catch (...) {
         return KILN_ERR_INTERNAL;
@@ -513,7 +561,7 @@ void debug_ballast(uint64_t want_mib) {
     }
     size_t got = 0;
     while (got < want_mib) {
-        void* p = vt->alloc(alloc, static_cast<size_t>(kMiB), 16, kFlagAllowNull, 0);
+        void* p = vt->alloc(alloc, static_cast<size_t>(kMiB), 16, kFlagAllowNull | 8, 0);
         if (!p) break;
         g_ballast.blocks.push_back(p);
         ++got;
@@ -528,31 +576,36 @@ void debug_ballast(uint64_t want_mib) {
 void* body_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align, uint8_t flags, uint8_t tag) noexcept {
     StoreOps ops{};
     const bd::AllocOutcome r = bd::alloc(st, self, size, align, flags, tag, off(), ops);
-    if (r.ptr) say_near_full(st, self);
-    if (r.engine.expanded) {
-        const AllocatorStatsSnapshot stats = snapshot_stats(self, off(), &store_growth_yield);
-        logf(r.from_reserve ? KILN_LOG_WARN : KILN_LOG_INFO,
-             "animated bodies (%s): added %llu MiB%s, %s of %llu MiB in use now (%u piece(s) added, %llu MiB free)",
-             bd::world_label(world_of(st)), mib(r.engine.added_bytes),
-             r.from_reserve ? " out of this machine's reserve: it has no more memory to spare, and the game would have ended" : "",
-             bd::tenths_of_mib(stats.used_bytes).c_str(), mib(stats.total_capacity_bytes),
-             st.extra_pool_count.load(std::memory_order_relaxed), mib(r.engine.os_avail_phys));
+    Notes& n = notes_of(st);
+    unsigned events = n.near_full_said.load(std::memory_order_relaxed) ? 0 : kCheck;
+    if (r.engine.expanded) events |= kGrew;
+    if (r.from_reserve) events |= kReserve;
+    if (!r.ptr && size && r.engine.deny != PoolDeny::FrozenOrDestroying) {
+        n.refused.fetch_add(1, std::memory_order_relaxed);
+        events |= kDenied;
     }
-    if (!r.ptr && size > 0 && r.engine.deny != PoolDeny::FrozenOrDestroying) {
-        notes_of(st).refused.fetch_add(1, std::memory_order_relaxed);
-        say_full(st, self, r.engine, size, r.still);
-    }
+    if (events && !n.events.fetch_or(events, std::memory_order_release)) g_pending.store(true, std::memory_order_release);
     return r.ptr;
 }
 
 void body_store_free(InstanceSlot& st, void* self, void* ptr, uint8_t tag) noexcept {
     StoreOps ops{};
+    Notes& n = notes_of(st);
+    if (ptr && (n.slots.load() == ptr || n.system.load() == ptr)) {
+        // The slot list is freed before the system, sometimes long before TLSF teardown.
+        std::lock_guard lock(n.records);
+        n.system.store(nullptr);
+        n.slots.store(nullptr);
+    }
     bd::free(st, self, ptr, tag, off(), ops);
 }
 
 BodyStoreNotes body_store_closing(size_t index) noexcept {
     if (index >= g_notes.size()) return {};
+    bd::release_reserve(store_growth_slot(index));  // dynamic_destroy_impl already returned the mappings
     Notes& n = g_notes[index];
+    n.slots.store(nullptr);
+    n.events.store(0);
     n.system.store(nullptr, std::memory_order_release);
     n.near_full_said.store(false, std::memory_order_relaxed);
     return {n.world.load(std::memory_order_acquire), n.refused.exchange(0, std::memory_order_acq_rel)};
@@ -563,7 +616,7 @@ void body_store_closed(const DestroyOutcome& out, const BodyStoreNotes& notes) n
         KB_I("animated bodies (%s): closed, %s of %llu MiB in use at most, %zu piece(s) given back (%llu MiB)%s",
              bd::world_label(static_cast<World>(notes.world)), bd::tenths_of_mib(out.peak_used_bytes).c_str(),
              mib(out.primary_bytes + out.released_bytes), out.released_pools, mib(out.released_bytes),
-             notes.refused ? "; some bodies were not animated for want of memory" : "");
+             notes.refused ? ". Some allocation requests failed" : "");
     } catch (...) {
     }
 }
