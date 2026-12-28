@@ -143,10 +143,8 @@ replicated window** (indices `0..15`) plus a **112-row server-side bank** (indic
   Game effects follow their live `buffs.saved` flag, including edits in either direction. Gear may grant effects again.
   The clone path has passed native tests and instruction replay. It has not yet been seen in a real game.
   - `SavedCount` counts eligible `Buff` effects **before** the 16-effect limit. `SavedOver` counts the excess.
-    Kiln keeps eligible effects in the window first, then fills gaps in bank order. A saved clone in the window
-    can therefore take a place a banked game effect would have had in 33.38. Since 0.2.0-dev.33.42, when more
-    than 16 qualify, real effects in the bank take priority over placeholders in the save. The room for 128 live
-    effects does not raise the save limit.
+    Kiln takes eligible effects in the window first, then banked effects. Since 0.2.0-dev.33.42, real effects
+    in the bank take priority over placeholders at the limit. The 128 live slots still allow only 16 in a save.
 - **Switch.** `kiln/config/content.json` with `{"expandedRoom": false}` keeps the game's 16 `Buff` slots (the same
   switch as template room and sequence room). On an unverified build or with the switch off, `gamedata.expanded_buff_slots`
   is off and `Content.Buffs.GetSlotBudget` still answers with authoritative stock-16 counts and the reason.
