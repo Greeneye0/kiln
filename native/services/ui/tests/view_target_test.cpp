@@ -54,6 +54,16 @@ struct Rig {
 }  // namespace
 
 int main() {
+    {  // A retry on the old clock must not block the new device.
+        Rig r;
+        r.game.fail_at = 1;
+        const auto id = r.core.keep(A, 16, 16);
+        r.core.pump(G, 10000, 9998);
+        r.core.close(G);
+        r.core.pump(G2, 1, 0);
+        Target t;
+        CHECK(r.core.use(id, G2, 1, &t, nullptr) && t.color.graph == G2 && t.depth.graph == G2);
+    }
     {  // no consumer: nothing is made, whatever the frame does
         Rig r;
         for (int i = 0; i < 50; ++i) r.step();

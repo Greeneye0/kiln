@@ -39,6 +39,7 @@ class Core {
         Target target;          // color and depth: both or neither
         uint64_t last_use = 0;  // the last game frame that names the images
         uint64_t retry = 0;     // no allocation before this frame
+        uint64_t graph = 0;     // the device whose frame numbers these are, even after a failed allocation
         bool allocating = false;
         const char* why = "Waiting for the game to make room for the view.";
     };
@@ -61,6 +62,8 @@ class Core {
             if (*r) dying_.push_back({*r, e.last_use});
             *r = {};
         }
+        e.graph = e.last_use = e.retry = 0;
+        e.allocating = false;
     }
     void fault_locked() {
         // A leak is better than a second fault. The game's graph still owns every slot.
@@ -127,7 +130,8 @@ public:
                 return true;
             });
             for (auto& [id, e] : entries_) {
-                if (e.target.color && e.target.color.graph != graph) let_go(e);
+                if (e.graph && e.graph != graph) let_go(e);
+                e.graph = graph;
                 if (e.target.color || e.allocating || next < e.retry) continue;
                 wants.push_back({id, e.target.width, e.target.height, {}, {}, false});
                 e.allocating = true;
@@ -153,7 +157,7 @@ public:
         if (faulted) return fault_locked();
         for (auto& w : wants) {
             const auto it = entries_.find(w.id);
-            if (it == entries_.end()) {  // dropped while the game made them
+            if (it == entries_.end() || it->second.graph != graph) {  // dropped or invalidated during allocation
                 if (w.good) dying_.push_back({w.color, 0}), dying_.push_back({w.depth, 0});
                 continue;
             }
@@ -188,7 +192,7 @@ public:
         std::vector<Ref> refs;
         {
             std::lock_guard lock(mu_);
-            for (auto& [id, e] : entries_) if (e.target.color.graph == graph) let_go(e);
+            for (auto& [id, e] : entries_) if (e.graph == graph) let_go(e);
             std::erase_if(dying_, [&](const Dying& d) {
                 if (d.ref.graph != graph) return false;
                 refs.push_back(d.ref);
