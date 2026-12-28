@@ -11,6 +11,7 @@ import os
 import struct
 import subprocess
 import threading
+import time
 
 from kfc import mesh as kmesh
 from kfc.adding import sum
@@ -90,8 +91,9 @@ def _exchange(exe, batch, play):
     try:
         writer.start()
         reader.start()
-        code = proc.wait(timeout=TIMEOUT)
-        reader.join(2)
+        until = time.monotonic() + TIMEOUT
+        reader.join(TIMEOUT)  # the end of the answer is seen at once; proc.wait looks for the end of a process every 50 ms
+        code = proc.wait(timeout=max(0, until - time.monotonic()))
         if code or len(replies) != len(batch) + 1:
             raise ValueError(f"no whole answer, exit code {code}")
         return replies[:-1]
@@ -116,6 +118,7 @@ class Batches:
         self.exe, self.k, self.t = exe, k, t
         self.wanted = wanted
         self.farm = None
+        self.rigs = {}, {}  # what files of one skeleton share: the world matrices of its nodes, and what is sent of its bones
         self.todo = {}
         self.results = {}
         for args, kw, mesh in jobs:
@@ -136,9 +139,10 @@ class Batches:
         pl = self.farm.places if self.farm else places.Places(each=self.each, busy_fn=self.meter.busy)
         extra = []
         try:
-            wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH, pl.cap(force_play=True))
-            if wanted > 1 and not (self.farm and self.farm.alive):
-                extra = pl.take_more(wanted - 1)
+            if not (self.farm and self.farm.alive):
+                wanted = min(MAX_BATCH, len(self.todo), self.wanted or MAX_BATCH, pl.cap(force_play=True))
+                if wanted > 1:
+                    extra = pl.take_more(wanted - 1)
             count = 1 + len(extra)
             batch = []
             size = vertices = indices = 0
@@ -146,7 +150,7 @@ class Batches:
                 mesh = next(iter(self.todo))
                 files, kw = self.todo[mesh]
                 try:
-                    job = Request(self.k, self.t, mesh, files, kw)
+                    job = Request(self.k, self.t, mesh, files, kw, *self.rigs)
                 except Exception:
                     # Let the ordinary step diagnose a bad file at its position in the recipe.
                     del self.todo[mesh]
@@ -307,7 +311,7 @@ def _view(out, doc, buffers, a, kind, n, count, kinds, normalized=False):
 
 
 class Request:
-    def __init__(self, k, t, mesh, files, kw):
+    def __init__(self, k, t, mesh, files, kw, worlds=None, skins=None):
         from . import steps
         self.mesh, self.read, self.docs = mesh, set(), []
         self.target = target = kw.get("target")
@@ -330,15 +334,15 @@ class Request:
         self.limit = 2048
         self.vertices = self.indices = self.deltas = 0
         self.shapes = set()  # the model's blend shapes, by their place in kfc's list
-        self._skin_headers = {}
+        self._skin_headers, self._skins = {}, skins
         self.flat = set()  # (document, skin, slot) of the bones scaled to nothing where the model was shaped
         for li, path in enumerate(files):
             layouts = []
-            doc = gltf.read(path, sources=self.read, layouts=layouts)
+            doc = gltf.read(path, sources=self.read, layouts=layouts, worlds=worlds)
             self.docs.append(doc)
             for prim, layout in zip(doc["primitives"], layouts):
                 self._primitive(li, doc, prim, *layout)
-        self._skin_headers = None
+        self._skin_headers = self._skins = None
         self.limit += 6 * self.vertices * len(self.shapes) + 4 * len(self.shapes)
         if len(out) > MAX_INPUT or not self.vertices:
             raise ValueError
@@ -372,6 +376,8 @@ class Request:
                 if self.shaped and not ibm:
                     raise ValueError
                 world = doc["world"]
+                turned = () if self.shaped else gltf.kept(self._skins, [ibm, [world[node] for node in joints]], lambda: [
+                    _matrix(gltf._mat_mul(world[node], ibm[i] if ibm else _IDENT), True) for i, node in enumerate(joints)])
                 for i, node in enumerate(joints):
                     j = self.target.joint_of(doc, node)
                     hb.extend(WORD.pack(j if j is not None else 0xffffffff))
@@ -380,9 +386,8 @@ class Request:
                         if bone == WORD.pack(0):
                             self.flat.add((id(doc), sk, i))
                         hb.extend(bone)
-                        continue
-                    inverse = ibm[i] if ibm else _IDENT
-                    hb.extend(_matrix(gltf._mat_mul(world[node], inverse), True))
+                    else:
+                        hb.extend(turned[i])
                 header = bytes(hb)
                 self._skin_headers[skin_key] = header
             out.extend(header)

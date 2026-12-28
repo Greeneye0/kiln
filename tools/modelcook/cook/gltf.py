@@ -8,6 +8,7 @@ skeleton. A mesh node named reference_* is left out: it is a body to model aroun
 """
 import base64
 import json
+import marshal
 import math
 import os
 import struct
@@ -264,6 +265,19 @@ def world_matrices(nodes):
     return out
 
 
+def kept(memo, key, work):
+    """work()'s value, kept in `memo` for files that ask with an equal key: the levels of a model and the models of a bone set have one skeleton. The key's
+    bytes tell 0.0 from -0.0 and 1 from 1.0. Only the last few are kept."""
+    if memo is None:
+        return work()
+    key = marshal.dumps(key, 2)
+    if key not in memo:
+        if len(memo) >= 8:
+            del memo[next(iter(memo))]
+        memo[key] = work()
+    return memo[key]
+
+
 def _skins(doc, buffers):
     out = []
     for i, sk in enumerate(doc.get("skins", [])):
@@ -276,7 +290,7 @@ def _skins(doc, buffers):
     return out
 
 
-def read(path, *, sources=None, layouts=None):
+def read(path, *, sources=None, layouts=None, worlds=None):
     """-> {"primitives": [{"material": index|None, "material_name", "positions", "normals"|None, "tangents"|None,
     "uvs"|None, "colors"|None, "indices", "ancestors", "morphs", "mesh", "primitive", "node"}], "materials": [names], "skins", "node_names", "node_extras", "node_parents", "world"}
     in glTF space (right-handed, y up, metres). `ancestors` lists the nodes above the primitive's node, nearest first. "mesh" and "primitive" are the
@@ -284,14 +298,15 @@ def read(path, *, sources=None, layouts=None):
     has them, one per POSITION element in its order, which is what physics.json's particleIds count.
     A primitive of a skinned node has "skin" (index into "skins") and "influences", and its attributes (morphs too) stay in mesh space.
     With layouts, collect the accessor descriptions and transforms instead of expanding the vertex buffers. The compiled model maker
-    reads those buffers directly."""
+    reads those buffers directly. worlds: a dict in which the calls of one cook keep the world matrices of equal nodes."""
     doc, buffers = _load(path, sources=sources)
     scene = doc.get("scenes", [{}])[doc.get("scene", 0)] if doc.get("scenes") else {"nodes": list(range(len(doc.get("nodes", []))))}
     prims = []
+    placed = layouts is None or any("mesh" in n and n.get("skin") is None for n in doc.get("nodes", []))  # a skinned mesh stands where its skin says
 
     def visit(ni, parent, above):
         node = doc["nodes"][ni]
-        m = _mat_mul(parent, _node_matrix(node))
+        m = _mat_mul(parent, _node_matrix(node)) if placed else None
         if "mesh" in node and not str(node.get("name", "")).startswith(REFERENCE):
             skin = node.get("skin")
             mesh = doc["meshes"][node["mesh"]]
@@ -348,6 +363,7 @@ def read(path, *, sources=None, layouts=None):
     if not prims:
         raise GltfError("no mesh primitives in the default scene")
     nodes = doc.get("nodes", [])
+    world = kept(worlds, [[n.get(what) for what in ("children", "matrix", "translation", "rotation", "scale")] for n in nodes], lambda: world_matrices(nodes))
     return {"primitives": prims, "materials": [m.get("name", "") for m in doc.get("materials", [])], "skins": _skins(doc, buffers),
             "node_names": [n.get("name") or f"node{i}" for i, n in enumerate(nodes)], "node_extras": [n.get("extras") or {} for n in nodes],
-            "node_parents": node_parents(nodes), "world": world_matrices(nodes), "file": Path(path).name}
+            "node_parents": node_parents(nodes), "world": world, "file": Path(path).name}

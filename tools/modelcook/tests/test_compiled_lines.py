@@ -118,6 +118,32 @@ class Lines(Models, M.Base):
         self.assertEqual(chains, [1, 0, 3, 2, 3, 0, 1])
 
     @needs_kiln
+    def test_files_of_nearly_one_skeleton(self):
+        """What files of one skeleton share (native.Batches.rigs) is not taken for a file whose bones stand or are called otherwise."""
+        (files, _), kw, _ = self.model("rig", random.Random(12), 4, (3, 3), own=True, lods=1)
+        jobs = []
+
+        def add(name, change):
+            doc = json.loads(Path(files[0]).read_text())
+            nodes = {n["name"]: n for n in doc["nodes"]}
+            nodes["p0"]["translation"] = [0., 1., 0.]
+            change(nodes)
+            path = self.root / f"rig-{name}.gltf"
+            path.write_text(json.dumps(doc))
+            jobs.append((([str(path)], None), kw, steps.mesh_id([str(path)], target=kw["target"], physics=kw["physics"], features=kw["features"], mod=kw["mod"])))
+        add("first", lambda nodes: None)
+        add("renamed", lambda nodes: (nodes["p1"].update(name="p2"), nodes["p2"].update(name="p1")))
+        add("moved", lambda nodes: nodes["p0"].update(translation=[0., 1.5, 0.]))
+        add("minus", lambda nodes: nodes["p0"].update(translation=[-0., 1., -0.]))
+        add("nudged", lambda nodes: nodes["l0_2"]["translation"].__setitem__(0, nodes["l0_2"]["translation"][0] + 5e-5))
+        add("again", lambda nodes: None)
+        reference = self.compare(jobs)
+        self.assertEqual(json.loads(reference[0][2])["skin"], json.loads(reference[5][2])["skin"])
+        with CM.compiled_only(), mock.patch.object(G, "world_matrices", wraps=G.world_matrices) as worked_out:
+            self.assertEqual(self.make(jobs, 4)[0], reference)
+        self.assertEqual(worked_out.call_count, 4)
+
+    @needs_kiln
     def test_a_palette_of_256_and_one_more(self):
         rnd = random.Random(9)
         lines = (8,) * 8
