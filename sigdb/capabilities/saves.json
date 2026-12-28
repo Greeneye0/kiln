@@ -177,6 +177,8 @@
             "saves/piece.id",
             "saves/build.pieces",
             "saves/pieces.room",
+            "saves/block.family",
+            "saves/record.last_family",
             "saves/pieces.records"
           ],
           "at": "native/services/saves/furniture.cpp#write"
@@ -230,7 +232,7 @@
         "native/services/saves/furniture_record.h#comes_back"
       ],
       "confidence": "checked",
-      "note": "The four hooks go in with the first storage rule. If one is unavailable no piece gets storage. A failed conversion blocks world writes for that session."
+      "note": "The four hooks go in with the first storage rule. Without all four and a usable box in the world, no piece gets storage. A failed conversion blocks world writes for that session and reports why saving stopped."
     },
     "saves.furniture_layout": {
       "kind": "sigdb-feature",

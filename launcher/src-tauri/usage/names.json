@@ -3240,6 +3240,7 @@
 "Kiln.WorldProgressEvent",
 "Kiln.WorldSavedEvent",
 "Kiln.WorldSavingEvent",
+"Kiln.WorldSavingStoppedEvent",
 "Kiln.WrapDisabledEvent"
 ],
 "api": [
