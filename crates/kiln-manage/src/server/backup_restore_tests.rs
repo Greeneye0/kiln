@@ -1303,6 +1303,71 @@ fn a_restore_that_cannot_be_taken_back_refuses_the_start() {
     assert_eq!(s.everything(), today);
 }
 
+/// The backup folder itself is on the disk that is not connected (a USB drive unplugged after the cut): the start is
+/// refused, says that a restore was cut short and which folder is missing, and changes nothing. With the disk back, the
+/// world from before is back (kiln#452).
+#[test]
+fn a_restore_whose_backup_folder_is_unplugged_refuses_the_start_and_names_the_folder() {
+    let s = Server::new();
+    let name = s.backup();
+    s.play_on();
+    let today = s.everything();
+    assert!((1..30).any(|at| cut(at, || s.restore(&name).0.unwrap()) && (!s.dir.join(SAVE).exists() || {
+        s.start().unwrap();
+        false
+    })));
+    let (backups, unplugged) = (s.backups(), s.root.join("unplugged"));
+    std::fs::rename(&backups, &unplugged).unwrap();
+    let before = s.everything();
+    let e = s.start().unwrap_err();
+    let record = s.dir.join(MARKER).display().to_string();  // the way out when the disk never comes back
+    for says in ["was not started", "cut short", &name, &backups.display().to_string(), "is its disk connected", &record] {
+        assert!(e.message.contains(says), "{says:?} not in {:?}", e.message);
+    }
+    assert_eq!(s.everything(), before, "{}", e.message);
+    assert!(!backups.exists(), "the start made the backup folder again: {}", e.message);
+    std::fs::rename(&unplugged, &backups).unwrap();
+    assert!(s.start().unwrap().unwrap_or_default().contains("cut short"));
+    assert_eq!(s.everything(), today);
+}
+
+/// A file of the save that cannot be read (on Windows another program has it open without sharing): the restore
+/// changes nothing and names the file (kiln#452).
+#[test]
+fn a_save_file_that_cannot_be_read_is_named() {
+    let s = Server::new();
+    let name = s.backup();
+    s.play_on();
+    let file = SAVE.split('/').fold(s.dir.clone(), |p, part| p.join(part));
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::File::options().read(true).share_mode(0).open(&file).unwrap()
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::File::open(&file).is_ok() {
+            return; // root reads it all the same
+        }
+    }
+    let e = s.restore(&name).0.expect_err("the restore reported success");
+    for says in [&file.display().to_string(), "nothing was changed"] {
+        assert!(e.message.contains(says), "{says:?} not in {:?}", e.message);
+    }
+    #[cfg(windows)]
+    drop(held);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    assert_eq!(s.get(SAVE), b"world of today");
+    assert!(s.kept().is_empty(), "{:?}", s.kept());
+    s.assert_no_staging();
+}
+
 /// After the cut a host starts the server's exe without Kiln and weeks are played, whatever world was there by then. The
 /// next start through Kiln swaps none of it for the older world: it says where that one is, and one restore brings it back.
 #[test]
