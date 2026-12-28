@@ -2109,7 +2109,7 @@ void copy_kept_locked(Fns* fn, WorldDev* wd, VkCommandBuffer cb, VkPipeline pipe
 }
 // The kept pictures of this command: colour and depth, or neither. `done` gets the textures filled.
 uint32_t record_kept_locked(VkCommandBuffer cb, const WorldSource& src, const PictureWrites& writes,
-                            KilnHandle (&done)[kpicture::kWritesAPass]) {
+                            const std::vector<krtex::Job>& jobs, KilnHandle (&done)[kpicture::kWritesAPass]) {
     if (!writes.count || src.photo) return 0;
     KilnRenderGpuFrames clock{};
     clock.size = sizeof clock;
@@ -2118,6 +2118,8 @@ uint32_t record_kept_locked(VkCommandBuffer cb, const WorldSource& src, const Pi
     uint32_t n = 0;
     for (uint32_t i = 0; i < writes.count; ++i) {
         const auto& w = writes.items[i];
+        if (!src.second && std::none_of(jobs.begin(), jobs.end(), [&](const auto& j) { return j.handle == w.texture; }))
+            continue;  // the capture was deferred or replaced after declaration
         const krtex::Texture* t = g_core.find(w.texture);
         if (!t || !t->live() || !t->pending || !t->world || t->view != src.second ||
             t->x0 != w.window[0] || t->y0 != w.window[1] || t->x1 != w.window[2] || t->y1 != w.window[3] ||
@@ -2210,8 +2212,9 @@ uint32_t record_world(VkCommandBuffer cb, const WorldSource& src, const PictureW
     const uint64_t presents = kui::vk_presents() + (cross ? 1 : 0);
     std::vector<krtex::Retired> ended;
     KilnHandle kept[kpicture::kWritesAPass]{};
-    uint32_t n = record_kept_locked(cb, src, writes, kept);
-    for (const krtex::Job& job : g_core.plan_world(now, g_photo.handle, src.second)) {
+    const auto& jobs = g_core.plan_world(now, g_photo.handle, src.second);
+    uint32_t n = record_kept_locked(cb, src, writes, jobs, kept);
+    for (const krtex::Job& job : jobs) {
         krtex::Texture* t = g_core.find(job.handle);
         if (t && !t->repeat && !src.photo && now - std::min(now, t->due_ms) < kKeptWaitMs &&
             std::find(std::begin(kept), std::end(kept), job.handle) == std::end(kept) &&

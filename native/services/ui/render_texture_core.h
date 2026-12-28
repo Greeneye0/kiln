@@ -461,6 +461,9 @@ inline bool source_rect(float x0, float y0, float x1, float y1, uint32_t w, uint
 
 class Core {
     std::unordered_map<KilnHandle, Texture> t_;
+    // Scratch under the caller's lock. Reuse capacity across pass recording and execution.
+    std::vector<Texture*> due_;
+    std::vector<Job> world_jobs_;
     std::unordered_map<KilnHandle, KilnHandle> by_image_;
     std::deque<std::pair<uint64_t, uint64_t>> window_;  // (ms, destination pixels) of the captures of the last second
     uint64_t ended_seq_ = 0, set_seq_ = 0, captures_ = 0, deferred_ = 0;
@@ -816,44 +819,47 @@ public:
     // turn in the same budget (1.0), once their bytes are in a staging buffer. The second's budget is first come, first
     // served: while the oldest waiting one does not fit it, no younger one goes (else a stream of small repeating
     // captures could keep a larger one waiting for ever); it fits within a second. `now` in ms.
-    std::vector<Job> plan(uint64_t now, KilnHandle photo = 0) { return plan_kind(now, false, photo); }
+    std::vector<Job> plan(uint64_t now, KilnHandle photo = 0) {
+        std::vector<Job> jobs;
+        plan_kind(now, false, photo, 0, false, jobs);
+        return jobs;
+    }
     // The world captures to record in the game's frame now (the scene tap's executor link): the same budget, shared
     // with the overlay's captures and uploads (the second's window), and the per-call limits. A texture whose last
     // world copy is not published yet waits (one copy per texture between two presents: a second upscaler pass in the
     // same game frame copies nothing). An upload is never a world job.
     // `view`: the second view whose pass this is (0: the player's own). Only the textures that view feeds, and those
     // outside the budgets: the view's owner decides how often it is drawn.
-    std::vector<Job> plan_world(uint64_t now, KilnHandle photo = 0, uint64_t view = 0) {
-        return plan_kind(now, true, photo, view);
+    // Both world calls return scratch valid until the next world call under the same lock.
+    const std::vector<Job>& plan_world(uint64_t now, KilnHandle photo = 0, uint64_t view = 0) {
+        plan_kind(now, true, photo, view, false, world_jobs_);
+        return world_jobs_;
     }
     // The textures such a plan would copy, without spending anything of the budgets (kept game pictures are picked
     // while the pass is recorded, before the executor's plan).
-    std::vector<Job> peek_world(uint64_t now, uint64_t view) const {
-        std::vector<Job> jobs;
-        for (const auto& [h, t] : t_) {
-            if (!t.live() || !t.pending || !t.world || t.recorded || t.view != view ||
-                (!view && (t.due_ms > now || t.world_pending))) continue;
-            if (jobs.size() < kFrameCaptures)
-                jobs.push_back({h, t.width, t.height, t.x0, t.y0, t.x1, t.y1, t.want_pixels, true, false});
-        }
-        return jobs;
+    const std::vector<Job>& peek_world(uint64_t now, uint64_t view) {
+        plan_kind(now, true, 0, view, true, world_jobs_);
+        return world_jobs_;
     }
 
 private:
-    std::vector<Job> plan_kind(uint64_t now, bool world, KilnHandle photo, uint64_t view = 0) {
+    void plan_kind(uint64_t now, bool world, KilnHandle photo, uint64_t view, bool peek, std::vector<Job>& jobs) {
         // a world copy on its way shows first: its frame and this one would both change what the texture draws
         const auto upload = [&](const Texture& t) { return !world && t.staged && !t.set_recorded && !t.world_pending; };
-        std::vector<Texture*> due;
+        jobs.clear();
+        auto& due = due_;
+        due.clear();
+        // A second view sets its own cadence even if the overlay skipped a present.
+        const bool independent = peek && view;
         for (auto& [h, t] : t_) {
-            if (!t.live() || t.due_ms > now) continue;
-            const bool capture = t.pending && t.world == world && t.view == view && !t.recorded && !t.world_pending &&
+            if (!t.live() || (!independent && t.due_ms > now)) continue;
+            const bool capture = t.pending && t.world == world && t.view == view && !t.recorded && (independent || !t.world_pending) &&
                                  (!photo || (world && t.handle == photo));
             if (capture || upload(t)) due.push_back(&t);
         }
         std::sort(due.begin(), due.end(), [](const Texture* a, const Texture* b) {
             return a->queued_ms != b->queued_ms ? a->queued_ms < b->queued_ms : a->handle < b->handle;
         });
-        std::vector<Job> jobs;
         uint64_t frame = 0, second = window_pixels(now);
         for (Texture* t : due) {
             const uint64_t px = view ? 0 : uint64_t{t->width} * t->height;
@@ -864,8 +870,7 @@ private:
             jobs.push_back({t->handle, t->width, t->height, t->x0, t->y0, t->x1, t->y1, t->want_pixels, world,
                             upload(*t)});
         }
-        if (jobs.size() < due.size()) ++deferred_;
-        return jobs;
+        if (!peek && jobs.size() < due.size()) ++deferred_;
     }
 
 public:
