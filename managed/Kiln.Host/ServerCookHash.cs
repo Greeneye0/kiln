@@ -313,6 +313,11 @@ internal static class ServerCookHash
     {
         try
         {
+            // A native launcher on Linux writes /... . Wine presents the same path under Z:,
+            // even when the server's current directory is on a different drive.
+            if (OperatingSystem.IsWindows() && normalizedB.StartsWith("z:\\", StringComparison.Ordinal)
+                && a.StartsWith('/') && !a.StartsWith("//", StringComparison.Ordinal))
+                a = "Z:" + a;
             return NormalizeFolderKey(a) == normalizedB;
         }
         catch { return false; }

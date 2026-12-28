@@ -235,7 +235,10 @@ internal static class ServerCookAnalyzer
 
     private static ServerCookReason? LeftOutByAnotherKiln(ServerCookHash.CookedModRecord? last, string folder, string? currentKiln) =>
         last is not null && currentKiln is not null && last.Kiln != currentKiln &&
-        File.Exists(Path.Combine(folder, "assets", "cooked", "left-out.json"))
+        File.Exists(Path.Combine(folder, "assets", "cooked", "left-out.json")) &&
+        // An older server must not undo a newer launcher's cook on every start.
+        !(last.Kiln is { } made && SemVersion.TryParse(made, out var by) &&
+            SemVersion.TryParse(currentKiln, out var now) && by.CompareTo(now) >= 0)
             ? ServerCookReason.LastFailed
             : null;
 

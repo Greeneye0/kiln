@@ -756,11 +756,14 @@ public sealed class ServerCookTests : IDisposable
                 TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), 0, null, ct);
             Assert.True(result.Succeeded, result.Tail);
         }
-        Author("tools/modelcook/tests/fakegame.py", client, "--side", "client", "--kiln-out", output);
-        Directory.Delete(Path.Combine(folder, "assets", "cooked"), recursive: true);
-        Author("tools/modelcook/modelcook.py", "--game", client, "recipe", Path.Combine(folder, "assets", "cook.json"), "--update-manifest");
-        Assert.True(File.Exists(Path.Combine(folder, "assets", "assets.json")));
-        Directory.Delete(Path.Combine(folder, "assets", "cooked"), recursive: true);
+        var source = Path.Combine(_root, "packed");
+        Author("tools/modelcook/tests/fakegame.py", client, "--side", "client", "--kiln-out", output, "--mod", source);
+        // Skeleton and clip IDs depend on the mod ID, which must be final before cooking.
+        var manifest = File.ReadAllText(Path.Combine(folder, "kiln.mod.json"));
+        File.WriteAllText(Path.Combine(source, "kiln.mod.json"), manifest.Replace("fake-server-mod", "packed", StringComparison.Ordinal));
+        Author("tools/modelcook/modelcook.py", "--game", client, "recipe", Path.Combine(source, "assets", "cook.json"), "--update-manifest");
+        Assert.True(File.Exists(Path.Combine(source, "assets", "assets.json")));
+        File.Delete(Path.Combine(folder, "assets", "cooked", "clip_idle.bin"));
         File.Delete(Path.Combine(folder, "CMakeLists.txt"));
         var kiln = Path.Combine(game, "kiln");
         var data = Path.Combine(kiln, "data");
@@ -768,13 +771,12 @@ public sealed class ServerCookTests : IDisposable
         var package = Path.Combine(mods, "packed.kiln");
         using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
         {
-            foreach (var path in Directory.EnumerateFiles(Path.Combine(folder, "assets"), "*", SearchOption.AllDirectories))
+            foreach (var path in Directory.EnumerateFiles(Path.Combine(source, "assets"), "*", SearchOption.AllDirectories))
             {
-                var rel = Path.GetRelativePath(folder, path);
+                var rel = Path.GetRelativePath(source, path);
                 if (!rel.StartsWith("assets/cooked/", StringComparison.Ordinal)) zip.CreateEntryFromFile(path, rel);
             }
-            using var manifest = new StreamWriter(zip.CreateEntry("kiln.mod.json").Open());
-            manifest.Write(File.ReadAllText(Path.Combine(folder, "kiln.mod.json")).Replace("fake-server-mod", "packed", StringComparison.Ordinal));
+            zip.CreateEntryFromFile(Path.Combine(source, "kiln.mod.json"), "kiln.mod.json");
         }
         var hash = ServerCookHash.Sha256File(package).Hex;
         var unpacked = Path.Combine(data, "packed", ".kiln-content", hash);
@@ -1245,6 +1247,7 @@ public sealed class ServerCookTests : IDisposable
         }
         Assert.Equal("body", File.ReadAllText(Path.Combine(assets, "cooked", "fox.bin")));
         Assert.Null(Look("1.0.0").DueJob);
+        Assert.Null(Look("1.0.0-dev").DueJob);
         Assert.Equal(ServerCookReason.LastFailed, Look("1.0.1").DueJob?.Reason); // another Kiln's tools may manage it
     }
 
