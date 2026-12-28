@@ -329,6 +329,9 @@ struct TapLayout {
     // works without it)
     int64_t in_color = -1;
     int64_t color_kind = -1, color_use = 0;  // the FSR 3 branch's DeclareUse of it (client.d/scene-capture.json)
+    // kept game pictures (render.scene_picture, 1.0): the FSR 3 branch's DeclareUse of the image its compute pass writes,
+    // and the exposure the colour was made with
+    int64_t output_kind = -1, output_use = 0, in_exposure = -1;
 };
 inline constexpr uint8_t kTapType = 0xF1;  // kiln-game-value: not a game value: Kiln's own command type, above upscale/client.cmd.last (checked)
 inline constexpr uint32_t kTapBytes = 32;  // kiln-game-value: not a game value: Kiln's own command's size
@@ -341,7 +344,7 @@ inline constexpr size_t kInJitterBytes = 2 * sizeof(float) + 1;  // kiln-game-va
 // How many bytes of the upscaler inputs the tap reads (each field's end).
 inline size_t inputs_read(const TapLayout& l) {
     const int64_t ends[] = {static_cast<int64_t>(kInJitterBytes), l.in_depth + 16, l.in_render + 8, l.in_near + 4, l.in_far + 4,
-                            l.in_color >= 0 ? l.in_color + 16 : 0};
+                            l.in_color >= 0 ? l.in_color + 16 : 0, l.in_exposure >= 0 ? l.in_exposure + 4 : 0};
     return static_cast<size_t>(*std::max_element(std::begin(ends), std::end(ends)));
 }
 inline bool small_offset(int64_t v, int64_t max) { return v >= 0 && v <= max; }
@@ -387,6 +390,13 @@ inline bool world_layout_ok(const TapLayout& l, char (&why)[160]) {
     if (l.color_kind < 0 || l.color_kind > 0xFF || l.color_use <= 0)
         return std::snprintf(why, sizeof why, "the FSR branch's use of the colour input is missing"), false;
     return true;
+}
+
+// What a kept game picture needs on top of world_layout_ok: how the game declares an image a compute pass writes.
+inline bool picture_layout_ok(const TapLayout& l) {
+    return l.output_kind >= 0 && l.output_kind <= 0xFF && l.output_use > 0 && l.output_kind != l.color_kind &&
+           l.output_use != l.color_use && l.in_exposure >= 0 && !(l.in_exposure & 3) &&
+           l.in_exposure + 4 <= static_cast<int64_t>(kInMax) && (l.in_exposure + 4 <= l.in_color || l.in_exposure >= l.in_color + 16);
 }
 
 struct Tap {

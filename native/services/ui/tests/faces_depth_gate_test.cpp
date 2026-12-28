@@ -13,6 +13,11 @@
 //    after the game's commands before the upscaler pass and before those after it (the HUD's); depth and colour share
 //    one command; a frame without an upscaler pass or with a colour the copy does not read refuses the capture; the
 //    feature's layout check; a fault in the copy stops the tap and turns world captures off.
+//  - Second views (1.0): a pass nobody checked does nothing at all; a checked one feeds only its own textures, with or
+//    without an upscaler, before or after the player's own pass, and never a face or an ordinary capture.
+//  - Kept game pictures (1.0): without a lease nothing is asked, declared or resolved more than before; with one the
+//    images are declared as a compute pass's output before the flush, resolved after it, and given up when no command
+//    of theirs reached the game's list.
 // Host only (ASan/UBSan): the guarded reads are plain reads here (stubs/windows.h). PassRecord and CmdExecute are driven
 // with invoke_for_test (the subscribers without the game's code). CmdExecute's fake stands in for the game's executor.
 #include <cstdarg>
@@ -43,7 +48,23 @@ bool g_world_faults = false;
 struct WorldCall {
     size_t ran_before = 0;  // the game's commands run when the copy was recorded
     kui::rtex::WorldSource src;
+    kui::rtex::PictureWrites pictures;
 };
+// scene_picture.cpp's side: the real rules over a fake game that numbers its images.
+struct PictureEngine final : kpicture::Engine {
+    uint64_t next = 0x100;
+    kpicture::Call allocate(uint64_t graph, uint32_t, uint32_t, bool, kpicture::Ref* out) override {
+        return *out = {graph, ++next}, kpicture::Call::ok;
+    }
+    kpicture::Call release(uint64_t, kpicture::Ref*) override { return kpicture::Call::ok; }
+} g_picture_engine;
+kpicture::Core g_pictures(g_picture_engine);
+std::vector<KilnHandle> g_due;     // what the pass being recorded would copy, for view g_due_view
+uint64_t g_due_view = 0;
+int g_due_asked = 0, g_view_asked = 0;
+std::vector<std::string> g_view_no_source;
+bool g_second_checked = true;      // secondary_colour agrees that the pass is that view's own
+bool g_second_smoothed = false;    // its smoothing wrote another image than the one it read
 std::vector<WorldCall> g_world;
 std::vector<std::string> g_no_source;
 struct SourceState {
@@ -135,8 +156,9 @@ std::map<std::string, int64_t> g_consts = {
     {"upscale/client.cmd.last", 0x30},       {"upscale/client.ctx.writer", 0x10},     {"upscale/client.writer.chunk", 0x28},
     {"upscale/client.tex.view", 0x38},       {"upscale/client.tex.width", 0x10},      {"upscale/client.tex.height", 0x14},
     {"upscale/client.tex.format", 0x21},     {"upscale/client.in.color", 0x10},       {"upscale/client.fsr.color_kind", 7},
-    {"upscale/client.fsr.color_use", 0x8490}};
-std::set<std::string> g_features = {"ui.world_faces.depth", "render.capture_world"};
+    {"upscale/client.fsr.color_use", 0x8490}, {"upscale/client.fsr.output_kind", 1},
+    {"upscale/client.fsr.output_use", 0x20000000},  {"mesh/input.exposure", 0xa0}};
+std::set<std::string> g_features = {"ui.world_faces.depth", "render.capture_world", "render.scene_picture"};
 KilnResult KILN_CALL fake_constant(KilnStr n, int64_t* out) {
     const auto it = g_consts.find(std::string(n.ptr, n.len));
     if (it == g_consts.end()) return KILN_ERR_NOT_FOUND;
@@ -170,9 +192,15 @@ struct Game {
     alignas(16) uint8_t color[0x80]{};  // the colour input's texture (its handle starts 0xC0)
     alignas(16) uint8_t allocator[8]{};
     bool alloc_fails = false;
+    // the kept pictures' images, by the slot in their handle; `depth_id`: the slots that are depth images
+    alignas(16) uint8_t picture[0x80]{}, picture_depth[0x80]{};
+    std::set<uint64_t> depth_ids;
+    std::vector<uint64_t> resolved_pictures;  // each slot resolved, with the flushes before it
+    uint32_t resolved_before_flush = 0;
     uint32_t declares = 0, flushes = 0;
     std::vector<std::pair<uint8_t, uint8_t>> declared;  // (the handle's first byte, the kind) of each DeclareUse
     std::vector<uint64_t> declared_use;
+    std::vector<uint64_t> declared_id;
     uint64_t flush_mask = 0;
     std::vector<uint8_t> game_ran;  // the types of the commands the game's executor ran
 };
@@ -269,6 +297,238 @@ void setup_game() {
     put<uint32_t>(g_game.color, 0x10, 1920);
     put<uint32_t>(g_game.color, 0x14, 1080);
     g_game.color[0x21] = static_cast<uint8_t>(VK_FORMAT_R16G16B16A16_SFLOAT);
+    put<float>(g_game.input, 0xa0, 0.75f);
+    put<uint64_t>(g_game.picture, 0x38, 0x71C);
+    put<uint32_t>(g_game.picture, 0x10, 640);
+    put<uint32_t>(g_game.picture, 0x14, 360);
+    g_game.picture[0x21] = static_cast<uint8_t>(VK_FORMAT_R8G8B8A8_UNORM);
+    std::memcpy(g_game.picture_depth, g_game.picture, sizeof g_game.picture);
+    put<uint64_t>(g_game.picture_depth, 0x38, 0x71D);
+    g_game.picture_depth[0x21] = static_cast<uint8_t>(VK_FORMAT_R32_SFLOAT);
+}
+uint64_t colour_graph() { return get<uint64_t>(g_game.input, 0x10); }
+uint64_t colour_id() { return get<uint64_t>(g_game.input, 0x18); }
+void clear_pass() {
+    g_game.declared.clear();
+    g_game.declared_use.clear();
+    g_game.declared_id.clear();
+    g_game.resolved_pictures.clear();
+    g_game.resolved_before_flush = g_game.flushes = 0;
+    g_game.game_ran.clear();
+    g_world.clear();
+    g_copies.clear();
+    g_no_source.clear();
+    g_view_no_source.clear();
+    g_due_asked = g_view_asked = 0;
+}
+// One PassRecord inside a view's call, as frame_stages.cpp leaves it for the link.
+Chunk* record_view(kui::stages::Kind kind, uint64_t view, uint64_t frame, uint64_t graph) {
+    kui::stages::Borrow scope(kind);
+    scope.frame.view = view;
+    scope.frame.number = frame;
+    scope.frame.graph = graph;
+    scope.frame.session = 19;
+    return record_frame();
+}
+
+// A second view's pass while faces, surfaces and ordinary captures want this frame's pictures. This part uses only what
+// the tap had before second views, so it also runs against the code before them (there it fails).
+void unchecked_second_view() {
+    kui::faces_depth::wanted(true);
+    kui::faces_depth::surfaces_wanted(true);
+    g_want_world = true;
+    g_world.clear();
+    g_copies.clear();
+    g_no_source.clear();
+    const uint32_t declares = g_game.declares;
+    Chunk* c{};
+    {
+        kui::stages::Borrow scope(kui::stages::Kind::secondary);
+        c = record_frame();
+        check(!kiln_cmds(c) && g_game.declares == declares, "second view nobody checked: nothing declared, no command");
+        g_game.state[0] = 0;
+        c = record_frame();
+        g_game.state[0] = 1;
+        check(!kiln_cmds(c) && g_no_source.empty(), "second view without an upscaler: the player's captures are not refused");
+    }
+    c = record_frame();
+    execute(c);
+    check(g_world.size() == 1 && g_copies.size() == 1, "the player's own pass still feeds the face and the capture");
+    kui::faces_depth::wanted(false);
+    kui::faces_depth::surfaces_wanted(false);
+    g_want_world = false;
+}
+
+void second_view_cases() {
+    using kui::stages::Kind;
+    unchecked_second_view();
+    const uint64_t graph = colour_graph();
+    // V1. A checked second view with a texture of its own: one command, its colour, its number; no depth copy although a
+    //     face wants one, and the mode without an upscaler changes nothing.
+    kui::faces_depth::wanted(true);
+    for (uint8_t mode : {uint8_t{1}, uint8_t{0}}) {
+        clear_pass();
+        g_game.state[0] = mode;
+        g_due_view = 5;
+        Chunk* c = record_view(Kind::secondary, 5, 40, graph);
+        g_game.state[0] = 1;
+        check(kiln_cmds(c) == 1 && g_game.declared.size() == 1 && g_game.declared[0].first == 0xC0, "second view: only its colour declared");
+        execute(c);
+        check(g_world.size() == 1 && g_world[0].src.second == 5 && g_world[0].src.render_w == 1280 && g_copies.empty() &&
+                  g_no_source.empty() && g_view_no_source.empty(),
+              "second view: its own picture with its number, no depth for faces");
+    }
+    // V2. Its smoothing wrote another image: that one, all of it.
+    clear_pass();
+    g_second_smoothed = true;
+    Chunk* c = record_view(Kind::secondary, 5, 41, graph);
+    execute(c);
+    check(g_world.size() == 1 && g_world[0].src.render_w == 1920 && g_world[0].src.render_h == 1080,
+          "second view with smoothing: the finished image, its whole size");
+    g_second_smoothed = false;
+    // V3. No texture takes the view, or the pass is not the view's own: nothing, and only that view hears why.
+    clear_pass();
+    c = record_view(Kind::secondary, 6, 42, graph);
+    check(!kiln_cmds(c) && g_game.declared.empty() && g_view_asked == 1, "a second view nobody shows costs one question");
+    g_second_checked = false;
+    c = record_view(Kind::secondary, 5, 43, graph);
+    check(!kiln_cmds(c) && g_view_no_source.size() == 1 && g_no_source.empty(), "another pass inside the call: refused for that view alone");
+    g_second_checked = true;
+    // V4. Both views in one frame, in either order, with other sizes: each picture is its own.
+    g_want_world = true;
+    kui::faces_depth::wanted(false);
+    for (int second_first = 0; second_first < 2; ++second_first) {
+        clear_pass();
+        Chunk *a{}, *b{};
+        const auto own = [&] { a = record_view(Kind::primary, 0, 44, graph); };
+        const auto other = [&] {
+            put<uint32_t>(g_game.input, 0x70, 320);
+            put<uint32_t>(g_game.input, 0x74, 180);
+            b = record_view(Kind::secondary, 5, 44, graph);
+            put<uint32_t>(g_game.input, 0x70, 1280);
+            put<uint32_t>(g_game.input, 0x74, 720);
+        };
+        if (second_first) other(), own();
+        else own(), other();
+        execute(second_first ? b : a);
+        execute(second_first ? a : b);
+        const auto& first = g_world.at(second_first), & second = g_world.at(1 - second_first);
+        check(g_world.size() == 2 && !first.src.second && first.src.render_w == 1280 && second.src.second == 5 && second.src.render_w == 320,
+              second_first ? "second view first: each command carries its own picture" : "own view first: each command carries its own picture");
+    }
+    g_want_world = false;
+}
+
+void kept_picture_cases() {
+    using kui::stages::Kind;
+    const uint64_t graph = colour_graph();
+    // K0. No consumer. A capture every frame: the tap asks, declares, resolves and writes what it did before.
+    g_want_world = true;
+    g_due_view = 0;
+    g_due = {1};
+    clear_pass();
+    const uint32_t before = g_picture_engine.next;
+    Chunk* c = record_view(Kind::primary, 0, 50, graph);
+    execute(c);
+    check(!g_due_asked && g_game.declared.size() == 1 && g_game.flushes == 1 && g_game.resolved_pictures.empty() &&
+              g_world.size() == 1 && !g_world[0].pictures.count && g_picture_engine.next == before,
+          "no consumer: no question, no further declaration, no image");
+    // K1. One texture shown by a mesh, with its depth.
+    const auto lease = g_pictures.bind(kOwner, 1, 640, 360, true);
+    g_pictures.pump(graph, 51, 49);
+    g_pictures.pump(graph, 51, 49);
+    g_game.depth_ids = {g_picture_engine.next};
+    clear_pass();
+    c = record_view(Kind::primary, 0, 51, graph);
+    check(kiln_cmds(c) == 1 && g_game.declared.size() == 4 && g_game.flushes == 1, "kept picture: colour, scene depth and both images declared, one flush");
+    check(g_game.declared.size() == 4 && g_game.declared[0].second == 7 && g_game.declared[1].first == 0xA0 && g_game.declared[1].second == 7 &&
+              g_game.declared[2].second == 1 && g_game.declared[3].second == 1 && g_game.declared_use[2] == 0x20000000 &&
+              g_game.declared_use[3] == 0x20000000 && g_game.declared_id[3] == g_picture_engine.next,
+          "kept picture: the images are declared as a compute pass's output");
+    check(g_game.resolved_pictures.size() == 2 && !g_game.resolved_before_flush, "kept picture: the views are resolved after the flush");
+    execute(c);
+    const auto& w = g_world.at(0).pictures;
+    check(w.count == 1 && w.frame == 51 && reinterpret_cast<uintptr_t>(w.items[0].color) == 0x71C &&
+              reinterpret_cast<uintptr_t>(w.items[0].depth) == 0x71D && reinterpret_cast<uintptr_t>(w.depth) == 0xD00D &&
+              w.items[0].width == 640 && w.items[0].height == 360 && w.depth_w == 1920,
+          "kept picture: the command carries the images, the frame and the size used");
+    g_pictures.executed(w.items[0].serial);
+    g_pictures.pump(graph, 52, 51);
+    kpicture::Shown shown;
+    check(g_pictures.sample(lease, graph, 52, &shown, nullptr) && shown.picture.frame == 51 && shown.picture.exposure == 0.75f &&
+              shown.picture.session == 19 && shown.picture.depth,
+          "kept picture: its frame, session, exposure and depth stay with it");
+    // K2. A pass outside a known frame, or of another graphics device: the ordinary capture goes on alone.
+    for (int other = 0; other < 2; ++other) {
+        clear_pass();
+        c = other ? record_view(Kind::primary, 0, 52, graph + 8) : record_frame();
+        execute(c);
+        check(g_game.declared.size() == 1 && g_world.size() == 1 && !g_world[0].pictures.count && g_pictures.counts().made == 1,
+              other ? "another device's pass: no kept picture" : "no known frame: no kept picture");
+    }
+    // K3. The image cannot be written as expected: that picture is given up, the capture goes on.
+    clear_pass();
+    g_game.picture[0x21] = static_cast<uint8_t>(VK_FORMAT_R16G16B16A16_SFLOAT);
+    c = record_view(Kind::primary, 0, 53, graph);
+    g_game.picture[0x21] = static_cast<uint8_t>(VK_FORMAT_R8G8B8A8_UNORM);
+    execute(c);
+    check(g_world.size() == 1 && !g_world[0].pictures.count && g_pictures.counts().made == 1, "an image of another format: given up, the capture stays");
+    // K4. A scene depth of another size than the colour: the colour alone.
+    clear_pass();
+    put<uint32_t>(g_game.tex, 0x10, 640);
+    c = record_view(Kind::primary, 0, 54, graph);
+    put<uint32_t>(g_game.tex, 0x10, 1920);
+    execute(c);
+    check(g_world.size() == 1 && g_world[0].pictures.count == 1 && !g_world[0].pictures.items[0].depth && !g_world[0].pictures.depth,
+          "no matched depth: the colour is kept without one");
+    // K5. The second view's picture goes to its own texture with its number.
+    g_due_view = 5;
+    clear_pass();
+    c = record_view(Kind::secondary, 5, 55, graph);
+    execute(c);
+    check(g_world.size() == 1 && g_world[0].pictures.count == 1 && g_world[0].src.second == 5, "second view: kept as well");
+    g_due_view = 0;
+    // K6. The mod goes between the record and the execute: the command still names an image that lives, and later passes
+    //     ask nothing.
+    clear_pass();
+    c = record_view(Kind::primary, 0, 56, graph);
+    g_pictures.retire(kOwner);
+    g_pictures.pump(graph, 57, 54);
+    check(g_pictures.counts().dying == 2, "gone while queued: the images wait for the GPU");
+    execute(c);
+    g_pictures.pump(graph, 58, 56);
+    check(!g_pictures.counts().dying && !g_pictures.busy(), "gone while queued: given back after that frame");
+    clear_pass();
+    record_view(Kind::primary, 0, 58, graph);
+    check(!g_due_asked && g_game.declared.size() == 1, "after the last one: as before the first");
+    g_want_world = false;
+}
+// The command cannot be written: nothing of it may look like a picture later. Stops the tap for good, so it runs last.
+void lost_picture_command() {
+    const uint64_t graph = colour_graph();
+    g_on.store(true);
+    {
+        std::lock_guard lk(g_mu);
+        g_state.faulted = false;
+    }
+    kui::faces_depth::start(kui::g_api, kOwner);
+    g_want_world = true;
+    g_due = {2};
+    g_due_view = 0;
+    const auto lease = g_pictures.bind(kOwner + 1, 2, 640, 360, false);
+    g_pictures.pump(graph, 60, 58);
+    begin_frame(16);
+    g_game.alloc_fails = true;
+    {
+        kui::stages::Borrow scope(kui::stages::Kind::primary);
+        scope.frame.number = 60;
+        scope.frame.graph = graph;
+        gf::render::passRecord::invoke_for_test(g_gf, g_game.ctx, g_game.state, g_game.input);
+    }
+    g_game.alloc_fails = false;
+    check(kui::faces_depth::state().faulted && !g_pictures.counts().made, "a command that was not written leaves no picture");
+    g_pictures.unbind(lease);
+    g_want_world = false;
 }
 
 // World captures on the tap (after case 9 the tap is stopped: these run on a fresh start of the same links).
@@ -401,6 +661,11 @@ void world_cases() {
     check(g_no_source.size() == 1 && kiln_cmds(w5b) == 0, "a render size past the colour texture: refused, no command");
     put<uint32_t>(g_game.input, 0x70, 1280);
 
+    g_want_world = false;
+    second_view_cases();
+    kept_picture_cases();
+    g_want_world = true;
+
     // W6. A fault in the world copy stops the tap for the session and turns world captures off (the row says why).
     g_world_faults = true;
     const int calls = g_source.calls;
@@ -436,6 +701,7 @@ void run() {
         ++g_game.declares;
         g_game.declared.push_back({*static_cast<const uint8_t*>(handle), kind});
         g_game.declared_use.push_back(*static_cast<const uint64_t*>(use));
+        g_game.declared_id.push_back(static_cast<const uint64_t*>(handle)[1]);
     });
     auto flush = gf::render::passFlushBarriers::set_fake(g_gf, [](void*, uint64_t mask) {
         ++g_game.flushes;
@@ -445,7 +711,12 @@ void run() {
         return g_game.alloc_fails ? nullptr : static_cast<void*>(new_chunk(sizeof(Chunk::data))->head);
     });
     auto resolve = gf::render::resolveHandle::set_fake(g_gf, [](const void* handle) -> void* {
-        return *static_cast<const uint8_t*>(handle) == 0xC0 ? g_game.color : g_game.tex;
+        const uint64_t id = static_cast<const uint64_t*>(handle)[1];
+        if (*static_cast<const uint8_t*>(handle) != 0xC0) return g_game.tex;
+        if (id == colour_id() || id == colour_id() + 1) return g_game.color;
+        g_game.resolved_pictures.push_back(id);
+        g_game.resolved_before_flush += !g_game.flushes;
+        return g_game.depth_ids.count(id) ? g_game.picture_depth : g_game.picture;
     });
     auto executor = gf::render::cmdExecute::set_fake(g_gf, [](void*, void*, void*, const void* cmd) {
         g_game.game_ran.push_back(static_cast<const uint8_t*>(cmd)[2]);
@@ -464,7 +735,20 @@ void run() {
     check(g_depth_ok.load() && !g_world_ok.load() && g_source.calls == 2 && !g_source.feature,
           "start: without render.capture_world, world captures are off as a missing feature");
     g_features.insert("render.capture_world");
+    g_features.erase("render.scene_picture");
     kui::faces_depth::start(&api, kOwner);
+    check(g_world_ok.load() && !kui::faces_depth::pictures_ok(), "start: without render.scene_picture only the kept pictures are off");
+    g_features.insert("render.scene_picture");
+    for (const auto& [name, bad] : {std::pair{"upscale/client.fsr.output_kind", 7}, std::pair{"upscale/client.fsr.output_use", 0x8490},
+                                    std::pair{"mesh/input.exposure", 0x12}}) {
+        const auto good = std::exchange(g_consts[name], bad);
+        kui::faces_depth::start(&api, kOwner);
+        check(g_world_ok.load() && !kui::faces_depth::pictures_ok(), "start: a wrong layout turns only the kept pictures off");
+        g_consts[name] = good;
+    }
+    g_source.calls = 2;
+    kui::faces_depth::start(&api, kOwner);
+    check(kui::faces_depth::pictures_ok(), "start: kept pictures are ready");
     check(kui::faces_depth::state().feature && kui::faces_depth::state().layout_ok, "start: the feature and the layout check");
     check(g_world_ok.load() && g_source.calls == 3 && g_source.feature && g_source.ok, "start: world captures' source is ready");
     kui::faces_depth::want();
@@ -626,6 +910,7 @@ void run() {
     check(exec_subs() == 0, "after the stop, the link goes once the window closes");
 
     world_cases();
+    lost_picture_command();
 
     // 1B review test 6: every depth_gf_api() call (want, ensure_exec) took gf::bound(), none looked the service up
     check(kiln_test::gf_lookups() == 0, "depth_gf_api() never looks kiln.gate.functions up while a table is bound");
@@ -640,14 +925,23 @@ void run() {
 // ---- render_texture.cpp's side of the tap (world captures) ----
 namespace kui::rtex {
 bool world_wanted() { return fdt::g_want_world; }
-uint32_t record_world(VkCommandBuffer, const WorldSource& src) {
+uint32_t record_world(VkCommandBuffer, const WorldSource& src, const PictureWrites& pictures) {
     if (fdt::g_world_faults) {
         // the stub's SEH guard is a plain call: stand in for a caught fault with the guard's -1 path
         throw 1;
     }
-    fdt::g_world.push_back({fdt::g_game.game_ran.size(), src});
+    fdt::g_world.push_back({fdt::g_game.game_ran.size(), src, pictures});
     return 1;
 }
+uint32_t due_pictures(uint64_t view, DuePicture (&out)[kpicture::kWritesAPass]) {
+    ++fdt::g_due_asked;
+    uint32_t n = 0;
+    if (view == fdt::g_due_view)
+        for (const auto h : fdt::g_due) out[n++] = {h, {0, 0, 1, 1}};
+    return n;
+}
+bool view_wanted(uint64_t view) { return ++fdt::g_view_asked, view == fdt::g_due_view; }
+void view_no_source(uint64_t, const char* why) { fdt::g_view_no_source.push_back(why ? why : ""); }
 bool camera_source(photo::Visit& visit, WorldSource& src) {
     src.nonce = visit.nonce;
     return true;
@@ -663,6 +957,21 @@ void world_source(bool feature, bool ok, const char* why) {
     fdt::g_source.why = why ? why : "";
 }
 }  // namespace kui::rtex
+namespace kui::stages {
+bool secondary_colour(const Frame& f, const void*, const void* input, Image& colour) {
+    if (!f.view || !fdt::g_second_checked) return false;
+    std::memcpy(&colour, static_cast<const uint8_t*>(input) + 0x10, sizeof colour);
+    colour.id += fdt::g_second_smoothed;
+    return true;
+}
+}  // namespace kui::stages
+namespace kui::scene_pictures {
+bool leased() { return fdt::g_pictures.leased(); }
+bool begin(KilnHandle texture, uint64_t graph, const kpicture::Description& what, kpicture::Write* out) {
+    return fdt::g_pictures.begin(texture, graph, what, out);
+}
+void abandon(uint64_t serial) { fdt::g_pictures.abandon(serial); }
+}  // namespace kui::scene_pictures
 
 int main() {
     fdt::run();

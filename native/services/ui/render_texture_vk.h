@@ -6,6 +6,7 @@
 #endif
 #include <vulkan/vulkan.h>
 #include "render_texture.h"
+#include "scene_picture_core.h"
 
 namespace kui::photo { struct Visit; }
 namespace kui::rtex {
@@ -47,15 +48,47 @@ struct WorldSource {
     uint32_t render_w = 0, render_h = 0, tex_w = 0, tex_h = 0, format = 0;
     uint64_t photo = 0, frame = 0; // carried through the executor, never inferred from its thread
     uint64_t nonce = 0;
+    uint64_t second = 0;  // the second view that drew it (0: the player's own)
     bool operator==(const WorldSource&) const = default;
 };
+// The kept game pictures one pass writes at Kiln's command (scene_picture.h): their images' views as the game resolved
+// them after their use was declared, and the pass's depth when one of them takes it.
+struct PictureWrites {
+    struct Item {
+        uint64_t serial = 0;
+        KilnHandle texture = 0;
+        VkImageView color = VK_NULL_HANDLE, depth = VK_NULL_HANDLE;
+        uint32_t width = 0, height = 0;  // the used part
+        float window[4]{};               // the part of the view it holds
+    } items[kpicture::kWritesAPass];
+    uint32_t count = 0;
+    uint64_t frame = 0;                  // the game frame whose command buffer they go into
+    VkImageView depth = VK_NULL_HANDLE;  // the source, with the colour's render size
+    uint32_t depth_w = 0, depth_h = 0;   // its texture's size
+};
+// The world captures due in the pass being recorded, for the kept pictures: nothing is planned or spent.
+struct DuePicture {
+    KilnHandle texture = 0;
+    float window[4]{};
+};
+// The size of a live texture of this owner. Any thread.
+bool texture_size(KilnOwner owner, KilnHandle texture, uint32_t* width, uint32_t* height);
+uint32_t due_pictures(uint64_t view, DuePicture (&out)[kpicture::kWritesAPass]);
+// A second view feeds a render texture (part of Kiln: the caller owns the view). Its pictures come from that view's own
+// passes only, one a drawing and never on a schedule. A later capture or set of pixels ends it, like any other request.
+KilnResult feed(KilnOwner owner, KilnHandle texture, uint64_t view);
+bool fed(uint64_t view);        // a texture still takes this view's pictures: without one the view need not be drawn
+void unfeed(uint64_t view);
+bool view_wanted(uint64_t view);
+void view_no_source(uint64_t view, const char* why);
 bool camera_source(photo::Visit&, WorldSource&);
 // A live texture waits for a world capture (lock-free): the tap reads the colour only then.
 bool world_wanted();
 bool photo_pass(uint64_t id, uint32_t session, uint64_t frame, bool area_ready = true);
 // Records this frame's due world copies into the game's command buffer `cb` (inside its executor, at Kiln's command):
 // the number recorded. A copy goes into the texture's image no overlay frame in flight samples; none free: next frame.
-uint32_t record_world(VkCommandBuffer cb, const WorldSource& src);
+// `writes`: the kept game pictures this command fills first, from the same colour.
+uint32_t record_world(VkCommandBuffer cb, const WorldSource& src, const PictureWrites& writes = {});
 // This game frame has no picture of the world before the HUD (no upscaler pass, a colour the copy does not read):
 // waiting world captures are refused with NO_WORLD_SOURCE and `why`.
 void world_no_source(const char* why, uint64_t photo = 0);
