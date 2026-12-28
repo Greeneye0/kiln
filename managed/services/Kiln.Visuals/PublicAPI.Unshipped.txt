@@ -1,5 +1,4 @@
 #nullable enable
-Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
 const Kiln.Visuals.OverlayCapability = "visuals.overlay" -> string!
 Kiln.OverlayGrowth
 Kiln.OverlayGrowth.Fade = 1 -> Kiln.OverlayGrowth
@@ -275,35 +274,6 @@ static Kiln.SeenGear.operator ==(Kiln.SeenGear left, Kiln.SeenGear right) -> boo
 static Kiln.SeenGearStateNames.DisplayName(this Kiln.SeenGearState state) -> string!
 static Kiln.Visuals.Seen(Kiln.EntityId player, Kiln.VisualSlot slot) -> Kiln.SeenGear
 ~override Kiln.SeenGear.Equals(object obj) -> bool
-const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
-const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
-static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
-static Kiln.CharacterEditor.PreviewPartsAvailable.get -> bool
-static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
-static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
-static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
-Kiln.CharacterPresetInfo.InCreator.get -> bool
-const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
-static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
-static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool
-Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
-Kiln.SwingingLine
-Kiln.SwingingLine.<Clone>$() -> Kiln.SwingingLine!
-Kiln.SwingingLine.Deconstruct(out string! RootBone, out string! TipBone, out double Wind) -> void
-Kiln.SwingingLine.Equals(Kiln.SwingingLine? other) -> bool
-Kiln.SwingingLine.RootBone.get -> string!
-Kiln.SwingingLine.RootBone.init -> void
-Kiln.SwingingLine.SwingingLine(string! RootBone, string! TipBone, double Wind) -> void
-Kiln.SwingingLine.TipBone.get -> string!
-Kiln.SwingingLine.TipBone.init -> void
-Kiln.SwingingLine.Wind.get -> double
-Kiln.SwingingLine.Wind.init -> void
-const Kiln.Visuals.LineWindCapability = "visuals.line_wind" -> string!
-override Kiln.SwingingLine.Equals(object? obj) -> bool
-override Kiln.SwingingLine.GetHashCode() -> int
-override Kiln.SwingingLine.ToString() -> string!
-static Kiln.SwingingLine.operator !=(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool
-static Kiln.SwingingLine.operator ==(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool
 *REMOVED*[KILNX037]Kiln.Appearance
 Kiln.Appearance
 *REMOVED*[KILNX037]Kiln.BodyPartInfo
@@ -2076,3 +2046,29 @@ virtual Kiln.EditorRow.PrintMembers(System.Text.StringBuilder! builder) -> bool
 ~override Kiln.LookItemRef.Equals(object obj) -> bool
 *REMOVED*~[KILNX037]override Kiln.VoicePackRef.Equals(object obj) -> bool
 ~override Kiln.VoicePackRef.Equals(object obj) -> bool
+*REMOVED*[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
+Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.InCreator.get -> bool
+Kiln.CharacterPresetInfo.InCreator.get -> bool
+*REMOVED*[KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
+const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
+const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
+*REMOVED*[KILNX037]const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
+const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
+static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool
+static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewPartsAvailable.get -> bool
+static Kiln.CharacterEditor.PreviewPartsAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
+static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
+static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
+*REMOVED*[KILNX037]static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
+static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void

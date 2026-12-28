@@ -501,6 +501,8 @@ Kiln.GameDataArrayGrow.Type.init -> void
 Kiln.GameDataClone
 Kiln.GameDataClone.AddComponents.get -> System.Collections.Generic.List<string!>!
 Kiln.GameDataClone.AddComponents.init -> void
+Kiln.GameDataClone.AddEvents.get -> System.Collections.Generic.List<Kiln.GameDataEventCopy!>!
+Kiln.GameDataClone.AddEvents.init -> void
 Kiln.GameDataClone.Base.get -> string!
 Kiln.GameDataClone.Base.init -> void
 Kiln.GameDataClone.CopyComponents.get -> System.Collections.Generic.Dictionary<string!, string!>!
@@ -598,6 +600,20 @@ Kiln.GameDataEvent.Path.get -> string!
 Kiln.GameDataEvent.SetJson(string! field, string! json) -> void
 Kiln.GameDataEvent.Time.get -> System.TimeSpan
 Kiln.GameDataEvent.Time.set -> void
+Kiln.GameDataEventCopy
+Kiln.GameDataEventCopy.Event.get -> string!
+Kiln.GameDataEventCopy.Event.init -> void
+Kiln.GameDataEventCopy.Extend.get -> bool
+Kiln.GameDataEventCopy.Extend.init -> void
+Kiln.GameDataEventCopy.Fields.get -> System.Collections.Generic.Dictionary<string!, System.Text.Json.Nodes.JsonNode?>!
+Kiln.GameDataEventCopy.Fields.init -> void
+Kiln.GameDataEventCopy.From.get -> string?
+Kiln.GameDataEventCopy.From.init -> void
+Kiln.GameDataEventCopy.GameDataEventCopy() -> void
+Kiln.GameDataEventCopy.SubSequence.get -> int
+Kiln.GameDataEventCopy.SubSequence.init -> void
+Kiln.GameDataEventCopy.Time.get -> System.TimeSpan?
+Kiln.GameDataEventCopy.Time.init -> void
 Kiln.GameDataField
 Kiln.GameDataField.<Clone>$() -> Kiln.GameDataField!
 Kiln.GameDataField.Deconstruct(out string! Path, out string! Type, out System.Text.Json.Nodes.JsonNode? Value, out bool Writable, out System.Text.Json.Nodes.JsonNode? Original) -> void

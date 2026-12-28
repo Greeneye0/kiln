@@ -6,22 +6,6 @@ Kiln.RecipeDefinition.WorkshopNameTag.init -> void
 Kiln.RecipeDefinition.UnlockedBy.get -> string?
 Kiln.RecipeDefinition.UnlockedBy.init -> void
 Kiln.ContentDefinition.UnlockedBy.get -> string?
-Kiln.GameDataClone.AddEvents.get -> System.Collections.Generic.List<Kiln.GameDataEventCopy!>!
-Kiln.GameDataClone.AddEvents.init -> void
-Kiln.GameDataEventCopy
-Kiln.GameDataEventCopy.Event.get -> string!
-Kiln.GameDataEventCopy.Event.init -> void
-Kiln.GameDataEventCopy.Extend.get -> bool
-Kiln.GameDataEventCopy.Extend.init -> void
-Kiln.GameDataEventCopy.Fields.get -> System.Collections.Generic.Dictionary<string!, System.Text.Json.Nodes.JsonNode?>!
-Kiln.GameDataEventCopy.Fields.init -> void
-Kiln.GameDataEventCopy.From.get -> string?
-Kiln.GameDataEventCopy.From.init -> void
-Kiln.GameDataEventCopy.GameDataEventCopy() -> void
-Kiln.GameDataEventCopy.SubSequence.get -> int
-Kiln.GameDataEventCopy.SubSequence.init -> void
-Kiln.GameDataEventCopy.Time.get -> System.TimeSpan?
-Kiln.GameDataEventCopy.Time.init -> void
 *REMOVED*[KILNX038]Kiln.GameDataClone.StartsOnGround.get -> bool
 Kiln.GameDataClone.StartsOnGround.get -> bool
 *REMOVED*[KILNX038]Kiln.GameDataClone.StartsOnGround.init -> void

@@ -152,38 +152,16 @@ static Kiln.RegistryWorld.operator !=(Kiln.RegistryWorld left, Kiln.RegistryWorl
 static Kiln.RegistryWorld.operator ==(Kiln.RegistryWorld left, Kiln.RegistryWorld right) -> bool
 *REMOVED*[KILNX031]virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
 virtual Kiln.Mod.OnRegistry(Kiln.RegistryContext! context) -> void
-Kiln.CollapsedAttribute
-Kiln.CollapsedAttribute.CollapsedAttribute() -> void
-Kiln.ConfigCondition
-Kiln.ConfigCondition.<Clone>$() -> Kiln.ConfigCondition!
-Kiln.ConfigCondition.ConfigCondition(string! Path, System.Collections.Generic.IReadOnlyList<object!>! Values, bool Greyed) -> void
-Kiln.ConfigCondition.Deconstruct(out string! Path, out System.Collections.Generic.IReadOnlyList<object!>! Values, out bool Greyed) -> void
-Kiln.ConfigCondition.Equals(Kiln.ConfigCondition? other) -> bool
-Kiln.ConfigCondition.Greyed.get -> bool
-Kiln.ConfigCondition.Greyed.init -> void
-Kiln.ConfigCondition.Holds(object? value) -> bool
-Kiln.ConfigCondition.Path.get -> string!
-Kiln.ConfigCondition.Path.init -> void
-Kiln.ConfigCondition.Values.get -> System.Collections.Generic.IReadOnlyList<object!>!
-Kiln.ConfigCondition.Values.init -> void
-override Kiln.ConfigCondition.Equals(object? obj) -> bool
-override Kiln.ConfigCondition.GetHashCode() -> int
-override Kiln.ConfigCondition.ToString() -> string!
-static Kiln.ConfigCondition.operator !=(Kiln.ConfigCondition? left, Kiln.ConfigCondition? right) -> bool
-static Kiln.ConfigCondition.operator ==(Kiln.ConfigCondition? left, Kiln.ConfigCondition? right) -> bool
 *REMOVED*[KILNX033]Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
 Kiln.ConfigEntry.Preview.get -> Kiln.ConfigPreview?
 *REMOVED*[KILNX033]Kiln.ConfigEntry.Preview.init -> void
 Kiln.ConfigEntry.Preview.init -> void
 *REMOVED*[KILNX033]Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
 Kiln.ConfigEntry.PreviewFor(string! option) -> Kiln.ConfigPreview?
-Kiln.ConfigEntry.ShowWhen.get -> System.Collections.Generic.IReadOnlyList<Kiln.ConfigCondition!>!
-Kiln.ConfigEntry.ShowWhen.init -> void
 *REMOVED*[KILNX033]Kiln.ConfigEntry.Unit.get -> string?
 Kiln.ConfigEntry.Unit.get -> string?
 *REMOVED*[KILNX033]Kiln.ConfigEntry.Unit.init -> void
 Kiln.ConfigEntry.Unit.init -> void
-Kiln.ConfigFile.IsUsed(string! path, System.Func<string!, object?>? valueOf = null) -> bool
 *REMOVED*[KILNX033]Kiln.ConfigPreview
 Kiln.ConfigPreview
 *REMOVED*[KILNX033]Kiln.ConfigPreview.<Clone>$() -> Kiln.ConfigPreview!
@@ -224,9 +202,6 @@ Kiln.ItemIconAttribute
 Kiln.ItemIconAttribute.Item.get -> string!
 *REMOVED*[KILNX033]Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
 Kiln.ItemIconAttribute.ItemIconAttribute(string! item) -> void
-Kiln.ItemPickerAttribute
-Kiln.ItemPickerAttribute.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
-Kiln.ItemPickerAttribute.ItemPickerAttribute(params string![]! categories) -> void
 *REMOVED*[KILNX033]Kiln.ModInfo.Icon.get -> string?
 Kiln.ModInfo.Icon.get -> string?
 *REMOVED*[KILNX033]Kiln.ModInfo.Icon.init -> void
@@ -255,12 +230,6 @@ Kiln.PreviewImageAttribute.Path.get -> string!
 Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path) -> void
 *REMOVED*[KILNX033]Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
 Kiln.PreviewImageAttribute.PreviewImageAttribute(string! path, int frameWidth, int frameHeight, int frameCount, double framesPerSecond) -> void
-Kiln.ShowWhenAttribute
-Kiln.ShowWhenAttribute.Greyed.get -> bool
-Kiln.ShowWhenAttribute.Greyed.set -> void
-Kiln.ShowWhenAttribute.Setting.get -> string!
-Kiln.ShowWhenAttribute.ShowWhenAttribute(string! setting, params object![]! values) -> void
-Kiln.ShowWhenAttribute.Values.get -> System.Collections.Generic.IReadOnlyList<object!>!
 *REMOVED*[KILNX033]Kiln.RangeAttribute.Unit.get -> string?
 Kiln.RangeAttribute.Unit.get -> string?
 *REMOVED*[KILNX033]Kiln.RangeAttribute.Unit.set -> void

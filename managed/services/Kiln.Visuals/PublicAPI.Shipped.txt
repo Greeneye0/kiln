@@ -64,6 +64,17 @@ Kiln.ShownModelColors.Equals(Kiln.ShownModelColors? other) -> bool
 Kiln.ShownModelColors.Mine.get -> bool
 Kiln.ShownModelColors.Mine.init -> void
 Kiln.ShownModelColors.ShownModelColors() -> void
+Kiln.SwingingLine
+Kiln.SwingingLine.<Clone>$() -> Kiln.SwingingLine!
+Kiln.SwingingLine.Deconstruct(out string! RootBone, out string! TipBone, out double Wind) -> void
+Kiln.SwingingLine.Equals(Kiln.SwingingLine? other) -> bool
+Kiln.SwingingLine.RootBone.get -> string!
+Kiln.SwingingLine.RootBone.init -> void
+Kiln.SwingingLine.SwingingLine(string! RootBone, string! TipBone, double Wind) -> void
+Kiln.SwingingLine.TipBone.get -> string!
+Kiln.SwingingLine.TipBone.init -> void
+Kiln.SwingingLine.Wind.get -> double
+Kiln.SwingingLine.Wind.init -> void
 Kiln.VisualColors
 Kiln.VisualColors.Color0.get -> Kiln.Color
 Kiln.VisualColors.Color0.init -> void
@@ -265,6 +276,7 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.BoneSetInfo
 [KILNX037]Kiln.BoneSetInfo.Bones.get -> System.Collections.Generic.IReadOnlyList<string!>!
 [KILNX037]Kiln.BoneSetInfo.DisplayName.get -> string!
+[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
 [KILNX037]Kiln.BoneSetInfo.Mod.get -> string!
 [KILNX037]Kiln.BoneSetInfo.Name.get -> string!
 [KILNX037]Kiln.BoneSize
@@ -439,11 +451,13 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.CharacterPresetInfo.Hair.get -> Kiln.LookItemRef
 [KILNX037]Kiln.CharacterPresetInfo.HairColor.get -> Kiln.CharacterColorRef
 [KILNX037]Kiln.CharacterPresetInfo.Id.get -> Kiln.CharacterPresetRef
+[KILNX037]Kiln.CharacterPresetInfo.InCreator.get -> bool
 [KILNX037]Kiln.CharacterPresetInfo.IsMod.get -> bool
 [KILNX037]Kiln.CharacterPresetInfo.Look.get -> Kiln.CharacterLook!
 [KILNX037]Kiln.CharacterPresetInfo.Mod.get -> string?
 [KILNX037]Kiln.CharacterPresetInfo.Number.get -> int
 [KILNX037]Kiln.CharacterPresetInfo.Offered.get -> bool
+[KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
 [KILNX037]Kiln.CharacterPresetInfo.Preview.get -> string?
 [KILNX037]Kiln.CharacterPresetInfo.Skin.get -> Kiln.CharacterColorRef
 [KILNX037]Kiln.CharacterPresetInfo.Unlock.get -> Kiln.LookUnlock?
@@ -742,7 +756,10 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]const Kiln.CharacterBones.OwnBonesCapability = "visuals.own_bones" -> string!
 [KILNX037]const Kiln.CharacterEditor.Capability = "ui.character_editor" -> string!
 [KILNX037]const Kiln.CharacterEditor.NativeTabsCapability = "ui.character_editor.native" -> string!
+[KILNX037]const Kiln.CharacterEditor.PresetTilesCapability = "ui.character_editor.presets" -> string!
 [KILNX037]const Kiln.CharacterEditor.PreviewCapability = "ui.character_editor.preview" -> string!
+[KILNX037]const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
+[KILNX037]const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
 [KILNX037]const Kiln.CharacterLook.OldPackedSize = 37 -> int
 [KILNX037]const Kiln.CharacterLook.PackedSize = 38 -> int
 [KILNX037]const Kiln.Visuals.BodyCapability = "visuals.body" -> string!
@@ -934,12 +951,19 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode
 [KILNX037]static Kiln.CharacterEditor.CurrentName.get -> string!
 [KILNX037]static Kiln.CharacterEditor.IsOpen.get -> bool
+[KILNX037]static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
 [KILNX037]static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool
+[KILNX037]static Kiln.CharacterEditor.PresetTiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.CharacterPresetInfo!>!
+[KILNX037]static Kiln.CharacterEditor.PresetTilesAvailable.get -> bool
 [KILNX037]static Kiln.CharacterEditor.PreviewAvailable.get -> bool
+[KILNX037]static Kiln.CharacterEditor.PreviewPartsAvailable.get -> bool
+[KILNX037]static Kiln.CharacterEditor.PreviewShape.get -> Kiln.BodyShape?
+[KILNX037]static Kiln.CharacterEditor.PreviewShapeAvailable.get -> bool
 [KILNX037]static Kiln.CharacterEditor.RemoveTab(string! tabId) -> void
 [KILNX037]static Kiln.CharacterEditor.SetDraft(Kiln.CharacterLook! look) -> void
 [KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.CharacterLook? look) -> void
 [KILNX037]static Kiln.CharacterEditor.SetPreview(Kiln.VisualOverride entry) -> void
+[KILNX037]static Kiln.CharacterEditor.SetPreviewShape(Kiln.BodyShape? shape) -> void
 [KILNX037]static Kiln.CharacterEditor.SetTab(Kiln.EditorTab! tab) -> System.IDisposable!
 [KILNX037]static Kiln.CharacterLook.Decode(System.ReadOnlySpan<byte> bytes) -> Kiln.CharacterLook!
 [KILNX037]static Kiln.CharacterLook.FromHex(string! hex) -> Kiln.CharacterLook!
@@ -1009,6 +1033,7 @@ const Kiln.Visuals.ColorsCapability = "visuals.colors" -> string!
 const Kiln.Visuals.EquipmentCapability = "visuals.equipment" -> string!
 const Kiln.Visuals.GliderCapability = "visuals.glider" -> string!
 const Kiln.Visuals.HeldGlowCapability = "visuals.held_glow" -> string!
+const Kiln.Visuals.LineWindCapability = "visuals.line_wind" -> string!
 const Kiln.Visuals.ModelColorsCapability = "visuals.model_colors" -> string!
 const Kiln.Visuals.SyncCapability = "visuals.sync" -> string!
 override Kiln.CreatureAttachment.ToString() -> string!
@@ -1019,6 +1044,9 @@ override Kiln.ModelPulse.GetHashCode() -> int
 override Kiln.ShownModelColors.Equals(object? obj) -> bool
 override Kiln.ShownModelColors.GetHashCode() -> int
 override Kiln.ShownModelColors.ToString() -> string!
+override Kiln.SwingingLine.Equals(object? obj) -> bool
+override Kiln.SwingingLine.GetHashCode() -> int
+override Kiln.SwingingLine.ToString() -> string!
 override Kiln.VisualColors.GetHashCode() -> int
 override Kiln.VisualOverride.GetHashCode() -> int
 override Kiln.WeaponGlow.GetHashCode() -> int
@@ -1035,6 +1063,8 @@ static Kiln.ModelPulse.operator !=(Kiln.ModelPulse left, Kiln.ModelPulse right) 
 static Kiln.ModelPulse.operator ==(Kiln.ModelPulse left, Kiln.ModelPulse right) -> bool
 static Kiln.ShownModelColors.operator !=(Kiln.ShownModelColors? left, Kiln.ShownModelColors? right) -> bool
 static Kiln.ShownModelColors.operator ==(Kiln.ShownModelColors? left, Kiln.ShownModelColors? right) -> bool
+static Kiln.SwingingLine.operator !=(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool
+static Kiln.SwingingLine.operator ==(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool
 static Kiln.VisualColors.All(Kiln.Color color) -> Kiln.VisualColors
 static Kiln.VisualColors.operator !=(Kiln.VisualColors left, Kiln.VisualColors right) -> bool
 static Kiln.VisualColors.operator ==(Kiln.VisualColors left, Kiln.VisualColors right) -> bool

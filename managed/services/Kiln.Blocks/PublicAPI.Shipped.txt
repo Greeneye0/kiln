@@ -365,6 +365,16 @@ Kiln.AnimationGaitBlock.LeaveBelow.init -> void
 Kiln.AnimationGaitBlock.State.get -> string!
 Kiln.AnimationGaitBlock.State.init -> void
 Kiln.Animations
+Kiln.AnisotropyBlock
+Kiln.AnisotropyBlock.<Clone>$() -> Kiln.AnisotropyBlock!
+Kiln.AnisotropyBlock.AnisotropyBlock() -> void
+Kiln.AnisotropyBlock.Equals(Kiln.AnisotropyBlock? other) -> bool
+Kiln.AnisotropyBlock.Map.get -> string?
+Kiln.AnisotropyBlock.Map.init -> void
+Kiln.AnisotropyBlock.Rotation.get -> float?
+Kiln.AnisotropyBlock.Rotation.init -> void
+Kiln.AnisotropyBlock.Strength.get -> float?
+Kiln.AnisotropyBlock.Strength.init -> void
 Kiln.AreaAffects
 Kiln.AreaAffects.Enemies = 0 -> Kiln.AreaAffects
 Kiln.AreaAffects.Friends = 1 -> Kiln.AreaAffects
@@ -3002,6 +3012,8 @@ Kiln.MaterialBlock.Albedo.get -> string?
 Kiln.MaterialBlock.Albedo.init -> void
 Kiln.MaterialBlock.AlphaTest.get -> Kiln.MaterialAlphaTest?
 Kiln.MaterialBlock.AlphaTest.init -> void
+Kiln.MaterialBlock.Anisotropy.get -> Kiln.AnisotropyBlock?
+Kiln.MaterialBlock.Anisotropy.init -> void
 Kiln.MaterialBlock.Comment.init -> void
 Kiln.MaterialBlock.ContactShadows.get -> bool?
 Kiln.MaterialBlock.ContactShadows.init -> void
@@ -3009,11 +3021,19 @@ Kiln.MaterialBlock.Dissolve.get -> Kiln.DissolveBlock?
 Kiln.MaterialBlock.Dissolve.init -> void
 Kiln.MaterialBlock.DoubleSided.get -> bool?
 Kiln.MaterialBlock.DoubleSided.init -> void
+Kiln.MaterialBlock.Edits.get -> string?
+Kiln.MaterialBlock.Edits.init -> void
 Kiln.MaterialBlock.Emissive.get -> Kiln.EmissiveBlock?
 Kiln.MaterialBlock.Emissive.init -> void
 Kiln.MaterialBlock.Equals(Kiln.MaterialBlock? other) -> bool
+Kiln.MaterialBlock.FlipBackNormals.get -> bool?
+Kiln.MaterialBlock.FlipBackNormals.init -> void
 Kiln.MaterialBlock.Frost.get -> bool?
 Kiln.MaterialBlock.Frost.init -> void
+Kiln.MaterialBlock.Gradient.get -> bool?
+Kiln.MaterialBlock.Gradient.init -> void
+Kiln.MaterialBlock.Height.get -> string?
+Kiln.MaterialBlock.Height.init -> void
 Kiln.MaterialBlock.Kind.get -> Kiln.MaterialKind?
 Kiln.MaterialBlock.Kind.init -> void
 Kiln.MaterialBlock.MaterialBlock() -> void
@@ -3039,12 +3059,18 @@ Kiln.MaterialBlock.Shadows.get -> bool?
 Kiln.MaterialBlock.Shadows.init -> void
 Kiln.MaterialBlock.Snow.get -> bool?
 Kiln.MaterialBlock.Snow.init -> void
+Kiln.MaterialBlock.Subsurface.get -> Kiln.SubsurfaceBlock?
+Kiln.MaterialBlock.Subsurface.init -> void
 Kiln.MaterialBlock.Tint.get -> string?
 Kiln.MaterialBlock.Tint.init -> void
+Kiln.MaterialBlock.TintMask.get -> string?
+Kiln.MaterialBlock.TintMask.init -> void
 Kiln.MaterialBlock.Translucent.get -> float?
 Kiln.MaterialBlock.Translucent.init -> void
 Kiln.MaterialBlock.UvScale.get -> Kiln.MaterialUvScale?
 Kiln.MaterialBlock.UvScale.init -> void
+Kiln.MaterialBlock.VertexAlpha.get -> bool?
+Kiln.MaterialBlock.VertexAlpha.init -> void
 Kiln.MaterialBlock.VertexColor.get -> bool?
 Kiln.MaterialBlock.VertexColor.init -> void
 Kiln.MaterialBlock.Was.get -> string?
@@ -3144,6 +3170,8 @@ Kiln.ModelChainBlock.Stiffness.get -> double
 Kiln.ModelChainBlock.Stiffness.init -> void
 Kiln.ModelChainBlock.TipJoint.get -> string!
 Kiln.ModelChainBlock.TipJoint.init -> void
+Kiln.ModelChainBlock.Wind.get -> double?
+Kiln.ModelChainBlock.Wind.init -> void
 Kiln.ModelClothBlock
 Kiln.ModelClothBlock.<Clone>$() -> Kiln.ModelClothBlock!
 Kiln.ModelClothBlock.Colliders.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
@@ -5482,6 +5510,20 @@ Kiln.StunImmunity
 Kiln.StunImmunity.Boss = 1 -> Kiln.StunImmunity
 Kiln.StunImmunity.Elite = 2 -> Kiln.StunImmunity
 Kiln.StunImmunity.None = 0 -> Kiln.StunImmunity
+Kiln.SubsurfaceBlock
+Kiln.SubsurfaceBlock.<Clone>$() -> Kiln.SubsurfaceBlock!
+Kiln.SubsurfaceBlock.Color.get -> string?
+Kiln.SubsurfaceBlock.Color.init -> void
+Kiln.SubsurfaceBlock.Equals(Kiln.SubsurfaceBlock? other) -> bool
+Kiln.SubsurfaceBlock.Mask.get -> string?
+Kiln.SubsurfaceBlock.Mask.init -> void
+Kiln.SubsurfaceBlock.Radius.get -> double?
+Kiln.SubsurfaceBlock.Radius.init -> void
+Kiln.SubsurfaceBlock.Strength.get -> double?
+Kiln.SubsurfaceBlock.Strength.init -> void
+Kiln.SubsurfaceBlock.SubsurfaceBlock() -> void
+Kiln.SubsurfaceBlock.Thickness.get -> string?
+Kiln.SubsurfaceBlock.Thickness.init -> void
 Kiln.SummonBlock
 Kiln.SummonBlock.Ahead.get -> float
 Kiln.SummonBlock.Ahead.init -> void
@@ -7013,6 +7055,8 @@ Kiln.WornLook.PixelSizes.get -> System.Collections.Generic.IReadOnlyList<double>
 Kiln.WornLook.PixelSizes.init -> void
 Kiln.WornLook.Variants.get -> System.Collections.Generic.IDictionary<Kiln.Fit, string!>!
 Kiln.WornLook.Variants.init -> void
+Kiln.WornLook.Vfx.get -> Kiln.VfxRef?
+Kiln.WornLook.Vfx.init -> void
 Kiln.WornLook.WornLook() -> void
 Kiln.ZoneBlock
 Kiln.ZoneBlock.Across.get -> bool
@@ -7237,6 +7281,8 @@ Kiln.ZoneToward.NearestEnemy = 1 -> Kiln.ZoneToward
 [KILNX037]Kiln.CharacterPresetBlock.Hair.init -> void
 [KILNX037]Kiln.CharacterPresetBlock.HairColor.get -> Kiln.LookRef?
 [KILNX037]Kiln.CharacterPresetBlock.HairColor.init -> void
+[KILNX037]Kiln.CharacterPresetBlock.InCreator.get -> bool
+[KILNX037]Kiln.CharacterPresetBlock.InCreator.init -> void
 [KILNX037]Kiln.CharacterPresetBlock.Name.get -> string!
 [KILNX037]Kiln.CharacterPresetBlock.Name.init -> void
 [KILNX037]Kiln.CharacterPresetBlock.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPart, Kiln.ItemRef>!
@@ -7496,6 +7542,9 @@ override Kiln.AnimationBlock.ToString() -> string!
 override Kiln.AnimationGaitBlock.Equals(object? obj) -> bool
 override Kiln.AnimationGaitBlock.GetHashCode() -> int
 override Kiln.AnimationGaitBlock.ToString() -> string!
+override Kiln.AnisotropyBlock.Equals(object? obj) -> bool
+override Kiln.AnisotropyBlock.GetHashCode() -> int
+override Kiln.AnisotropyBlock.ToString() -> string!
 override Kiln.AreaBlock.Equals(object? obj) -> bool
 override Kiln.AreaBlock.GetHashCode() -> int
 override Kiln.AreaBlock.ToString() -> string!
@@ -8328,6 +8377,9 @@ override Kiln.StrengthBlock.ToString() -> string!
 override Kiln.StunDiminish.Equals(object? obj) -> bool
 override Kiln.StunDiminish.GetHashCode() -> int
 override Kiln.StunDiminish.ToString() -> string!
+override Kiln.SubsurfaceBlock.Equals(object? obj) -> bool
+override Kiln.SubsurfaceBlock.GetHashCode() -> int
+override Kiln.SubsurfaceBlock.ToString() -> string!
 override Kiln.SummonBlock.<Clone>$() -> Kiln.SummonBlock!
 override Kiln.SummonBlock.Equals(object? obj) -> bool
 override Kiln.SummonBlock.GetHashCode() -> int
@@ -8823,6 +8875,10 @@ static Kiln.AnimationBlock.operator !=(Kiln.AnimationBlock? left, Kiln.Animation
 static Kiln.AnimationBlock.operator ==(Kiln.AnimationBlock? left, Kiln.AnimationBlock? right) -> bool
 static Kiln.AnimationGaitBlock.operator !=(Kiln.AnimationGaitBlock? left, Kiln.AnimationGaitBlock? right) -> bool
 static Kiln.AnimationGaitBlock.operator ==(Kiln.AnimationGaitBlock? left, Kiln.AnimationGaitBlock? right) -> bool
+static Kiln.AnisotropyBlock.implicit operator Kiln.AnisotropyBlock!(float strength) -> Kiln.AnisotropyBlock!
+static Kiln.AnisotropyBlock.implicit operator Kiln.AnisotropyBlock!(string! map) -> Kiln.AnisotropyBlock!
+static Kiln.AnisotropyBlock.operator !=(Kiln.AnisotropyBlock? left, Kiln.AnisotropyBlock? right) -> bool
+static Kiln.AnisotropyBlock.operator ==(Kiln.AnisotropyBlock? left, Kiln.AnisotropyBlock? right) -> bool
 static Kiln.AreaBlock.operator !=(Kiln.AreaBlock? left, Kiln.AreaBlock? right) -> bool
 static Kiln.AreaBlock.operator ==(Kiln.AreaBlock? left, Kiln.AreaBlock? right) -> bool
 static Kiln.ArmorBlock.operator !=(Kiln.ArmorBlock? left, Kiln.ArmorBlock? right) -> bool
@@ -9730,6 +9786,9 @@ static Kiln.StrengthBlock.operator !=(Kiln.StrengthBlock? left, Kiln.StrengthBlo
 static Kiln.StrengthBlock.operator ==(Kiln.StrengthBlock? left, Kiln.StrengthBlock? right) -> bool
 static Kiln.StunDiminish.operator !=(Kiln.StunDiminish? left, Kiln.StunDiminish? right) -> bool
 static Kiln.StunDiminish.operator ==(Kiln.StunDiminish? left, Kiln.StunDiminish? right) -> bool
+static Kiln.SubsurfaceBlock.implicit operator Kiln.SubsurfaceBlock!(bool on) -> Kiln.SubsurfaceBlock!
+static Kiln.SubsurfaceBlock.operator !=(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
+static Kiln.SubsurfaceBlock.operator ==(Kiln.SubsurfaceBlock? left, Kiln.SubsurfaceBlock? right) -> bool
 static Kiln.SummonBlock.operator !=(Kiln.SummonBlock? left, Kiln.SummonBlock? right) -> bool
 static Kiln.SummonBlock.operator ==(Kiln.SummonBlock? left, Kiln.SummonBlock? right) -> bool
 static Kiln.SummonStyle.operator !=(Kiln.SummonStyle? left, Kiln.SummonStyle? right) -> bool
