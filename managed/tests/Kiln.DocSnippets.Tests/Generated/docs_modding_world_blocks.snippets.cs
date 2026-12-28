@@ -8,7 +8,28 @@ namespace DocSnippets.docs_modding_world_blocks_8
     {
         public override void OnLoad()
         {
-#line 317 "docs/kiln/modding/world-blocks.md"
+#line 336 "docs/kiln/modding/world-blocks.md"
+Blocks.Define("bookshelf", new ContainerBlock
+{
+    Name = "Bookshelf", Slots = 16, Visual = new VisualBlock { Model = "item:Prop_Decoration_T1_Shelf_Carved_Wooden" },
+    Looks =
+    [
+        new ContainerLook { Model = "item:Prop_Decoration_T0_Shelf_Roughwood", FullAtMost = 0 },    // empty
+        new ContainerLook { Model = "item:Prop_Decoration_T5_Shelf", FullAtLeast = 0.75 },          // 12 of its 16 slots and more
+    ],
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_world_blocks_9
+{
+    public sealed partial class Snippet : Mod
+    {
+        public override void OnLoad()
+        {
+#line 369 "docs/kiln/modding/world-blocks.md"
 Blocks.Define("large-pantry", new ContainerBlock { Name = "Large Pantry", Slots = 48, Accepts = ItemSelector.Where("category", "food") });
 Blocks.Define("pantry", new ContainerBlock
 {

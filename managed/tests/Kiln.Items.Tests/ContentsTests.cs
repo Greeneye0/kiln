@@ -135,6 +135,25 @@ public sealed class ContentsTests
     }
 
     [Fact]
+    public void A_test_that_switched_the_row_off_leaves_nothing_behind()
+    {
+        using (var kiln = new KilnHarness())
+        {
+            kiln.Step();
+            Assert.True(kiln.Run(() => Items.ContentsEventsAvailable));
+            kiln.Capabilities.Override("items.contents", false, "off in this test");
+            Assert.False(kiln.Run(() => Items.ContentsEventsAvailable));
+            Assert.Equal("off in this test", kiln.Run(() => Capabilities.Get("items.contents").ReasonText));
+            kiln.Capabilities.ClearOverride("items.contents");
+            Assert.True(kiln.Run(() => Items.ContentsEventsAvailable));
+            kiln.Capabilities.Override("items.contents", false);
+        }
+        using var next = new KilnHarness();
+        next.Step();
+        Assert.True(next.Run(() => Items.ContentsEventsAvailable));
+    }
+
+    [Fact]
     public void One_kind_or_one_container_only()
     {
         using var kiln = new KilnHarness();

@@ -47050,7 +47050,7 @@
           "joinedClient": "serverOnly",
           "min": 1.401298464324817e-45,
           "max": 3.4028234663852886e+38,
-          "unit": "m/s²"
+          "unit": "m/s\u00b2"
         },
         "turnRate": {
           "kind": "float",
