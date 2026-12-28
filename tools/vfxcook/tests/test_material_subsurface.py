@@ -110,6 +110,23 @@ class Subsurface(Base):
             for i in range(0, 256 * 256 // 2, 8):
                 self.assertEqual(bc4(chain[i:i + 8]), [0, 29, 32, 255] * 4)
 
+    def test_sharp_edges_on_the_sample_runes(self):
+        # The sample's white angular strokes on black cross all four mask values.
+        files = {"t.png": (REPO / "mods/samples/MaterialSample/textures/runes.png").read_bytes(),
+                 "m.png": stripes(256, 256, [0, 230, 255, 255])}
+        c = cook(MatMod(self.tmp, "m", {"x": {"subsurface": {"mask": "m.png", "thickness": "t.png"}}}, files=files), tmp=self.tmp)
+        t = decoded(c, "m", "x")["images"][-1]["texture"]
+        chain = c.blob(t["content"]["hash"])
+        edges = 0
+        for i in range(0, 256 * 256 // 2, 8):
+            block = bc4(chain[i:i + 8])
+            self.assertEqual(block[::4], [0] * 4)
+            self.assertTrue(all(26 <= x < 31 for x in block[1::4]))
+            full = set(block[2::4] + block[3::4])
+            self.assertLessEqual(full, {32, 255})
+            edges += len(full) == 2
+        self.assertGreater(edges, 50)
+
     def test_mask_only_and_thickness_only(self):
         cases = [({"mask": "white.png"}, 0, 32), ({"mask": "white.png"}, 0.5, 145),
                  ({"thickness": "white.png"}, 0, 32), ({"thickness": "black.png"}, 0, 255)]

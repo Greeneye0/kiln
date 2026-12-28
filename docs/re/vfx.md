@@ -838,6 +838,24 @@ The rules of a texture in a material, all holding for 13,207 of 13,207 images: a
 
 Image order in vanilla: emissive, albedo, normal, params, height, then the second layer, then anisotropy, tint masks, translucency. A feedback list names a layer's images, without anisotropy or translucency.
 
+**Light under the skin [data] [spv].** Of 3,526 materials in KFC version 1326332, 158 list a `translucencyMap`
+(image `dataOffset` +0xa4). All 158 list it last as BC4 UNORM (139), and none names it in `textureFeedbacks`.
+Kiln uses the same slot and order for a combined mask and thickness map, with `translucencyStrength` (+0xa0)
+set to 1/1024. The map uses 0 to 1/8 for the mask. Above 0.14 it carries thinness at full strength.
+A BC4 block spanning both ranges needs care at a sharp edge. A palette from 0 to 255 would round 32
+(full strength on a thick surface) to 36. The six-step mode can keep 0, 32 and 255 exact.
+
+Bit 31 of the PBR flags (+0xf0) marks a material. The first float of `heightBlendingRange` (+0x8c) was always
+1 and none of the 84 shaders with this block read it. Kiln stores five bits each of red, green, blue, strength
+and log radius there, with fixed bits for a finite normal float and the sign bit for map presence.
+[shaders.md](shaders.md) §6 follows it through the model and lighting shaders.
+
+For `edits`, the boot scan only has the keys. At `when_resources_ready`, before the game lists textures,
+kiln.vfx reads the bytes through `resource_read` once per key, before serving any of its own replacements of
+that key (including standbys). Without a map it changes only the two words in a copy. Adding or replacing an
+image also changes the two translucency fields and can move arrays. Kiln requires a byte-exact round trip of
+the input before doing that. A missing or incompatible original leaves the edit out.
+
 ### 5.3 What the flags pick **[dis] [spv]**
 `0xe1390` makes each mesh's `RenderMeshDrawData2.pipelineBits` from the **model's** `RenderModelMaterial`: `effectId | AlphaTested << 8 | DoubleSided << 9 | DisableShadows << 10 | HashedAlpha << 11`. `Culling2_Instanced` reads a table at `pipelineBits`, or'ing in 256 while the instance is dissolving, and takes 6 bits per pass: 0 means not drawn in that pass. So a model must carry the flags of its materials, as 14,339 of 14,339 do. The table's contents are C++ and weren't read: which pipeline a bit means is from the names, `Model_{Visibility,GBuffer,Shadow}[_Discard|_HashedAlpha][_DoubleSided]_GpuCulling2_*`.
 

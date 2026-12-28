@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "materials": {
+    "face_light": {
+      "comment": "Keep the game's char_player_female_face_01_tint textures and add light under the skin. Eyes and lashes have their own materials. Delete this file to leave the face alone.",
+      "edits": "d1555d61-2ed6-41cb-a540-6311cc651983",
+      "subsurface": { "color": "#ff6e40", "radius": 6, "strength": 1 }
+    }
+  }
+}
