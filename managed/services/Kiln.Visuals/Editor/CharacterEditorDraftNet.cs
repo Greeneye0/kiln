@@ -102,7 +102,7 @@ internal static class CharacterEditorDraftNet
     // Server: only clients that said something.
     private static readonly Dictionary<NetPeer, Visit> Visits = [];
     // Server: characters whose size their own player hasn't been told yet, and since when; and those it was told of.
-    private static readonly Dictionary<EntityId, (BodyShape Shape, long Since)> Owed = [];
+    private static readonly Dictionary<EntityId, (BodyShape Shape, CharacterKey Owner, long Since)> Owed = [];
     private static readonly HashSet<EntityId> Told = [];
     // Joined client.
     private static BodyShape? _own;
@@ -229,7 +229,11 @@ internal static class CharacterEditorDraftNet
             else if (m.What == EditorBarberNews.Nothing)
             {
                 v.Staged = false;
-                if (v.HeldSince >= 0) v.End();
+                if (v.HeldSince >= 0)
+                {
+                    v.NoHoldBefore = CharacterEditorOpenNet.Now() + NoHoldMs;
+                    v.End();
+                }
             }
         }
     }
@@ -272,7 +276,7 @@ internal static class CharacterEditorDraftNet
             if (Visits.Count == 0 || Of(player) is not { } v) return false;
             if (!v.Staged && v.Draft is null) return false;
             var now = CharacterEditorOpenNet.Now();
-            if (v.Draft is null && now < v.NoHoldBefore) return false;
+            if (now < v.NoHoldBefore) return false;
             if (v.HeldSince < 0) v.HeldSince = now;
             return !v.Expired(now);
         }
@@ -287,14 +291,15 @@ internal static class CharacterEditorDraftNet
     /// <summary>Each server tick, before the players' looks are read: drafts whose game half is there become one change.</summary>
     internal static void Pump(IReadOnlyList<EntityId> players, Func<EntityId, CharacterLook?> gameOf)
     {
-        List<(NetPeer Peer, Visit Visit, ulong Opening)> due = [];
+        List<(NetPeer Peer, Visit Visit, ulong Opening)>? due = null;
         lock (Sync)
         {
             if (Visits.Count == 0 && Owed.Count == 0) return;
             foreach (var (peer, v) in Visits)
-                if (v.Staged || v.Draft is not null) due.Add((peer, v, v.Opening));
-            TellOwedLocked();
+                if (v.Staged || v.Draft is not null) (due ??= []).Add((peer, v, v.Opening));
+            TellOwedLocked(players);
         }
+        if (due is null) return;
         foreach (var (peer, visit, opening) in due)
         {
             var player = visit.Player;
@@ -331,25 +336,38 @@ internal static class CharacterEditorDraftNet
     internal static void OwnShapeChanged(EntityId player, BodyShape? shape)
     {
         if (!player.IsPlayer) return;
+        var normal = shape is null || shape.IsNormal;
+        var owner = normal ? CharacterKey.None : AppearanceRuntime.HeldBarberKey(player);  // takes the look lock before Sync
         lock (Sync)
         {
-            var normal = shape is null || shape.IsNormal;
             if (normal && !Told.Contains(player))
             {
                 Owed.Remove(player);
                 return;
             }
-            Owed[player] = (normal ? BodyShape.Normal : shape!, CharacterEditorOpenNet.Now());
+            Owed[player] = (normal ? BodyShape.Normal : shape!, owner, CharacterEditorOpenNet.Now());
         }
     }
 
-    private static void TellOwedLocked()
+    private static void TellOwedLocked(IReadOnlyList<EntityId> players)
     {
         if (Owed.Count == 0) return;
-        foreach (var (player, (shape, since)) in Owed.ToArray())
+        foreach (var (player, (shape, owner, since)) in Owed.ToArray())
         {
-            if (CharacterEditorOpenNet.ReadyPeer(player) is { } peer)
+            if (players.Contains(player) && CharacterEditorOpenNet.ReadyPeer(player) is { } peer)
             {
+                // The player number can be reused while a send is waiting for a ready connection.
+                if (!shape.IsNormal)
+                {
+                    var current = AppearanceRuntime.BarberKey(player);
+                    if (current.IsNone && CharacterEditorOpenNet.Now() - since < OwedMs) continue;
+                    if (current.IsNone || !owner.IsNone && current != owner)
+                    {
+                        Owed.Remove(player);
+                        continue;
+                    }
+                    if (owner.IsNone) Owed[player] = (shape, current, since);
+                }
                 try
                 {
                     var sent = SendOwn(peer, new(shape.IsNormal ? "" : JsonSerializer.Serialize(LookShapeValue.From(shape), CharacterEditorRuntime.OverlayJsonOptions)));
@@ -453,7 +471,7 @@ internal static class CharacterEditorDraftNet
         }
         foreach (var (name, item) in said.Parts ?? [])
         {
-            if (LookOverlayValue.TryParsePartKey(name, out var slot) && (item == 0 || CharacterCatalog.Part(new(item)) is not null))
+            if (LookOverlayValue.TryParsePartKey(name, out var slot) && (item == 0 || CharacterCatalog.Part(new(item)) is { IsMod: true }))
                 (o.Parts ??= new(StringComparer.OrdinalIgnoreCase))[slot.ToString()] = item;
             else left.Add("a body part");
         }
@@ -473,7 +491,8 @@ internal static class CharacterEditorDraftNet
             left.Add(what);
             return 0;
         }
-        static bool Style(uint id) => !CharacterCatalog.IsGameStyle(new(id)) && (CharacterCatalog.Style(new(id)) is not null || CharacterCatalog.Part(new(id)) is not null);
+        static bool Style(uint id) => !CharacterCatalog.IsGameStyle(new(id)) &&
+            (CharacterCatalog.Style(new(id)) is { IsMod: true } || CharacterCatalog.Part(new(id)) is { IsMod: true });
         static bool Color(uint id) => ModLooks.Color(id) is not null;
     }
 

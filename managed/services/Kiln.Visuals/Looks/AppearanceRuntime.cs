@@ -1158,6 +1158,10 @@ internal static class AppearanceRuntime
         }
         var bytes = _host.ReadSetup(entity);
         if (GameOf(bytes) is not { } game || game != finalGame) return null;
+        // Content can leave after receipt while this draft waits for the component or an earlier write.
+        // In particular, merging a vanished preset would first clear every worn style and part.
+        draft = CharacterEditorDraftNet.Known(draft, out _);
+        if (draft.IsEmpty) return false;
         var old = held?.Over(before) ?? before;
         // The unlock rules read the character as it was before the visit.
         var (look, splitOver) = AsBefore(entity, beforeBytes, () =>
@@ -1424,11 +1428,20 @@ internal static class AppearanceRuntime
 
     // ---- the server tick ----
 
+    internal static CharacterKey BarberKey(EntityId player) => _host.KeyOf(player);
+
+    // The shape being drawn belongs to the look we hold, even while the live key is temporarily unreadable.
+    internal static CharacterKey HeldBarberKey(EntityId player)
+    {
+        lock (Gate) if (SeenPlayers.TryGetValue(player.Value, out var seen) && !seen.Key.IsNone) return seen.Key;
+        return BarberKey(player);
+    }
+
     // A peer can keep its player number through a change of character. Bind the draft to the server's roster.
     internal static CharacterKey? BarberIdentity(EntityId player, IReadOnlyList<EntityId>? players = null)
     {
         if (!(players ?? _host.Players).Contains(player) || CharacterEditorRuntime.Host.IsDead(player)) return null;
-        var key = _host.KeyOf(player);
+        var key = BarberKey(player);
         return key.IsNone ? null : key;
     }
 
@@ -1440,6 +1453,7 @@ internal static class AppearanceRuntime
         {
             if (serverSession != _session)
             {
+                if (_session != 0) CharacterEditorDraftNet.OnServerStopping();
                 SeenPlayers.Clear();
                 Others.Clear();
                 Reload.Clear();
