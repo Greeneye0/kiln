@@ -79,6 +79,10 @@ internal sealed class LookOverlayValue
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
+    // Keep the game values that went with the saved choices. A mod can update
+    // its bases without the player picking anything. Neither snapshot travels.
+    internal (CharacterLook Game, CharacterLook Worn)? Carried { get; set; }
+
     // A preset or a part, those in mods' places too: what IsEmpty counts as worn.
     internal bool HasPresetOrParts => Preset != 0 || Parts is { Count: > 0 } || Places is { Count: > 0 };
 
@@ -171,6 +175,7 @@ internal sealed class LookOverlayValue
             Places = places.Count > 0 ? places : game.Places,
             Body = Body is { } body ? (BodyType)body : game.Body,
             Preset = Preset != 0 ? new(Preset) : game.Preset,
+            Carried = Carried,
             Voice = Voice != 0 ? new(Voice) : game.Voice,
             Hair = Hair != 0 ? new(Hair) : game.Hair,
             Beard = Beard != 0 ? new(Beard) : game.Beard,
@@ -976,7 +981,7 @@ internal static class AppearanceRuntime
     internal static (CharacterLook Game, LookOverlayValue Overlay) Split(CharacterLook look, CharacterLook current)
     {
         var o = new LookOverlayValue { Shape = LookShapeValue.From(look.Shape) };
-        var g = look with { Shape = BodyShape.Normal, ShapeNamed = false };
+        var g = look with { Shape = BodyShape.Normal, ShapeNamed = false, Carried = null };
         if (look.Body is not (BodyType.Female or BodyType.Male))
         {
             o.Body = (byte)look.Body;
@@ -1028,6 +1033,13 @@ internal static class AppearanceRuntime
         g = g.WithoutParts();
         if (look.Places.Count > 0) o.Places = SavedPlaces(look.Places);
         g = g.WithoutPlaces();
+        if (look.Carried is { } saved)
+        {
+            // Recompute only the fields the player changed. WithPreset and an
+            // explicit barber preset both start afresh, even for the same id.
+            g = Seen.ApplyEdits(saved.Game, saved.Worn, look, g);
+            o.Carried = (g, look with { Carried = null });
+        }
         return (g, o);
 
         static LookItemRef BaseStyle(LookItemRef style, LookItemRef current, LookItemRef? preset) =>
@@ -2015,9 +2027,19 @@ internal static class AppearanceRuntime
         return true;
     }
 
+    private static void RememberBases(LookOverlayValue? layer, CharacterLook game)
+    {
+        // Raw mod ids in a component still need the ordinary join split.
+        if (layer is null || (layer.Preset | layer.Hair | layer.Beard | layer.HairColor | layer.BeardColor |
+            layer.Skin | layer.EyeBrows | layer.Eyes) == 0) return;
+        if (HoldsModContent(game) || !CharacterCatalog.IsGamePreset(game.Preset)) return;
+        layer.Carried = (game, layer.Over(game) with { Carried = null });
+    }
+
     private static void Join(EntityId p, (CharacterKey Key, ulong Visit) player, byte[] bytes, CharacterLook game, LookOverlayValue? overlay)
     {
         var key = player.Key;
+        RememberBases(overlay, game);
         var s = new Seen { Bytes = bytes, Game = game, Key = key, Visit = player.Visit, Overlay = overlay };
         lock (Gate)
         {
@@ -2097,6 +2119,7 @@ internal static class AppearanceRuntime
             lock (Gate) s.Kept = null;
             return;
         }
+        RememberBases(carried, s.Game);
         var stored = firstKey ? SavedLooks.InitialLayer(s.Overlay, carried) : carried;
         if (!SavedLooks.Same(stored, carried)) _host.SaveOverlay(s.Key, stored);
         lock (Gate) s.Kept = null;
