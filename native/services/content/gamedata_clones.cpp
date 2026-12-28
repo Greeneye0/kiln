@@ -4494,12 +4494,26 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
     std::optional<Def> refused_def;  // the mod's own perk or buff that a placeholder takes the place of
     if (it != g_defs.end()) {
         if (it->section != section) return fail("the GUID is a " + std::string(section_name(it->section)) + " clone's");
+        const bool stand_in = d.placeholder && (section == KILN_GD_PERKS || section == KILN_GD_BUFFS);
+        if (stand_in && !it->placeholder && !it->orphan && it->state == "error" && !it->data) {
+            // A queued replacement would erase the refusal without ever trying to register the stand-in.
+            if (!active_world() || !g_api->on_world_thread(active_kind()) || !res_ready()) return fail("the world is not ready");
+            refused_def = *it;
+        }
+        // A sync may supply the stand-in a refused local definition needs. A working local clone still wins,
+        // even when the server had to send its stand-in under the GUID instead of the shared name.
+        const bool local = !refused_def && owner != it->owner && !it->orphan && owner_label(owner) == "server sync" &&
+                           owner_label(it->owner) != "server sync";
+        const bool local_wins = local && stand_in && !it->placeholder && it->state == "registered";
+        if (stand_in && it->placeholder && it->name == guid_text(it->guid) &&
+            (!it->body["placeholder"].contains("name") || it->body["placeholder"]["name"] == d.name))
+            d.name = it->name, d.body["name"] = d.name;
         if (it->placeholder && !d.placeholder && it->data && (it->base != d.base || it->name != d.name))
             return fail("its placeholder is in the game, made with the base " + it->base + " and the name " + it->name +
                         ": a definition with others takes its GUID back at the next start, if the game takes it");
-        if (it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
-        if (it->name != d.name && it->data) return fail("a registered clone cannot change its name (" + it->name + "); use a new GUID");
-        if (owner != it->owner && !it->orphan && owner_label(owner) == "server sync" && owner_label(it->owner) != "server sync") {
+        if (!local_wins && it->base != d.base && it->data) return fail("a registered clone cannot change its base (" + it->base + "); use a new GUID");
+        if (!local_wins && it->name != d.name && it->data) return fail("a registered clone cannot change its name (" + it->name + "); use a new GUID");
+        if (local) {
             // the content sync (a server's definitions, or the round-trip self-check) of a clone this game defines
             // itself: the local definition stays (as ContentSync does for items)
             r["ok"] = true;
@@ -4508,9 +4522,6 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        // A perk or buff the world refused is not in the game: a placeholder takes its place, whether its mod is here or not.
-        if (d.placeholder && !it->placeholder && !it->orphan && it->state == "error" && !it->data &&
-            (section == KILN_GD_PERKS || section == KILN_GD_BUFFS)) refused_def = *it;
         if (d.placeholder && !it->placeholder && !it->orphan && !refused_def) {
             // the clone is defined (its mod is here): no placeholder needed
             r["ok"] = true;
@@ -4520,7 +4531,8 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
             *report = r.dump();
             return KILN_OK;
         }
-        if (it->placeholder != d.placeholder) {
+        const bool same_body = same_definition_json(it->body, d.body);
+        if (it->placeholder != d.placeholder || (it->placeholder && (it->keeps || d.keeps) && !same_body)) {
             it->rebuild = it->data != 0;  // inert <-> the mod's record
             it->applied_fields = nullptr;
         }
@@ -4546,13 +4558,12 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                         ? (it->owner == owner ? "unchanged" : "adopted")
                         : "redefined";
         }
-        const bool same_body = same_definition_json(it->body, j);
         if (!same_body || it->owner != owner || it->orphan || it->placeholder != d.placeholder) ++g_export_changes;
         if (!it->data) {
             it->base = d.base;
             it->name = d.name;
         }
-        it->owner = owner, it->source = source, it->fields = d.fields, it->body = j, it->orphan = false;
+        it->owner = owner, it->source = source, it->fields = d.fields, it->body = std::move(d.body), it->orphan = false;
         it->texts = d.texts, it->placeholder = d.placeholder, it->starts_on_ground = d.starts_on_ground,
             it->strip_combat_colliders = d.strip_combat_colliders, it->mod = d.mod, it->keeps = d.keeps;
         if (state == "redefined" || state == "restored" || refused_def) it->reg_id = {};  // a receipt for the old content no longer names it
@@ -4597,7 +4608,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
         std::lock_guard rl(g_rc_mu);
         if (auto rc = g_receipts.find(refused_def->reg_id); rc != g_receipts.end()) {
             rc->second.accepted = false;
-            rc->second.code = refused_def->refusal ? refused_def->refusal : KILN_DEFINE_GAME_REFUSED;
+            rc->second.code = refused_def->refusal ? refused_def->refusal : uint32_t{KILN_DEFINE_GAME_REFUSED};
             rc->second.reason = refused_def->problem;
         }
     }
@@ -5266,7 +5277,7 @@ uint32_t clones_pack_rollback(KilnOwner owner) {
             it->orphan == was.orphan && it->mod == was.mod)
             continue;  // the pack that threw left it as it was
         // as define_parsed redefines it, with the definition from before the pack: its record is written again from it
-        if (it->placeholder != was.placeholder) {
+        if (it->placeholder != was.placeholder || (it->placeholder && (it->keeps || was.keeps))) {
             it->rebuild = it->data != 0;
             it->applied_fields = nullptr;
         }
