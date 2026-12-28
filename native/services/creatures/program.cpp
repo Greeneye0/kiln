@@ -314,7 +314,7 @@ void program_register(const void* api) {
         } else {
             KC_W("program kiln_creatures was refused by kiln.world: commands are off");
         }
-        // The take-off of circle orders (since 1.0), a program of its own: a build without its event must not cost the commands
+        // The take-off of circle orders (since 0.2.0-dev.33.42), a program of its own: a build without its event must not cost the commands
         const KilnStr fly_ev = kstr(kTakeOffEventName);
         KilnProgramDesc fd{};
         fd.size = sizeof fd;

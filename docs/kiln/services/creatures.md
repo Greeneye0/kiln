@@ -352,7 +352,7 @@ commands too).
 Villager commands (`NpcCommandEvent {Reset, GoToPosition}` → `npc_active_behavior`) take an `NpcId`, not an entity id:
 `Villagers` (`GoTo`, `Teleport`, `Stay`, `Follow`, `State`, `VillagerStateEvent`), table function `npc_command`. See [npcs.md](npcs.md).
 
-### Circle orders (`CreatureRef.Circle`, since 1.0)
+### Circle orders (`CreatureRef.Circle`, since 0.2.0-dev.33.42)
 
 The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
 other. The Young Dragon circles its lair with it, and its fight attacks from that circle. A circle order writes those
@@ -413,7 +413,7 @@ string Report(EntityId dragon) =>
   `CreatureRef.Home` near your centre too when the two are far apart.
 - **Numbers.** The game's own dragon circles up to 70 m from the centre and 75 m up. More logs one warning per world and is
   written as asked ([limits](../modding/limits.md#known-to-work-and-above-it)).
-- **Who sees it.** The server runs the AI and replicates the movement, so players with Kiln, with 0.2.0-dev.33.x and
+- **Who sees it.** The server runs the AI and replicates the movement, so players with any version of Kiln and
   without Kiln see it circle. Server world and tick thread only.
 - **Not tried in a running game.** Built from the game's code and data on server 27410843 (field and enum names checked
   against client 27410447 too); covered by native and C# tests against a stand-in world. Open: the take-off, whether it
@@ -828,9 +828,10 @@ number a mod holds in a creature's graph, written behind the game's own by the s
 screen's own copy, by a Before stage on `client_update_animation_graph_2`. In C#: `ActorAnimations`
 ([animations.md](../modding/animations.md#a-creatures-numbers-from-c)).
 
-**Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37)).** Appended after `graph_screen_get`; the ten
-rows between, `hit_shapes_*`, `make_noise`, `last_noise` and `circle_*`, are 1.0's and answer `KILN_ERR_UNAVAILABLE` in
-this release. `header.size` >= 632: `graph_time_get(entity, &out)` (offset 616; tick) and
+**Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37)).** Appended after `graph_screen_get`; of the
+rows between, `make_noise` and `last_noise` are 1.0's and answer `KILN_ERR_UNAVAILABLE` in this release; `circle_set`,
+`circle_stop` and `circle_get` (offsets 592 to 608; tick) are the [circle orders](#circle-orders-creaturerefcircle-since-020-dev3342)
+since 0.2.0-dev.33.42 and answered the same before. `header.size` >= 632: `graph_time_get(entity, &out)` (offset 616; tick) and
 `graph_screen_time_get(entity, &out)` (offset 624; a client world's thread) fill a `KilnCreatureClipTime` (`status`,
 `share`, `length`, `state`, `node`, `flags`). They only read the creature's own animation instance and graph
 (`anim_time.cpp`, sigdb `creatures.animation_time`,

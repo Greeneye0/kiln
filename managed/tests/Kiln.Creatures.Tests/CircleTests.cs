@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// CreatureRef.Circle, FlyTo, StopCircling and Circling (since 1.0) over a fake kiln.creatures table matching the native
+// CreatureRef.Circle, FlyTo, StopCircling and Circling (since 0.2.0-dev.33.42) over a fake kiln.creatures table matching the native
 // ABI (native/core/abi/services/kiln_creatures.h, offsets 592 to 616).
 using System.Reflection;
 using System.Runtime.CompilerServices;

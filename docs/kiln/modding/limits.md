@@ -160,7 +160,7 @@ warning instead of refusing. Values inside the known-good range behave unchanged
 
 | Setting | Known to work | Above or outside it | Reference |
 |---|---|---|---|
-| Circle orders (`CreatureRef.Circle`) | Radius up to 70 m, height up to 75 m over the centre (the game's own dragon) | Warns once per world; written as asked. A negative radius and non-numbers stay refused | [Creatures](../services/creatures.md#circle-orders-creaturerefcircle-since-10) |
+| Circle orders (`CreatureRef.Circle`) | Radius up to 70 m, height up to 75 m over the centre (the game's own dragon) | Warns once per world; written as asked. A negative radius and non-numbers stay refused | [Creatures](../services/creatures.md#circle-orders-creaturerefcircle-since-020-dev3342) |
 
 ## Testing without damaging saves or accounts
 

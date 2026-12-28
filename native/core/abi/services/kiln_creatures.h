@@ -554,7 +554,7 @@ typedef struct KilnHitShapesStatus {
     uint64_t exports;       /* 16  custom joint export calls completed */
 } KilnHitShapesStatus;      /* 24 bytes */
 
-/* ---- circle orders (since 1.0) ----
+/* ---- circle orders (since 0.2.0-dev.33.42) ----
  * The game's enemy AI can fly (or walk) a creature round a circle (its Circling state), and a fight uses the same circle
  * where the creature's template says so (the Young Dragon's does). A circle order writes that circle's values: the creature
  * keeps its own AI, animations and attacks, and every player sees it, with Kiln or without. A flyer on the ground takes off
@@ -928,7 +928,7 @@ typedef struct KilnCreaturesApi {
     KilnResult(KILN_CALL* make_noise)(const KilnCreatureNoiseRequest* request);
     KilnResult(KILN_CALL* last_noise)(KilnEntity entity, KilnCreatureLastNoise* out);
 
-    /* ---- since 1.0: circle orders (appended; check header.size >= 616) ----
+    /* ---- since 0.2.0-dev.33.42: circle orders (check header.size >= 616; 0.2.0-dev.33.37 to 33.41 answer KILN_ERR_UNAVAILABLE) ----
      * circle_set: `owner`'s order on `entity` (the newest order on a creature wins and the earlier one is gone). It lasts
      *   until circle_stop, release_owner, the creature's death or despawn, or the world's end. A kiln.creature_control lease
      *   or an AI switched off later makes it wait. KILN_ERR_UNAVAILABLE: the creature cannot

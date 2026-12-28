@@ -1648,7 +1648,7 @@ The server archive (game 1326332) has nine feeder templates with an explicit ite
 (1140666474) lists that category in `ItemInfo.collectionInfo.categories` on this build. The six beds and 62
 other non-feeder `AnimalTarget` templates in this archive have no collection.
 
-## 15. Circling (1.0; server 27410843) [dis] [data] [refl]
+## 15. Circling (0.2.0-dev.33.42; server 27410843) [dis] [data] [refl]
 
 The enemy state machine's state 26 (`Circling`) is what kiln.creatures' circle orders steer.
 
