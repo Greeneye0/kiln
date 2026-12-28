@@ -596,7 +596,7 @@ public void FilledChestsPulseGreen()
 }
 ```
 
-- **A mod's own pictures** (`kiln.RenderTextures`, since 1.0) <a id="render-textures"></a>. `Render.CreateTexture`,
+- **A mod's own pictures** (`kiln.RenderTextures`, since 0.2.0-dev.33.42) <a id="render-textures"></a>. `Render.CreateTexture`,
   `CreateTextureFromPng`, `SetPng` and `SetPixels` run on the kit's kiln.render. A picture waits until the next `Step()`,
   and the one before it stays until then. `kiln.RenderTextures.Pixels(texture)` gives what a texture shows, also when the
   mod did not ask for `readBack`; `All`, `Live` and `Of(texture)` say what the mods made. `RefuseNext = MemoryLimit` or

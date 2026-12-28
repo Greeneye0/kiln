@@ -5,12 +5,12 @@ window, on the HUD, over a four-cornered screen area (`RenderDraw.ImageQuad`) or
 (`WorldDraw.Image`). What is in them comes from one of two places:
 
 - **captures** of the picture the game presents, once or again at an interval,
-- since 1.0, **the mod's own picture**: a PNG file or RGBA pixels
+- since 0.2.0-dev.33.42, **the mod's own picture**: a PNG file or RGBA pixels
   ([A mod's own picture](#a-mods-own-picture-since-10)).
 
 Pixels can also be read back on the CPU (8-bit sRGB RGBA) to save or send them. Built for portal and camera mods: a portal
 that shows what its far end looked like, a photo mode, a minimap snapshot, a security camera that refreshes every few
-seconds. Since 1.0 also for picture frames, posters, signs and slideshows.
+seconds. Since 0.2.0-dev.33.42 also for picture frames, posters, signs and slideshows.
 
 World captures (the world's picture before the HUD) and surfaces in the world that terrain and characters can cover are in
 [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) (since 0.2.0-dev.33.3).
@@ -23,9 +23,9 @@ used, only Vulkan in Kiln's overlay. See [CREDITS.md](../../../CREDITS.md).
 | Layer | Where |
 |---|---|
 | C# | `managed/services/Kiln.Ui/RenderTexture.cs` (`Render.CreateTexture`, `RenderTexture`, `RenderCaptureArea`, `RenderTextureState`, `RenderTextureReason`, `RenderTextureStats`, `RenderTextureContent`, `SetPixels` / `SetPng` / `CreateTextureFromPng`), `Render.cs` (`RenderDraw.ImageQuad`, `WorldDraw.Image`) |
-| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v6: `image_quad`, `texture_*`, 248 bytes; since 1.0 also `texture_set_pixels`, `texture_set_png` and `texture_reads` at 456, 480 bytes), registered by `kiln-ui.dll` |
+| C table | `native/core/abi/services/kiln_render.h` (`kiln.render` v6: `image_quad`, `texture_*`, 248 bytes; since 0.2.0-dev.33.42 also `texture_set_pixels`, `texture_set_png` and `texture_reads` at 456, 480 bytes), registered by `kiln-ui.dll` |
 | Native | `native/services/ui/render_texture.cpp` (Vulkan: images, blits, uploads, read-back, cleanup), `render_texture_core.h` (state, limits, budget, mipmaps, pixel conversion; no Vulkan calls), the capture step in `vk.cpp`'s overlay frame |
-| Capabilities | `ui.render_texture` (native and managed), `ui.render_texture_upload` (native and managed, since 1.0), `ui.world_image` (managed): `sigdb/capabilities/ui.json` |
+| Capabilities | `ui.render_texture` (native and managed), `ui.render_texture_upload` (native and managed, since 0.2.0-dev.33.42), `ui.world_image` (managed): `sigdb/capabilities/ui.json` |
 | Tests | `native/services/ui/tests/render_texture_test.sh` (`render_texture_test.cpp`: limits, refusals, budget, ends, conversion, mipmaps; `render_texture_glue_test.cpp`: the Vulkan side over a fake driver, with threads), `render_host_test.cpp` (`image_quad`), `style_host_test.cpp` (texture images); `managed/tests/Kiln.Ui.Tests/RenderTextureTests.cs` |
 
 ## C#
@@ -61,10 +61,10 @@ words. It belongs to the calling mod. `DisplayName` is the name given or `Render
 | `Image` | the `UiImage` to draw (Kiln's: its `Dispose` does nothing). Draws the newest completed capture; nothing before the first or after the end |
 | `State`, `Reason`, `LastRefusal`, `Detail` | `Waiting`, `Ready`, `Ended`, `Failed`, `Unavailable`; why; the last request's refusal; the reason in words (never null) |
 | `Captures`, `Frame`, `Pending`, `Repeating`, `Covered` | completed captures, the overlay frame of the last one (or of the last picture set), a capture or a set picture waits, a repeat is on, Kiln's screen pass drew over the captured frame |
-| `PixelsReady`, `ReadPixels()`, `TryReadPixels(span)` | the pixels of the last capture, or since 1.0 of the picture the mod set, when `readBack` was asked: width x height x 4 bytes, 8-bit sRGB RGBA, rows top down. A capture's alpha is 255; a set picture comes back as it was set |
-| `SetPixels(rgba, mipmaps, readBack)` | since 1.0: puts the mod's own pixels on it: 8-bit sRGB RGBA, straight alpha, rows top down, exactly width x height x 4 bytes. Returns `None` (taken) or the refusal |
-| `SetPng(png, mipmaps, readBack)` | since 1.0: the same from a PNG file's bytes (up to 64 MiB). The PNG must be of the texture's size |
-| `Content`, `MipLevels`, `MemoryBytes` | since 1.0: what it shows now (`Empty`, `Picture`, `World`, `Pixels`); its mipmap levels (0 while it is empty, 1 without mipmaps); the memory it holds, on the graphics card and off it |
+| `PixelsReady`, `ReadPixels()`, `TryReadPixels(span)` | the pixels of the last capture, or since 0.2.0-dev.33.42 of the picture the mod set, when `readBack` was asked: width x height x 4 bytes, 8-bit sRGB RGBA, rows top down. A capture's alpha is 255; a set picture comes back as it was set |
+| `SetPixels(rgba, mipmaps, readBack)` | since 0.2.0-dev.33.42: puts the mod's own pixels on it: 8-bit sRGB RGBA, straight alpha, rows top down, exactly width x height x 4 bytes. Returns `None` (taken) or the refusal |
+| `SetPng(png, mipmaps, readBack)` | since 0.2.0-dev.33.42: the same from a PNG file's bytes (up to 64 MiB). The PNG must be of the texture's size |
+| `Content`, `MipLevels`, `MemoryBytes` | since 0.2.0-dev.33.42: what it shows now (`Empty`, `Picture`, `World`, `Pixels`); its mipmap levels (0 while it is empty, 1 without mipmaps); the memory it holds, on the graphics card and off it |
 | `Dispose()` | ends it now; the GPU image goes once no frame in flight uses it |
 
 `RenderCaptureArea(X0, Y0, X1, Y1)` is the part of the presented picture, in 0..1 of its width and height (top left 0, 0),
@@ -87,7 +87,7 @@ with reason `PictureChanged` until the next capture. Read-back pixels are always
 PQ to linear, BT.2020 to BT.709 primaries, highlights clipped). A world capture and a mod's own picture do not depend on
 the game's picture format: they stay when HDR is switched on or off.
 
-### A mod's own picture (since 1.0)
+### A mod's own picture (since 0.2.0-dev.33.42)
 `Render.CreateTextureFromPng` makes a texture of a PNG's size and puts the picture on it. This hangs a file on a wall:
 
 ```csharp
@@ -169,10 +169,10 @@ the world in front of it does not hide it. Check `Render.WorldImagesAvailable` (
 | `Unreadable` | the game's swapchain cannot be copied from: the surface offers no TRANSFER_SRC usage |
 | `Format` | the swapchain's pixel format cannot be blitted on this GPU, or the asked area is empty at this size |
 | `Released`, `OwnerUnloaded`, `WorldChanged`, `DeviceChanged` | ended: disposed; its mod unloaded; the client world it was made in stopped or another started; the game's graphics device went away or changed |
-| `GpuMemory` | failed: the graphics card had no memory for its image. As a refusal (since 1.0): it had none for the picture a mod set, and the old one stays |
-| `MemoryLimit` | a refusal (since 1.0): the computer has no memory left for the picture a mod set |
+| `GpuMemory` | failed: the graphics card had no memory for its image. As a refusal (since 0.2.0-dev.33.42): it had none for the picture a mod set, and the old one stays |
+| `MemoryLimit` | a refusal (since 0.2.0-dev.33.42): the computer has no memory left for the picture a mod set |
 | `ImageLimit` | failed: kiln.ui's 960 overlay images exist already |
-| `OwnerLimit`, `TotalLimit` | not given since 1.0: the number of textures and their memory are no longer refused ([The budget](#the-budget)) |
+| `OwnerLimit`, `TotalLimit` | not given since 0.2.0-dev.33.42: the number of textures and their memory are no longer refused ([The budget](#the-budget)) |
 | `PictureChanged` | waiting: the game's picture format changed since the capture |
 
 A refused `Capture`, `SetPixels` or `SetPng` returns the reason and leaves the texture as it was. Argument errors (a size, an area outside 0..1 or
@@ -189,9 +189,9 @@ wait on the CPU.
   oldest waiting capture does not fit, no younger one goes, so another mod's stream of small repeating captures cannot
   keep it waiting for more than about a second.
 - A repeating capture at most every 16 ms; captures that do not fit wait for the next frame (`TextureStats.Deferred`).
-- A mod's own pictures (since 1.0) stand in the same row and count the same: one of the 4, and the pixels of the picture.
+- A mod's own pictures (since 0.2.0-dev.33.42) stand in the same row and count the same: one of the 4, and the pixels of the picture.
 - Tested with 16 textures and 256 MiB a mod, and 64 textures and 512 MiB in all, read-back and waiting pictures included.
-  Past that Kiln writes one warning a mod in its log and goes on (since 1.0; it refused before). What still refuses: a
+  Past that Kiln writes one warning a mod in its log and goes on (since 0.2.0-dev.33.42; it refused before). What still refuses: a
   side over 4096, a graphics card with no memory left, and kiln.ui's 960 overlay images.
 
 The warning counts the picture you asked for. An empty texture costs no pixels. Three 2048 × 2048 pictures with
@@ -212,7 +212,7 @@ overlay frame in flight uses it.
 
 ## C (native plugins)
 Appended to `kiln.render` in v6 (after v5's mesh shapes); check `header.size >= offsetof(KilnRenderApi, texture_status) + sizeof(void*)`. The
-three functions for a mod's own picture came at the table's end in 1.0: check
+three functions for a mod's own picture came at the table's end in 0.2.0-dev.33.42: check
 `header.size >= offsetof(KilnRenderApi, texture_reads) + sizeof(void*)`. Every function works on any thread; `image_quad`
 only inside a frame callback. `texture_set_pixels` and `texture_set_png` do their work in the call: use a worker for big
 pictures.
@@ -227,9 +227,9 @@ pictures.
 | `texture_read(handle, rgba, cap, bytes)` | the read-back pixels; `KILN_ERR_BUFFER_TOO_SMALL`, `KILN_ERR_UNAVAILABLE` (none ready) |
 | `texture_release(handle)`, `texture_clear(owner)` | end one; end all of an owner's and forget its ended handles (call it at unload) |
 | `texture_status(out)` | `KilnRenderTextureStatus`: available, counts, bytes, captures, deferred frames, `detail` |
-| `texture_set_pixels(handle, rgba, size, flags)` | since 1.0: the mod's own pixels, 8-bit sRGB RGBA, straight alpha, rows top down, exactly width x height x 4 bytes (`size`); flags `KILN_RENDER_TEXTURE_SET_MIPMAPS` / `_READBACK`. `KILN_OK`: taken, the old picture stays until this one is on the graphics card. `KILN_ERR_INVALID_ARGUMENT` (another size, an unknown flag), `KILN_ERR_NOT_FOUND` (no such texture any more), `KILN_ERR_UNAVAILABLE`: refused, `texture_info`'s `refusal` and `detail` say why |
-| `texture_set_png(handle, png, size, flags)` | since 1.0: the same from a PNG's bytes (up to 64 MiB). `KILN_ERR_INVALID_ARGUMENT` also for a PNG that cannot be read or has another size than the texture (`detail` says which) |
-| `texture_reads(handle, out)` | since 1.0: `KilnRenderTextureReads` (24 bytes): `content` (`KILN_RENDER_TEXTURE_CONTENT_EMPTY` / `_PICTURE` / `_WORLD` / `_PIXELS`), `mip_levels` (0 while it is empty, 1 without mipmaps), `memory_bytes` |
+| `texture_set_pixels(handle, rgba, size, flags)` | since 0.2.0-dev.33.42: the mod's own pixels, 8-bit sRGB RGBA, straight alpha, rows top down, exactly width x height x 4 bytes (`size`); flags `KILN_RENDER_TEXTURE_SET_MIPMAPS` / `_READBACK`. `KILN_OK`: taken, the old picture stays until this one is on the graphics card. `KILN_ERR_INVALID_ARGUMENT` (another size, an unknown flag), `KILN_ERR_NOT_FOUND` (no such texture any more), `KILN_ERR_UNAVAILABLE`: refused, `texture_info`'s `refusal` and `detail` say why |
+| `texture_set_png(handle, png, size, flags)` | since 0.2.0-dev.33.42: the same from a PNG's bytes (up to 64 MiB). `KILN_ERR_INVALID_ARGUMENT` also for a PNG that cannot be read or has another size than the texture (`detail` says which) |
+| `texture_reads(handle, out)` | since 0.2.0-dev.33.42: `KilnRenderTextureReads` (24 bytes): `content` (`KILN_RENDER_TEXTURE_CONTENT_EMPTY` / `_PICTURE` / `_WORLD` / `_PIXELS`), `mip_levels` (0 while it is empty, 1 without mipmaps), `memory_bytes` |
 
 ```c
 const KilnRenderApi* r = api->service(S(KILN_RENDER_SERVICE), 1);
@@ -263,6 +263,6 @@ Host tests, and one run in the game: an 8-bit SDR capture with `READBACK` and `t
 client, game build 1317040 (the devbridge `screenshot`). Not checked in the game: HDR pictures, the capability's changes at
 runtime, Wine and Proton, `WorldDraw.Image`, and the cost per frame.
 
-A mod's own picture (1.0) ran in host tests over a fake graphics driver, not in the game yet. To look at there: a picture
+A mod's own picture (0.2.0-dev.33.42) ran in host tests over a fake graphics driver, not in the game yet. To look at there: a picture
 close and far away, one with transparent parts, a character walking in front of it, a slideshow, HDR on and off, and what
 is left after another world is loaded.

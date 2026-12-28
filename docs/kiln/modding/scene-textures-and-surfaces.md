@@ -9,8 +9,8 @@ Three pieces:
 
 1. **A render texture** (`Render.CreateTexture`) holds the picture.
 2. **A capture** fills it. `Capture` / `CaptureEvery` copy the presented frame, HUD and mod windows included.
-   `CaptureWorld` / `CaptureWorldEvery` copy the world *before* the HUD: no hotbar, compass or windows in it. Since 1.0
-   your own PNG or pixels can go there instead: see [A picture of your own](#a-picture-of-your-own-since-10).
+   `CaptureWorld` / `CaptureWorldEvery` copy the world *before* the HUD: no hotbar, compass or windows in it. Since 0.2.0-dev.33.42
+   your own PNG or pixels can go there instead: see [A picture of your own](#a-picture-of-your-own-since-020-dev3342).
 3. **A scene surface** (`Render.DrawSurface`) shows the texture on a rectangle in the world, tested against the scene
    depth by default: terrain, walls and characters in front of it cover it.
 
@@ -68,7 +68,7 @@ public sealed class BillboardMod : Mod
 }
 ```
 
-## A picture of your own (since 1.0)
+## A picture of your own (since 0.2.0-dev.33.42)
 
 A picture frame, a poster or a slideshow: `Render.CreateTextureFromPng` makes the texture, `SetPng` swaps its picture.
 
