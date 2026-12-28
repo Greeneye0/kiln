@@ -351,6 +351,75 @@ Kiln.AttackControl.Force(System.Guid attack) -> void
 Kiln.AttackControl.Force(int index) -> void
 Kiln.AttackControl.Force(string! name) -> void
 Kiln.AttackControl.Natural() -> void
+Kiln.CircleDirection
+Kiln.CircleDirection.Left = 0 -> Kiln.CircleDirection
+Kiln.CircleDirection.Right = 1 -> Kiln.CircleDirection
+Kiln.CircleOrder
+Kiln.CircleOrder.<Clone>$() -> Kiln.CircleOrder!
+Kiln.CircleOrder.Around.get -> Kiln.EntityId
+Kiln.CircleOrder.Around.init -> void
+Kiln.CircleOrder.Center.get -> Kiln.WorldPosition
+Kiln.CircleOrder.Center.init -> void
+Kiln.CircleOrder.CircleOrder() -> void
+Kiln.CircleOrder.Direction.get -> Kiln.CircleDirection?
+Kiln.CircleOrder.Direction.init -> void
+Kiln.CircleOrder.DisplayName.get -> string!
+Kiln.CircleOrder.Equals(Kiln.CircleOrder? other) -> bool
+Kiln.CircleOrder.Height.get -> float?
+Kiln.CircleOrder.Height.init -> void
+Kiln.CircleOrder.HoldFire.get -> bool
+Kiln.CircleOrder.HoldFire.init -> void
+Kiln.CircleOrder.Radius.get -> float?
+Kiln.CircleOrder.Radius.init -> void
+Kiln.CirclePhase
+Kiln.CirclePhase.Circling = 1 -> Kiln.CirclePhase
+Kiln.CirclePhase.Fighting = 2 -> Kiln.CirclePhase
+Kiln.CirclePhase.None = 0 -> Kiln.CirclePhase
+Kiln.CirclePhase.Waiting = 3 -> Kiln.CirclePhase
+Kiln.CircleResult
+Kiln.CircleResult.<Clone>$() -> Kiln.CircleResult!
+Kiln.CircleResult.CircleResult(bool Ok, string? Reason) -> void
+Kiln.CircleResult.Deconstruct(out bool Ok, out string? Reason) -> void
+Kiln.CircleResult.DisplayName.get -> string!
+Kiln.CircleResult.Equals(Kiln.CircleResult? other) -> bool
+Kiln.CircleResult.Ok.get -> bool
+Kiln.CircleResult.Ok.init -> void
+Kiln.CircleResult.Reason.get -> string?
+Kiln.CircleResult.Reason.init -> void
+Kiln.CircleState
+Kiln.CircleState.<Clone>$() -> Kiln.CircleState!
+Kiln.CircleState.Around.get -> Kiln.EntityId
+Kiln.CircleState.Around.init -> void
+Kiln.CircleState.Center.get -> Kiln.WorldPosition
+Kiln.CircleState.Center.init -> void
+Kiln.CircleState.CircleState(Kiln.CirclePhase Phase, bool CirclingNow, Kiln.WorldPosition Center, Kiln.EntityId Around, float Radius, float Height, Kiln.CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost, Kiln.EnemyState State, string! Detail, bool Mine) -> void
+Kiln.CircleState.CirclingNow.get -> bool
+Kiln.CircleState.CirclingNow.init -> void
+Kiln.CircleState.Deconstruct(out Kiln.CirclePhase Phase, out bool CirclingNow, out Kiln.WorldPosition Center, out Kiln.EntityId Around, out float Radius, out float Height, out Kiln.CircleDirection Direction, out bool Flying, out bool FightUsesCircle, out bool HoldingFire, out bool TargetLost, out Kiln.EnemyState State, out string! Detail, out bool Mine) -> void
+Kiln.CircleState.Detail.get -> string!
+Kiln.CircleState.Detail.init -> void
+Kiln.CircleState.Direction.get -> Kiln.CircleDirection
+Kiln.CircleState.Direction.init -> void
+Kiln.CircleState.DisplayName.get -> string!
+Kiln.CircleState.Equals(Kiln.CircleState? other) -> bool
+Kiln.CircleState.FightUsesCircle.get -> bool
+Kiln.CircleState.FightUsesCircle.init -> void
+Kiln.CircleState.Flying.get -> bool
+Kiln.CircleState.Flying.init -> void
+Kiln.CircleState.Height.get -> float
+Kiln.CircleState.Height.init -> void
+Kiln.CircleState.HoldingFire.get -> bool
+Kiln.CircleState.HoldingFire.init -> void
+Kiln.CircleState.Mine.get -> bool
+Kiln.CircleState.Mine.init -> void
+Kiln.CircleState.Phase.get -> Kiln.CirclePhase
+Kiln.CircleState.Phase.init -> void
+Kiln.CircleState.Radius.get -> float
+Kiln.CircleState.Radius.init -> void
+Kiln.CircleState.State.get -> Kiln.EnemyState
+Kiln.CircleState.State.init -> void
+Kiln.CircleState.TargetLost.get -> bool
+Kiln.CircleState.TargetLost.init -> void
 Kiln.CreatureAdminCommands
 Kiln.CreatureChangedEvent
 Kiln.CreatureChangedEvent.Entity.get -> Kiln.EntityId
@@ -467,6 +536,8 @@ Kiln.CreatureRef.AiEnabled.set -> void
 Kiln.CreatureRef.Arsenal.get -> System.Guid
 Kiln.CreatureRef.Arsenal.set -> void
 Kiln.CreatureRef.Attacks.get -> Kiln.AttackControl
+Kiln.CreatureRef.Circle(Kiln.CircleOrder! order) -> Kiln.CircleResult!
+Kiln.CreatureRef.Circling.get -> Kiln.CircleState?
 Kiln.CreatureRef.Command.get -> Kiln.CreatureCommands
 Kiln.CreatureRef.CreatureRef() -> void
 Kiln.CreatureRef.DamageFactor.get -> float
@@ -482,6 +553,7 @@ Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures f) -> void
 Kiln.CreatureRef.FeatureAccess.Enabled.get -> Kiln.EnemyFeatures
 Kiln.CreatureRef.FeatureAccess.Reset() -> void
 Kiln.CreatureRef.Features.get -> Kiln.CreatureRef.FeatureAccess!
+Kiln.CreatureRef.FlyTo(Kiln.WorldPosition place, bool holdFire = true) -> Kiln.CircleResult!
 Kiln.CreatureRef.Footing.get -> Kiln.BodyFooting
 Kiln.CreatureRef.ForgetTarget(Kiln.EntityId target) -> void
 Kiln.CreatureRef.Home.get -> Kiln.WorldPosition
@@ -521,6 +593,7 @@ Kiln.CreatureRef.SetPhase(string! name) -> void
 Kiln.CreatureRef.SpeedFactor.get -> float
 Kiln.CreatureRef.SpeedFactor.set -> void
 Kiln.CreatureRef.State.get -> Kiln.EnemyState
+Kiln.CreatureRef.StopCircling() -> bool
 Kiln.CreatureRef.Target.get -> Kiln.EntityId
 Kiln.CreatureRef.Template.get -> Kiln.CreatureTemplate?
 Kiln.CreatureRef.TopSpeed.get -> float?
@@ -1357,6 +1430,15 @@ override Kiln.ArsenalInfo.ToString() -> string!
 override Kiln.ArsenalRulesStatus.Equals(object? obj) -> bool
 override Kiln.ArsenalRulesStatus.GetHashCode() -> int
 override Kiln.ArsenalRulesStatus.ToString() -> string!
+override Kiln.CircleOrder.Equals(object? obj) -> bool
+override Kiln.CircleOrder.GetHashCode() -> int
+override Kiln.CircleOrder.ToString() -> string!
+override Kiln.CircleResult.Equals(object? obj) -> bool
+override Kiln.CircleResult.GetHashCode() -> int
+override Kiln.CircleResult.ToString() -> string!
+override Kiln.CircleState.Equals(object? obj) -> bool
+override Kiln.CircleState.GetHashCode() -> int
+override Kiln.CircleState.ToString() -> string!
 override Kiln.CreatureChangedEvent.ToString() -> string!
 override Kiln.CreatureInfo.Equals(object? obj) -> bool
 override Kiln.CreatureInfo.GetHashCode() -> int
@@ -1502,6 +1584,14 @@ static Kiln.Arsenals.SelfTest() -> (int Checked, int Bad)
 static Kiln.Arsenals.Status.get -> Kiln.RulesStatus?
 static Kiln.Arsenals.Timing.get -> bool
 static Kiln.Arsenals.Timing.set -> void
+static Kiln.CircleOrder.Of(Kiln.EntityId target) -> Kiln.CircleOrder!
+static Kiln.CircleOrder.Of(Kiln.WorldPosition center) -> Kiln.CircleOrder!
+static Kiln.CircleOrder.operator !=(Kiln.CircleOrder? left, Kiln.CircleOrder? right) -> bool
+static Kiln.CircleOrder.operator ==(Kiln.CircleOrder? left, Kiln.CircleOrder? right) -> bool
+static Kiln.CircleResult.operator !=(Kiln.CircleResult? left, Kiln.CircleResult? right) -> bool
+static Kiln.CircleResult.operator ==(Kiln.CircleResult? left, Kiln.CircleResult? right) -> bool
+static Kiln.CircleState.operator !=(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
+static Kiln.CircleState.operator ==(Kiln.CircleState? left, Kiln.CircleState? right) -> bool
 static Kiln.CreatureAdminCommands.Register() -> Kiln.CommandRegistration!
 static Kiln.CreatureInfo.operator !=(Kiln.CreatureInfo? left, Kiln.CreatureInfo? right) -> bool
 static Kiln.CreatureInfo.operator ==(Kiln.CreatureInfo? left, Kiln.CreatureInfo? right) -> bool

@@ -1,15 +1,1 @@
 #nullable enable
-Kiln.RenderTexture.Content.get -> Kiln.RenderTextureContent
-Kiln.RenderTexture.MipLevels.get -> int
-Kiln.RenderTexture.MemoryBytes.get -> long
-Kiln.RenderTexture.SetPixels(System.ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTextureReason
-Kiln.RenderTexture.SetPng(System.ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTextureReason
-Kiln.RenderTextureContent
-Kiln.RenderTextureContent.Empty = 0 -> Kiln.RenderTextureContent
-Kiln.RenderTextureContent.Picture = 1 -> Kiln.RenderTextureContent
-Kiln.RenderTextureContent.Pixels = 3 -> Kiln.RenderTextureContent
-Kiln.RenderTextureContent.World = 2 -> Kiln.RenderTextureContent
-const Kiln.Render.TextureUploadCapability = "ui.render_texture_upload" -> string!
-static Kiln.Render.CreateTextureFromPng(System.ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTexture!
-static Kiln.Render.TexturesUploadAvailable.get -> bool
-Kiln.UiDraw.ColorPickerWithAlpha(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool

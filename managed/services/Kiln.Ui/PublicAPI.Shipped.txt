@@ -1309,6 +1309,7 @@ Kiln.RenderTexture.CaptureEvery(System.TimeSpan interval, Kiln.RenderCaptureArea
 Kiln.RenderTexture.CaptureWorld(Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
 Kiln.RenderTexture.CaptureWorldEvery(System.TimeSpan interval, Kiln.RenderCaptureArea? area = null, bool readBack = false) -> Kiln.RenderTextureReason
 Kiln.RenderTexture.Captures.get -> long
+Kiln.RenderTexture.Content.get -> Kiln.RenderTextureContent
 Kiln.RenderTexture.Covered.get -> bool
 Kiln.RenderTexture.Detail.get -> string!
 Kiln.RenderTexture.DisplayName.get -> string!
@@ -1317,16 +1318,25 @@ Kiln.RenderTexture.Frame.get -> ulong
 Kiln.RenderTexture.Height.get -> int
 Kiln.RenderTexture.Image.get -> Kiln.UiImage!
 Kiln.RenderTexture.LastRefusal.get -> Kiln.RenderTextureReason
+Kiln.RenderTexture.MemoryBytes.get -> long
+Kiln.RenderTexture.MipLevels.get -> int
 Kiln.RenderTexture.Pending.get -> bool
 Kiln.RenderTexture.PixelsReady.get -> bool
 Kiln.RenderTexture.ReadPixels() -> byte[]?
 Kiln.RenderTexture.Reason.get -> Kiln.RenderTextureReason
 Kiln.RenderTexture.Repeating.get -> bool
+Kiln.RenderTexture.SetPixels(System.ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTextureReason
+Kiln.RenderTexture.SetPng(System.ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTextureReason
 Kiln.RenderTexture.State.get -> Kiln.RenderTextureState
 Kiln.RenderTexture.StopCapturing() -> void
 Kiln.RenderTexture.TryReadPixels(System.Span<byte> rgba) -> bool
 Kiln.RenderTexture.Width.get -> int
 Kiln.RenderTexture.WorldCapture.get -> bool
+Kiln.RenderTextureContent
+Kiln.RenderTextureContent.Empty = 0 -> Kiln.RenderTextureContent
+Kiln.RenderTextureContent.Picture = 1 -> Kiln.RenderTextureContent
+Kiln.RenderTextureContent.Pixels = 3 -> Kiln.RenderTextureContent
+Kiln.RenderTextureContent.World = 2 -> Kiln.RenderTextureContent
 Kiln.RenderTextureReason
 Kiln.RenderTextureReason.DeviceChanged = 8 -> Kiln.RenderTextureReason
 Kiln.RenderTextureReason.Format = 4 -> Kiln.RenderTextureReason
@@ -1875,6 +1885,7 @@ Kiln.UiDraw.Checkbox(string! label, ref bool value) -> bool
 Kiln.UiDraw.CloseScreen() -> void
 Kiln.UiDraw.CollapsingHeader(string! label, bool defaultOpen = false) -> bool
 Kiln.UiDraw.ColorPicker(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool
+Kiln.UiDraw.ColorPickerWithAlpha(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool
 Kiln.UiDraw.Combo(string! label, ref int index, System.Collections.Generic.IReadOnlyList<string!>! items) -> bool
 Kiln.UiDraw.CurrentScreen.get -> Kiln.UiScreen?
 Kiln.UiDraw.Cursor.get -> Kiln.UiCursor
@@ -3797,6 +3808,7 @@ const Kiln.Render.MaxFacesPerBatch = 131072 -> int
 const Kiln.Render.SurfaceDepthCapability = "render.surface_depth" -> string!
 const Kiln.Render.SurfacePassCapability = "render.surface_pass" -> string!
 const Kiln.Render.TextureCapability = "ui.render_texture" -> string!
+const Kiln.Render.TextureUploadCapability = "ui.render_texture_upload" -> string!
 const Kiln.Render.WorldCaptureCapability = "render.capture_world" -> string!
 const Kiln.Render.WorldImageCapability = "ui.world_image" -> string!
 const Kiln.Ui.AmmoList.ListCapability = "ui.ammo.list" -> string!
@@ -4147,6 +4159,7 @@ static Kiln.Render.CameraAvailable.get -> bool
 static Kiln.Render.CreateFaces(System.ReadOnlySpan<Kiln.WorldFace> faces, Kiln.WorldFaceOptions? options = null, string? displayName = null) -> Kiln.WorldFaceBatch!
 static Kiln.Render.CreateRings(System.ReadOnlySpan<Kiln.WorldRing> rings, Kiln.WorldRingOptions? options = null, string? displayName = null) -> Kiln.WorldRingBatch!
 static Kiln.Render.CreateTexture(int width, int height, string? displayName = null) -> Kiln.RenderTexture!
+static Kiln.Render.CreateTextureFromPng(System.ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> Kiln.RenderTexture!
 static Kiln.Render.DrawSurface(Kiln.SceneSurface! surface, Kiln.SurfacePass! pass) -> Kiln.SurfaceDraw!
 static Kiln.Render.FaceDepthAvailable.get -> bool
 static Kiln.Render.FaceStats.get -> Kiln.WorldFaceStats?
@@ -4165,6 +4178,7 @@ static Kiln.Render.SurfaceStats.get -> Kiln.SceneSurfaceStats?
 static Kiln.Render.SurfacesAvailable.get -> bool
 static Kiln.Render.TextureStats.get -> Kiln.RenderTextureStats?
 static Kiln.Render.TexturesAvailable.get -> bool
+static Kiln.Render.TexturesUploadAvailable.get -> bool
 static Kiln.Render.WorldCaptureAvailable.get -> bool
 static Kiln.Render.WorldImagesAvailable.get -> bool
 static Kiln.RenderCaptureArea.Centered(float pictureWidth, float pictureHeight, int textureWidth, int textureHeight) -> Kiln.RenderCaptureArea

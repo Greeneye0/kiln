@@ -281,6 +281,8 @@ Kiln.ClientMainThreadAttribute
 Kiln.ClientMainThreadAttribute.ClientMainThreadAttribute() -> void
 Kiln.ClientOnlyAttribute
 Kiln.ClientOnlyAttribute.ClientOnlyAttribute() -> void
+Kiln.CollapsedAttribute
+Kiln.CollapsedAttribute.CollapsedAttribute() -> void
 Kiln.Color
 Kiln.Color.A.get -> byte
 Kiln.Color.A.init -> void
@@ -312,6 +314,18 @@ Kiln.ConfigChangedEvent.Has(string! path) -> bool
 Kiln.ConfigChangedEvent.ModId.get -> string!
 Kiln.ConfigChangedEvent.PendingRestart.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.ConfigChangedEvent.Source.get -> Kiln.ConfigChangeSource
+Kiln.ConfigCondition
+Kiln.ConfigCondition.<Clone>$() -> Kiln.ConfigCondition!
+Kiln.ConfigCondition.ConfigCondition(string! Path, System.Collections.Generic.IReadOnlyList<object!>! Values, bool Greyed) -> void
+Kiln.ConfigCondition.Deconstruct(out string! Path, out System.Collections.Generic.IReadOnlyList<object!>! Values, out bool Greyed) -> void
+Kiln.ConfigCondition.Equals(Kiln.ConfigCondition? other) -> bool
+Kiln.ConfigCondition.Greyed.get -> bool
+Kiln.ConfigCondition.Greyed.init -> void
+Kiln.ConfigCondition.Holds(object? value) -> bool
+Kiln.ConfigCondition.Path.get -> string!
+Kiln.ConfigCondition.Path.init -> void
+Kiln.ConfigCondition.Values.get -> System.Collections.Generic.IReadOnlyList<object!>!
+Kiln.ConfigCondition.Values.init -> void
 Kiln.ConfigEntry
 Kiln.ConfigEntry.<Clone>$() -> Kiln.ConfigEntry!
 Kiln.ConfigEntry.Comment.get -> string?
@@ -340,6 +354,8 @@ Kiln.ConfigEntry.RequiresRestart.get -> bool
 Kiln.ConfigEntry.RequiresRestart.init -> void
 Kiln.ConfigEntry.ServerReads.get -> bool
 Kiln.ConfigEntry.ServerReads.init -> void
+Kiln.ConfigEntry.ShowWhen.get -> System.Collections.Generic.IReadOnlyList<Kiln.ConfigCondition!>!
+Kiln.ConfigEntry.ShowWhen.init -> void
 Kiln.ConfigEntry.SoftMax.get -> bool
 Kiln.ConfigEntry.SoftMax.init -> void
 Kiln.ConfigEntry.SoftMin.get -> bool
@@ -359,6 +375,7 @@ Kiln.ConfigFile.FilePath.get -> string!
 Kiln.ConfigFile.Get(string! path) -> object?
 Kiln.ConfigFile.Id.get -> string!
 Kiln.ConfigFile.IsFromServer(string! path) -> bool
+Kiln.ConfigFile.IsUsed(string! path, System.Func<string!, object?>? valueOf = null) -> bool
 Kiln.ConfigFile.Kind.get -> Kiln.ConfigKind
 Kiln.ConfigFile.LastError.get -> string?
 Kiln.ConfigFile.LastWriteError.get -> string?
@@ -957,6 +974,9 @@ Kiln.ItemInstanceRef.Item.get -> Kiln.ItemId
 Kiln.ItemInstanceRef.Item.init -> void
 Kiln.ItemInstanceRef.ItemInstanceRef() -> void
 Kiln.ItemInstanceRef.ItemInstanceRef(Kiln.EntityRef Entity, Kiln.ItemId Item) -> void
+Kiln.ItemPickerAttribute
+Kiln.ItemPickerAttribute.Categories.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.ItemPickerAttribute.ItemPickerAttribute(params string![]! categories) -> void
 Kiln.KilnEvent
 Kiln.KilnEvent.KilnEvent() -> void
 Kiln.KilnHopBudget
@@ -1677,6 +1697,12 @@ Kiln.ServerStoppingEvent
 Kiln.ServerStoppingEvent.Reason.get -> string!
 Kiln.ServerStoppingEvent.Step.get -> ulong
 Kiln.ServerWaitHandler
+Kiln.ShowWhenAttribute
+Kiln.ShowWhenAttribute.Greyed.get -> bool
+Kiln.ShowWhenAttribute.Greyed.set -> void
+Kiln.ShowWhenAttribute.Setting.get -> string!
+Kiln.ShowWhenAttribute.ShowWhenAttribute(string! setting, params object![]! values) -> void
+Kiln.ShowWhenAttribute.Values.get -> System.Collections.Generic.IReadOnlyList<object!>!
 Kiln.SubscribeAttribute
 Kiln.SubscribeAttribute.Priority.get -> Kiln.EventPriority
 Kiln.SubscribeAttribute.ReceiveCanceled.get -> bool
@@ -2185,6 +2211,9 @@ override Kiln.CapacityQueryResult.ToString() -> string!
 override Kiln.CapacityWorldToken.GetHashCode() -> int
 override Kiln.Color.GetHashCode() -> int
 override Kiln.ConfigChangedEvent.ToString() -> string!
+override Kiln.ConfigCondition.Equals(object? obj) -> bool
+override Kiln.ConfigCondition.GetHashCode() -> int
+override Kiln.ConfigCondition.ToString() -> string!
 override Kiln.ConfigEntry.Equals(object? obj) -> bool
 override Kiln.ConfigEntry.GetHashCode() -> int
 override Kiln.ConfigEntry.ToString() -> string!
@@ -2335,6 +2364,8 @@ static Kiln.Config.Find(string! id) -> Kiln.ConfigFile?
 static Kiln.Config.Register<T>(Kiln.ConfigKind kind = Kiln.ConfigKind.Common, string? name = null) -> Kiln.ModConfig<T!>!
 static Kiln.Config.RegisterWorld<T>(string? name = null) -> Kiln.WorldConfig<T!>!
 static Kiln.Config.Schema() -> System.Text.Json.Nodes.JsonArray!
+static Kiln.ConfigCondition.operator !=(Kiln.ConfigCondition? left, Kiln.ConfigCondition? right) -> bool
+static Kiln.ConfigCondition.operator ==(Kiln.ConfigCondition? left, Kiln.ConfigCondition? right) -> bool
 static Kiln.ConfigEntry.operator !=(Kiln.ConfigEntry? left, Kiln.ConfigEntry? right) -> bool
 static Kiln.ConfigEntry.operator ==(Kiln.ConfigEntry? left, Kiln.ConfigEntry? right) -> bool
 static Kiln.DecisionId.operator !=(Kiln.DecisionId left, Kiln.DecisionId right) -> bool
