@@ -158,6 +158,24 @@
     },
     "materialPng": { "type": "string", "pattern": "\\.[pP][nN][gG]$", "x-kiln-file": "mod", "x-kiln-file-kind": "png", "description": "Relative to your mod's folder. A power of two on both sides, 4 to 16384 (warns above 4096)." },
     "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "subsurface": {
+      "description": "Light under the skin. True uses the defaults, false leaves the game's light.",
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "properties": {
+            "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Red, green and blue travel these fractions of the radius, without gamma correction. Default #ff6e40. Black turns scattering off." },
+            "radius": { "type": "number", "description": "Distance in millimetres, 0.5 to 64. Default 6. Zero turns scattering off. Other values outside the range are clamped with a warning." },
+            "strength": { "type": "number", "description": "How much light scatters, 0 to 1. Default 1. Values outside the range are clamped with a warning." },
+            "thickness": { "$ref": "#/$defs/materialPng", "description": "Red channel. Black is thin and white is thick. Takes precedence over translucent." },
+            "mask": { "$ref": "#/$defs/materialPng", "description": "Red channel. White for full effect, black for the game's light. Defaults to white." },
+            "comment": {}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "material": {
       "type": "object",
       "description": "A surface on the game's own shaders. Everything has a default: a material with no maps at all is a flat colour.",
@@ -244,6 +262,7 @@
         },
         "shader": { "type": "string", "minLength": 1, "description": "Reserved for surface shaders, which aren't built yet: Kiln refuses a material that names one." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so a model that names it doesn't notice the rename." },
+        "subsurface": { "$ref": "#/$defs/subsurface" },
         "replaces": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws." },
         "comment": {}
       },

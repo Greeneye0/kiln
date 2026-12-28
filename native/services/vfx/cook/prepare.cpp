@@ -250,6 +250,7 @@ private:
                 rec.guid = out.built.guid;
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
+                rec.subsurface = w.block->def.scattering.has_value();
                 rec.textures = static_cast<uint32_t>(out.maps.size());
                 rec.chains = out.chains;
                 rec.definition_text = w.block->definition_text;
@@ -351,6 +352,7 @@ private:
                 rec.guid = out.built.guid;
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
+                rec.subsurface = w.block->def.scattering.has_value();
                 rec.textures = static_cast<uint32_t>(out.maps.size());
                 rec.chains = out.chains;
                 rec.definition = w.block->definition;  // the index keeps the text; define_json's records go by this hash

@@ -600,6 +600,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             m.info.textures = m.reused ? static_cast<uint32_t>(m.reused_chains.size()) : static_cast<uint32_t>(m.maps.size());
             m.info.definition = b.definition;
             m.info.replaces = b.def.replaces.has_value();
+            m.info.subsurface = b.def.scattering.has_value();
             built_materials.push_back(std::move(m));
         }
         if (built_vfx.empty() && built_materials.empty()) {
@@ -717,6 +718,7 @@ ojson report_json(const CookResult& r) {
         o["textures"] = m.textures;
         o["pipelines"] = material_pipelines(m.render_flags);
         if (m.replaces) o["replaces"] = true;
+        if (m.subsurface) o["subsurface"] = true;
         materials.push_back(std::move(o));
     }
     j["materials"] = std::move(materials);

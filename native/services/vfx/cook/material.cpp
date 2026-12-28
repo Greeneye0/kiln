@@ -219,7 +219,11 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
         r |= kMatCanDissolve;
         b |= kPbrDissolve;
     }
-    if (d.translucent > 0) {
+    if (d.scattering) {
+        b |= subsurface::kMaterialFlag;
+        if (d.scattering->has_map()) r |= kMatTranslucent;
+    }
+    if (d.translucent > 0 && !(d.scattering && d.scattering->has_map())) {
         r |= kMatTranslucent;
         b |= kPbrFoliageTranslucency;
     }
@@ -267,6 +271,11 @@ Bytes pbr_block(const MaterialDef& d, uint32_t flags) {
         set_u(b, kPbrDissolveNoiseMap, kDissolveNoiseMap);
         set_f(b, kPbrDissolveNoiseTiling, d.dissolve_tiling);
         set_f(b, kPbrDissolveFadeRange, d.dissolve_fade);
+    }
+    if (d.scattering) {
+        const bool map = d.scattering->has_map();
+        set_u(b, subsurface::kMaterialWordOffset, subsurface::material_word(d.scattering->params, map));
+        if (map) set_f(b, kPbrTranslucencyStrength, subsurface::kMapStrength);
     }
     set_u(b, kPbrFlags, flags);
     return b;
@@ -345,6 +354,12 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.value[0] = metal;
         r.value[1] = rough;
     }
+    if (d.scattering && d.scattering->has_map()) {
+        MapRecipe& r = add(MapRecipe::Kind::subsurface, kPbrTranslucencyMap, "subsurface", kFormatBc4Unorm);
+        read(r, 0, d.scattering->mask, "subsurface.mask");
+        read(r, 1, d.scattering->thickness, "subsurface.thickness");
+        if (d.scattering->thickness.empty()) r.value[0] = d.translucent;
+    }
     return out;
 }
 
@@ -375,6 +390,25 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
     RawImage& img = *out;
     const float* v = r.value;
     switch (r.kind) {
+        case MapRecipe::Kind::subsurface: {
+            RawImage mask, thickness;
+            if (!r.file[0].empty() && !read(0, &mask)) return false;
+            if (!r.file[1].empty() && !read(1, &thickness)) return false;
+            img.w = std::max(mask.w, thickness.w);
+            img.h = std::max(mask.h, thickness.h);
+            for (RawImage* src : {&mask, &thickness})
+                if (!src->px.empty() && (src->w != img.w || src->h != img.h)) *src = resize_image(*src, img.w, img.h);
+            img.subsurface = true;
+            img.px.resize(size_t{img.w} * img.h * 4);
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                const float part = mask.px.empty() ? 1.0f : mask.px[i] / 255.0f;
+                const float thin = thickness.px.empty() ? v[0] : 1.0f - thickness.px[i] / 255.0f;
+                img.px[i] = unit_byte(subsurface::map_value(part, thin));
+                img.px[i + 1] = img.px[i + 2] = 0;
+                img.px[i + 3] = 255;
+            }
+            return true;
+        }
         case MapRecipe::Kind::emissive: {
             if (!r.file[0].empty()) {
                 if (!read(0, &img)) return false;
@@ -489,7 +523,8 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
         t.tail.bundle = 0;
         t.tail.sort = t.tail.hash.h2;
         t.debug_name = "Material_" + mod + "_" + d.name + "_" + map.what + "_map_0";
-        feedback.push_back(static_cast<uint32_t>(m.images.size()));
+        // The game's translucency map is last and belongs to neither layer's feedback list.
+        if (map.slot != kPbrTranslucencyMap) feedback.push_back(static_cast<uint32_t>(m.images.size()));
         m.images.push_back(std::move(image));
         ++sort;
     }
