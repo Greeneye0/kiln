@@ -98,6 +98,7 @@ void sums() {
     CHECK(unknown(13, [](auto&) {}, 1, 4, 256, true));
     CHECK(unknown(14, [](auto&) {}, 1, 3, 3, false));
     CHECK(unknown(15, [](auto& t) { t.clear(); }, 1, 3, 256, false));
+    CHECK(unknown(150, [](auto& t) { t[0].end = UINT64_MAX; }, 0, 3, 256, false));
     // A missing stamp elsewhere does not take the view's own number away.
     core.frame(16, 1005, true);
     core.drew(1, 16, 0, 1);
@@ -131,6 +132,9 @@ void sums() {
     CHECK(core.frame(21, 1009 + kwork::kReadMs - 1, true) && core.wanted());
     CHECK(!core.frame(22, 1009 + kwork::kReadMs, true) && !core.wanted());
     CHECK(!core.read(9000, 1).frame && !core.read(9000, 1).view_frame);
+    core.frame(22, 9000, true);
+    core.finished(22, s.data(), 3, 256);
+    CHECK(!core.read(12000).frame);  // no pump while minimised, the old sampling interval still ended
 }
 
 // ---- the game side ----
@@ -358,6 +362,8 @@ void game_side() {
     // The world or the device goes: numbers start again.
     wt::invalidate();
     CHECK(ask().state == KILN_WORK_WAITING);
+    begin(), lists(2, 5), begin(), begin();
+    CHECK(ask().gpu_ns == 20 && lookups == 2);  // the new device can have the old handle
     // The game's clock is gone: a question says why, and nothing stays linked.
     no_clock = true;
     begin();

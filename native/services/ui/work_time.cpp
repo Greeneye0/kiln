@@ -44,12 +44,14 @@ struct Layout {
 Layout L;
 std::atomic<const char*> off{"Kiln has not started yet."};  // why there are no graphics numbers; null: they come
 std::atomic<bool> stopped{};
+std::atomic<uint64_t> generation{};
 
 struct Link {
     std::mutex mu;
     gf::Subscription reset;
     PFN_vkGetQueryPoolResults results = nullptr;  // the reset link's thread only, for `device`
     VkDevice device = VK_NULL_HANDLE;
+    uint64_t resolved = 0;
 };
 Link& link() {
     static auto* l = new Link;  // static destructors must not call into kiln-core at exit
@@ -112,9 +114,11 @@ void on_reset(gf::render::frameStampsReset::BeforeEvent& ev) {
         return turn_off("the game's time stamps are not as Kiln measured them");
     const uint64_t frame = frame_in(slot, next, in_flight);
     auto& l = link();
-    if (l.device != vk) {
+    const auto current = generation.load(std::memory_order_acquire);
+    if (l.device != vk || l.resolved != current) {
         l.results = reinterpret_cast<PFN_vkGetQueryPoolResults>(vk_device_function(vk, "vkGetQueryPoolResults"));
         l.device = vk;
+        l.resolved = current;
     }
     if (!l.results) return core.finished(frame, nullptr, pairs, L.pairs);
     struct Value {
@@ -129,7 +133,9 @@ void on_reset(gf::render::frameStampsReset::BeforeEvent& ev) {
         read[i].there = a.there && b.there && a.at <= b.at;
         if (!read[i].there) continue;
         // The difference first: a tick is less than a nanosecond on some cards and the counts are huge.
-        read[i].end = static_cast<uint64_t>(static_cast<double>(b.at - a.at) * tick);
+        const double ns = static_cast<double>(b.at - a.at) * tick;
+        if (ns >= static_cast<double>(INT64_MAX)) read[i].there = false;
+        else read[i].end = static_cast<uint64_t>(ns);
     }
     core.finished(frame, read, pairs, L.pairs);
 }
@@ -236,7 +242,10 @@ void ready() {
                     gf::render::frameStampsReset::is_resolved();
     off.store(ok ? nullptr : "This game build does not name its time stamps for Kiln.", std::memory_order_release);
 }
-void invalidate() { core.reset(); }
+void invalidate() {
+    generation.fetch_add(1, std::memory_order_release);
+    core.reset();
+}
 void shutdown() {
     stopped.store(true, std::memory_order_release);
     core.close();

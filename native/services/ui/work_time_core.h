@@ -21,7 +21,7 @@
 namespace kwork {
 enum class Part : uint32_t { pictures, copies, meshes, views, count };
 constexpr uint64_t kReadMs = 2000;  // limit: how long one question keeps the measuring on (ms)
-constexpr uint32_t kFrames = 8;     // limit: frames kept until their stamps come; the game has two in flight
+constexpr uint32_t kFrames = 16;    // gpu_frames_core.h accepts up to sixteen slots
 constexpr uint32_t kViewsKept = 64; // limit: second views whose last drawing is remembered; the oldest goes first
 
 struct Stamps {
@@ -78,13 +78,16 @@ class Core {
         if (!stamps || first >= last || last > pairs || last >= limit) return false;
         for (uint32_t i = first; i < last; ++i) {
             if (!stamps[i].there || stamps[i].end < stamps[i].begin) return false;
-            *out += stamps[i].end - stamps[i].begin;
+            const uint64_t ns = stamps[i].end - stamps[i].begin;
+            if (ns > INT64_MAX - *out) return false;  // the ABI uses signed ns, negative means unknown
+            *out += ns;
         }
         return true;
     }
     void publish(Frame& f) {
         latest_ = f.report;
-        f = {};
+        f.number = 0;
+        f.spans.clear();  // keep capacity for the next turn of this slot
     }
 
 public:
@@ -94,6 +97,7 @@ public:
     // Any thread: the newest whole frame, and `view`'s last drawing. Starts or prolongs the measuring.
     Report read(uint64_t now_ms, uint64_t view = 0) {
         std::lock_guard lock(mu_);
+        if (until_ && now_ms >= until_) stop();  // no frames while the window was minimised
         until_ = now_ms + kReadMs;
         wanted_.store(true, std::memory_order_relaxed);
         Report out = latest_;
@@ -111,7 +115,7 @@ public:
         current_ = number;
         Frame& f = frames_[number % kFrames];
         f.spans.clear();
-        f.number = f.report.frame = number;
+        f.number = number;
         f.report = {};
         f.report.frame = number;
         // Without the game's stamps the processor's share still counts: the frame before is complete by now.
@@ -143,7 +147,8 @@ public:
                 if (f->spans[k].view != view) continue;
                 uint64_t ns = 0;
                 done.known &= sum(stamps, pairs, limit, f->spans[k].first, f->spans[k].last, &ns);
-                done.ns += ns;
+                if (ns > INT64_MAX - done.ns) done.known = false;
+                else done.ns += ns;
                 f->spans[k].view = 0;
             }
             if (!view) continue;
