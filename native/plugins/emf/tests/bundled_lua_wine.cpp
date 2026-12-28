@@ -203,7 +203,10 @@ int main(int argc, char** argv) {
         return KILN_OK;
     };
     api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
-    api.session = [](KilnSessionInfo*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
+    api.session = [](KilnSessionInfo* s) -> KilnResult {
+        s->lifecycle = mode == "no-stop" ? 0 : 1;
+        return KILN_OK;
+    };
     api.server_world = []() -> uintptr_t { return 0; };
     api.world = [](uint32_t) -> uintptr_t { return 0; };
 
@@ -213,6 +216,10 @@ int main(int argc, char** argv) {
     KilnPluginInfo info{.size = sizeof(KilnPluginInfo)};
     if (!start || start(&api, 1, &info) != KILN_OK || !info.on_ready) return fail("kiln-emf did not register");
     info.on_ready(info.user);
+    const auto said = [](const char* text) {
+        std::lock_guard lock(log_lock);
+        return boot_log.find(text) != std::string::npos;
+    };
     const auto loaded_lua = GetModuleHandleW(L"lua.dll");
     const emf::lua::LibraryApi* lib = nullptr;
     uint64_t pre_unload_srv = 0, pre_unload_cli = 0;
@@ -233,8 +240,14 @@ int main(int argc, char** argv) {
         const char probe_name[] = "smoke:api.ping";
         const uint64_t ep = lib->offer(lib->self, KILN_WORLD_SERVER, e1, {probe_name, sizeof(probe_name) - 1}, 1, 0);
         if (ep == 0) return fail("offer on registered kiln.emf.libraries failed");
+        // The save thread runs, and kiln-emf flushes it when the server world stops: a normal exit on native Windows
+        // calls no on_unload.
+        const bool stops = mode != "no-stop";
+        if (said("the Lua mods' saved data is written on the Lua host's own thread") != stops) return fail("wrong save thread policy");
+        if (!stops && !said("world stops are unavailable")) return fail("missing synchronous fallback");
         ev.event = KILN_WORLD_STOPPING;
         world_cb(&ev, world_user);
+        if (said("the server world stops; the Lua mods' saved data is on the disk") != stops) return fail("unexpected world flush policy");
         pre_unload_srv = lib->epoch(lib->self, KILN_WORLD_SERVER);
         pre_unload_cli = lib->epoch(lib->self, KILN_WORLD_CLIENT);
         if (pre_unload_srv != e1 + 1 || pre_unload_cli != c0) return fail("KILN_WORLD_STOPPING did not reset only server epoch");
@@ -246,6 +259,7 @@ int main(int argc, char** argv) {
         if (lib->epoch(lib->self, KILN_WORLD_SERVER) <= pre_unload_srv ||
             lib->epoch(lib->self, KILN_WORLD_CLIENT) <= pre_unload_cli)
             return fail("on_unload did not reset both server and client library epochs");
+        if (said("the game ends; the Lua mods' saved data is on the disk") != (mode != "no-stop")) return fail("unexpected game exit flush policy");
     }
 
     std::lock_guard lock(log_lock);

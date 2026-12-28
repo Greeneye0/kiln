@@ -8,6 +8,7 @@
 
 #include "emf/emf.hpp"
 #include "lua_host/host.h"
+#include "lua_host/saves_api.h"
 
 namespace {
 constexpr const char* kMod = "lua";
@@ -54,4 +55,35 @@ extern "C" __declspec(dllexport) bool emf_mod_load(const EmfApi* api) {
 // Optional Kiln-only table. The normal EMF load entry point and the upstream EmfApi layout are unchanged.
 extern "C" __declspec(dllexport) const emf::lua::LibraryApi* kiln_emf_libraries_v1() {
     return g_host ? g_host->library_api() : nullptr;
+}
+
+// Kiln only too (saves_api.h): the thread for the Lua mods' saved data, and its flushes. Nothing may escape a C call; a
+// flush that could not run counts as one file that is not on the disk.
+extern "C" __declspec(dllexport) const emf::lua::SavesApi* kiln_emf_saves_v1() {
+    using emf::lua::Host;
+    if (!g_host) return nullptr;
+    static const emf::lua::SavesApi table{
+        sizeof(emf::lua::SavesApi), 1, g_host,
+        [](void* host) -> int32_t {
+            try {
+                return static_cast<Host*>(host)->start_saves() ? 1 : 0;
+            } catch (...) {
+                return 0;
+            }
+        },
+        [](void* host, uint32_t timeout_ms) -> uint32_t {
+            try {
+                return static_cast<uint32_t>(static_cast<Host*>(host)->flush_saves(timeout_ms, true));
+            } catch (...) {
+                return 1;
+            }
+        },
+        [](void* host, uint32_t timeout_ms) -> uint32_t {
+            try {
+                return static_cast<uint32_t>(static_cast<Host*>(host)->stop_saves(timeout_ms));
+            } catch (...) {
+                return 1;
+            }
+        }};
+    return &table;
 }

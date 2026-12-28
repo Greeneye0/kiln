@@ -20,6 +20,7 @@
 #include "emf/storage.hpp"
 #include "host.h"
 #include "library_bindings.h"
+#include "save_writer.h"
 // Lua is compiled as C++ (CMakeLists.txt): its functions have C++ linkage and errors are exceptions.
 #include "lauxlib.h"
 #include "lua.h"
@@ -118,6 +119,9 @@ struct Script {
     // functions per world kind (only a script that has some for this world is waited for). Changed only under m.
     std::atomic<uint32_t> bus_kind_subs[3]{};
     std::atomic<uint32_t> event_kind_subs[3]{};
+    // The longest emf call of this step that took kLongCallMs or more (host.cpp l_timed), for the "slow:" line.
+    uint64_t long_call_ms = 0;
+    char long_call[48] = "";
     std::string perf_names[3];  // "<id> (server)" etc., made once (under m) for perf_report
     uint64_t loads = 0;                                // +1 per load: answers meant for an older load are dropped
     // data per world: <game>\emf\config\<id>\<slot>.txt (lives as long as the script; attached once)
@@ -165,6 +169,24 @@ struct WheelSection {
 struct MapActionSlot {
     Host::Impl* host = nullptr;
     std::string script, full;
+};
+
+// The scripts' WorldFiles on the save thread (Host::start_saves).
+struct SaveLater final : emf::WorldFile::Later {
+    SaveWriter& writer;
+    explicit SaveLater(SaveWriter& w) : writer(w) {}
+    bool put(const std::string& mod, const std::wstring& file, const std::string& text, bool& failed) override {
+        return writer.put(mod, file, text, &failed);
+    }
+    bool waiting(const std::wstring& file, std::string& text) override { return writer.waiting(file, text); }
+    bool failing(const std::wstring& file) override { return writer.failing(file); }
+};
+
+// One script's files as the save thread saw them (Host::Impl::ask_look).
+struct FileLook {
+    std::wstring folder;
+    uint64_t load = 0;  // the script's load (loads) when the look was asked for: it says nothing about a later one
+    std::map<std::wstring, uint64_t> files;
 };
 
 struct Host::Impl {
@@ -217,6 +239,13 @@ struct Host::Impl {
     std::atomic<int> moves{0};                           // emf.move requests in flight (each holds one place in the item queue)
     std::function<uint64_t()> now_ms;                    // the clock of the time limit (tests replace it)
     uint64_t (*file_clock)() = nullptr;                  // the world-data files' clock (nullptr: GetTickCount64)
+    std::mutex disk_m;                                   // disk_said, disk_skipped
+    uint64_t disk_said = 0, disk_skipped = 0;            // the last "disk:" line (GetTickCount64), those left out since
+    void (*before_look)() = nullptr;                     // tests: a slow disk for the look at a script's files
+    std::mutex look_m;                                   // looks, looking
+    std::vector<FileLook> looks;                         // the save thread's last look, in the order of scripts
+    bool looking = false;                                // it was asked for a look and has not finished it
+    std::atomic<bool> look_ready{false};                 // looks waits for take_look
     // lua 1.14 offers: to the core every script is one owner, so the host keeps which script offered which entity
     std::map<uint32_t, void*> offer_slots;               // entity -> its OfferSlot (bindings.cpp)
     std::map<std::string, void*> net_slots;              // "<script>/<name>" -> its NetSlot (bindings.cpp; kept)
@@ -230,6 +259,16 @@ struct Host::Impl {
     void drop_bus(const std::string& id);       // discard this mod's queued outgoing publications (unload, pause)
     // Stops scripts whose mod the core no longer lists as a script mod (a dependency failed after the host loaded).
     void recheck();
+    // The look whether a script's files changed: on the save thread, so that no world step waits for the disk. ask_look
+    // starts one, take_look (a later step) reloads what changed; without the thread the step looks (check_reload_now).
+    void ask_look();
+    void take_look();
+    void look(const std::wstring& folder, std::map<std::wstring, uint64_t>& files);
+    void reload_if_changed(Script& s, const std::map<std::wstring, uint64_t>& files);  // s.m held
+
+    // Last: the thread ends before anything above goes (the game never destroys a host, the tests do).
+    SaveWriter saves;
+    SaveLater saves_later{saves};
 };
 
 Script* script_of(lua_State* L);

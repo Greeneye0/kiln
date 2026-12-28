@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <atomic>
+#include <condition_variable>
 #include <vector>
 #include <cstdio>
 #include <cstring>
@@ -23,9 +24,11 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "game.h"
 #include "coexist.h"
+#include "console_file.h"
 #include "contracts.h"
 #include "hooks.h"
 #include "kiln_api.h"
@@ -255,16 +258,14 @@ void poll_console() {
     if (!std::filesystem::is_directory(dir, ec)) return;
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(dir, ec))
-        if (e.path().extension() == ".lua") files.push_back(e.path());
+        if (e.path().extension() == ".lua" && std::filesystem::is_regular_file(e.symlink_status(ec))) files.push_back(e.path());
     std::sort(files.begin(), files.end());
     for (const auto& cmd : files) {
-        std::ifstream f(cmd);
-        std::stringstream ss;
-        ss << f.rdbuf();
-        f.close();
-        std::filesystem::remove(cmd, ec);
+        std::string text;
+        if (!g_running || !kset::take_command(cmd, text, g_running)) break;  // do not overtake a file still being written
+        std::istringstream ss(std::move(text));
         std::string line;
-        while (std::getline(ss, line)) {
+        while (g_running && std::getline(ss, line)) {
             while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
             if (line.empty() || line.rfind("--", 0) == 0) continue;
             log(KILN_LOG_INFO, "[set] > " + line);
@@ -272,6 +273,91 @@ void poll_console() {
         }
     }
 }
+
+// The looks run on a thread of their own that stays for the next one: on a busy disk a look into a folder can take a
+// second and more, and the server step or UI frame that asks for one would stand still for as long. What it finds runs
+// at the next tick (rt::queue). Without a thread the caller looks, as before.
+class ConsoleThread {
+public:
+    // At process exit the thread is gone: a DLL detach never waits for it (kset::LookWorker). on_unload calls stop().
+    ~ConsoleThread() {
+        if (thread_.joinable()) thread_.detach();
+    }
+    bool run_inline = false;  // host tests: each look on the caller's thread
+    // A command can load the first mod even in a game that started without one. Until someone makes a folder
+    // in kiln/control, no console worker or repeating directory scan is needed. Arm before testing for the folder.
+    void watch_empty_start() {
+        change_ = FindFirstChangeNotificationW(g_control.c_str(), FALSE, FILE_NOTIFY_CHANGE_DIR_NAME);
+        if (change_ == INVALID_HANDLE_VALUE) return;  // no notifications here: use regular looks
+        std::error_code ec;
+        waiting_ = !std::filesystem::exists(g_control / "set", ec) && !ec;
+    }
+    void ask() {
+        std::unique_lock lock(mu_);
+        if (stop_ || !g_running) return;
+        if (waiting_ && WaitForSingleObject(change_, 0) == WAIT_TIMEOUT) return;
+        waiting_ = false;
+        if (!run_inline) {
+            asked_ = true;
+            cv_.notify_all();
+            if (thread_.joinable()) return;
+            try {
+                thread_ = std::thread([this] { run(); });
+                return;
+            } catch (...) {
+                asked_ = false;
+            }
+        }
+        lock.unlock();
+        poll_console();
+    }
+    // Leave a stalled worker stopped as soon as it comes back. Kiln keeps the DLL mapped for the life of
+    // the process. Its exit handler has three seconds for all work, including Lua shutdown.
+    void stop() {
+        std::unique_lock lock(mu_);
+        if (change_ != INVALID_HANDLE_VALUE) {
+            const HANDLE change = change_;
+            change_ = INVALID_HANDLE_VALUE;
+            waiting_ = false;
+            lock.unlock();
+            FindCloseChangeNotification(change);
+            lock.lock();
+        }
+        if (!thread_.joinable()) return;
+        stop_ = true;
+        cv_.notify_all();
+        if (!cv_.wait_for(lock, std::chrono::milliseconds(500), [this] { return done_; })) return;
+        thread_.detach();  // run has released mu_ for the last time
+        asked_ = stop_ = done_ = false;
+    }
+
+private:
+    void run() {
+        std::unique_lock lock(mu_);
+        for (;;) {
+            cv_.wait(lock, [this] { return asked_ || stop_; });
+            if (stop_) {
+                done_ = true;
+                cv_.notify_all();
+                return;
+            }
+            asked_ = false;
+            lock.unlock();
+            try {
+                poll_console();
+            } catch (...) {  // a folder that cannot be read now: the next look
+            }
+            lock.lock();
+        }
+    }
+    std::mutex mu_;
+    HANDLE change_ = INVALID_HANDLE_VALUE;
+    bool waiting_ = false;
+    std::condition_variable cv_;
+    bool asked_ = false, stop_ = false, done_ = false;
+    std::thread thread_;
+};
+ConsoleThread g_console;
 
 void maybe_poll_console() {
     const uint64_t now = GetTickCount64();
@@ -282,7 +368,7 @@ void maybe_poll_console() {
     // Re-read under the busy guard: another caller may have completed a poll while we were acquiring it.
     if (now < g_console_next.load(std::memory_order_relaxed)) return;
     g_console_next.store(now + console_ms, std::memory_order_relaxed);
-    poll_console();
+    g_console.ask();
 }
 
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
@@ -437,6 +523,7 @@ void KILN_CALL on_ready(void*) {
     rt::setFeature("overlay", ui, !client ? "Dedicated server: No overlay" : "kiln.ui is not running");
     std::error_code ec;
     const bool has_dir = std::filesystem::is_directory(mods, ec);
+    if (!installed && a == KILN_OK && b == KILN_OK) g_console.watch_empty_start();
     g_running = a == KILN_OK && b == KILN_OK;
     if (!g_running) write_state("failed", "kiln-set could not subscribe to the game's ticks", {});
     else if (!has_dir) write_state("idle", "no shrouded_engine_tweaks/mods folder: no SET mods", {});
@@ -457,6 +544,7 @@ void KILN_CALL on_unload(void*) {
     g_running = false;
     g_modules.disarm();
     g_look.wait();  // no look may run in this plugin's code once it is unloaded
+    g_console.stop();
     setui::stop();
     if (g_initialized) rt::gameClosing();
 }
