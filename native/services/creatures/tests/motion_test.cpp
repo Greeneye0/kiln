@@ -429,6 +429,19 @@ void aggro(Fixture& f) {
     f.fail_write=static_cast<int>(f.writes.size())+2;
     CHECK(call(7,20,300,RELEASE,r)==KILN_ERR_UNAVAILABLE && r.held && aggro(1)==0.f);
     f.fail_write=-1;put(32+8,25.f);motion_pre();CHECK(id(1)==300 && aggro(1)==25.f && held.empty());
+    // Retirement changes who can finish a release, even mid-receipt. Retain the observed zero
+    // or a cleared id so that the orphan retry cannot erase a later game entry.
+    for (auto n : {2,3}) {
+        slot(1,0,17,0.f);CHECK(call(15,20,300,HOLD,r)==KILN_OK && r.held);
+        lost=f.writes.size()+n;
+        f.gate.result=[](uint64_t ticket,KilnGateResult* out)->KilnResult{
+            if(ticket!=lost)return receipt(ticket,out);
+            retired(15,nullptr);return KILN_ERR_NOT_FOUND;
+        };
+        CHECK(call(15,20,300,RELEASE,r)==KILN_ERR_UNAVAILABLE && aggro(1)==0.f && id(1)==(n==2?300u:0u));
+        f.gate.result=result;slot(1,300,19,25.f);motion_pre();
+        CHECK(id(1)==300 && aggro(1)==25.f && held.empty());
+    }
     // without Alarmed, or with a field of another width, nothing can be written
     auto& values=f.types.at("keen::ecs::AggroTargetState")->values;auto saved=values;
     std::erase_if(values,[](const auto& v){return v.first=="Alarmed";});const auto kept=f.writes.size();

@@ -202,10 +202,11 @@ struct AggroMemory {
             seh_read(slot(i)+layout.state,&out.state,1) && seh_read(slot(i)+layout.aggro,&out.aggro,4);
     }
 };
-bool claim_active(const Held& h) {
+bool claim_active(const Held& h,bool for_write=true) {
     std::lock_guard lock(queue_mu);
     const auto it=held.find({h.entity,h.slot});
-    return it!=held.end() && it->second.owner==h.owner && it->second.orphan==h.orphan &&
+    return it!=held.end() && it->second.owner==h.owner && it->second.target==h.target &&
+        (!for_write || it->second.orphan==h.orphan) &&
         it->second.creature_birth==h.creature_birth && it->second.target_birth==h.target_birth;
 }
 bool clear_slot(const AggroMemory& mem,const Held& h,bool& changed,std::string& why) {
@@ -572,7 +573,8 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
     // but the id clear failed, even a small subsequent gain belongs to the game.
     auto read_back=[&] {
         AggroSlot after;
-        if (!claim_active(*mine) || !mem.read(mine->slot,after)) return;
+        // Retirement changes the writer, but the orphan retry still needs the result of this write.
+        if (!claim_active(*mine,false) || !mem.read(mine->slot,after)) return;
         if (after.id != target || after.gains != mine->gains) { forget(); return; }
         std::lock_guard lock(queue_mu);
         const auto it=held.find({entity,mine->slot});
