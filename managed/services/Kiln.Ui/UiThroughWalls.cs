@@ -7,6 +7,9 @@
 // an outline in the request's colour, breathing with Pulse. The outline's end (Duration, Dispose, despawn) ends it.
 // 0.2.0-dev.32.13 (OutlineOptions.Silhouette): the hull of the model's own support points instead of the box where Kiln
 // knows the model's shape (kiln.render v5, UiMeshSilhouette.cs), a soft halo around either, and GlowIntensity.
+// 1.0 (SilhouetteShape.Live): the game draws the living model through the walls itself (kiln.render's outline_copy), so
+// nothing is drawn here for it; only where that can't be, the silhouette above stands in. The camera is the one of the very
+// frame this overlay is drawn on (kiln.render's VisualFrameReady capture): the shape doesn't trail a fast camera.
 using System.Numerics;
 
 namespace Kiln;
@@ -31,17 +34,23 @@ internal static unsafe class ThroughWalls
         {
             // Dispose/unload may have removed the request before its registration reached here.
             if (_drawing != 0 || WorldOutlines.LiveThroughWalls().Count == 0) return;
-            var prev = ModContext.CurrentMod;
-            ModContext.CurrentMod = null;  // Kiln's own handler: a mod's unload must not take it
-            try
-            {
-                using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
-                UiEngine.FrameHandlers.Add(DrawFn);
-            }
-            finally { ModContext.CurrentMod = prev; }
+            AddOwnHandler(DrawFn);
             Volatile.Write(ref _drawing, 1);
         }
         UiEngine.Recount();
+    }
+
+    /// <summary>Adds an overlay handler of Kiln's own, whichever mod's call this is: a mod's unload must not take it.</summary>
+    internal static void AddOwnHandler(Action<UiDraw> handler)
+    {
+        var prev = ModContext.CurrentMod;
+        ModContext.CurrentMod = null;
+        try
+        {
+            using var noModFlow = ModAttribution.WithoutModFlow();
+            UiEngine.FrameHandlers.Add(handler);
+        }
+        finally { ModContext.CurrentMod = prev; }
     }
 
     internal static void StopIfIdle()
@@ -49,7 +58,7 @@ internal static unsafe class ThroughWalls
         lock (Gate)
         {
             if (WorldOutlines.LiveThroughWalls().Count != 0) return;
-            MeshShapes.Clear();
+            if (!ShapeOutlines.Drawing) MeshShapes.Clear();
             if (_drawing == 0) return;
             UiEngine.FrameHandlers.Remove(DrawFn);
             Volatile.Write(ref _drawing, 0);
@@ -101,6 +110,13 @@ internal static unsafe class ThroughWalls
                 continue;
             }
             var want = o.Options.Silhouette;
+            var instead = SilhouetteReason.None;  // why a Live silhouette is drawn as Auto
+            if (want == SilhouetteShape.Live)
+            {
+                instead = Live(o);
+                if (instead == Handled) continue;
+                want = SilhouetteShape.Auto;
+            }
             var n = 0;
             SilhouetteShape? shape = null;
             var why = SilhouetteReason.None;
@@ -128,17 +144,42 @@ internal static unsafe class ThroughWalls
                 o.Drawn(null, why == SilhouetteReason.None ? SilhouetteReason.NotInView : why);
                 continue;
             }
-            var a = Alpha(o.Options.Pulse, now) * o.Options.GlowIntensity;
-            var c = o.Options.Color;
-            fixed (Vector2* p = hull)
-            {
-                t->Polyline((float*)p, (uint)n, c.WithAlpha((byte)Math.Clamp(c.A * a * HaloShare, 0, 255)).Rgba, HaloThickness * ui.Scale, 1, 0);
-                t->Polyline((float*)p, (uint)n, c.WithAlpha((byte)Math.Clamp(c.A * a * FillShare, 0, 255)).Rgba, 1, 1, 1);
-                t->Polyline((float*)p, (uint)n, c.WithAlpha((byte)Math.Clamp(c.A * a, 0, 255)).Rgba, Thickness * ui.Scale, 1, 0);
-            }
-            o.Drawn(shape, why);
+            var (color, pulse) = o.Look;
+            Paint(t, hull[..n], color, Alpha(pulse, now) * o.Options.GlowIntensity, ui.Scale);
+            o.Drawn(shape, instead != SilhouetteReason.None ? instead : why);
         }
         StopIfIdle();
+    }
+
+    // Live() dealt with this outline's frame: the game draws the copy, or there is nothing to draw.
+    private const SilhouetteReason Handled = (SilhouetteReason)(-1);
+
+    // What became of a Live silhouette's copy: Handled, or why the silhouette below stands in for it.
+    private static SilhouetteReason Live(WorldOutline o)
+    {
+        if (!Ui.World.LiveSilhouettesAvailable || RenderNative.ReadCopy(o.Handle) is not { } copy) return SilhouetteReason.LiveUnavailable;
+        switch (copy.State)
+        {
+            case RenderNative.CopyShown: o.Drawn(SilhouetteShape.Live, SilhouetteReason.None); return Handled;
+            case RenderNative.CopyNone: o.Drawn(null, SilhouetteReason.OutlineNotShown); return Handled;
+            case RenderNative.CopyWaiting: o.Drawn(null, SilhouetteReason.NotInView); return Handled;
+            case RenderNative.CopyDead: o.Drawn(null, SilhouetteReason.CreatureDead); return Handled;
+            case RenderNative.CopyNoRoom: return SilhouetteReason.NoLiveRoom;
+            default: return SilhouetteReason.LiveUnavailable;
+        }
+    }
+
+    /// <summary>One silhouette: a halo, a soft fill and an edge along <paramref name="hull"/>, each at
+    /// <paramref name="strength"/> of the colour's alpha.</summary>
+    internal static void Paint(RenderNative.Table* t, ReadOnlySpan<Vector2> hull, Color c, float strength, float scale)
+    {
+        fixed (Vector2* p = hull)
+        {
+            var n = (uint)hull.Length;
+            t->Polyline((float*)p, n, c.WithAlpha((byte)Math.Clamp(c.A * strength * HaloShare, 0, 255)).Rgba, HaloThickness * scale, 1, 0);
+            t->Polyline((float*)p, n, c.WithAlpha((byte)Math.Clamp(c.A * strength * FillShare, 0, 255)).Rgba, 1, 1, 1);
+            t->Polyline((float*)p, n, c.WithAlpha((byte)Math.Clamp(c.A * strength, 0, 255)).Rgba, Thickness * scale, 1, 0);
+        }
     }
 
     /// <summary>The breathing of <see cref="OutlineOptions.Pulse"/> as kiln.render's palette does it: a 1.2 s period, 40 % to

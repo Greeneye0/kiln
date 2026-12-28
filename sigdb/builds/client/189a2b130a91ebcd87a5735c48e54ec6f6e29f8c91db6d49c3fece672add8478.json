@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3388,
-    "constants": 3261,
-    "features": 648
+    "symbols": 3391,
+    "constants": 3264,
+    "features": 650
   },
   "features": {
     "abilities.attributes": true,
@@ -689,6 +689,8 @@
     "ui.values.tooltip_lines": true,
     "ui.world_faces.depth": true,
     "ui.world_outline": true,
+    "ui.world_outline.colors": true,
+    "ui.world_outline.copies": true,
     "ui.world_outline.mesh": true,
     "upscale.swap": true,
     "vfx.data_store": true,
@@ -1530,12 +1532,14 @@
     "outline/Instance": "0xf99a0",
     "outline/InstanceUpload": "0x117d18",
     "outline/MarkDirty": "0xf9b50",
+    "outline/Palette0.Entries": "0x1263a1",
     "outline/Palette0.Group1": "0x126329",
     "outline/Palette0.Group1.Group1ColourCall": "0x126329",
     "outline/Palette0.Group1.Group2ColourCall": "0x126387",
     "outline/Palette0.Group1.Group3ColourCall": "0x1263e5",
     "outline/Palette0.Group1.Group4ColourCall": "0x126443",
     "outline/Palette0.Group2": "0x126387",
+    "outline/Palette1.Entries": "0x1424b2",
     "outline/Palette1.Group1": "0x142436",
     "outline/Palette1.Group1.Group1ColourCall": "0x142436",
     "outline/Palette1.Group1.Group2ColourCall": "0x142496",
@@ -4353,6 +4357,7 @@
     "outline/data.glow_sp": "0x7c",
     "outline/data.sp": "0x50",
     "outline/data.tint_sp": "0x70",
+    "outline/inst.binding": "0x130",
     "outline/inst.dissolve": "0x80",
     "outline/inst.dissolve_edge": "0x84",
     "outline/inst.group": "0x78",
@@ -4361,6 +4366,8 @@
     "outline/inst.transparency": "0x7c",
     "outline/pal.group1": "0x58",
     "outline/pal.group2": "0x5c",
+    "outline/pal.group3": "0x60",
+    "outline/pal.group4": "0x64",
     "outline/res.model": "0x38",
     "outline/scene.renderer": "0xa0",
     "pins/client_state.registry": "0x3ed0",
@@ -11448,6 +11455,7 @@
       "date": "2026-12-15",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@outline/InstanceBinding": "static",
         "@outline/InstanceData.data": "static",
         "@outline/InstanceData.glow": "static",
         "@outline/InstanceData.tint": "static",
@@ -11456,8 +11464,10 @@
         "outline/Instance": "static",
         "outline/InstanceUpload": "static",
         "outline/MarkDirty": "static",
+        "outline/Palette0.Entries": "static",
         "outline/Palette0.Group1": "static",
         "outline/Palette0.Group2": "static",
+        "outline/Palette1.Entries": "static",
         "outline/Palette1.Group1": "static",
         "outline/Palette1.Group2": "static",
         "outline/SceneForward": "static",
@@ -11472,6 +11482,7 @@
         "outline/data.glow_sp": "static",
         "outline/data.sp": "static",
         "outline/data.tint_sp": "static",
+        "outline/inst.binding": "static",
         "outline/inst.dissolve": "static",
         "outline/inst.dissolve_edge": "static",
         "outline/inst.group": "static",
@@ -11480,6 +11491,8 @@
         "outline/inst.transparency": "static",
         "outline/pal.group1": "static",
         "outline/pal.group2": "static",
+        "outline/pal.group3": "static",
+        "outline/pal.group4": "static",
         "outline/res.model": "static",
         "outline/scene.renderer": "static"
       },
@@ -11488,6 +11501,8 @@
         "ui.model_colors": "static",
         "ui.self_invisible": "static",
         "ui.world_outline": "static",
+        "ui.world_outline.colors": "static",
+        "ui.world_outline.copies": "static",
         "ui.world_outline.mesh": "static"
       }
     },

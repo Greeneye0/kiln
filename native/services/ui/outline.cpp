@@ -20,11 +20,20 @@
 //    keen::WorldTransform; outline_core.h read_shape. Kiln.Ui decodes and draws them (UiMeshSilhouette.cs). Not for an
 //    entity whose THROUGH_WALLS requests all have KILN_RENDER_OUTLINE_NO_SHAPES (v9, 0.2.0-dev.32.28: Kiln.Ui's Box
 //    silhouette draws no model): nothing of its instance is read.
+//  - (1.0) more colours at once: while the outlines want more than two (colour, pulse) pairs, a checked tap in each palette
+//    function keeps the entries of Group3 and Group4 (outline_core's PaletteKeeper; those two conversion calls belong to
+//    GreeneyeDS' tools, so Kiln leaves them alone) and an observer on SetGroups notes which groups other tools set
+//    (OtherTools). Both go again some seconds after two pairs are enough.
+//  - (1.0) living copies (KILN_RENDER_OUTLINE_COPY): the stage makes, binds and removes them (outline_core's Copies); a
+//    before-hook on render.instanceStage, there only while copies are, places them with this frame's camera.
 // RE: docs/re/client-render.md "Highlight groups (outlines)". The approach follows GreeneyeDS' Quick Deposit and Find
 // (MIT, CREDITS.md); Kiln adds nothing at a fixed offset: every address and offset comes from sigdb for this build.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
+#include <bit>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -84,9 +93,11 @@ std::mutex g_detail_mu;
 std::string g_detail;  // why off or failed
 kout::Book g_book;
 std::atomic<int> g_setting{kout::kGameFirst};
-std::atomic<uint64_t> g_slots[2] = {0, 0};  // the palette words of groups 4 and 5 (outline_core slot_word)
+std::atomic<uint64_t> g_slots[kout::kSlots] = {};  // the palette words of groups 4 to 7 (outline_core slot_word)
 struct OutlineSubs {
     kiln::gate::functions::Subscription palette[4];
+    kiln::gate::functions::Subscription entries[2], groups;  // 1.0: groups 6 and 7 (g_wide)
+    kiln::gate::functions::Subscription place;                // 1.0: render.instanceStage, while there are copies
 };
 OutlineSubs& outline_subs() {
     static auto* s = new OutlineSubs;  // never destroyed: static dtors must not call into kiln-core at process exit
@@ -100,6 +111,40 @@ const KilnGateFunctionsApi* outline_gf_api() noexcept {
     return nullptr;
 }
 int g_hooks_in = 0, g_hook_tries = 0;  // main thread
+
+// ---- 1.0: groups 6 and 7 (more than two colours at once) ----
+enum Wide : int { kNarrow = 0, kWidening = 1, kWatching = 2, kWide = 3, kWideOff = 4 };
+constexpr int kWatchSteps = 3;          // the setter is watched this long before Kiln takes a group of it
+constexpr int kWideIdleSteps = 300;     // two pairs are enough for this many steps: the hooks go again
+constexpr int kForeignEvery = 64;       // steps between looks at the calls other tools redirect
+bool g_wide_sigdb = false;
+int64_t g_entry_off[2] = {0, 0};        // of Group3's and Group4's colours in the palette resource
+std::atomic<int> g_wide{kNarrow};       // main thread writes
+int g_wide_tries = 0, g_wide_steps = 0, g_wide_idle = 0;  // main thread
+uint8_t g_foreign = 0;                  // main thread: slots another tool colours itself (foreign_slots)
+std::atomic<uint32_t> g_taken{0};       // of the four groups, how many another tool has now
+kout::OtherTools g_tools;
+kout::PaletteKeeper g_keeper;           // the render thread only
+std::atomic<bool> g_keeper_idle{true}, g_keeper_fault{false};
+std::mutex g_wide_mu;
+std::string g_wide_detail;              // why there are only two colours
+thread_local bool t_own_groups = false; // this thread is inside a SetGroups call Kiln makes
+
+// ---- 1.0: living copies ----
+bool g_copy_sigdb = false;
+int64_t g_inst_binding = 0, g_model_guid = 0;
+uint64_t g_model_radius = 0;            // keen::RenderModel.wholeModelRadius (kiln.types)
+std::atomic<int> g_copy_phase{0};       // 0 not resolved yet, 1 ready, 2 off (g_copy_detail says why)
+std::mutex g_copy_detail_mu;
+std::string g_copy_detail = "the game's functions for a second model instance are not found on this build (feature ui.world_outline.copies off)";
+std::mutex g_copy_mu;                   // g_copies, g_moves, g_jumps
+kout::Copies g_copies;
+kout::CopyMoves g_moves, g_jumps;
+std::atomic<uint32_t> g_copy_live{0};
+std::atomic<bool> g_copy_fault{false};
+int g_place_tries = 0, g_place_idle = 0;  // main thread
+uint32_t g_health_hash = 0;
+constexpr int kDeathEvery = 4;          // steps between looks at the health of the copied creatures
 std::once_flag g_start_once;
 std::atomic<bool> g_started{false};
 const KilnWorldApi* g_world = nullptr;
@@ -166,8 +211,7 @@ void fail(const std::string& why) {
     if (g_phase.exchange(kFailed) == kFailed) return;
     set_detail(why);
     logf(KILN_LOG_ERROR, "render: outlines are off: %s", why.c_str());
-    g_slots[0].store(0);
-    g_slots[1].store(0);
+    for (auto& w : g_slots) w.store(0);
     g_book.end_all(KILN_RENDER_OUTLINE_FAILED);
     if (g_wrap && g_world) {  // fail() runs on the main thread or in a caller's thread, never inside the stage
         g_world->game_program_unwrap(g_wrap);
@@ -203,7 +247,26 @@ bool seh_ptr(uintptr_t p, uintptr_t* out) {
     }
 }
 bool call_set_groups(uintptr_t renderer, const Span* h, const Span* g) {
-    return kiln::gate::functions::render::outlineSetGroups::call(g_owner, reinterpret_cast<void*>(renderer), h, g).ok();
+    t_own_groups = true;  // Kiln's own observer on SetGroups leaves this one out
+    const bool ok = kiln::gate::functions::render::outlineSetGroups::call(g_owner, reinterpret_cast<void*>(renderer), h, g).ok();
+    t_own_groups = false;
+    return ok;
+}
+bool seh_copy(void* to, uintptr_t from, size_t n) {
+    __try {
+        std::memcpy(to, reinterpret_cast<const void*>(from), n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool seh_store(uintptr_t at, uint32_t value) {
+    __try {
+        *reinterpret_cast<uint32_t*>(at) = value;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 // kiln.types' layouts for the shapes, once kiln.types is here (any thread). True when shapes can be read.
@@ -332,7 +395,180 @@ struct GameIo final : kout::RendererIo {
         const Span h{models, n}, g{groups, n};
         if (!call_set_groups(renderer, &h, &g)) faulted = true;
     }
+    bool other_tool(uint32_t model) override { return g_tools.holds(model); }
 };
+
+// ---- 1.0: living copies: the game's side ----
+struct GameCopyIo final : kout::CopyIo {
+    uintptr_t renderer;
+    bool faulted = false;
+    explicit GameCopyIo(uintptr_t r) : renderer(r) {}
+    uintptr_t instance(uint32_t handle) override {
+        uint8_t* inst = nullptr;
+        if (!handle || faulted) return 0;
+        if (!call_instance(renderer, handle, &inst)) return faulted = true, 0;
+        return reinterpret_cast<uintptr_t>(inst);
+    }
+    // Plain guarded reads of a live instance (the renderer just checked the handle's generation)
+    bool source(uintptr_t inst, kout::CopySource& out) override {
+        uintptr_t model = 0;
+        if (!seh_copy(&out.resource, inst + g_shape_layout.inst_resource, sizeof out.resource) || !out.resource ||
+            !seh_copy(&out.binding, inst + g_inst_binding, sizeof out.binding) ||
+            !seh_copy(out.pose.data(), inst + g_shape_layout.inst_pose, out.pose.size()) ||
+            !seh_copy(out.guid, out.resource + g_model_guid, sizeof out.guid) ||
+            !seh_copy(&model, out.resource + g_shape_layout.res_model, sizeof model) || !model) return false;  // not loaded yet
+        return seh_copy(&out.radius, model + g_model_radius, sizeof out.radius) && std::isfinite(out.radius);
+    }
+    uint32_t create(const uint8_t guid[16], const kout::CopyPose& pose) override {
+        if (faulted) return 0;
+        uint8_t id[16];
+        kout::CopyPose at = pose;
+        std::memcpy(id, guid, sizeof id);
+        const auto res = kiln::gate::functions::render::createInstance::call(g_owner, reinterpret_cast<void*>(renderer), id, at.data());
+        if (!res.ok()) return faulted = true, 0;
+        return res.value;
+    }
+    void remove(const uint32_t* handles, size_t n) override {
+        if (faulted) return;
+        Span h{handles, n};
+        if (!kiln::gate::functions::render::removeInstances::call(g_owner, reinterpret_cast<void*>(renderer), &h).ok()) faulted = true;
+    }
+    void bind(uint32_t handle, uint32_t binding) override {
+        if (faulted) return;
+        const Span h{&handle, 1};
+        if (!kiln::gate::functions::render::instanceBind::call(g_owner, reinterpret_cast<void*>(renderer), &h, binding).ok()) faulted = true;
+    }
+    void group(uint32_t handle, uint8_t group) override {
+        if (faulted) return;
+        const Span h{&handle, 1}, g{&group, 1};
+        if (!call_set_groups(renderer, &h, &g)) faulted = true;
+    }
+};
+
+void copies_off(const char* why) {
+    {
+        std::lock_guard lk(g_copy_detail_mu);
+        g_copy_detail = why;
+    }
+    g_copy_phase.store(2);
+    logf(KILN_LOG_WARN, "render: living outline copies are off: %s", why);
+}
+
+// What copies need beside sigdb, once kiln.types is here (any thread). True when copies can be made.
+bool copies_ready() {
+    const int phase = g_copy_phase.load();
+    if (phase) return phase == 1;
+    if (!g_copy_sigdb) return g_copy_phase.store(2), false;
+    if (!shapes_ready()) {  // the pose's layout and the way to the model are the shapes'
+        if (g_shape_phase.load() == 2) copies_off("the model instances' layout is not known on this build (feature ui.world_outline.mesh)");
+        return false;
+    }
+    std::lock_guard lk(g_shape_mu);
+    if (g_copy_phase.load()) return g_copy_phase.load() == 1;
+    const KilnTypesApi* t = kiln::game_enum::types(g_api);
+    uint32_t size = 0;
+    uint64_t health = 0, most = 0;
+    constexpr uint32_t word = sizeof(uint32_t);
+    if (!t || !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "health", &health, &size) || health != 0 || size != word ||
+        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "healthMax", &most, &size) || most != word || size != word) {
+        copies_off("kiln.types has no usable keen::ecs::NetworkHealth on this build (a copy must go when its creature dies)");
+        return false;
+    }
+    if (!kiln::game_enum::field(t, "keen::RenderModel", "wholeModelRadius", &g_model_radius, &size) || size != sizeof(float) ||
+        g_model_radius > kout::kMaxHead || g_shape_layout.pose_size != kout::kPoseBytes) {
+        copies_off("kiln.types has no usable keen::RenderModel.wholeModelRadius or keen::WorldTransform on this build");
+        return false;
+    }
+    {
+        std::lock_guard dk(g_copy_detail_mu);
+        g_copy_detail.clear();
+    }
+    g_copy_phase.store(1);
+    return true;
+}
+
+// The stage's copies (the world's thread, first slice of a step), after apply().
+void step_copies(uintptr_t renderer, const kout::Plan& plan, const std::vector<uint8_t>& res) {
+    std::unordered_map<KilnEntity, uint32_t> states;
+    {
+        std::lock_guard lk(g_copy_mu);
+        const bool wanted = std::any_of(plan.targets.begin(), plan.targets.end(), [](const kout::Target& t) { return t.copy; });
+        if (!wanted && !g_copies.size()) return;
+        GameCopyIo io(renderer);
+        if (g_copy_phase.load() != 1) {  // switched off (the placing hook could not be installed): what stands goes
+            if (g_copies.size() && g_copies.renderer() == renderer && g_copies.session() == plan.session) g_copies.drop(io);
+            g_copies.forget();
+            g_copy_live.store(0);
+            return;
+        }
+        g_copies.step(io, g_shape_layout, renderer, plan, res, states);
+        if (io.faulted) {  // nothing of them is touched again
+            g_copies.forget();
+            g_copy_phase.store(2);
+            g_copy_fault.store(true);
+            states.clear();
+        }
+        g_copy_live.store(static_cast<uint32_t>(g_copies.size()));
+    }
+    g_book.set_copies(std::move(states));
+}
+
+// Removes every copy (the main thread, or the one that ends the client world, which is still whole).
+void drop_copies() {
+    std::lock_guard lk(g_copy_mu);
+    if (g_copies.size()) {
+        GameCopyIo io(g_copies.renderer());
+        g_copies.drop(io);
+    }
+    g_copies.forget();
+    g_copy_live.store(0);
+}
+
+// gate: raw-function render/outlineInstance is called at its registered address: its call() belongs to the world's stage,
+// and this lookup runs inside the frame's render
+uintptr_t seh_instance(uintptr_t fn, uintptr_t renderer, uint32_t handle, bool* faulted) {
+    __try {
+        return reinterpret_cast<uintptr_t>(reinterpret_cast<void* (*)(void*, uint32_t, bool)>(fn)(reinterpret_cast<void*>(renderer), handle, true));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *faulted = true;
+        return 0;
+    }
+}
+
+// Right before the renderer packs the frame's instances: the camera of this very frame is selected, every creature stands
+// where this frame shows it. The Gate keeps outlineInstance's calls to the world's stage, so the function is called at its
+// address here (a lookup in the renderer's table; it changes nothing).
+void place_copies(kiln::gate::functions::render::instanceStage::BeforeEvent& ev) {
+    namespace gf = kiln::gate::functions;
+    if (!g_copy_live.load(std::memory_order_relaxed)) return;
+    std::unique_lock lk(g_copy_mu, std::try_to_lock);
+    if (!lk.owns_lock() || !g_copies.size() || reinterpret_cast<uintptr_t>(ev.scene) != g_copies.renderer()) return;
+    const uintptr_t fn = gf::render::outlineInstance::address(outline_gf_api());
+    if (!fn) return;
+    double eye[3] = {}, forward[3] = {}, distance = 0;
+    const bool camera = render_frame_camera(eye, forward, &distance);
+    bool faulted = false;
+    g_copies.place(
+        g_shape_layout, camera ? eye : nullptr, forward, kout::copy_nearest(distance),
+        [&](uint32_t handle) { return faulted ? uintptr_t{0} : seh_instance(fn, g_copies.renderer(), handle, &faulted); },
+        [](uintptr_t inst, kout::CopyPose& pose) { return seh_copy(pose.data(), inst + g_shape_layout.inst_pose, pose.size()); }, g_moves,
+        g_jumps);
+    for (const auto* m : {&g_moves, &g_jumps}) {
+        if (!m->n || faulted) continue;
+        const Span h{m->handles.data(), m->n}, p{m->poses.data(), m->n};
+        if (!gf::render::instanceTransform::call(g_owner, ev.scene, &h, &p, m == &g_jumps).ok()) faulted = true;
+    }
+    if (faulted) {
+        g_copies.forget();
+        g_copy_live.store(0);
+        g_copy_phase.store(2);
+        g_copy_fault.store(true);
+    }
+}
+
+void KILN_CALL on_outline_world(const KilnWorldEvent* e, void*) {
+    if (e && e->kind == KILN_WORLD_CLIENT && e->event == KILN_WORLD_STOPPING) drop_copies();
+}
 
 // ---- the palette taps (render thread): edx holds the group's colour as the renderer is about to convert it ----
 template <int Slot, typename EventT>
@@ -340,6 +576,143 @@ void on_palette(EventT& ev) {
     const uint64_t w = g_slots[Slot].load(std::memory_order_relaxed);
     if (!(w & kout::kSlotOn)) return;  // not Kiln's now: the game's own entry (transparent) goes through
     ev.rgba = kout::palette_value(w, ev.rgba, GetTickCount64());
+}
+
+// ---- 1.0: the palette entries of Group3 and Group4 (render thread), before the renderer reads them ----
+struct EntryIo final : kout::PaletteKeeper::Io {
+    bool read(uintptr_t at, uint32_t* out) override { return seh_copy(out, at, sizeof *out); }
+    bool write(uintptr_t at, uint32_t value) override { return seh_store(at, value); }
+};
+void on_entries(void* palette) {
+    if (g_keeper_fault.load(std::memory_order_relaxed)) return;
+    const uint64_t words[2] = {g_slots[2].load(std::memory_order_relaxed), g_slots[3].load(std::memory_order_relaxed)};
+    if (g_keeper.idle() && !((words[0] | words[1]) & kout::kSlotOn)) return;
+    EntryIo io;
+    if (!g_keeper.step(io, reinterpret_cast<uintptr_t>(palette), g_entry_off, words, GetTickCount64())) g_keeper_fault.store(true);
+    g_keeper_idle.store(g_keeper.idle());
+}
+
+// ---- 1.0: the groups other tools set, as the renderer's setter gets them ----
+constexpr size_t kSeenAtOnce = 64;
+size_t seh_groups(const Span* h, const Span* g, uint64_t from, uint32_t* models, uint8_t* groups) {
+    __try {
+        const uint64_t n = h->count < g->count ? h->count : g->count;
+        size_t k = 0;
+        for (; k < kSeenAtOnce && from + k < n; ++k) {
+            models[k] = static_cast<const uint32_t*>(h->data)[from + k];
+            groups[k] = static_cast<const uint8_t*>(g->data)[from + k];
+        }
+        return k;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+void on_set_groups(const kiln::gate::functions::render::outlineSetGroups::Event& ev) {
+    if (t_own_groups || !ev.handles || !ev.groups) return;
+    uint32_t models[kSeenAtOnce];
+    uint8_t groups[kSeenAtOnce];
+    for (uint64_t at = 0;;) {
+        const size_t n = seh_groups(static_cast<const Span*>(ev.handles), static_cast<const Span*>(ev.groups), at, models, groups);
+        g_tools.seen(models, groups, n);
+        if (n < kSeenAtOnce) return;
+        at += n;
+    }
+}
+
+// Slots (bits as kout::kGroups) whose colour another tool gives itself, whether it lights a model now or not: a tool that
+// redirected the conversion call of Group3 or Group4 (as Quick Deposit does), or that sits on the conversion itself and
+// answers Group4 there (as Find does).
+uint8_t foreign_slots() {
+    static const char* const kCalls[4] = {"outline/Palette0.Group1.Group3ColourCall", "outline/Palette1.Group1.Group3ColourCall",
+                                          "outline/Palette0.Group1.Group4ColourCall", "outline/Palette1.Group1.Group4ColourCall"};
+    uintptr_t convert = 0;
+    uint8_t out = 0, head[2] = {};
+    if (g_api->symbol(ks("outline/ColorConvert"), &convert) != KILN_OK || !convert) return 0;
+    for (int i = 0; i < 4; ++i) {
+        uintptr_t at = 0;
+        uint8_t code[5] = {};
+        if (g_api->symbol(ks(kCalls[i]), &at) != KILN_OK || !at || !seh_copy(code, at, sizeof code)) continue;
+        int32_t rel = 0;
+        std::memcpy(&rel, code + 1, sizeof rel);
+        if (code[0] != 0xE8 || at + 5 + static_cast<intptr_t>(rel) != convert) out |= i < 2 ? 0b0100 : 0b1000;
+    }
+    if (seh_copy(head, convert, sizeof head) && (head[0] == 0xE9 || (head[0] == 0xFF && head[1] == 0x25))) out |= 0b1000;
+    return out;
+}
+
+void narrow() {  // main thread: Kiln's two colours are enough, or all there can be
+    auto& subs = outline_subs();
+    subs.groups.reset();
+    for (auto& e : subs.entries) e.reset();
+    g_tools.clear();
+    g_taken.store(0);
+}
+void wide_off(const std::string& why) {
+    {
+        std::lock_guard lk(g_wide_mu);
+        g_wide_detail = why;
+    }
+    g_wide.store(kWideOff);
+    narrow();
+    logf(KILN_LOG_WARN, "render: outlines keep to two colours at once: %s", why.c_str());
+    if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
+        caps->report(g_owner, ks("ui.world_outline.colors"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
+}
+
+// The client Pre: the groups Kiln may use in this step's plan. wanted: the pairs the last plan was asked for.
+uint8_t usable_slots(uint32_t wanted) {
+    namespace gf = kiln::gate::functions;
+    const int state = g_wide.load();
+    if (state == kWideOff) return kout::kOwnSlots;
+    if (g_keeper_fault.load()) {
+        wide_off("the game's highlight colours could not be read or written");
+        return kout::kOwnSlots;
+    }
+    if (wanted > 2) g_wide_idle = 0;
+    else if (state != kNarrow && ++g_wide_idle > kWideIdleSteps) {
+        // the outlines go back to Kiln's own two groups first; the hooks go once the palette has its own colours again
+        if (g_wide_idle > kWideIdleSteps + kWatchSteps && g_keeper_idle.load()) {
+            narrow();
+            g_wide.store(kNarrow);
+        }
+        return kout::kOwnSlots;
+    }
+    if (state == kNarrow) {
+        if (wanted <= 2) return kout::kOwnSlots;
+        if (!g_wide_sigdb) {
+            g_wide.store(kWideOff);  // outline_init wrote the reason
+            return kout::kOwnSlots;
+        }
+        g_wide_tries = 0;
+        g_wide.store(kWidening);
+    }
+    if (g_wide.load() == kWidening) {  // one checked hook per step, as install_step; the setter last
+        auto& subs = outline_subs();
+        const KilnGateFunctionsApi* api = outline_gf_api();
+        const int i = !subs.entries[0] ? 0 : !subs.entries[1] ? 1 : 2;
+        gf::Subscription sub;
+        if (i == 0) sub = gf::render::outlinePalette0::tap_entries::observe(
+            api, g_owner, [](const auto& ev) { on_entries(ev.palette); }, 0, KILN_GF_SUB_CHECKED, "outline/Palette0.Entries");
+        else if (i == 1) sub = gf::render::outlinePalette1::tap_entries::observe(
+            api, g_owner, [](const auto& ev) { on_entries(ev.palette); }, 0, KILN_GF_SUB_CHECKED, "outline/Palette1.Entries");
+        else sub = gf::render::outlineSetGroups::observe(api, g_owner, &on_set_groups, 0, KILN_GF_SUB_CHECKED, "outline/SetGroups");
+        if (!sub) {
+            if (++g_wide_tries >= 20) wide_off("a hook in the game's highlight palette could not be installed (rc " + std::to_string(static_cast<int>(sub.status())) + ")");
+            return kout::kOwnSlots;
+        }
+        g_wide_tries = 0;
+        if (i < 2) return subs.entries[i] = std::move(sub), kout::kOwnSlots;
+        subs.groups = std::move(sub);
+        g_wide_steps = 0;
+        g_wide.store(kWatching);
+        logf(KILN_LOG_INFO, "render: outlines: more than two colours are wanted; Kiln also uses the highlight groups other tools leave free");
+    }
+    if (g_wide_steps % kForeignEvery == 0) g_foreign = foreign_slots();
+    if (++g_wide_steps <= kWatchSteps) return kout::kOwnSlots;
+    g_wide.store(kWide);
+    const uint8_t free = g_tools.free_slots() & static_cast<uint8_t>(~g_foreign);
+    g_taken.store(static_cast<uint32_t>(kout::kSlots - std::popcount(static_cast<uint8_t>(free & kout::kAllSlots))));
+    return free;  // none: the plan falls back to Kiln's own two, shared with whoever took them
 }
 
 // ---- the stage (the world's thread) ----
@@ -373,7 +746,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void* user) {  // user: the Spare, or
         std::lock_guard lk(g_plan_mu);
         plan = g_plan;
     }
-    if (!plan || (plan->targets.empty() && g_applied_count.load() == 0)) return;
+    if (!plan || (plan->targets.empty() && g_applied_count.load() == 0 && g_copy_live.load() == 0)) return;
     // the plan's models are the client world's of its session: never applied in another world's renderer (one at the
     // old address included) should a step ever run before its Pre published a new plan
     if (plan->session != g_world->game_world_session(KILN_WORLD_CLIENT)) return;
@@ -393,6 +766,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void* user) {  // user: the Spare, or
     }
     if (!renderer) return;
     GameIo io(renderer);
+    if (first) g_tools.tick([&](uint32_t model) { return io.group(model); });  // nothing to do unless a tool's models are known
     std::vector<uint8_t> res;
     const uint64_t sets = kout::apply(io, renderer, *plan, g_applied, res, first ? nullptr : &which, first);
     if (io.faulted) {
@@ -403,6 +777,7 @@ void KILN_CALL stage(KilnGameSlice* slice, void* user) {  // user: the Spare, or
     g_sets.fetch_add(sets, std::memory_order_relaxed);
     if (first) {
         read_shapes(renderer, *plan, res, slice->step);  // v5: the shapes of the shown through-walls targets
+        step_copies(renderer, *plan, res);               // 1.0: the living copies
         g_last_step.store(slice->step, std::memory_order_relaxed);
         g_steps.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard lk(g_res_mu);
@@ -589,8 +964,40 @@ void read_positions() {
     }
 }
 
+// 1.0: which creatures with a copy have died (health 0 of a maximum above 0 on this client): their copies go, a corpse's
+// ragdoll or its removal never meets one. A creature without NetworkHealth cannot die.
+void read_deaths() {
+    if (g_pre % kDeathEvery || !g_health_hash) return;
+    std::vector<KilnEntity> dead;
+    for (KilnEntity e : g_book.copy_entities()) {
+        const auto it = g_seen.find(e);
+        uint32_t health[2] = {}, need = 0;  // keen::ecs::NetworkHealth {health, healthMax}
+        if (it != g_seen.end() && it->second.open &&
+            g_world->ecs_snapshot(g_owner, &it->second.ref, g_health_hash, health, sizeof health, &need) == KILN_OK &&
+            need == sizeof health && health[0] == 0 && health[1] > 0) dead.push_back(e);
+    }
+    g_book.set_dead(std::move(dead));
+}
+
+// 1.0: the hook that places the copies is there while a copy is wanted or stands.
+void keep_place_hook(bool wanted) {
+    auto& sub = outline_subs().place;
+    if (wanted) {
+        g_place_idle = 0;
+        if (sub || g_copy_phase.load() != 1) return;
+        sub = kiln::gate::functions::render::instanceStage::before(outline_gf_api(), g_owner, &place_copies, 0, KILN_GF_SUB_CHECKED, "outline/copies");
+        if (sub) g_place_tries = 0;
+        else if (++g_place_tries >= 20) copies_off("the hook before the renderer packs its instances could not be installed");
+    } else if (sub && ++g_place_idle > kWideIdleSteps) {
+        sub.reset();
+    }
+}
+
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
-    if (g_phase.load() == kFailed) return;
+    if (g_phase.load() == kFailed) {
+        if (g_copy_live.load()) drop_copies();  // fail() may have run in a caller's thread
+        return;
+    }
     ++g_pre;
     const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
     if (session != g_session) {
@@ -599,6 +1006,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         g_heads.store(std::make_shared<Heads>());
         g_seen.clear();
         g_models.clear();
+        g_tools.clear();  // the old renderer's models
         g_unavailable_since = 0;
         g_session = session;
     }
@@ -623,7 +1031,18 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
             caps->report(g_owner, ks("ui.world_outline.mesh"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
     }
+    if (g_copy_fault.exchange(false)) {
+        const std::string why = "the game's renderer faulted while Kiln made or moved a copy of a model";
+        copies_off(why.c_str());
+        if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
+            caps->report(g_owner, ks("ui.world_outline.copies"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
+    }
     if (g_stage_fault.exchange(false)) {
+        {
+            std::lock_guard lk(g_copy_mu);  // the renderer is not touched again
+            g_copies.forget();
+            g_copy_live.store(0);
+        }
         fail("the game's renderer faulted under the stage (SetGroups, Instance or the RenderScene)");
         return;
     }
@@ -647,6 +1066,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (!live && g_was_live) {
         g_heads.store(std::make_shared<Heads>());
         g_book.set_shapes({});
+        g_book.set_dead({});
     }
     g_was_live = live;
     if (live && g_phase.load() == kHooking) install_step();
@@ -656,6 +1076,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     if (live) {
         g_models.update(g_book.entities(), g_pre, &model_of, models);
         read_positions();
+        read_deaths();
     } else {
         g_models.clear();
         g_seen.clear();
@@ -670,16 +1091,19 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
             return;
         }
     }
-    kout::Book::Slot slots[2];
+    kout::Book::Slot slots[kout::kSlots];
+    const uint8_t usable = usable_slots(live ? g_book.colors().wanted : 0);
     auto plan = std::make_shared<kout::Plan>(
-        g_book.plan(models, static_cast<kout::Setting>(g_setting.load()), slots, session));
-    for (int s = 0; s < 2; ++s) g_slots[s].store(slots[s].used ? kout::slot_word(slots[s].rgba, slots[s].pulse) : 0);
+        g_book.plan(models, static_cast<kout::Setting>(g_setting.load()), slots, session, usable));
+    const bool copying = std::any_of(plan->targets.begin(), plan->targets.end(), [](const kout::Target& t) { return t.copy; }) && copies_ready();
+    for (size_t s = 0; s < kout::kSlots; ++s) g_slots[s].store(slots[s].used ? kout::slot_word(slots[s].rgba, slots[s].pulse) : 0);
     {
         std::lock_guard lk(g_plan_mu);
         g_plan = std::move(plan);
     }
     if (g_phase.load() != kReady) return;
-    const bool needed = live || g_applied_count.load() > 0;
+    keep_place_hook(copying || g_copy_live.load() > 0);
+    const bool needed = live || g_applied_count.load() > 0 || g_copy_live.load() > 0;
     if (needed && !g_wrap) wrap_stage();
     else if (!needed && g_wrap) unwrap_stage();
     if (g_wrap && g_pre % 30 == 0) check_stage();
@@ -714,12 +1138,17 @@ void start() {
         g_world = w;
         g_model_hash = w->component_hash(ks("ModelComponent"));
         g_transform_hash = w->component_hash(ks("RenderTransform"));
+        g_health_hash = w->component_hash(ks("NetworkHealth"));
         g_setting.store(kout::parse_setting(kiln_json_text()));
         static const char* const kSettings[] = {"game-first", "mods-first", "off"};
         KilnHandle h = 0;
         if (g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &h) != KILN_OK) {
             fail("the client world's tick could not be subscribed");
             return;
+        }
+        KilnHandle world = 0;
+        if (g_copy_sigdb && g_api->subscribe_world(g_owner, &on_outline_world, nullptr, &world) != KILN_OK) {
+            copies_off("the client world's end could not be subscribed");  // copies must go before their world does
         }
         shapes_ready();  // kiln.types' layouts for through-walls shapes (v5); off with a reason when missing
         g_phase.store(kHooking);
@@ -754,13 +1183,28 @@ bool outline_init() {
     g_shape_sigdb = feat("ui.world_outline.mesh") && cst("outline/inst.resource", &g_shape_layout.inst_resource) &&
                     cst("outline/res.model", &g_shape_layout.res_model) && cst("outline/inst.pose", &g_shape_layout.inst_pose);
     if (!g_shape_sigdb) logf(KILN_LOG_INFO, "render: mesh silhouettes are off on this build (feature ui.world_outline.mesh)");
+    // 1.0: two more colours, and the living copies
+    g_wide_sigdb = feat("ui.world_outline.colors") && gf::render::outlinePalette0::tap_entries::is_resolved(gf_api) &&
+                   gf::render::outlinePalette1::tap_entries::is_resolved(gf_api) && cst("outline/pal.group3", &g_entry_off[0]) &&
+                   cst("outline/pal.group4", &g_entry_off[1]) && g_entry_off[0] > 0 && g_entry_off[1] > 0;
+    if (!g_wide_sigdb) {
+        g_wide_detail = "the other two highlight colours are not found on this build (feature ui.world_outline.colors off)";
+        logf(KILN_LOG_INFO, "render: outlines keep to two colours at once on this build (feature ui.world_outline.colors)");
+    }
+    g_copy_sigdb = g_shape_sigdb && feat("ui.world_outline.copies") && gf::render::createInstance::is_resolved(gf_api) &&
+                   gf::render::removeInstances::is_resolved(gf_api) && gf::render::instanceBind::is_resolved(gf_api) &&
+                   gf::render::instanceTransform::is_resolved(gf_api) && gf::render::instanceStage::is_resolved(gf_api) &&
+                   cst("outline/inst.binding", &g_inst_binding) && cst("visuals/model.guid", &g_model_guid) && g_inst_binding > 0 &&
+                   g_model_guid > 0;
+    if (!g_copy_sigdb) logf(KILN_LOG_INFO, "render: living outline copies are off on this build (feature ui.world_outline.copies)");
     return true;
 }
 
 KilnResult KILN_CALL outline_add(KilnOwner owner, KilnEntity entity, const KilnRenderOutline* o, KilnHandle* out) {
     if (out) *out = 0;
     if (!owner || !entity || !o || o->size < sizeof(KilnRenderOutline) || !out || !(o->rgba & 0xFF) ||
-        (o->flags & ~kout::kKnownFlags) || o->reserved)
+        (o->flags & ~kout::kKnownFlags) || o->reserved ||
+        ((o->flags & KILN_RENDER_OUTLINE_COPY) && !(o->flags & KILN_RENDER_OUTLINE_THROUGH_WALLS)))
         return KILN_ERR_INVALID_ARGUMENT;
     if (!g_resolved || g_api->side() != KILN_SIDE_CLIENT) return KILN_ERR_UNAVAILABLE;
     start();
@@ -827,6 +1271,58 @@ KilnResult KILN_CALL outline_shape_status(KilnRenderShapeStatus* out) {
     out->reads = g_head_reads.load();
     std::strncpy(out->detail, why.c_str(), sizeof out->detail - 1);
     return KILN_OK;
+}
+
+KilnResult KILN_CALL outline_set_color(KilnHandle h, uint32_t rgba, uint32_t pulse) {
+    if (!(rgba & 0xFF) || pulse > 1) return KILN_ERR_INVALID_ARGUMENT;
+    return g_book.set_color(h, rgba, pulse != 0);
+}
+
+KilnResult KILN_CALL outline_color(KilnHandle h, KilnRenderOutlineColor* out) {
+    if (!out || out->size < sizeof(KilnRenderOutlineColor)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    return g_book.color(h, out);
+}
+
+KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors* out) {
+    if (!out || out->size < sizeof(KilnRenderOutlineColors)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    const auto c = g_book.colors();
+    const int wide = g_wide.load();
+    out->used = c.used;
+    out->wanted = c.wanted;
+    out->taken = g_taken.load();
+    if (!g_resolved || g_phase.load() == kFailed) {
+        std::strncpy(out->detail, "outlines are off (outline_status says why)", sizeof out->detail - 1);
+        return KILN_OK;
+    }
+    // Not looked at yet: the four this build can show. A tool that already holds some is counted once Kiln needs them.
+    out->room = g_wide_sigdb && wide != kWideOff && wide != kWide ? static_cast<uint32_t>(kout::kSlots) : c.room;
+    if (!g_wide_sigdb || wide == kWideOff) {
+        std::lock_guard lk(g_wide_mu);
+        std::strncpy(out->detail, g_wide_detail.c_str(), sizeof out->detail - 1);
+    }
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL outline_copy(KilnHandle h, KilnRenderOutlineCopy* out) {
+    if (!out || out->size < sizeof(KilnRenderOutlineCopy)) return KILN_ERR_INVALID_ARGUMENT;
+    std::memset(out, 0, sizeof *out);
+    out->size = sizeof *out;
+    out->copies = g_copy_live.load();
+    out->max_copies = static_cast<uint32_t>(kout::kMaxCopies);
+    const bool off = !g_resolved || g_phase.load() == kFailed || !copies_ready();
+    if (off) {
+        std::lock_guard lk(g_copy_detail_mu);
+        std::strncpy(out->detail, g_copy_detail.empty() ? "outlines are off, or the game's types are not read yet" : g_copy_detail.c_str(),
+                     sizeof out->detail - 1);
+    }
+    if (!h) return KILN_OK;
+    const KilnResult rc = g_book.copy_state(h, &out->state);
+    if (rc == KILN_OK && off && out->state != KILN_RENDER_COPY_NONE) out->state = KILN_RENDER_COPY_OFF;
+    return rc;
 }
 
 KilnResult KILN_CALL outline_status(KilnRenderOutlineStatus* out) {

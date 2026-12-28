@@ -52,3 +52,6 @@ Kiln.TestKit.HarnessRangedWeapons.Set(Kiln.EntityId player, Kiln.RangedWeapon we
 Kiln.TestKit.KilnHarness.RangedWeapons.get -> Kiln.TestKit.HarnessRangedWeapons!
 Kiln.TestKit.KilnHarness.SupplyTerrainChunk(int x, int y, int z, int sizeX, int sizeY, int sizeZ, System.ReadOnlySpan<ushort> samples) -> void
 Kiln.TestKit.FakeInventory.MoveTo(Kiln.TestKit.FakeInventory! to, Kiln.ItemId item, int count = 1) -> int
+Kiln.TestKit.FakeOutline.Live.get -> bool
+Kiln.TestKit.FakeOutline.Live.init -> void
+Kiln.TestKit.HarnessOutlines.OtherTool(int group, bool on = true) -> void

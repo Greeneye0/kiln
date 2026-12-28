@@ -52,6 +52,25 @@ public sealed class ServerSideRowsTests : IDisposable
     private static string Text(string name) => Capabilities.Get(name).ReasonText;
 
     [Fact]
+    public void DedicatedServerHasNoOutlineControlsOrShapeWorker()
+    {
+        UiCaps.ServerForTests = true;
+        try
+        {
+            UiCaps.Rows.Refresh();
+            foreach (var name in new[] { Ui.World.OutlineColorsCapability, Ui.World.LiveSilhouetteCapability, Ui.World.ShapeOutlineCapability })
+                Assert.Equal(CapabilityReason.WrongSide, Capabilities.Get(name).Reason);
+            Assert.False(Ui.World.LiveSilhouettesAvailable);
+            Assert.False(Ui.World.ShapeOutlinesAvailable);
+            Assert.Equal(0, Ui.World.OutlineColors.Room);
+            using var absent = Ui.World.OutlineShape(GameModelRef.Model(Guid.NewGuid()), default);
+            Assert.False(absent.Active);
+            Assert.False(ShapeOutlines.Drawing);
+        }
+        finally { UiCaps.ServerForTests = null; }
+    }
+
+    [Fact]
     public void RowsOnClientOnlyServicesAreWrongSideWhereTheServicesAre()
     {
         const string Dll = "which serves the game client only: not here on a dedicated server";

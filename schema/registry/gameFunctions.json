@@ -2169,7 +2169,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "observe"
       ],
       "capability": "ui.world_outline",
       "doc": "Assigns highlight outline group indices to a span of render model instance handles.",
@@ -20600,6 +20601,23 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        },
+        {
+          "name": "entries",
+          "symbol": "outline/Palette0.Entries",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "reads": [
+            {
+              "name": "palette",
+              "reg": "rbx",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [],
+          "capability": "ui.world_outline.colors",
+          "notes": "Checked mid-hook on render thread before the colours of groups 3 and 4 are read from the palette resource (RBX). A colour changed there stays until it is written back."
         }
       ],
       "calls": [
@@ -20688,6 +20706,23 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        },
+        {
+          "name": "entries",
+          "symbol": "outline/Palette1.Entries",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "reads": [
+            {
+              "name": "palette",
+              "reg": "rbx",
+              "type": "opaquePtr"
+            }
+          ],
+          "writes": [],
+          "capability": "ui.world_outline.colors",
+          "notes": "Checked mid-hook on render thread before the colours of groups 3 and 4 are read from the palette resource (RBX). A colour changed there stays until it is written back."
         }
       ],
       "calls": [

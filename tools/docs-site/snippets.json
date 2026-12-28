@@ -608,6 +608,11 @@
       "1": { "wrap": "file" },
       "2": { "wrap": "file" },
       "3": { "wrap": "file" }
+    } },
+    "docs/kiln/render.md": { "cover": "listed", "fences": {
+      "6": { "wrap": "file" },
+      "7": { "wrap": "method", "stubs": ["ItemId chest", "WorldPosition place"] },
+      "8": { "wrap": "file" }
     } }
   }
 }

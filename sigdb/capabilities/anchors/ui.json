@@ -42,6 +42,9 @@
       "Capabilities.Report(Kiln.Render.FacesCapability",
       "ServiceCaps.LowerOff(Kiln.Render.FaceDepthCapability"
     ],
+    "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ShapeOutlinesState": [
+      "internal static (bool Ok, CapabilityReason Reason, string Why) ShapeOutlinesState"
+    ],
     "managed/services/Kiln.Ui/UiCharacterPreview.cs#Ui.CharacterPreviewCapability": [
       "public const string CharacterPreviewCapability"
     ],
@@ -53,6 +56,9 @@
     ],
     "managed/services/Kiln.Ui/UiHudNativePanels.cs#UiHudNativePanels.Start": [
       "var host = (Host*)Backend"
+    ],
+    "managed/services/Kiln.Ui/UiShapeOutline.cs#Ui.World.ShapeOutlineCapability": [
+      "public const string ShapeOutlineCapability"
     ],
     "managed/services/Kiln.Ui/UiWorldOutline.cs#Ui.World.ThroughWallsCapability": [
       "public const string ThroughWallsCapability"
@@ -677,6 +683,12 @@
     "native/services/ui/outline.cpp#outline_init": [
       "const bool ok = feat",
       "g_shape_sigdb = feat"
+    ],
+    "native/services/ui/outline_core.h#Copies": [
+      "class Copies {"
+    ],
+    "native/services/ui/outline_core.h#PaletteKeeper": [
+      "struct PaletteKeeper {"
     ],
     "native/services/ui/overlay_patch.h#kTintOffset": [
       "constexpr uint32_t kTintOffset"
