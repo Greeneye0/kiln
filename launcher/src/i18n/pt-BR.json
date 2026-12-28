@@ -4372,8 +4372,8 @@
     "pendingMaterials": {
       "title": "Reinício necessário",
       "body": {
-        "one": "{count} novo material (de {mods}) aguarda a próxima inicialização. Até lá ninguém com esses mods pode entrar.",
-        "other": "{count} novos materiais (de {mods}) aguardam a próxima inicialização. Até lá ninguém com esses mods pode entrar."
+        "one": "{count} novo material (de {mods}) aguarda a próxima inicialização. Até lá, jogadores com esses mods podem não conseguir entrar.",
+        "other": "{count} novos materiais (de {mods}) aguardam a próxima inicialização. Até lá, jogadores com esses mods podem não conseguir entrar."
       }
     },
     "recent": {

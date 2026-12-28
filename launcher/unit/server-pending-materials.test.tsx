@@ -23,7 +23,7 @@ test("one material uses singular and shows Restart beside it", () => {
   expect(html).toContain('data-pending-materials="1"');
   const words = text(html);
   expect(words).toContain(en.servers.pendingMaterials.title);
-  expect(words).toContain("1 new material (from Brick Pack) waits for the next start. Until then nobody with these mods can join.");
+  expect(words).toContain("1 new material (from Brick Pack) waits for the next start. Until then, players with these mods may not be able to join.");
   expect(buttons(html)).toEqual([{ label: "Restart", disabled: false }]);
 });
 
@@ -37,7 +37,7 @@ test("several materials and several mods use plural and display name else id", (
   });
   expect(html).toContain('data-pending-materials="3"');
   const words = text(html);
-  expect(words).toContain("3 new materials (from Brick Pack, stone-craft) wait for the next start. Until then nobody with these mods can join.");
+  expect(words).toContain("3 new materials (from Brick Pack, stone-craft) wait for the next start. Until then, players with these mods may not be able to join.");
   expect(pendingModNames([{ id: "a", name: "  ", count: 1 }, { id: "b", count: 1 }])).toBe("a, b");
 });
 

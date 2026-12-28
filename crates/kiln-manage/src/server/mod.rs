@@ -105,8 +105,8 @@ pub struct ServerStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kiln_silent: Option<KilnSilent>,
     /// (since 1.0.0) New building or terrain materials defined while this running local server is up that wait for the
-    /// next start (`pending_materials`): until a restart nobody with these mods can join. Absent when none wait, when
-    /// not running, when `status.json` is missing/stale/off, and for remote/rented servers.
+    /// next start (`pending_materials`): until a restart players with these mods may not be able to join. Absent when
+    /// none wait, when not running, when `status.json` is missing/stale/off, and for remote/rented servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_materials: Option<pending_materials::PendingMaterials>,
 }

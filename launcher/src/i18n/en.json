@@ -4256,8 +4256,8 @@
     "pendingMaterials": {
       "title": "Restart needed",
       "body": {
-        "one": "{count} new material (from {mods}) waits for the next start. Until then nobody with these mods can join.",
-        "other": "{count} new materials (from {mods}) wait for the next start. Until then nobody with these mods can join."
+        "one": "{count} new material (from {mods}) waits for the next start. Until then, players with these mods may not be able to join.",
+        "other": "{count} new materials (from {mods}) wait for the next start. Until then, players with these mods may not be able to join."
       }
     },
     "recent": {

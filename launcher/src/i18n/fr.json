@@ -4248,8 +4248,8 @@
     "pendingMaterials": {
       "title": "Redémarrage nécessaire",
       "body": {
-        "one": "{count} nouveau matériau (de {mods}) attend le prochain démarrage. D'ici là, personne avec ces mods ne peut rejoindre.",
-        "other": "{count} nouveaux matériaux (de {mods}) attendent le prochain démarrage. D'ici là, personne avec ces mods ne peut rejoindre."
+        "one": "{count} nouveau matériau (de {mods}) attend le prochain démarrage. D'ici là, les joueurs ayant ces mods pourraient ne pas pouvoir rejoindre.",
+        "other": "{count} nouveaux matériaux (de {mods}) attendent le prochain démarrage. D'ici là, les joueurs ayant ces mods pourraient ne pas pouvoir rejoindre."
       }
     },
     "recent": {

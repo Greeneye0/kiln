@@ -27,7 +27,7 @@ test("server page shows pending materials notice with Restart button, singular/p
   const banner = page.getByRole("status").filter({ has: page.locator("[data-pending-materials]") });
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Restart needed");
-  await expect(banner).toContainText("3 new materials (from Brick Pack) wait for the next start. Until then nobody with these mods can join.");
+  await expect(banner).toContainText("3 new materials (from Brick Pack) wait for the next start. Until then, players with these mods may not be able to join.");
   const restartBtn = banner.getByRole("button", { name: "Restart", exact: true });
   await expect(restartBtn).toBeEnabled();
 
@@ -38,7 +38,7 @@ test("server page shows pending materials notice with Restart button, singular/p
       pendingMaterials: { count: 1, mods: [{ id: "brick-pack", name: "Brick Pack", count: 1 }] },
     });
   });
-  await expect(banner).toContainText("1 new material (from Brick Pack) waits for the next start. Until then nobody with these mods can join.");
+  await expect(banner).toContainText("1 new material (from Brick Pack) waits for the next start. Until then, players with these mods may not be able to join.");
 
   // Stopped server shows nothing
   await page.evaluate(() => {

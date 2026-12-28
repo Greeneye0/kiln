@@ -4931,10 +4931,10 @@
     "pendingMaterials": {
       "title": "Wymagane ponowne uruchomienie",
       "body": {
-        "one": "{count} nowy materiał (z {mods}) czeka na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć.",
-        "few": "{count} nowe materiały (z {mods}) czekają na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć.",
-        "many": "{count} nowych materiałów (z {mods}) czeka na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć.",
-        "other": "{count} nowego materiału (z {mods}) czeka na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć."
+        "one": "{count} nowy materiał (z {mods}) czeka na następne uruchomienie. Do tego czasu gracze z tymi modami mogą nie być w stanie dołączyć.",
+        "few": "{count} nowe materiały (z {mods}) czekają na następne uruchomienie. Do tego czasu gracze z tymi modami mogą nie być w stanie dołączyć.",
+        "many": "{count} nowych materiałów (z {mods}) czeka na następne uruchomienie. Do tego czasu gracze z tymi modami mogą nie być w stanie dołączyć.",
+        "other": "{count} nowego materiału (z {mods}) czeka na następne uruchomienie. Do tego czasu gracze z tymi modami mogą nie być w stanie dołączyć."
       }
     },
     "recent": {

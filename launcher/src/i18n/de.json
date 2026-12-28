@@ -4372,8 +4372,8 @@
     "pendingMaterials": {
       "title": "Neustart nötig",
       "body": {
-        "one": "{count} neues Material (aus {mods}) wartet auf den nächsten Start. Bis dahin kann niemand mit diesen Mods beitreten.",
-        "other": "{count} neue Materialien (aus {mods}) warten auf den nächsten Start. Bis dahin kann niemand mit diesen Mods beitreten."
+        "one": "{count} neues Material (aus {mods}) wartet auf den nächsten Start. Bis dahin können Spieler mit diesen Mods möglicherweise nicht beitreten.",
+        "other": "{count} neue Materialien (aus {mods}) warten auf den nächsten Start. Bis dahin können Spieler mit diesen Mods möglicherweise nicht beitreten."
       }
     },
     "recent": {

@@ -4372,8 +4372,8 @@
     "pendingMaterials": {
       "title": "Reinicio necesario",
       "body": {
-        "one": "{count} material nuevo (de {mods}) espera al próximo inicio. Hasta entonces nadie con estos mods puede unirse.",
-        "other": "{count} materiales nuevos (de {mods}) esperan al próximo inicio. Hasta entonces nadie con estos mods puede unirse."
+        "one": "{count} material nuevo (de {mods}) espera al próximo inicio. Hasta entonces, puede que los jugadores con estos mods no puedan unirse.",
+        "other": "{count} materiales nuevos (de {mods}) esperan al próximo inicio. Hasta entonces, puede que los jugadores con estos mods no puedan unirse."
       }
     },
     "recent": {

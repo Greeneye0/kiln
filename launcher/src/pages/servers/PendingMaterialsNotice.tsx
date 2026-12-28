@@ -1,6 +1,6 @@
 // (1.0.0) New building or terrain materials defined while this running local server is up wait for the next start
-// (ServerStatus.pendingMaterials, kiln_manage::server::pending_materials): until that restart nobody with these mods
-// can join. Said plainly at the top of the server's pages with the page's own Restart flow.
+// (ServerStatus.pendingMaterials, kiln_manage::server::pending_materials): until that restart players with these mods
+// may not be able to join. Said plainly at the top of the server's pages with the page's own Restart flow.
 import { useQueryClient } from "@tanstack/react-query";
 import type { PendingMaterialMod, PendingMaterials } from "../../api/commands";
 import { useT } from "../../i18n";
