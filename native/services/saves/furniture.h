@@ -2,6 +2,11 @@
 #pragma once
 #include "kiln_api.h"
 #include "saves_furniture_internal.h"
+#include "services/kiln_saves.h"
+
+namespace ksaves {
+void saving_stopped(uint32_t reason);
+}
 
 namespace ksaves::furniture {
 

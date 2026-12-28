@@ -197,6 +197,7 @@ internal static unsafe partial class SavesRuntime
 
     private static void DetachHostedWorld()
     {
+        ClearStop();
         NewWorldSession = false;
         _worldFile = null;
         var closed = Store.WorldId;
@@ -235,6 +236,7 @@ internal static unsafe partial class SavesRuntime
     /// (<c>_state</c>, <c>_lastSeq</c>) live for the process and stay.</summary>
     internal static void EndSession()
     {
+        ClearStop();
         Store.CloseWorld();
         Store.Reopenable();
         _shutdownAnnounced = false;
@@ -443,6 +445,7 @@ internal static unsafe partial class SavesRuntime
         {
             DrainEvents();
             HandleLoading();  // a LOADING that waited for the previous world's close
+            _warning?.Pump();
             if (Store.LoadDeferred && Store.RetryLoad()) LoadedAfterAll();
             Store.Entities.Tick();
             Store.Entities.HandOverServiceValues();
@@ -505,6 +508,9 @@ internal static unsafe partial class SavesRuntime
             return;
         switch (ev.Kind)
         {
+            case SavesNative.EvStopped:
+                StopSaving(DateTimeOffset.FromUnixTimeMilliseconds(ev.UnixMs), ev.Result);
+                break;
             case SavesNative.EvLoading: QueueLoading(ev, id); break;
             case SavesNative.EvSaving:
             {

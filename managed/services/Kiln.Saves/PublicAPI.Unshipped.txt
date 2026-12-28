@@ -1,4 +1,11 @@
 #nullable enable
+Kiln.WorldSavingStoppedEvent
+Kiln.WorldSavingStoppedEvent.DisplayName.get -> string!
+Kiln.WorldSavingStoppedEvent.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.WorldSavingStoppedEvent.Reason.get -> string!
+Kiln.WorldSavingStoppedEvent.Since.get -> System.DateTimeOffset
+override Kiln.WorldSavingStoppedEvent.ToString() -> string!
+static Kiln.Saves.SavingStopped.get -> Kiln.WorldSavingStoppedEvent?
 Kiln.CarriedItemValue
 Kiln.CarriedItemValue.DisplayName.get -> string!
 Kiln.CarriedItemValue.DisplayNameSource.get -> Kiln.DisplayNameSource

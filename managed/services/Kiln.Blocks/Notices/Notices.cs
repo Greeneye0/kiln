@@ -261,6 +261,17 @@ internal sealed class NoticeEngine
         while (q.Count > 0 && now - q.Peek() >= (long)Notices.PerPlayerWindow.TotalMilliseconds) q.Dequeue();
         if (q.Count >= Notices.PerPlayerBurst)
             return new NoticeResult(player, NoticeDelivery.None, $"Throttled: {Notices.PerPlayerBurst} notices to this player in {Notices.PerPlayerWindow.TotalSeconds:0} s already");
+        var result = Deliver(player, text, kind, seconds, chatFallback, place);
+        if (result.Ok) q.Enqueue(now);
+        return result;
+    }
+
+    // Kiln's own warning already has a five-minute interval. A burst of mod notices must not suppress it.
+    internal bool SaveWarning(EntityId player, string text) => !player.IsNone && InGame(player) &&
+        Deliver(player, NoticeText.Clean(text), ToastKind.Warning, 20, true, NoticePlace.TopCenter).Ok;
+
+    private NoticeResult Deliver(EntityId player, string text, ToastKind kind, double seconds, bool chatFallback, NoticePlace place)
+    {
         var how = Route(player);
         switch (how)
         {
@@ -278,7 +289,6 @@ internal sealed class NoticeEngine
             return new NoticeResult(player, how, chatFallback
                 ? "NotDelivered: the player's game draws no notices and chat did not take the line"
                 : "NoNoticeClient: the player's game draws no notices (no Kiln 0.2.0-dev.31.33 or later, or no overlay), and chat was not allowed");
-        q.Enqueue(now);
         return new NoticeResult(player, how, null);
     }
 
@@ -378,6 +388,7 @@ internal static class NoticeChannel
     internal static void Start()
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
+        WorldSaveWarning.Deliver = Engine.SaveWarning;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
         using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's

@@ -46,6 +46,26 @@ public sealed class NoticesTests
     }
 
     [Fact]
+    public void AWorldThatCannotSaveWarnsTheHostKilnAndChatEvenAfterABurst()
+    {
+        var w = new World();
+        var engine = w.Engine();
+        for (var i = 0; i < Notices.PerPlayerBurst; i++) engine.Show(w.Joined, "mod", ToastKind.Info, 5, true);
+        Assert.False(engine.Show(w.Joined, "more", ToastKind.Info, 5, true).Ok);
+        w.Sent.Clear();
+        var warning = new WorldSaveWarning(new WorldSavingStoppedEvent(DateTimeOffset.UnixEpoch, "unsafe"), 0);
+        warning.Tell(0, [.. new[] { w.Host, w.Joined, w.Vanilla }.Select(id => new Player { Entity = id, State = PlayerState.InGame })], engine.SaveWarning);
+        var text = Assert.Single(w.Toasts);
+        Assert.Contains("00:00:00 UTC", text);
+        Assert.Equal("2:" + text, Assert.Single(w.Sent));
+        Assert.Equal("3:" + text, Assert.Single(w.Chat));
+        Assert.Equal(NoticePlace.TopCenter, w.Places[^1]);
+        w.SendWorks = false;
+        Assert.True(engine.SaveWarning(w.Joined, text));
+        Assert.Equal("2:" + text, w.Chat[^1]);
+    }
+
+    [Fact]
     public void TheHostsOwnPlayerSeesItAtOnceAJoinedKilnPlayerGetsItAndAVanillaPlayerGetsChat()
     {
         var w = new World();

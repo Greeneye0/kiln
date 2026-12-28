@@ -16,6 +16,7 @@ public sealed class SaveFailuresTests : IDisposable
     public SaveFailuresTests()
     {
         Backend.Current = _log;
+        SavesRuntime.ClearStop();
         SaveFailures.Reset();
         MemoryWarning.Reset();
         PackageFileNotices.Pending.Clear();
@@ -23,10 +24,72 @@ public sealed class SaveFailuresTests : IDisposable
 
     public void Dispose()
     {
+        SavesRuntime.ClearStop();
         Backend.Current = _backend;
         SaveFailures.Reset();
         MemoryWarning.Reset();
         PackageFileNotices.Pending.Clear();
+    }
+
+    [Fact]
+    public void A_permanent_stop_reaches_the_event_bus_and_the_current_world_read()
+    {
+        var since = new DateTimeOffset(2026, 12, 27, 22, 15, 16, TimeSpan.Zero);
+        var ev = new SavesNative.Event { Kind = 7, UnixMs = since.ToUnixTimeMilliseconds(), Result = 1 };
+        var seen = new List<WorldSavingStoppedEvent>();
+        using var sub = Events.On<WorldSavingStoppedEvent>(seen.Add);
+        var dispatch = typeof(SavesRuntime).GetMethod("Dispatch", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        dispatch.Invoke(null, [ev]);
+        dispatch.Invoke(null, [ev]);
+        var stop = Assert.Single(seen);
+        Assert.Same(stop, SavesRuntime.SavingStopped);
+        Assert.Equal(since, stop.Since);
+        Assert.Contains("inventory", stop.Reason);
+        Assert.False(string.IsNullOrWhiteSpace(stop.DisplayName));
+        SavesRuntime.ClearStop();
+        ev.Result = SavesNative.StopHook;
+        dispatch.Invoke(null, [ev]);
+        Assert.Contains("hook", SavesRuntime.SavingStopped!.Reason);
+        Assert.Equal(2, seen.Count);
+    }
+
+    [Fact]
+    public void Everybody_hears_a_stop_on_arrival_and_every_five_minutes_and_the_log_every_ten()
+    {
+        var stop = new WorldSavingStoppedEvent(new DateTimeOffset(2026, 12, 27, 22, 15, 16, TimeSpan.Zero), "unsafe snapshot");
+        var warning = new WorldSaveWarning(stop, 0);
+        var a = new Player { State = PlayerState.InGame, Entity = new(1), Handle = 1 };
+        var b = a with { Entity = new(2), Handle = 2 };
+        var heard = new List<uint>();
+        bool Send(EntityId id, string text)
+        {
+            if (id == a.Entity && heard.Count == 0) throw new InvalidOperationException("first player was busy");
+            Assert.Contains("22:15:16 UTC", text);
+            Assert.Contains("lost", text);
+            Assert.Contains("restarted", text);
+            heard.Add(id.Value);
+            return true;
+        }
+        warning.Tell(0, [a, b], Send);
+        Assert.Equal([2u], heard);
+        warning.Tell(5_000, [a, b], Send);
+        Assert.Equal([2u, 1u], heard);
+        warning.Tell(299_999, [a, b], Send);
+        Assert.Equal(2, heard.Count);
+        warning.Tell(300_000, [a, b], Send);
+        warning.Tell(305_000, [a, b], Send);
+        var c = a with { Handle = 65, IsInGameplayKnown = true };
+        warning.Tell(305_001, [c, b], Send);
+        Assert.Equal([2u, 1u, 2u, 1u], heard);
+        warning.Tell(305_002, [c with { IsInGameplay = true }, b], Send);
+        Assert.Equal([2u, 1u, 2u, 1u, 1u], heard);
+        warning.LogIfDue(599_999);
+        Assert.DoesNotContain(_log.All, l => l.Level == LogLevel.Error);
+        warning.LogIfDue(600_000);
+        warning.LogIfDue(600_001);
+        Assert.Contains("22:15:16 UTC", Assert.Single(_log.All, l => l.Level == LogLevel.Error).Text);
+        warning.LogIfDue(1_200_000);
+        Assert.Equal(2, _log.All.Count(l => l.Level == LogLevel.Error));
     }
 
     [Fact]

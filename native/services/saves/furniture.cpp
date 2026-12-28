@@ -212,17 +212,17 @@ bool write(Write& ev, volatile bool& in_game) {
     return status == 0;
 }
 
-void broke() {
+void broke(uint32_t reason) {
+    if (g_state.load(std::memory_order_acquire) != State::On) return;
     g_f.guard.fail();
     if (g_state.exchange(State::Off, std::memory_order_acq_rel) == State::Off) return;
+    ksaves::saving_stopped(reason);
     constexpr const char* why = "a furniture save failed. World writes are stopped until restart";
     {
         std::lock_guard lk(g_mu);
         g_why = why;
     }
     row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
-    say(KILN_LOG_ERROR, "saves: furniture could not be saved safely. This world cannot save again in this session. Stop playing and restart now. "
-                        "The last successful world file stays on disk. Please report this with the log");
 }
 
 void on_write(Write& ev) {
@@ -233,7 +233,7 @@ void on_write(Write& ev) {
     if (g_f.guard.attempt([&](volatile bool& in_game) { return write(ev, in_game); })) return;
     store<uint64_t>(static_cast<uint8_t*>(ev.out), 0, g_full);
     ev.set_result(ev.out);
-    broke();
+    broke(KILN_SAVE_STOP_INCOMPLETE);
 }
 
 // RAX is the serializer's result buffer. The next instructions release the snapshot before
@@ -283,7 +283,7 @@ void on_pick_up(gf::gameplay::pickUpProp::BeforeEvent& ev) {
 }
 
 void faulted(KilnHandle) {
-    broke();
+    broke(KILN_SAVE_STOP_HOOK);
 }
 
 std::string arm() {

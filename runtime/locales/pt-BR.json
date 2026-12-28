@@ -1558,6 +1558,11 @@
     "render_off_slow": "{mod}: um handler de renderização foi desativado (lento demais)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "This world can't be saved as of {time} and anything you do now will be lost, so please have the server restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "O Kiln não conseguiu salvar alguns dados de mods; o kiln.log diz quais."
   },
   "modstart": {

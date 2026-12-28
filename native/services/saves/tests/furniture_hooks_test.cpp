@@ -428,10 +428,14 @@ void loading() {
     f.set({rule(kCabinet, kCabinetItem, 48), rule(kShelf, 0x5E1F, 8)}, kBoxes);
     {
         World bare({kCabinet});
-        check(!f.can_store(bare.self.data()) && !f.can_store(nullptr) && f.can_store(g_world.self.data()),
+        Furniture admission;
+        set_up(admission);
+        admission.set({rule(kCabinet, kCabinetItem, 48)}, kBoxes);
+        check(!admission.can_store(bare.self.data()) && !admission.can_store(nullptr) && admission.can_store(g_world.self.data()),
               "before granting a live inventory check this world's box, even across sessions");
         Reading r(bare, guid(56), kCabinetItem, 6, {12});
-        check(!r.back(f, room) && r.stored == guid(56), "never add storage at load when this world cannot save any box");
+        check(!r.back(admission, room) && r.stored == guid(56) && admission.counts.stayed == 1,
+              "never add storage at load when this world cannot save any box");
     }
     {
         Reading r(g_world, guid(56), kCabinetItem, 7, {0, 47});
