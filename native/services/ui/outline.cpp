@@ -140,6 +140,9 @@ std::atomic<uint32_t> g_copy_live{0};
 std::atomic<bool> g_copy_fault{false};
 int g_place_tries = 0, g_place_idle = 0;  // main thread
 uint32_t g_health_hash = 0;
+struct HealthSnapshot {
+    uint32_t health, health_max;  // verified against keen::ecs::NetworkHealth before use
+};
 std::once_flag g_start_once;
 std::mutex g_pre_mu;
 KilnHandle g_pre_sub = 0;
@@ -458,9 +461,11 @@ bool copies_ready() {
     uint32_t size = 0;
     uint64_t health = 0, most = 0;
     constexpr uint32_t word = sizeof(uint32_t);
-    if (!t || kiln::game_enum::type_size(t, "keen::ecs::NetworkHealth") != 2 * word ||
-        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "health", &health, &size) || health != 0 || size != word ||
-        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "healthMax", &most, &size) || most != word || size != word) {
+    if (!t || kiln::game_enum::type_size(t, "keen::ecs::NetworkHealth") != sizeof(HealthSnapshot) ||
+        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "health", &health, &size) ||
+        health != offsetof(HealthSnapshot, health) || size != word ||
+        !kiln::game_enum::field(t, "keen::ecs::NetworkHealth", "healthMax", &most, &size) ||
+        most != offsetof(HealthSnapshot, health_max) || size != word) {
         copies_off("kiln.types has no usable keen::ecs::NetworkHealth on this build (a copy must go when its creature dies)");
         return false;
     }
@@ -990,12 +995,13 @@ void read_deaths(std::unordered_map<KilnEntity, uint32_t>& models, std::vector<K
         if (m == models.end() || !m->second) continue;
         m->second = model_of(e);
         const auto it = g_seen.find(e);
-        uint32_t health[2] = {}, need = 0;  // keen::ecs::NetworkHealth {health, healthMax}
+        HealthSnapshot health{};
+        uint32_t need = 0;
         if (it == g_seen.end() || !it->second.open) continue;
-        const auto rc = g_world->ecs_snapshot(g_owner, &it->second.ref, g_health_hash, health, sizeof health, &need);
+        const auto rc = g_world->ecs_snapshot(g_owner, &it->second.ref, g_health_hash, &health, sizeof health, &need);
         if (rc == KILN_ERR_NOT_FOUND) continue;  // no NetworkHealth component
         if (rc != KILN_OK || need != sizeof health) unknown.push_back(e);
-        else if (health[0] == 0 && health[1] > 0) dead.push_back(e);
+        else if (health.health == 0 && health.health_max > 0) dead.push_back(e);
     }
     g_book.set_dead(std::move(dead));
 }

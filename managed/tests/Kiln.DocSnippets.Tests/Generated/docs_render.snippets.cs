@@ -65,7 +65,7 @@ if (Ui.World.ShapeOutlinesAvailable)
 
 namespace DocSnippets.docs_render_8
 {
-#line 425 "docs/kiln/render.md"
+#line 426 "docs/kiln/render.md"
 public sealed class SeekMod : Mod
 {
     private static readonly Color[] Colors = [new(255, 176, 32), new(70, 255, 110), new(60, 140, 255), new(220, 90, 255)];
