@@ -2,7 +2,8 @@
 // VisualSlot.Cloak (1.0). The game has no such slot, so native kiln.visuals and kiln:visuals know nothing of it: the entries
 // live in VisualsRuntime's server tables like every slot's (owners, priorities, base layer, despawn, unload), and what wins is
 // drawn as a part in Kiln's own place kiln:cloak, sent with the character's other parts (BodyPartSync.SetCloak). So a Kiln
-// client since 0.2.0-dev.33.34 that has the cloak's mod draws it, and the character's saved look never has it.
+// 1.0 client that has the cloak's mod draws it (a 33.x one gets the row, knows no such part and draws nothing), and the
+// character's saved look never has it.
 // A try-on is a BodyPlacesClient choice in that place.
 namespace Kiln;
 

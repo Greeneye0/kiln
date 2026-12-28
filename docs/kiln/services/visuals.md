@@ -591,8 +591,8 @@ If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Sta
 `Visuals.AddCloakSlot()` is the same for a [cloak](../modding/cosmetics.md#a-cloak), read back with `Visuals.CloakSlot`. Only the mods'
 own cloaks fit, so the slot opens with the first one: until then both are null, and nothing is registered. `VisualSlot.Cloak` is
 Kiln's own. It is drawn beside the chest piece and needs nothing worn in its place. Its overrides have owners and priorities like
-every slot's, and go to clients with the body parts (`kiln:body-parts`), so a Kiln client since 0.2.0-dev.33.34 with the
-cloak's mod draws them.
+every slot's, and go to clients with the body parts (`kiln:body-parts`). A Kiln 1.0 client with the cloak's mod draws them;
+a 33.x client has no such cloak and draws none.
 
 Mods can't redirect Kiln's links. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
 sheet protocol with English labels. On a 33.x server there is no shared cosmetic slot.

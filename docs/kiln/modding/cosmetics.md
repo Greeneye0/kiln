@@ -158,7 +158,7 @@ Blocks.Define("storm-cloak", new ArmorBlock
 - **A chest piece with a cape of its own** shows its cape as well, because the cape is in the chest piece's model. Your cloak can hide the whole chest piece with `Hides = [BodyPart.ArmorUpperBody]`. A cape alone can't be taken out of a game model.
 - **Colours.** Your model keeps its own. `VisualBlock.Tint` on armor, or an item's own dye and colours, colour what its material has a tint mask for. To show other colours from code, use `VisualOverride.Recolor(VisualSlot.Cloak, colors)`.
 - **What a worn cloak gives.** The game runs stats and perks only for its own slots, so Kiln runs them on the wearer: armour, resistances, every `Bonus`, `OnHitTaken`, [affixes](blocks.md#affixes) and unlocked perks that are a mod's own [`PerkBlock`](blocks.md#perks). A perk of the game is shown on it and does nothing, and a warning says so. The armour stays at the numbers you write. Enhancement levels don't raise it. Stats start and stop within a tenth of a second or so of the cloak going in or out.
-- **Who sees it.** Every Kiln client since 0.2.0-dev.33.34 that has the cloak's mod, in the world. Without Kiln, or with an older one, players see no cloak and the wearer still has its stats. The figure in the inventory doesn't show it. A cloak with a model of its own needs `clients: mod`.
+- **Who sees it.** Every player with Kiln 1.0 and the cloak's mod, in the world. A 33.x game doesn't know the slot and draws no cloak; without Kiln nobody sees one. The wearer has its stats either way. The figure in the inventory doesn't show it, like every part in [a place of a mod's own](#parts-in-places-of-your-own-since-020-dev3334). A cloak with a model of its own needs `clients: mod`, one like a game item `clients: kiln`.
 - **From code:** `Visuals.CloakSlot?.Equipped(player)` is the cloak a player wears, `Visuals.Seen(entity, VisualSlot.Cloak)` the one that is seen. `ExtraEquipmentChangedEvent` and [`SeenGearChangedEvent`](worn-effects.md) tell when either changes, also when a player joins with one on. `Visuals.Set` with `VisualOverride.Show(VisualSlot.Cloak, item)` puts one on anybody without an item, and `VisualOverride.Hide(VisualSlot.Cloak)` takes it from sight.
 - **If the mod goes away** the item stays retrievable, by the same rules as [the cosmetic glider's](#a-cosmetic-glider).
 
@@ -170,14 +170,12 @@ A mod that had to put its cloak in a ring slot can move to this one without play
 2. Take a cloak that is still worn as a ring into the new slot when the player joins:
 
 ```csharp
-public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e =>
-{
-    if (Visuals.CloakSlot is { } cloaks && e.Key == cloaks.Storage.FullKey) _ = MoveOldCloak(cloaks, e.Player);
-});
+public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e => _ = MoveOldCloak(e.Player));
 
-private async Task MoveOldCloak(ExtraEquipmentSlot cloaks, EntityId player)
+private async Task MoveOldCloak(EntityId player)
 {
-    if (!Capabilities.Is(Items.Caps.Equip) || !Capabilities.Is(Items.Caps.Move)) return;
+    if (!Capabilities.Is("items.equip") || !Capabilities.Is("items.move")) return;
+    if (Visuals.CloakSlot is not { } cloaks || !cloaks.Status(player).Restored) return;
     foreach (var ring in new[] { EquipmentSlot.Ring0, EquipmentSlot.Ring1 })
         if ((await cloaks.EquipWorn(player, ring)).Succeeded) return;
 }

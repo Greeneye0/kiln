@@ -73,14 +73,12 @@ namespace DocSnippets.docs_modding_cosmetics_5
     public sealed partial class Snippet : Mod
     {
 #line 173 "docs/kiln/modding/cosmetics.md"
-public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e =>
-{
-    if (Visuals.CloakSlot is { } cloaks && e.Key == cloaks.Storage.FullKey) _ = MoveOldCloak(cloaks, e.Player);
-});
+public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e => _ = MoveOldCloak(e.Player));
 
-private async Task MoveOldCloak(ExtraEquipmentSlot cloaks, EntityId player)
+private async Task MoveOldCloak(EntityId player)
 {
-    if (!Capabilities.Is(Items.Caps.Equip) || !Capabilities.Is(Items.Caps.Move)) return;
+    if (!Capabilities.Is("items.equip") || !Capabilities.Is("items.move")) return;
+    if (Visuals.CloakSlot is not { } cloaks || !cloaks.Status(player).Restored) return;
     foreach (var ring in new[] { EquipmentSlot.Ring0, EquipmentSlot.Ring1 })
         if ((await cloaks.EquipWorn(player, ring)).Succeeded) return;
 }

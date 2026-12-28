@@ -510,6 +510,10 @@ fn a_cloak_is_a_slot_of_both_kinds() {
     let good = said("cloak");
     assert!(good.is_empty(), "{good:?}");
     assert!(!said("cape").is_empty());
+    // armor for the back needs a look; a ring has the starter's
+    let bare = |slot: &str| refuses(&lint_as(&dir, "blocks/cloak.json", &format!(r#"{{"format": 1, "armor": {{"a": {{"name": "A", "slot": "{slot}"}}}}}}"#)), &[]);
+    assert!(bare("ring").is_empty(), "{:?}", bare("ring"));
+    assert!(!bare("cloak").is_empty());
 }
 
 /// An animation's "feet" (the game's foot solver, since 0.2.0-dev.33.28) is a word the lint knows, its settings the game's fields.
