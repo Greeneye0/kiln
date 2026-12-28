@@ -4,6 +4,7 @@
 #include <thread>
 #include <array>
 #include <condition_variable>
+#include <functional>
 #define KSET_LOADER_HOST_TEST
 #include "../src/plugin.cpp"
 namespace { int shutdowns = 0, alive_shutdowns = 0, ticks = 0, frames = 0, queued = 0, settles = 0; bool throw_queue = false; std::string overlay_reason; std::vector<std::string> fileLines, consoleLines; }
@@ -19,7 +20,8 @@ void setSystemsAvailable(bool) {} void bindKiln(const KilnApi*, KilnOwner) {}
 void configure(const std::string&, Sink) {} int tested_builds = 0; void setGameBuild(uint32_t, bool tested) { tested_builds += tested; }
 std::vector<ModReport> reports; void (*reported)() = nullptr;
 std::vector<ModReport> modReports() { return reports; } void onModsReported(void (*fn)()) { reported = fn; }
-void queue(std::string) { if (throw_queue) throw std::runtime_error("queue failed"); ++queued; }
+std::function<void()> on_queue;  // a slow disk for the console thread's look
+void queue(std::string) { if (on_queue) on_queue(); if (throw_queue) throw std::runtime_error("queue failed"); ++queued; }
 // SET-NOLIMITS: the SET mods' settings layers, handed to the registry at start (admin.inl keepSettingsBounds)
 std::vector<std::string> kept; void keepSettingsBounds(const KilnApi*, const std::string& file) { kept.push_back(file); }
 }
@@ -147,6 +149,7 @@ int main(int argc, char** argv) {
     // The checks below expect a re-check's result on the frame or step that starts it: looks run inline here. The
     // threaded look (production) has its own case at the end.
     g_look.run_inline = true;
+    g_console.run_inline = true;  // the same
     if (argc == 3) return loader_lock_check(std::string(argv[2]) == "plugin-lock");
     // Tool debug and LV_LOG diagnostics are file-only; ordinary SET output still reaches the private console.
     ui_sink("tool diagnostics"); sink(LV_LOG "file only"); sink(LV_WARN "warning"); sink("plain");
@@ -842,6 +845,51 @@ int main(int argc, char** argv) {
         g_running = false;
         g_initialized = false;
         loader_test::modules = clean;
+    }
+    {  // The console folder's looks run on their own thread: a disk that stands still holds no step and no frame.
+        g_console.run_inline = false;
+        g_running = true;
+        std::mutex mu;
+        std::condition_variable cv;
+        bool looking = false, release = false;
+        rt::on_queue = [&] {
+            std::unique_lock lock(mu);
+            looking = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return release; });
+        };
+        const int queued_before = queued, ticked = ticks, framed = frames;
+        std::ofstream(root / "control/set/slow.lua") << "print(6)\n";
+        loader_test::now_ms += console_ms;
+        on_pre(nullptr, nullptr);
+        {
+            std::unique_lock lock(mu);
+            check(cv.wait_for(lock, std::chrono::seconds(10), [&] { return looking; }), "console: the look runs on its own thread");
+        }
+        frames_and_steps(100);
+        check(ticks == ticked + 101 && frames == framed + 100, "console: steps and frames go on while a look stands still");
+        std::atomic<bool> unloaded{false};
+        std::thread unloading([&] { on_unload(nullptr); unloaded = true; });
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const bool waited = !unloaded.load();
+        {
+            std::lock_guard lock(mu);
+            release = true;
+        }
+        cv.notify_all();
+        unloading.join();
+        rt::on_queue = {};
+        check(waited && queued == queued_before + 1 && !std::filesystem::exists(root / "control/set/slow.lua"),
+              "console: on_unload waits for a running look, and its lines are queued");
+        g_running = true;  // a plugin started again looks again
+        std::ofstream(root / "control/set/again.lua") << "print(7)\n";
+        loader_test::now_ms += console_ms;
+        on_pre(nullptr, nullptr);
+        for (int i = 0; i < 1000 && std::filesystem::exists(root / "control/set/again.lua"); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        on_unload(nullptr);
+        check(queued == queued_before + 2, "console: a new thread starts after an unload");
+        g_console.run_inline = true;
     }
     check(failures == 0, "all edge cases");
     if (failures) return 1;

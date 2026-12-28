@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <atomic>
+#include <condition_variable>
 #include <vector>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #include "game.h"
 #include "coexist.h"
@@ -273,6 +275,64 @@ void poll_console() {
     }
 }
 
+// The looks run on a thread of their own that stays for the next one: on a busy disk a look into a folder can take a
+// second and more, and the server step or UI frame that asks for one would stand still for as long. What it finds runs
+// at the next tick (rt::queue). Without a thread the caller looks, as before.
+class ConsoleThread {
+public:
+    // At process exit the thread is gone: a DLL detach never waits for it (kset::LookWorker). on_unload calls stop().
+    ~ConsoleThread() {
+        if (thread_.joinable()) thread_.detach();
+    }
+    bool run_inline = false;  // host tests: each look on the caller's thread
+    void ask() {
+        if (!run_inline) {
+            std::lock_guard lock(mu_);
+            asked_ = true;
+            cv_.notify_all();
+            if (thread_.joinable()) return;
+            try {
+                thread_ = std::thread([this] { run(); });
+                return;
+            } catch (...) {
+                asked_ = false;
+            }
+        }
+        poll_console();
+    }
+    // Waits for a running look and ends the thread.
+    void stop() {
+        {
+            std::lock_guard lock(mu_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) thread_.join();
+        asked_ = stop_ = false;
+    }
+
+private:
+    void run() {
+        std::unique_lock lock(mu_);
+        for (;;) {
+            cv_.wait(lock, [this] { return asked_ || stop_; });
+            if (stop_) return;
+            asked_ = false;
+            lock.unlock();
+            try {
+                poll_console();
+            } catch (...) {  // a folder that cannot be read now: the next look
+            }
+            lock.lock();
+        }
+    }
+    std::mutex mu_;
+    std::condition_variable cv_;
+    bool asked_ = false, stop_ = false;
+    std::thread thread_;
+};
+ConsoleThread g_console;
+
 void maybe_poll_console() {
     const uint64_t now = GetTickCount64();
     uint64_t next = g_console_next.load(std::memory_order_relaxed);
@@ -282,7 +342,7 @@ void maybe_poll_console() {
     // Re-read under the busy guard: another caller may have completed a poll while we were acquiring it.
     if (now < g_console_next.load(std::memory_order_relaxed)) return;
     g_console_next.store(now + console_ms, std::memory_order_relaxed);
-    poll_console();
+    g_console.ask();
 }
 
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
@@ -457,6 +517,7 @@ void KILN_CALL on_unload(void*) {
     g_running = false;
     g_modules.disarm();
     g_look.wait();  // no look may run in this plugin's code once it is unloaded
+    g_console.stop();
     setui::stop();
     if (g_initialized) rt::gameClosing();
 }
