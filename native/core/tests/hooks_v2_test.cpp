@@ -562,6 +562,7 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
 // Functions that jump into their own hook place (test_no_memory_near). Each place is `lea eax, [rcx + 1]` (3 bytes),
 // `add eax, 2` (3), `mov edx, 5` (5), `add eax, 16` (3): the short detour replaces 6 bytes, the long one 14.
 //   game_far_hit:   x == 0 goes to the last of them (+11) from the function's chained part: f(0) = 116, f(x) = x + 19
+//                   (its unwind data by hand: not every clang has .seh_startchained)
 //   game_far_clean: nothing jumps there: f(x) = x + 19
 //   game_near_hit:  x == 0 goes to the second one (+3): f(0) = 118, f(x) = x + 19
 #define GAME_PLACE(name, at_3, at_11, first, part)                                                                     \
@@ -569,7 +570,7 @@ __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n.balign 32, 0xCC\n"
     "  sub rsp, 0x28\n  .seh_stackalloc 0x28\n  .seh_endprologue\n  mov eax, 100\n  test ecx, ecx\n" first             \
     ".globl " #name "_at\n" #name "_at:\n"                                                                             \
     "  lea eax, [rcx + 1]\n" at_3 "  add eax, 2\n  mov edx, 5\n" at_11 "  add eax, 16\n"                               \
-    "  add rsp, 0x28\n  ret\n" part ".seh_endproc\n"
+    "  add rsp, 0x28\n  ret\n.seh_endproc\n" part
 extern "C" {
 int game_far_hit(int);
 extern char game_far_hit_at[];
@@ -582,7 +583,14 @@ extern char game_near_hit2_at[];
 }
 __asm__(".intel_syntax noprefix\n.section .game,\"xr\"\n"
         GAME_PLACE(game_far_hit, "", "71:\n", "  je 72f\n",
-                   ".seh_startchained\n.seh_endprologue\n72:\n  nop\n  jmp 71b\n.seh_endchained\n")
+                   "game_far_hit_part:\n72:\n  nop\n  jmp 71b\ngame_far_hit_part_end:\n"
+                   ".section .xdata,\"dr\"\n.balign 4\n"
+                   "game_far_hit_unwind:\n.byte 1, 4, 1, 0, 4, 0x42, 0, 0\n"  // sub rsp, 0x28, as .seh_stackalloc writes it
+                   "game_far_hit_chain:\n.byte 0x21, 0, 0, 0\n"               // UNW_FLAG_CHAININFO: the function follows
+                   ".long game_far_hit@IMGREL, game_far_hit_part@IMGREL, game_far_hit_unwind@IMGREL\n"
+                   ".section .pdata,\"dr\"\n.balign 4\n"
+                   ".long game_far_hit_part@IMGREL, game_far_hit_part_end@IMGREL, game_far_hit_chain@IMGREL\n"
+                   ".section .game,\"xr\"\n")
         GAME_PLACE(game_far_clean, "", "", "", "")
         GAME_PLACE(game_near_hit, "73:\n", "", "  je 73f\n", "")
         GAME_PLACE(game_near_hit2, "74:\n", "", "  je 74f\n", "") ".text\n");
