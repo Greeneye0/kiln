@@ -17,6 +17,8 @@
   <ItemGroup>
     <!-- Kiln.Blocks defines VfxBlocks through the service's table. -->
     <InternalsVisibleTo Include="Kiln.Blocks" />
+    <!-- Visuals.Seen turns the game's slot of a weapon into a Slot (VfxSlots). -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
     <!-- Kiln.Sdk's bake (managed/Kiln.Sdk/bake) takes the VFX and materials a mod's code defines at build: VfxBake.cs. -->
     <InternalsVisibleTo Include="Kiln.Sdk.Bake" />
     <InternalsVisibleTo Include="Kiln.Sdk.Tests" />

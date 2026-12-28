@@ -15,7 +15,7 @@ mod writes networking for it. Kiln provides the framework for map mods: players 
 | `kiln.map` v4 | the same table's tail (kiln#184, since 0.2.0-dev.32.25; `src/services/ui_map_layers*.cpp`) | map layers: a mod's tiles drawn inside the game's map, under its icons, below or above the fog |
 | `kiln.map`, since 1.0 | the same table's tail (`KILN_MAP_V7_SIZE` 312; `src/services/ui_map_hold.cpp`, `ui_map_look.cpp`, `ui_map_reads.cpp`) | the held map, a marker pointed at, the selected marker, the hover card, looks, filters and player arrows; a layer that hides the terrain |
 | `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
-| `kiln.markers.map` v3 | appended `game_rows_detail` (upcoming native API) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
+| `kiln.markers.map` v3 | appended `game_rows_detail` (since 0.2.0-dev.32.23) | the same game rows with entity identity and never-empty display names; v1/v2 prefixes unchanged |
 | `kiln.markers.map` v2 | the same table's tail (since 0.2.0-dev.32.13) | rules on the game's own map markers (hide, show hidden, re-type) and their rows |
 | `kiln.markers.map` v4 | the same table's tail (since 1.0, kiln#330) | the size of the player's own map pins (`set_pin_scale`, `pin_scale`) |
 | `kiln.markers.map` v5 | the same table's tail (since 1.0, kiln#453) | rules for single markers and whose rule shows, the markers not found yet, a mod's own marker kinds |
@@ -1068,7 +1068,7 @@ sites are not measured on the clients Kiln supports yet (or need code Worst Map 
 in Kiln. They read more of the same view block; `MapView`, `MapClick` and `MapFog` gain members, nothing
 changes.
 
-### Detailed native game-map rows (upcoming)
+### Detailed native game-map rows (since 0.2.0-dev.32.23)
 
 `KilnMarkersMapApi.game_rows_detail` is appended after the v2 slots, at byte 32 of
 `native/core/abi/services/kiln_markers_map.h`. The v2 `KilnMarkerGameRow` stays 48 bytes. The new

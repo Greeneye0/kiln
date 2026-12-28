@@ -161,6 +161,20 @@ public sealed class PlayerReviveRunnerTests
         Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceMissing), (none.State, none.Reason));
     }
 
+    [Theory]
+    [InlineData("HitEvent", "blocks")]
+    [InlineData("ParryEvent", "parries")]
+    public void The_blocks_and_parries_rows_follow_their_status_bytes(string gameEvent, string what)
+    {
+        Assert.Equal((CapabilityState.Available, CapabilityReason.None), Two(CombatCaps.DecideReader(true, true, gameEvent, what)));
+        var off = CombatCaps.DecideReader(true, false, gameEvent, what);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.SymbolMissing), Two(off));
+        Assert.Contains(gameEvent, off.Text);
+        Assert.Equal((CapabilityState.Unavailable, CapabilityReason.ServiceMissing), Two(CombatCaps.DecideReader(false, false, gameEvent, what)));
+
+        static (CapabilityState, CapabilityReason) Two((CapabilityState State, CapabilityReason Reason, string Text) r) => (r.State, r.Reason);
+    }
+
     private static CombatNative.Event Ev(uint kind, uint player, ulong step, int after = 0) => new()
     {
         Kind = kind, Target = player, Step = step, HealthAfter = after, HealthMax = 150, IsPlayer = 1,

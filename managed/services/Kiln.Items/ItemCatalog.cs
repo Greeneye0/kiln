@@ -63,17 +63,27 @@ internal static unsafe class ItemCatalog
     /// <summary>The shipped catalog's row of an item: its debug name, English name ("" when it has none of its own) and
     /// category ("" when none), or null. Any thread. Since 0.2.0-dev.32.24 (GameItemCatalog).</summary>
     public static (string Debug, string Name, string Category)? ShippedRow(uint id) =>
+        ShippedOverride?.Invoke(id) is { } scripted ? scripted :
         ShippedNames().TryGetValue(id, out var s) ? (s.Debug, s.Name, s.Category) : null;
+
+    /// <summary>The test kit: rows of the items a test added, asked before the shipped ones (null: not one of them).</summary>
+    internal static Func<uint, (string Debug, string Name, string Category)?>? ShippedOverride;
+
+    /// <summary>Every row of the shipped catalog: id, debug name, English name ("" when it has none). Any thread. Since 1.0
+    /// (ItemMatcher).</summary>
+    public static IEnumerable<(uint Id, string Debug, string Name)> ShippedRows() =>
+        ShippedNames().Values.Select(static s => (s.Id, s.Debug, s.Name));
 
     public static IReadOnlyList<ItemInfo> Load(ItemsNative.Table* t)
     {
         if (t == null) return _all;
         var count = t->ItemCount();
+        if (count == 0) return _all;  // no items yet, or a joined client, which never has any: nothing to ask the registry for
         // the Gate's one reader (dev.32 G3): the items registry's result for every field a writer changed (registry edits,
         // data packs, Content code), read again at each registry generation, so a live Registry.Change shows here too
         var rows = RegistryReads.Rows;
         var revision = rows?.Revision ?? 0;
-        if (count == 0 || (count == _loadedCount && revision == _rowsRevision)) return _all;
+        if (count == _loadedCount && revision == _rowsRevision) return _all;
         lock (Gate)
         {
             if (count == _loadedCount && revision == _rowsRevision) return _all;
@@ -155,7 +165,8 @@ internal static unsafe class ItemCatalog
         return ids;
     }
 
-    /// <summary>An item with the registry's result of each field a writer changed: maxStack, rarity, levels.min, levels.max.</summary>
+    /// <summary>An item with the registry's result of each field a writer changed: maxStack, rarity, levels.min, levels.max,
+    /// itemClass.</summary>
     internal static ItemInfo WithRegistry(ItemInfo it, IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?> fields)
     {
         var r = it;
@@ -165,8 +176,14 @@ internal static unsafe class ItemCatalog
             r = r with { Rarity = parsed };
         if (fields.TryGetValue("levels.min", out var min) && RegistryReads.Number(min) is { } lo) r = r with { LevelMin = (int)lo };
         if (fields.TryGetValue("levels.max", out var max) && RegistryReads.Number(max) is { } hi) r = r with { LevelMax = (int)hi };
+        if (fields.TryGetValue("itemClass", out var cls) && ClassIn(cls) is { } named) r = r with { Class = named };
         return r;
     }
+
+    /// <summary>The class a registry value names, or null.</summary>
+    internal static ItemClass? ClassIn(System.Text.Json.Nodes.JsonNode? value) =>
+        value is System.Text.Json.Nodes.JsonValue v && v.TryGetValue(out string? name) && Enum.TryParse<ItemClass>(name, true, out var named) &&
+        Enum.IsDefined(named) ? named : null;
 
     private static List<ItemInfo> WithRegistry(List<ItemInfo> list, RegistryRows rows)
     {
@@ -186,7 +203,7 @@ internal static unsafe class ItemCatalog
         fixed (byte* g = n.Guid) guid = new Guid(new ReadOnlySpan<byte>(g, 16));
         return new ItemInfo(new ItemId(n.Id), name, display, n.MaxStack, (ItemCategory)n.Category,
             n.Rarity <= 4 ? (ItemRarity)n.Rarity : ItemRarity.Common, n.Gear != 0, (int)n.LevelMin, (int)n.LevelMax,
-            n.EquipSlot, n.ItemFlags, guid);
+            n.EquipSlot, n.ItemFlags, guid) { Class = n.Class <= 3 ? (ItemClass)n.Class : ItemClass.None };
     }
 
     public static ItemInfo? Get(ItemsNative.Table* t, ItemId id)

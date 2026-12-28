@@ -32,7 +32,7 @@ namespace Kiln;
 /// <param name="FallbackIcon">A game map icon from <see cref="Markers.Icons"/> (<see cref="MarkerIcon.Id"/> non-zero)
 /// used on the native map, when no custom PNG is supplied, and whenever this mod is not loaded so player pins are
 /// never lost.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinKindSpec(string Id, string DisplayName, MarkerIcon FallbackIcon)
 {
     /// <summary>Optional PNG bytes for the custom map icon drawn on the open map.</summary>
@@ -61,7 +61,7 @@ public sealed record MapCustomPinKindSpec(string Id, string DisplayName, MarkerI
 /// <param name="ShowOnCompass">Whether a new pin of this kind shows on Kiln's compass strip.</param>
 /// <param name="ShowInWorld">Whether a new pin of this kind shows as a world label.</param>
 /// <param name="HasCustomIcon">Whether the mod supplied its own picture for the open map.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinKind(string ModId, string Id, string DisplayName, MarkerIcon FallbackIcon,
     uint DefaultRgba, bool ShowOnCompass, bool ShowInWorld, bool HasCustomIcon)
 {
@@ -82,7 +82,7 @@ public sealed record MapCustomPinKind(string ModId, string Id, string DisplayNam
 /// <param name="Rgba">The pin's colour (0xRRGGBBAA).</param>
 /// <param name="ShowOnCompass">Whether this pin shows on Kiln's compass strip.</param>
 /// <param name="ShowInWorld">Whether this pin shows as a world label.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPin(string Id, string ModId, string KindId, string KindDisplayName,
     MarkerIcon FallbackIcon, WorldPosition Position, string Note, uint Rgba,
     bool ShowOnCompass = false, bool ShowInWorld = false)
@@ -95,7 +95,7 @@ public sealed record MapCustomPin(string Id, string ModId, string KindId, string
 }
 
 /// <summary>What changed in <see cref="MapCustomPinChangedEvent"/>. Since 1.0.</summary>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public enum MapCustomPinChangeKind
 {
     /// <summary>A pin was placed.</summary>
@@ -112,7 +112,7 @@ public enum MapCustomPinChangeKind
 /// <param name="Kind">What changed.</param>
 /// <param name="CharacterKey">The active character storage key.</param>
 /// <param name="Pin">The affected pin, or null for <see cref="MapCustomPinChangeKind.Loaded"/>.</param>
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public sealed record MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, string CharacterKey, MapCustomPin? Pin);
 
 /// <summary>Mod-defined custom map pin kinds that players can place, edit (with notes) and remove on the world map,
@@ -128,7 +128,7 @@ public sealed record MapCustomPinChangedEvent(MapCustomPinChangeKind Kind, strin
 /// that character, or <c>vanilla__unknown</c> when the name cannot be read on that build).</para>
 /// </remarks>
 [ClientOnly]
-[Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+[Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapCustomPins
 {
     /// <summary>Maximum UTF-8 byte length of a custom pin note.</summary>

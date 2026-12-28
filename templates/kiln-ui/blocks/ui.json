@@ -2,7 +2,7 @@
   // The same UI as the C# variant, as data: a screen in the game's look, a line on the HUD and a key. Each is a block with a name; a button, a menu entry or
   // a key opens the screen by that name. Values: game.* are read-only values of the game, config.* are entries of the config KilnUi1Mod.cs registers.
   // Docs: docs/kiln/modding/ui-blocks.md.
-  "$schema": "https://raw.githubusercontent.com/frostdev-ops/kiln/main/schema/kiln-blocks.schema.json",
+  "$schema": "https://raw.githubusercontent.com/Kiln-Team/kiln/main/schema/kiln-blocks.schema.json",
   "format": 1,
   "windows": {
     "screen": {

@@ -58,8 +58,8 @@ namespace Kiln;
 /// <seealso cref="NativeTaming"/>
 /// <seealso cref="Pets"/>
 /// <seealso cref="ItemCosts"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/taming.md">Taming service</seealso>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/taming.md">Taming service</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
 [ServerOnly]
 public static class Taming
 {

@@ -188,6 +188,10 @@ public sealed partial class ItemEntry : IRegistryEntry
     [RegistryField("items.ammunition", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public RegistryAmmunition Ammunition => (RegistryAmmunition)RegistryCells.Enum(_c, ItemFields.Ammunition, _i, RegistryAmmunitionNames.All);
 
+    /// <summary>The class the item is for. The game uses it for item lists and what the screen shows of an item, and nothing on the server was found that reads it: a change gives nobody a bonus and stops nobody from using the item. none: the game names no class, which is so for its gliders, vanity pieces, weapons and a few armour sets, so a list of items is the way to tell those apart. Mods read it with Items.ClassOf. Not a skill's class numbers.</summary>
+    [RegistryField("items.itemClass", RegistryApplies.Now, JoinedClient = "now")]
+    public RegistryItemClass ItemClass { get => (RegistryItemClass)RegistryCells.Enum(_c, ItemFields.ItemClass, _i, RegistryItemClassNames.All); set => RegistryCells.SetEnum(_c, ItemFields.ItemClass, _i, RegistryItemClassNames.All, (int)value); }
+
     /// <summary>How a fishing rod weights non-fish catches (fishing rods; other items hold defaults the game ignores). Read on the server on every cast.</summary>
     public ItemFishingRod FishingRod => new(_c, _i);
 
@@ -712,6 +716,24 @@ internal static class RegistryAmmunitionNames
     internal static readonly string[] All = { "none", "arrow", "spell", "fishingBait" };
 }
 
+/// <summary>The class the item is for. The game uses it for item lists and what the screen shows of an item, and nothing on the server was found that reads it: a change gives nobody a bonus and stops nobody from using the item. none: the game names no class, which is so for its gliders, vanity pieces, weapons and a few armour sets, so a list of items is the way to tell those apart. Mods read it with Items.ClassOf. Not a skill's class numbers.</summary>
+public enum RegistryItemClass
+{
+    /// <summary>none</summary>
+    None = 0,
+    /// <summary>warrior</summary>
+    Warrior = 1,
+    /// <summary>mage</summary>
+    Mage = 2,
+    /// <summary>ranger</summary>
+    Ranger = 3,
+}
+
+internal static class RegistryItemClassNames
+{
+    internal static readonly string[] All = { "none", "warrior", "mage", "ranger" };
+}
+
 internal static class ItemFields
 {
     internal const int MaxStack = 0x00010001;
@@ -803,6 +825,7 @@ internal static class ItemFields
     internal const int PlacedMaterial = 0x0001004a;
     internal const int PlacedTerrain = 0x0001004b;
     internal const int Ammunition = 0x0001004c;
+    internal const int ItemClass = 0x0001005f;
     internal const int FishingRodShoeWeightFactor = 0x0001005a;
     internal const int FishingRodTrashWeightFactor = 0x0001005b;
     internal const int FishingBaitBoosts = 0x0001005c;

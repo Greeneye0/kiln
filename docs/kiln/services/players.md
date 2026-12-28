@@ -11,7 +11,7 @@
 | Progression | `kiln.progression` (level, experience, skill tree, skill points) is published by the same DLL: `docs/kiln/services/progression.md`; `Player.Progression` |
 | State and actions | `kiln.playerstate` (gliding, swimming, health, buffs, eating, every action) is published by the same DLL: `docs/kiln/services/player-state.md`; `player.Is(...)`, `player.Snapshot()`, `PlayerStateChangedEvent`, `PlayerConsumeEvent` |
 
-## Character display names (upcoming mod API 0.2.47)
+## Character display names (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 `Players.CharacterName(player.Entity)` reads the custom character name the player's game sent, not `Player.Name`
 (the platform name). It runs on the server tick thread and returns null until a valid name is known. This is display

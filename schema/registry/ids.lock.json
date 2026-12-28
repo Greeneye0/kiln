@@ -1165,6 +1165,21 @@
           "joinedClient": "serverOnly",
           "min": 0,
           "max": 1000
+        },
+        "itemClass": {
+          "id": 95,
+          "since": "1.0.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "joinedClient": "now",
+          "values": [
+            "none",
+            "warrior",
+            "mage",
+            "ranger"
+          ]
         }
       },
       "retired": {},
@@ -1215,7 +1230,8 @@
             "rarity": "RegistryRarity",
             "category": "RegistryItemCategory",
             "equipSlot": "RegistryEquipSlot",
-            "ammunition": "RegistryAmmunition"
+            "ammunition": "RegistryAmmunition",
+            "itemClass": "RegistryItemClass"
           },
           "properties": {}
         }

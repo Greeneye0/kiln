@@ -147,7 +147,7 @@ class OneMeshOnce(Base):
                  dict(target=target()), dict(target=target(names=["b", "a"])), dict(target=target(bind=[moved, moved])), dict(target=target(parents=None)),
                  dict(target=target(guid=GUIDS[3])), dict(target=target(), attach="a"), dict(target=target(), attach="b"), dict(pixel_sizes=[0.0]), dict(pixel_sizes=[1.0]),
                  dict(bounds={"min": [0, 0, 0], "max": [1, 1, 1]}), dict(bounds={"min": [0, 0, 0], "max": [1, 1, 2]}), dict(global_scale=1.0), dict(global_scale=2.0),
-                 dict(features=frozenset(["cloth"])), dict(mod="m"), dict(animated={"a": ["walk"]})]
+                 dict(features=frozenset(["cloth"])), dict(mod="m"), dict(animated={"a": ["walk"]}), dict(target=target(), shaped_in_pose=True)]
         ids = [S.mesh_id(**dict(dict(gltf_files=["a.glb"]), **c)) for c in cases]
         for i, x in enumerate(ids):
             for j, y in enumerate(ids):

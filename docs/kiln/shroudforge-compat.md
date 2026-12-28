@@ -817,7 +817,7 @@ in `game-runtime/native/ecs/read_entity_components.cpp:86-106`, a direct read un
 polling on this path. The game reads the keyboard through its own raw input (Kiln's
 `native/services/ui/input.cpp:3-7`) and fills that component itself.
 
-**Error 740 (0.2.0-dev.33.17, MrIngramm).** Windows answers CreateProcess with error 740 ("requires elevation") when
+**Error 740 (0.2.0-dev.33.17).** Windows answers CreateProcess with error 740 ("requires elevation") when
 it is set to run `shroudforge.exe` as administrator (Properties > Compatibility, "Run this program as an
 administrator", for the account or for all users: an `AppCompatFlags\Layers` value with `RUNASADMIN`) and the game
 runs without administrator rights. Every helper then fails: the Modloader and World Editor windows (Kiln's
@@ -942,7 +942,7 @@ kiln-shroudforge feeds it (`native/plugins/shroudforge/src/key_feed.cpp`):
   - `shroudforge.exe` installed: no `begin`; the helper keeps the key state (`helper`). `begin` gives the helper up for
     the session (`end` does not bring it back), and kiln.ui may not come at the plugin step (a `kiln-ui.dll` that did not
     load or is older, policy `any` on a game build whose UI places do not resolve).
-    **Standby** (0.2.0-dev.33.17, MrIngramm): the adapter keeps the feed ready. Once `shroudforge_create` has returned
+    **Standby** (0.2.0-dev.33.17): the adapter keeps the feed ready. Once `shroudforge_create` has returned
     (the runtime has started its helper, if a mod with a shortcut loaded, and waited for its first answer) and kiln.ui
     is there (the plugin step, or at once when the runtime is slower than the plugin step), it calls `begin`: an
     answer of 0 means the helper runs and Kiln backs off (unsubscribes, `helper` stays); 1 means no SF input runs (the
@@ -974,8 +974,8 @@ kiln-shroudforge feeds it (`native/plugins/shroudforge/src/key_feed.cpp`):
   screen or text field, a ShroudForge shortcut's capture box), no press of a key or button is passed; releases always
   are, so a key held before Kiln took the keyboard is let go. Kiln's interpreter (kiln-sfi `input/feed.rs`) counts no
   press then either, and SF's own Modloader answers "not pressed" while it records a shortcut. Before, a key typed in
-  Kiln's search or pressed in a mod's own shortcut box also ran that mod's shortcut (likely netjunk's Altar Cleanup
-  "nothing to undo", logged the moment his Kiln menu opened). A status that cannot be read counts as not capturing. Known
+  Kiln's search or pressed in a mod's own shortcut box also ran that mod's shortcut (likely the cause of an Altar Cleanup
+  "nothing to undo", logged the moment the Kiln menu opened). A status that cannot be read counts as not capturing. Known
   limit: a modifier pressed while Kiln has the keyboard and still held after it lets go is not seen by SF until it is
   pressed again. Print Screen's lone `WM_KEYUP` (window messages only: Windows sends no `WM_KEYDOWN` for it), which the
   runtime counts as a press and its release, is held back too unless the runtime holds the key. `run.py`
@@ -1515,7 +1515,7 @@ selected; the evidence path is read from live code) and, once the exe file canno
 (another module's call-site patches; "executable file refused ... live-only resolution" in the [sf] lines), as soon as any
 function it walks is hooked. Under Kiln the path is always hooked: `kiln.rules` (`rules.dig`) and the tools service's
 impact binding hook `TerraformImpact`, `kiln.tools.carve` the carve dispatcher that calls the writer, and mods hook more
-(XHL Vein Mining: `TerraformImpact`, the dispatcher and the block writer itself). So every write failed (netjunk,
+(XHL Vein Mining: `TerraformImpact`, the dispatcher and the block writer itself). So every write failed (seen with
 Altar Cleanup, 0.2.0-dev.31.17: "cleaning up 41640 cells in 28 chunks", then "write failed: voxel write was rejected
 before changing the world (0 cells changed so far, undo still works)").
 

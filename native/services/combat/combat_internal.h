@@ -48,6 +48,19 @@ struct HitBits {
 };
 extern HitBits HB;
 
+// keen::ecs::HitEvent as the blocks program reads it from its events-in queue (since Kiln 1.0, kiln.types at on_ready:
+// reflected_hit.h blocked_layout). Offsets inside the record; blocked and broken are HitEventFlags bits. rec -1: no block
+// is read.
+struct BlockedLayout {
+    int64_t rec = -1, flags = -1, root_target = -1, target = -1, root_source = -1, source = -1, stamina = -1, impact = -1,
+            material_a = -1, material_b = -1, weapon = -1, attack = -1, position = -1;
+    uint32_t blocked = 0, broken = 0;
+};
+// keen::ecs::ParryEvent, as the parries program reads it (parry_layout).
+struct ParryLayout {
+    int64_t rec = -1, attacker = -1, blocker = -1, stamina = -1;
+};
+
 // Kiln's view of keen::WorldTransform (the game's GetEntityTransform result; keen::ecs::CurrentTransform holds one).
 // Since 0.2.0-dev.32.16 its layout is checked against the build's reflection at on_ready (reflected_hit.h
 // check_transform_layout): size, position, orientation (x, y, z, w) and scale; on a mismatch transform() answers
@@ -89,6 +102,8 @@ struct Engine {
     // keen::ecs::RevivedPlayerEvent: the record size, targetEntityId and sourceEntityId (kiln.types at on_ready, since
     // 0.2.0-dev.33.23; reflected_hit.h revived_layout). -1: no revive is read.
     int64_t revived_rec = -1, revived_target = -1, revived_source = -1;
+    BlockedLayout blocked;  // since Kiln 1.0
+    ParryLayout parry;      // since Kiln 1.0
     // The AttributeComponent and the attribute descriptor as the game's add-to-attribute reads them (sigdb
     // @combat/AttrAdd.layout, since 0.2.0-dev.32.16; inputs of combat.health): the descriptor's u16 index at
     // info + attr_slot; the component's u16 storage offset at + attr_storage, its flags byte (bit 0 initialised) at
@@ -164,6 +179,24 @@ struct RevivePair {
     uint32_t target, source;
 };
 bool walk_revived_queue(const uint8_t* queue, RevivePair* out, uint32_t cap, uint32_t* count);
+// HitEvent queue walk (since Kiln 1.0): the hits a guard took, and only those; every other record costs one flags read.
+// Writes up to cap; the levels of one hit (a weak spot and its creature) come as one, the first. false on a fault or
+// without a layout.
+struct BlockedHit {
+    uint32_t target, part, attacker, source;
+    uint32_t flags, impact, material_a, material_b, weapon;
+    int32_t stamina;  // what the hit took (the record's staminaChange, negated)
+    float position[3];
+    uint8_t attack;
+    bool broken;
+};
+bool walk_blocked_queue(const uint8_t* queue, BlockedHit* out, uint32_t cap, uint32_t* count);
+// ParryEvent queue walk (since Kiln 1.0).
+struct Parry {
+    uint32_t attacker, blocker;
+    int32_t stamina;
+};
+bool walk_parry_queue(const uint8_t* queue, Parry* out, uint32_t cap, uint32_t* count);
 
 inline double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 

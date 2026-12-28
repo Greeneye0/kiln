@@ -64,4 +64,4 @@ RUN curl -fsSLo /tmp/bun.zip "https://github.com/oven-sh/bun/releases/download/b
 ENV APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true
 LABEL org.opencontainers.image.title="kiln-linux-build" \
       org.opencontainers.image.description="Kiln's Linux release build environment (Ubuntu 22.04, glibc 2.35)" \
-      org.opencontainers.image.source="https://github.com/frostdev-ops/kiln"
+      org.opencontainers.image.source="https://github.com/Kiln-Team/kiln"

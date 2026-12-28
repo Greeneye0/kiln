@@ -42,7 +42,7 @@ def file_id(path):
 
 def urls(release, name):
     return [f"https://frostdev.io/kiln/downloads/{release}/runtime/{name}",
-            f"https://github.com/frostdev-ops/kiln/releases/download/v{release}/{name}"]
+            f"https://github.com/Kiln-Team/kiln/releases/download/v{release}/{name}"]
 
 
 def check_pin(pin, release=None, version=None):

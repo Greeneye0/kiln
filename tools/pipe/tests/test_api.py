@@ -80,7 +80,7 @@ class TheLastRelease(Scripts):
             sha = hashlib.sha256(f.read()).hexdigest()
         before, after = text(f"{KILN}/{CHECKS}").splitlines(), text(f"{self.repo}/{CHECKS}").splitlines()
         changed = [b for a, b in zip(before, after, strict=True) if a != b]
-        self.assertEqual(['run    = "pipeline/run/fetch.py file https://github.com/frostdev-ops/kiln/releases/download/v9.9.9-dev.1/Kiln.Api.9.9.9-dev.1.nupkg"',
+        self.assertEqual(['run    = "pipeline/run/fetch.py file https://github.com/Kiln-Team/kiln/releases/download/v9.9.9-dev.1/Kiln.Api.9.9.9-dev.1.nupkg"',
                           f'sha256 = "{sha}"'], changed, "only the address and the hash")
 
     def test_another_package_is_refused(self):

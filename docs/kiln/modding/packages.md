@@ -121,7 +121,7 @@ The package is the build's output folder. Kiln.Sdk copies into it:
 | `shaders/**/*.spv`, without `*.linked.spv` | 0.2.0-dev.33.27 |
 | `textures/**/*.png`: the pictures, not their sources (`.psd`, `.kra`, `.blend`) | 0.2.0-dev.33.40 |
 | every picture (`.png`), model (`.glb`, `.gltf`, with the files it names) and sound (`.wav`, `.flac`, `.ogg`, `.mp3`) that a JSON file of the mod names, from any folder of the project; also what the [bake](baked.md) writes of C# effects and materials | 0.2.0-dev.33.40 |
-| `kiln.programs.json`, `mod-icon.png`, and what the project copies itself (`CopyToOutputDirectory`) | |
+| `kiln.programs.json`, `mod-icon.png`, `launcher-icon.png`, and what the project copies itself (`CopyToOutputDirectory`) | |
 
 - A `KilnModFolders` of your own replaces the first three rows. The fourth stays.
 - **A path that only C# code has** (an icon, a sound, a surface, a file you open) is not seen by the build. Put the file in one of these folders,

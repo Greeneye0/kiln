@@ -234,7 +234,7 @@ class Samples(Fixture):
         remarks = self.member("Kiln.Chat", "T:Kiln.Chat").find("remarks")
         links = [(s.get("href"), s.text) for s in remarks.iter("see")]
         # Talk uses Chat; Own declares its own class Chat; the untracked experiment does not count
-        self.assertEqual(links, [("https://github.com/frostdev-ops/kiln/blob/main/mods/samples/Talk/TalkMod.cs", "Talk/TalkMod.cs")])
+        self.assertEqual(links, [("https://github.com/Kiln-Team/kiln/blob/main/mods/samples/Talk/TalkMod.cs", "Talk/TalkMod.cs")])
         self.assertTrue(self.text(remarks).startswith("Used in samples: "))
         # a word in a comment or a string, or a member of something else (`f.Quiet`), is no use; neither is the untracked
         # experiment's `Is.Chance`

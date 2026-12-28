@@ -73,7 +73,7 @@ class FeedCliTests(unittest.TestCase):
             "--summary",
             "Live status dock",
             "--notes-url",
-            "https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.32.33",
+            "https://github.com/Kiln-Team/kiln/releases/tag/v0.2.0-dev.32.33",
         )
         self.assertEqual(code, 0, err)
 

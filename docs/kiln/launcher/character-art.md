@@ -105,7 +105,7 @@ has). The yaw is NOT negated in the file: apply `yawSign`.
 }
 ```
 `parts` keys are the field names of `CharacterPreset.references` (the game's); a key the game does not have is left out.
-The `armour*` parts are the creator's starter clothes (owner decision 4: the creator look).
+The `armour*` parts are the creator's starter clothes (the creator look).
 
 **Color**:
 ```jsonc
@@ -139,7 +139,7 @@ then draws the game's own part for that slot (the look bytes' item, else the pre
 `mod-undrawable`; it does not draw the stand-in figure for it.
 A `visualModel` / `visualModels[].model` id may be missing from `models` when that model could not be extracted (it
 is named in `problems`), and a `visualModels` entry may have `"model": null` (an entry of the game's data without a
-model: it is kept because it still wins step 3's first match). **Never a blank slot** (owner rule): for a part that
+model: it is kept because it still wins step 3's first match). **Never a blank slot**: for a part that
 should draw and has no model here, the resolver draws the next fallback (the look's part → the part the look bytes name
 → the preset's part) and reports it. Only a hidden part (step 2) or an empty armour slot draws nothing.
 
@@ -298,7 +298,7 @@ give every offset. No header. `index.models[id].bytes` is the file's length (che
 
 ## 6. The still pose (`poses`)
 
-The creator's UI idle clip `Idle_Ui_FullBody` sampled ONCE (owner decision 2), as baked bone transforms:
+The creator's UI idle clip `Idle_Ui_FullBody` sampled ONCE, as baked bone transforms:
 ```jsonc
 { "clip": "dfce565d-b089-4104-a888-6f08a40f2e5a",   // female: 44eb186f-839c-4726-872a-80c26960760a (animationGenderAlternative)
   "skeleton": skeletonId, "time": 0.0, "frame": 0, "fps": 60, "frames": 399,   // the clip's (real client: 60, 399)

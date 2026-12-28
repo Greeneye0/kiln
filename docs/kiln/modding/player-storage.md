@@ -2,7 +2,7 @@
 
 Since 0.2.0-dev.30.7 (mod API 0.2.16), register a player storage with `Kiln.Items`. It stays separate from the backpack,
 travels through Kiln's character sidecar, and waits parked when its mod is off. Thanks to **Fuzen777** for
-[#128](https://github.com/frostdev-ops/kiln/issues/128).
+[#128](https://github.com/Kiln-Team/kiln/issues/128).
 
 On a hosted world, the hosting client runs the same storage service as a dedicated server. A mod can declare
 its slots in the menu. Wait for the server tick and the player's restored storage before moving items.
@@ -122,7 +122,7 @@ Log.Info(_ammo.ToString());   // "... shown", or why not here (a dedicated serve
 ```
 
 - On the player's game it adds the storage's arrows and spells to the HUD's ammunition and spell lists (`Ui.AmmoList`,
-  [#127](https://github.com/frostdev-ops/kiln/issues/127)): one row per item with the counts of its slots added up, after
+  [#127](https://github.com/Kiln-Team/kiln/issues/127)): one row per item with the counts of its slots added up, after
   the game's own rows (`new PlayerStorageAmmoOptions { Replace = true }` shows only the storage's).
 - On the server it takes the player's pick of such a row: Kiln checks that the storage is the sender's, the item is in
   it and is ammunition of that list, at most 4 picks a second per player, then equips the first slot holding the item
@@ -134,7 +134,7 @@ Log.Info(_ammo.ToString());   // "... shown", or why not here (a dedicated serve
   backpack space (`Items.Unequip` also clears storage-selected slots). Since 0.2.0-dev.32.37 the selected spell or
   arrow charges and draws as from the backpack (Kiln tells the player's game which storage slot is selected: the game
   itself has no copy of storage pages and cast with no charge time before;
-  [#186](https://github.com/frostdev-ops/kiln/issues/186)). Both the server and the player need 0.2.0-dev.32.37 or
+  [#186](https://github.com/Kiln-Team/kiln/issues/186)). Both the server and the player need 0.2.0-dev.32.37 or
   later for that. Live client HUD highlighting still needs in-game verification.
 - To find which storage slot an equipment slot selects (a plain stack has no `IsEquipped` mark), ask
   `Items.SelectedCell(player, EquipmentSlot.Arrow)` and compare it with `storage.Slot(player, i)`; `Items.CaptureSet`

@@ -652,7 +652,8 @@ something else: a weapon, a wand, a tool, an arrow, a watering can, a water pouc
 the ground. In the hand a player sees the held model of the game item the block starts from, and nothing for a potion or food. Kiln makes a
 held template with your model when the look has a `vfx` (or `animated`), and for a potion or food also when the look has a `carry`
 (`"None"` holds it plainly). Your own template goes in with `"tweak": { "equipment.visualEntity": "<GUID>" }`. A material is never held,
-and gets no warning.
+and gets no warning. A glider gets the warning too: its model shows on the ground only, and the wing in flight is `animated`
+([A glider's wing](item-blocks.md#a-gliders-wing)); not when the tweak sets `equipment.placedEntity`.
 
 ```
 blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on the ground only, not in the hand: a weapon keeps the held model of the game item it starts from. ...
@@ -701,7 +702,7 @@ in C#. Not every parameter has a known name, because the game stores only their 
 ```text
 blocks/fx.json:7:80: error KL321: Explosion_Fixture_Frost has no parameter "radus", and Kiln refuses the block when it loads; it has radius, color, count; did you mean "radius"?
 blocks/fx.json:9:92: error KL321: "count" of Explosion_Fixture_Frost is an int, and this is a float: Kiln refuses it when the block loads; write it as {"int": n}
-blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
+blocks/fx.json:22:95: error KL321: an item's look cannot set a VFX's parameters, tint or size: its template takes no parameter component (Kiln.Blocks refuses it). Put the VFX on an effect, a cast, a status, a delivery, a projectile or a prop, or leave them out
 ```
 
 ### KL322 vfx-texture
