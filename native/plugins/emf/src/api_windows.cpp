@@ -294,23 +294,29 @@ void post_reloads() {
     for (uint32_t h : todo) io_post("loading an EMF picture again", [h] { reload_image(h); });
 }
 
-// The frame of `icon` to draw in overlay frame `frame_no`, or 0 while it has none. It counts as used; a picture that was
-// let go is wanted again. g_img_mutex held (kiln.ui draws the frame before any other thread can let go of it).
-KilnHandle frame_to_draw_locked(uint32_t icon, uint32_t fps, uint64_t frame_no) {
-    if (!icon || icon > g_images.size()) return 0;
+// The picture `icon`, drawn in overlay frame `frame_no`, or null while it has no frames. It counts as used, so it is not let
+// go while it shows; one that was let go is wanted again. g_img_mutex held.
+const Image* drawn_locked(uint32_t icon, uint64_t frame_no) {
+    if (!icon || icon > g_images.size()) return nullptr;
     Image& im = g_images[icon - 1];
     const uint64_t now = now_ms();
     im.used = ++g_image_use;
     im.drawn = true;
     im.drawn_ms = now;
     im.drawn_frame = frame_no;
-    if (im.frames.empty()) {
-        want_reload_locked(icon, now);
-        return 0;
-    }
+    if (!im.frames.empty()) return &im;
+    want_reload_locked(icon, now);
+    return nullptr;
+}
+
+// The frame of `icon` to draw in overlay frame `frame_no`, or 0 while it has none. g_img_mutex held (kiln.ui draws the frame
+// before any other thread can let go of it).
+KilnHandle frame_to_draw_locked(uint32_t icon, uint32_t fps, uint64_t frame_no) {
+    const Image* im = drawn_locked(icon, frame_no);
+    if (!im) return 0;
     size_t f = 0;
-    if (fps && im.frames.size() > 1) f = static_cast<size_t>(frame_no * fps / 60) % im.frames.size();
-    return im.frames[f];
+    if (fps && im->frames.size() > 1) f = static_cast<size_t>(frame_no * fps / 60) % im->frames.size();
+    return im->frames[f];
 }
 
 void draw_picture(uint32_t icon, uint32_t fps, float w, float h, uint64_t frame_no) {
@@ -704,13 +710,20 @@ uint32_t KILN_CALL service_image(uint32_t icon, uint32_t frame, uint64_t* out_ha
     if (out_handle) *out_handle = 0;
     if (out_width) *out_width = 0;
     if (out_height) *out_height = 0;
-    std::lock_guard lock(g_img_mutex);
-    const Image* im = image_of(icon);
-    if (g_shutdown || !im || im->frames.empty()) return 0;
-    if (out_handle) *out_handle = im->frames[frame % im->frames.size()];
-    if (out_width) *out_width = im->w;
-    if (out_height) *out_height = im->h;
-    return static_cast<uint32_t>(im->frames.size());
+    uint32_t frames = 0;
+    {
+        std::lock_guard lock(g_img_mutex);
+        // Kiln.Ui asks as it draws: the picture counts as shown, as in a window kiln-emf draws itself
+        const Image* im = g_shutdown ? nullptr : drawn_locked(icon, g_overlay_frame.load());
+        if (im) {
+            if (out_handle) *out_handle = im->frames[frame % im->frames.size()];
+            if (out_width) *out_width = im->w;
+            if (out_height) *out_height = im->h;
+            frames = static_cast<uint32_t>(im->frames.size());
+        }
+    }
+    post_reloads();  // on_frame does not get there for a window Kiln.Ui draws
+    return frames;
 }
 
 const KilnEmfWindowApi g_window_service = {{sizeof(KilnEmfWindowApi), KILN_EMF_WINDOW_VERSION}, &service_generation,

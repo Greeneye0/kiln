@@ -1200,6 +1200,63 @@ TEST_CASE("image_load: an exception on a later frame returns the reservation and
     CHECK(windows_test_bytes() == 0);
 }
 
+TEST_CASE("kiln.emf.window: a picture Kiln.Ui draws is not let go, and one that was let go loads again when it asks") {
+    Fixture f;
+    Pictures pics("consumer");
+    pics.add("a", png(8, 8));
+    pics.add("b", png(8, 8));
+    g_room = 1;
+    const auto first = f.table.image_load("a");
+    REQUIRE(first != 0);
+    const KilnHandle its = *g_live.begin();
+    const KilnEmfWindowApi* svc = window_service();
+    KilnHandle got = 0;
+    uint32_t w = 0, h = 0;
+    const auto ask = [&](uint32_t icon) {
+        got = 0;
+        return svc->image(icon, 0, &got, &w, &h);
+    };
+    CHECK(ask(first) == 1u);
+    CHECK(got == its);
+    // another picture wants the only place while the first is on the screen
+    const auto second = f.table.image_load("b");
+    REQUIRE(second != 0);
+    for (int i = 0; i < 40; ++i) {
+        g_now += 100;
+        frame();
+        CHECK(ask(first) == 1u);
+        CHECK(got == its);
+        ask(second);
+        run_io();
+    }
+    CHECK(g_freed.empty());
+    CHECK_FALSE(has_frames(second));
+    // the first is off the screen: the second gets its place, only because Kiln.Ui asks for it
+    REQUIRE(f.table.image_load("b") == second);
+    for (int i = 0; i < 40 && !has_frames(second); ++i) {
+        g_now += v26::kImageIdleMs;
+        frame();
+        ask(second);
+        run_io();
+    }
+    CHECK(g_freed == std::vector<KilnHandle>{its});
+    CHECK(ask(second) == 1u);
+    CHECK(got != 0);
+    CHECK(w == 8u);
+    // and back: asked for again it loads on the disk thread, never inside the call
+    g_now += 2 * v26::kImageIdleMs;
+    CHECK(ask(first) == 0u);
+    CHECK(got == 0);
+    CHECK_FALSE(has_frames(first));
+    REQUIRE(g_io.size() == 1u);
+    for (int i = 0; i < 40 && !has_frames(first); ++i) {
+        run_io();
+        g_now += v26::kImageIdleMs;
+        ask(first);
+    }
+    CHECK(has_frames(first));
+}
+
 TEST_CASE("image_load: without a disk thread there is no eviction or decode during a draw") {
     Fixture f;
     Pictures pics("no-worker");

@@ -192,14 +192,15 @@ internal static unsafe class EmfWindowNative
             return _t->Event(serial, kind, Utf8.Of(key), Utf8.Of(text)) == Ok;
         }
 
-        // The frames stay kiln-emf's (KilnOwned: disposing one frees nothing). Render thread only.
+        // The frames stay kiln-emf's (KilnOwned: disposing one frees nothing). Asking counts as drawing it: kiln-emf keeps the
+        // picture while it is asked for, and loads one again that it let go. Render thread only.
         public UiImage? Image(uint icon, uint frame)
         {
             if (icon == 0) return null;
             ulong handle = 0;
             uint w = 0, h = 0;
             if (_t->Image(icon, frame, &handle, &w, &h) == 0 || handle == 0) return null;
-            if (_images.TryGetValue(handle, out var image)) return image;
+            if (_images.TryGetValue(handle, out var image) && image.Width == (int)w && image.Height == (int)h) return image;
             if (_images.Count >= 4096) _images.Clear();
             image = new UiImage { Handle = handle, Width = (int)w, Height = (int)h, KilnOwned = true };
             _images[handle] = image;
