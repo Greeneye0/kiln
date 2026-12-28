@@ -36,7 +36,7 @@ fn normal([x, y, z]: V, positive: bool) -> Option<u32> {
 fn half(v: f64) -> Option<u16> {
     let sign = if v.is_sign_negative() { 0x8000 } else { 0 };
     let x = v.abs();
-    if x >= 65520. {
+    if !x.is_finite() || x >= 65520. {
         return None;
     }
     let exp = ((x.to_bits() >> 52) as i32 - 1023).max(-14);
@@ -415,6 +415,13 @@ pub(super) fn encode(mut model: Model) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nonfinite_half_is_declined() {
+        for x in [f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(half(x), None);
+        }
+    }
 
     #[test]
     fn half_precision_uvs() {

@@ -95,7 +95,7 @@ mod tests {
     fn framing() {
         assert!(is_cli_arg_os(&["kiln".into(), "--cook-models".into()]));
         assert!(!is_cli_arg_os(&["kiln".into(), "--cook-models".into(), "".into()]));
-        for bad in [b"junk".as_slice(), b"KMM3\x11\0\0\0", b"KMM3\x01\0\0\0\xff\xff\xff\xff", b"KMM3\x01\0\0\0\x08\0\0\0abc"] {
+        for bad in [b"junk".as_slice(), b"KMM2\x01\0\0\0", b"KMM3\x11\0\0\0", b"KMM3\x01\0\0\0\xff\xff\xff\xff", b"KMM3\x01\0\0\0\x08\0\0\0abc"] {
             assert!(batch(bad, Vec::new()).is_err());
         }
         let mut out = Vec::new();
@@ -156,6 +156,47 @@ mod tests {
         words(&mut f, &[0, 7, 0, 1, 5125, 1, 0, 4, 3, 5126, 3, 0, 12]);
         floats(&mut f, [0.5; 3]);
         f
+    }
+
+    #[test]
+    fn sparse_indices_must_be_unsigned_and_unnormalized() {
+        let mut f = frame(false);
+        // The last shape has one sparse row: two view headers, one index and three floats.
+        let at = f.len() - 48;
+        for (kind, norm) in [(5126u32, 0u32), (5125, 1)] {
+            f[at..at + 4].copy_from_slice(&kind.to_le_bytes());
+            f[at + 8..at + 12].copy_from_slice(&norm.to_le_bytes());
+            assert!(input::read(&f, 4, 6).is_none());
+        }
+    }
+
+    #[test]
+    fn zero_filled_shapes_count_towards_the_model_budget() {
+        let mut f = Vec::new();
+        words(&mut f, &[1]);
+        doubles(&mut f, [0.; 3]);
+        words(&mut f, &[0, 0]);
+        // Only the last triangle has targets. Every earlier vertex still needs a row for each.
+        for n in [65535, 65535, 65535, 3] {
+            words(&mut f, &[0, n, 3, 0, 1]);
+            doubles(&mut f, [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.]);
+            doubles(&mut f, [1., 0., 0., 0., 1., 0., 0., 0., 1.]);
+            words(&mut f, &[0, 0, 5126, 3, 0, 12]);
+            f.resize(f.len() + n as usize * 12, 0);
+            words(&mut f, &[0, 0, 0, 0, 5121, 1, 0, 1]);
+            f.extend([0, 1, 2]);
+            words(&mut f, &[0]);
+        }
+        let last = f.len() - 4;
+        for count in [20u32, 21] {
+            f.truncate(last);
+            words(&mut f, &[count]);
+            for id in 0..count {
+                words(&mut f, &[id, 0, 0]);
+            }
+            let vertices = 3 * 65535 + 3;
+            assert_eq!(input::read(&f, vertices, 12).is_some(), vertices * count as usize <= MAX_DELTAS);
+        }
     }
 
     /// A frame that says anything at all is declined or cooked, and never ends the helper.

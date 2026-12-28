@@ -95,6 +95,21 @@ class Models(CM.Both):
 
 class Posed(Models, M.Base):
     @L.needs_kiln
+    def test_same_joint_twice_and_weights_that_round_to_zero(self):
+        from test_worn import QUAD, TRIS, target_with
+        path = self.root / "ties.gltf"
+        rows = [(1., 0., 0., 0.), (.25,) * 4, (.5, .5, 1e-20, 0.), (0., 0., .5, .5)]
+        part = dict(positions=QUAD, indices=TRIS, joints=[(0, 1, 2, 3)] * 4, weights=rows,
+                    morphs={"Hat": [(-0., 2**-25, 3 * 2**-25), (1 + 2**-11, -0., 0.), (65504., 0., 0.), (0., 0., 0.)]})
+        nodes = [dict(name=n) for n in ("j0", "j0", "j1", "j2")] + [dict(mesh=0, skin=0)]
+        ibm = [S._identity() for _ in range(4)]
+        ibm[1][0][3] = 2.  # first used slot for j0 wins
+        ibm[2][0][0] = -1.
+        C.write_gltf(path, [[part]], nodes, [dict(joints=list(range(4)), ibm=ibm)])
+        kw = dict(guid=TC.NEW, material=TC.fakegame.MATERIAL, target=target_with(), shaped_in_pose=True)
+        self.compare([(([str(path)], None), kw, "ties")])
+
+    @L.needs_kiln
     def test_random_models(self):
         rnd = random.Random(1812)
         jobs = [self.random_model(f"r{i}", rnd) for i in range(40)]

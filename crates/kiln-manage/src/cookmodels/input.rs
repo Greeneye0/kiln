@@ -4,6 +4,8 @@ use super::geometry::{self, Affine, V, Weights};
 use super::pose::{Bone, Pose, Said, Solid};
 use std::collections::{BTreeMap, BTreeSet};
 
+const SHAPE_IDS: usize = 26; // kfc.mesh.BLEND_SHAPES, in order
+
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -88,12 +90,12 @@ impl<'a> Reader<'a> {
 
     /// The blend shapes of a part, in the order of their ids. An accessor may be sparse: the numbers of a view
     /// (or zeros), and others for some of the vertices.
-    fn shapes(&mut self, count: usize, room: &mut usize) -> Option<Vec<Shape>> {
+    fn shapes(&mut self, count: usize, ids: &mut BTreeSet<usize>, max_shapes: usize) -> Option<Vec<Shape>> {
         let mut shapes: Vec<Shape> = Vec::new();
         for _ in 0..self.word()? {
             let id = self.word()?;
-            *room = room.checked_sub(count)?;
-            if shapes.last().is_some_and(|s| s.id >= id) {
+            ids.insert(id);
+            if id >= SHAPE_IDS || ids.len() > max_shapes || shapes.last().is_some_and(|s| s.id >= id) {
                 return None;
             }
             let mut deltas = vec![[0.; 3]; count];
@@ -108,6 +110,9 @@ impl<'a> Reader<'a> {
             }
             if changed > 0 {
                 let (at, to) = (self.view(changed, &[1])??, self.view(changed, &[3])??);
+                if at.norm || at.kind == 5126 {
+                    return None;
+                }
                 for i in 0..changed {
                     *deltas.get_mut(at.get::<1>(i)?[0] as usize)? = to.get(i)?;
                 }
@@ -217,7 +222,9 @@ pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Opt
     if shaped && nj == 0 {
         return None;
     }
-    let mut shape_room = super::MAX_DELTAS;
+    // Each shape is stored on every vertex, even when only the last part names it.
+    let max_shapes = super::MAX_DELTAS.checked_div(vertices)?;
+    let mut shape_ids = BTreeSet::new();
     let mut parts = Vec::new();
     while !r.0.is_empty() {
         let mut p = Part { lod: r.word()?, ..Part::default() };
@@ -298,7 +305,7 @@ pub(super) fn read(bytes: &[u8], mut vertices: usize, mut indices: usize) -> Opt
         if ix.as_ref().is_some_and(|v| v.norm || v.kind == 5126) || (ix.is_none() && ni != n) {
             return None;
         }
-        p.shapes = r.shapes(n, &mut shape_room)?;
+        p.shapes = r.shapes(n, &mut shape_ids, max_shapes)?;
         if nj == 0 && !p.shapes.is_empty() {
             return None;
         }
