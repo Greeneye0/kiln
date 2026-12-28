@@ -622,6 +622,31 @@ public sealed class SlotLooksTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_glider_override_leaves_the_lower_owner_and_never_returns_after_clear()
+    {
+        var who = _player.Entity;
+        As(_a, () => Visuals.Set(who, VisualOverride.Show(VisualSlot.Glider, _first)));
+        try
+        {
+            StandInItems.Add(_eagle.Value);
+            As(_b, () => Visuals.Set(who, [VisualOverride.Show(VisualSlot.Glider, _eagle, priority: 2), VisualOverride.Hide(VisualSlot.Head)]));
+            Assert.Equal(_first, Shown(VisualSlot.Glider));
+            Assert.True(_kit.Visuals.Effective(who, VisualSlot.Head)!.Value.Hidden);
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Equal(_eagle, Shown(VisualSlot.Glider));
+            StandInItems.Add(_eagle.Value);
+            Sweep();
+            Assert.Equal(_first, Shown(VisualSlot.Glider));
+            As(_b, () => Visuals.Clear(who, VisualSlot.Glider));
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Equal(_first, Shown(VisualSlot.Glider));
+        }
+        finally { StandInItems.Set([]); }
+    }
+
+    [Fact]
     public void The_glide_event_gets_the_shown_glider_but_no_try_on()
     {
         var slot = Ask(_a);

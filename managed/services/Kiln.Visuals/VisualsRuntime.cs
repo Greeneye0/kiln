@@ -67,7 +67,7 @@ internal interface IVisualsHost
 internal static unsafe partial class VisualsRuntime
 {
     private readonly record struct ServerEntryVal(byte Mode, byte SyncFlags, uint ItemId, uint DyeItemId, int Priority,
-        bool BaseLayer = false, VisualsNative.ColorsData Colors = default);
+        bool BaseLayer = false, VisualsNative.ColorsData Colors = default, bool Missing = false);
 
     private readonly record struct EffectiveSlot(
         bool Active,
@@ -306,6 +306,7 @@ internal static unsafe partial class VisualsRuntime
     private static readonly Dictionary<ulong, HashSet<(uint EntityId, int Slot)>> OwnerSlots = new();
     private static readonly Dictionary<uint, EntitySlots> ServerEntities = new();
     private static uint _lastServerWorldSession;
+    private static int _serverStandIns;
     private static ulong _despawnPollCounter;
 
     // Client local preview layer: owner -> active slot bitmask on _previewEntityId, plus pending entries queued while
@@ -505,6 +506,7 @@ internal static unsafe partial class VisualsRuntime
             ResetAttachmentsLocked();
 
             SlotOwners.Clear();
+            _serverStandIns = StandInItems.Version;
             OwnerSlots.Clear();
             ServerEntities.Clear();
             PreviewOwnerMasks.Clear();
@@ -668,9 +670,11 @@ internal static unsafe partial class VisualsRuntime
         if (Unloaded(api, mod)) return;
         if (PurgeReplacedOverride(entity) && Unloaded(api, mod)) return;
 
+        var missing = MissingGear(in nativeEntry);
         if (entry.Slot != VisualSlot.Cloak)
         {
-            var rc = _host.NativeSet(owner, in nativeEntry, in colors);
+            var shown = missing ? WithoutStandIn(nativeEntry) : nativeEntry;
+            var rc = _host.NativeSet(owner, in shown, in colors);
             CheckNativeResult(rc, entry.Slot, api);
         }
 
@@ -681,7 +685,7 @@ internal static unsafe partial class VisualsRuntime
 
         lock (StateLock)
         {
-            ApplyServerEntryLocked(owner, in nativeEntry, in colors, out var before, out var after, out entityEmptied);
+            ApplyServerEntryLocked(owner, in nativeEntry, in colors, missing, out var before, out var after, out entityEmptied);
             if (!before.SameEffective(in after))
                 changedEvents = [(entity, entry.Slot)];
             if (!before.SameWire(in after) && !entityEmptied)
@@ -729,7 +733,12 @@ internal static unsafe partial class VisualsRuntime
         if (Unloaded(api, mod)) return;
         if (hasAnyNonClear && PurgeReplacedOverride(entity) && Unloaded(api, mod)) return;
 
-        var (forNative, forNativeColors) = WithoutCloak(nativeBatch, batchColors);
+        // Store the requests, but withdraw a missing glider from native in the same atomic batch.
+        VisualsNative.OverrideEntry[]? filtered = null;
+        for (var i = 0; i < nativeBatch.Length; i++)
+            if (MissingGear(in nativeBatch[i]))
+                (filtered ??= [.. nativeBatch])[i] = WithoutStandIn(nativeBatch[i]);
+        var (forNative, forNativeColors) = WithoutCloak(filtered ?? nativeBatch, batchColors);
         if (forNative.Length != 0 && (hasAnyNonClear || _host.NativeAvailable))
         {
             var rc = _host.NativeSetBatch(owner, forNative, needsColors ? forNativeColors : default);
@@ -760,7 +769,8 @@ internal static unsafe partial class VisualsRuntime
                     touchedMask |= 1u << s;
                     beforeSlots[s] = existing is not null ? existing.Slots[s] : default;
                 }
-                StoreRawServerEntryLocked(owner, in nativeBatch[i], in batchColors[i]);
+                StoreRawServerEntryLocked(owner, in nativeBatch[i], in batchColors[i],
+                    filtered is not null && filtered[i].Mode != nativeBatch[i].Mode);
             }
 
             for (var s = 0; s < ManagedSlotCount; s++)
@@ -1635,6 +1645,8 @@ internal static unsafe partial class VisualsRuntime
         InvisibleOutlines.Pump(serverSession);
         PlayerModels.Pump(serverSession);
         PumpModelColors();
+        if (allOnSessionReset is null && serverSession != 0 && !JoinedClient)
+            FollowServerGear();
 
         lock (StateLock)
         {
@@ -1968,16 +1980,77 @@ internal static unsafe partial class VisualsRuntime
 
     // ---- Helpers ----
 
+    private static bool MissingGear(in VisualsNative.OverrideEntry e) =>
+        e.Slot is (uint)VisualSlot.Glider or (uint)VisualSlot.Cloak && e.Mode == VisualsNative.ModeItem && StandInItems.Has(e.ItemId);
+
+    // Direct mod overrides can outlive a definition. Keep the owner's request and priority, but
+    // only send drawable winners. Never restore a request after a clear, unload or entity reuse.
+    private static void FollowServerGear()
+    {
+        var version = StandInItems.Version;
+        if (version == _serverStandIns) return;
+        List<(uint EntityId, int Slot)>? changes = null;
+        lock (StateLock)
+        {
+            _serverStandIns = version;
+            foreach (var (key, owners) in SlotOwners)
+            {
+                if (key.Slot is not (CloakIndex or (int)VisualSlot.Glider)) continue;
+                foreach (var val in owners.Values)
+                {
+                    if (val.Mode != VisualsNative.ModeItem || val.Missing == StandInItems.Has(val.ItemId)) continue;
+                    (changes ??= []).Add(key);
+                    break;
+                }
+            }
+        }
+        if (changes is null) return;
+        foreach (var (id, slot) in changes)
+        {
+            var entity = new EntityId(id);
+            if (PurgeReplacedOverride(entity)) continue;
+            EffectiveSlot before, after;
+            lock (StateLock)
+            {
+                if (!SlotOwners.TryGetValue((id, slot), out var owners)) continue;
+                before = ServerEntities[id].Slots[slot];
+                foreach (var (owner, val) in owners)
+                {
+                    if (val.Mode != VisualsNative.ModeItem || val.Missing == StandInItems.Has(val.ItemId)) continue;
+                    if (slot == (int)VisualSlot.Glider)
+                    {
+                        var raw = new VisualsNative.OverrideEntry
+                        {
+                            Size = (uint)sizeof(VisualsNative.OverrideEntry), EntityId = id, Slot = (uint)slot,
+                            Mode = val.Mode, ItemId = val.ItemId, DyeItemId = val.DyeItemId, Priority = val.Priority,
+                            Flags = val.SyncFlags | (val.BaseLayer ? VisualsNative.FlagBaseLayer : 0),
+                        };
+                        if (!val.Missing) raw = WithoutStandIn(raw);
+                        if (_host.NativeSet(owner, in raw, val.Colors) != VisualsNative.Ok)
+                        {
+                            _serverStandIns = unchecked(version - 1); // retry on the next tick
+                            continue;
+                        }
+                    }
+                    owners[owner] = val with { Missing = !val.Missing };
+                }
+                after = RecomputeSlotWinnerLocked(id, slot, out _);
+            }
+            if (!before.SameWire(in after)) BroadcastDeltas([ToWireChange(id, (byte)slot, in after)]);
+            if (!before.SameEffective(in after)) RaiseEffectiveChanged([(entity, (VisualSlot)slot)]);
+        }
+    }
+
     private static void ApplyServerEntryLocked(ulong owner, in VisualsNative.OverrideEntry ne, in VisualsNative.ColorsData colors,
-        out EffectiveSlot before, out EffectiveSlot after, out bool entityEmptied)
+        bool missing, out EffectiveSlot before, out EffectiveSlot after, out bool entityEmptied)
     {
         var slot = (int)ne.Slot;
         before = ServerEntities.TryGetValue(ne.EntityId, out var existing) ? existing.Slots[slot] : default;
-        StoreRawServerEntryLocked(owner, in ne, in colors);
+        StoreRawServerEntryLocked(owner, in ne, in colors, missing);
         after = RecomputeSlotWinnerLocked(ne.EntityId, slot, out entityEmptied);
     }
 
-    private static void StoreRawServerEntryLocked(ulong owner, in VisualsNative.OverrideEntry ne, in VisualsNative.ColorsData colors)
+    private static void StoreRawServerEntryLocked(ulong owner, in VisualsNative.OverrideEntry ne, in VisualsNative.ColorsData colors, bool missing)
     {
         var key = (ne.EntityId, (int)ne.Slot);
         if (ne.Mode == VisualsNative.ModeNone)
@@ -1989,7 +2062,7 @@ internal static unsafe partial class VisualsRuntime
         var syncFlags = (byte)(ne.Flags & VisualsNative.SyncFlagsMaskV2);
         var hasColors = (ne.Flags & VisualsNative.FlagColors) != 0;
         var val = new ServerEntryVal((byte)ne.Mode, syncFlags, ne.ItemId, ne.DyeItemId, ne.Priority,
-            (ne.Flags & VisualsNative.FlagBaseLayer) != 0, hasColors ? colors with { Reserved = 0 } : default);
+            (ne.Flags & VisualsNative.FlagBaseLayer) != 0, hasColors ? colors with { Reserved = 0 } : default, missing);
         if (!SlotOwners.TryGetValue(key, out var byOwner))
             SlotOwners[key] = byOwner = new Dictionary<ulong, ServerEntryVal>(2);
         byOwner[owner] = val;
@@ -2036,6 +2109,7 @@ internal static unsafe partial class VisualsRuntime
             ServerEntryVal styleVal = default, colorVal = default;
             foreach (var (owner, val) in byOwner)
             {
+                if (val.Missing) continue;
                 if (!hasBest || WinsOver(owner, val.Priority, val.BaseLayer, bestOwner, bestVal.Priority, bestVal.BaseLayer))
                 {
                     hasBest = true;
@@ -2084,7 +2158,10 @@ internal static unsafe partial class VisualsRuntime
             }
         }
 
-        if (winner.Active)
+        // A waiting item owns no visible bit. Keep the incarnation for purge and owner cleanup
+        // even when the last visible slot is cleared before the item's definition arrives.
+        if (winner.Active || SlotOwners.ContainsKey((entityId, CloakIndex)) ||
+            SlotOwners.ContainsKey((entityId, (int)VisualSlot.Glider)))
         {
             if (!ServerEntities.TryGetValue(entityId, out var es))
             {
@@ -2097,7 +2174,8 @@ internal static unsafe partial class VisualsRuntime
                 ServerEntities[entityId] = es;
             }
             es.Slots[slot] = winner;
-            es.Mask |= 1u << slot;
+            if (winner.Active) es.Mask |= 1u << slot;
+            else es.Mask &= ~(1u << slot);
         }
         else if (ServerEntities.TryGetValue(entityId, out var es))
         {

@@ -417,6 +417,52 @@ public sealed class CloakSlotTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_cloak_override_leaves_the_worn_one_and_returns_with_its_own_colours()
+    {
+        var slot = Ready();
+        Put(slot, _wool);
+        Sweep();
+        try
+        {
+            StandInItems.Add(_silk.Value);
+            As(_a, () => Visuals.Set(_player.Entity, VisualOverride.Show(VisualSlot.Cloak, _silk) with { Colors = Blue }));
+            Assert.Equal(_wool, Seen()?.Item);
+            Assert.Equal(_wool.Value, Row()?.Item);
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Equal((_silk, Blue), (Seen()!.Value.Item, Seen()!.Value.Colors));
+            StandInItems.Add(_silk.Value);
+            Sweep();
+            Assert.Equal(_wool.Value, Row()?.Item);
+            End(_a);
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Equal(_wool, In(slot));
+            Assert.NotEqual(_silk.Value, Row()?.Item);
+        }
+        finally { StandInItems.Set([]); }
+    }
+
+    [Fact]
+    public void An_entity_purge_discards_even_a_cloak_that_was_never_drawn()
+    {
+        var who = _player.Entity;
+        try
+        {
+            StandInItems.Add(_silk.Value);
+            As(_a, () => Visuals.Set(who, VisualOverride.Show(VisualSlot.Cloak, _silk)));
+            Assert.Null(Seen());
+            Assert.Null(Row());
+            _kit.Run(() => VisualsRuntime.PurgeEntity(who));
+            StandInItems.Set([]);
+            Sweep();
+            Assert.Null(Seen());
+            Assert.Null(Row());
+        }
+        finally { StandInItems.Set([]); }
+    }
+
+    [Fact]
     public void Another_mods_cloak_does_not_take_the_worn_ones_colours()
     {
         _kit.Run(VisualsRuntime.EnsureStarted);
