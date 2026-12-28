@@ -21,13 +21,13 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(ROOT / "tools" / "sigport"))
+sys.path[:0] = [str(ROOT / "tools" / "sigport"), str(Path(__file__).resolve().parent)]
+from body_physics_sigdb_test import BIN  # noqa: E402  # where the measured programs are
 from capstone import CS_ARCH_X86, CS_MODE_64, Cs  # noqa: E402
 from peimg import Image  # noqa: E402
 from sides import merged  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
-BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 CLIENTS = {
     "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": (27410447, BIN / "client-27410447/enshrouded.exe"),
 }
