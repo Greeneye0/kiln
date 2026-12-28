@@ -5,18 +5,16 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
+#include <cstdint>
 #include <cstdlib>
 namespace {
 // What one buffer of the picture reader may take while decode_pixels runs. The reader grows its buffer for as long as the file's packed data
 // goes on, whatever size the header says: a file of a few KB could take gigabytes.
-struct PngLimit {
-    size_t bytes = SIZE_MAX;
-    bool hit = false;
-};
-thread_local PngLimit t_png_limit;
+thread_local size_t t_png_limit = SIZE_MAX;
+thread_local bool t_png_limit_hit = false;
 void* png_realloc(void* p, size_t n) {
-    if (n <= t_png_limit.bytes) return std::realloc(p, n);
-    t_png_limit.hit = true;
+    if (n <= t_png_limit) return std::realloc(p, n);
+    t_png_limit_hit = true;
     return nullptr;
 }
 }  // namespace
@@ -136,13 +134,13 @@ bool power_of_two(uint32_t x) { return x && !(x & (x - 1)); }
 stbi_uc* decode_pixels(const Bytes& png, uint32_t w, uint32_t h, std::string* why) {
     // The largest the format needs: four channels of 16 bits and a byte a row, doubled once by the reader when it was a little short; or
     // the packed data, which it doubles too.
-    t_png_limit = {size_t{w} * h * 16 + size_t{h} * 16 + 2 * png.size() + (size_t{1} << 20)};
+    t_png_limit = size_t{w} * h * 16 + size_t{h} * 16 + 2 * png.size() + (size_t{1} << 20);
+    t_png_limit_hit = false;
     int dw = 0, dh = 0, dc = 0;
     stbi_uc* px = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &dw, &dh, &dc, 4);
-    const bool hit = t_png_limit.hit;
-    t_png_limit = {};
+    t_png_limit = SIZE_MAX;
     if (!px)
-        *why = "not a readable PNG: " + (hit ? "its data unpacks to more than " + std::to_string(w) + "x" + std::to_string(h) + " pixels hold" : std::string(stbi_failure_reason()));
+        *why = "not a readable PNG: " + (t_png_limit_hit ? "its data unpacks to more than " + std::to_string(w) + "x" + std::to_string(h) + " pixels hold" : std::string(stbi_failure_reason()));
     return px;
 }
 
