@@ -15,6 +15,7 @@ places and turns alone, as a bone at rest in Blender holds nothing else. The bod
 import math
 
 from kfc import mesh as M
+from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 from kfc.blob import Decoder
 
