@@ -281,6 +281,15 @@ bool secondary_colour(const Frame& f, const void* state, const void* input, Imag
     return get(f.state, l.output, colour) && colour.graph == f.graph && colour.id && colour != own;
 }
 
+bool identify(Frame& f) {
+    if (!g_api) return false;
+    std::call_once(game.init, [&] { game.checked = load_layout(game.layout); });
+    return game.checked && game.identify(f) && f.kind == Kind::primary;
+}
+void pose(const Frame& f) {
+    if (f.kind == Kind::secondary && f.view && scene_pictures::unposed()) pose_pictures(f.view, f);
+}
+
 void ready(bool cleanup) { accepting.store(cleanup, std::memory_order_release); }
 KilnResult KILN_CALL watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {
     if (out) *out = 0;

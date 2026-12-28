@@ -50,6 +50,11 @@ KilnResult KILN_CALL outline_color(KilnHandle, KilnRenderOutlineColor*) { return
 KilnResult KILN_CALL outline_colors(KilnRenderOutlineColors*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult KILN_CALL outline_copy(KilnHandle, KilnRenderOutlineCopy*) { return KILN_ERR_NOT_FOUND; }
 namespace wview { KilnResult KILN_CALL query(KilnRenderViews*) { return KILN_ERR_UNAVAILABLE; } }  // view_room.cpp is Windows glue
+namespace wview {  // second_view.cpp (1.0): the same
+KilnResult KILN_CALL view_set(KilnOwner, KilnHandle, const KilnRenderView*, KilnHandle*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL view_read(KilnOwner, KilnHandle, KilnRenderViewState*) { return KILN_ERR_UNAVAILABLE; }
+void views_retire(KilnOwner) {}
+}
 // render_texture.cpp is Windows glue (its logic is render_texture_core.h, tests/render_texture_test.cpp): kTable's v6 members
 namespace rtex {
 KilnResult KILN_CALL texture_photo(KilnOwner, KilnHandle, const KilnRenderCapture*, KilnRenderPhoto*) { return KILN_ERR_UNAVAILABLE; }
@@ -201,7 +206,7 @@ int main() {
     const float inf = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
     t_line(0, 0, 10, 10, ~0u, 1);  // out of callback: no-op
-    assert(kTable.header.size == 632 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
+    assert(kTable.header.size == 648 && kTable.header.version == 9 && kTable.text_styled && kTable.outline_shape &&
            kTable.outline_shape_status && kTable.image_quad && kTable.texture_status && kTable.faces_create &&
            kTable.faces_status && kTable.gpu_frames == &kui::gpu_frames::query && kTable.surface_create == &kui::scene::create &&
            kTable.surface_info == &kui::scene::info && kTable.surface_release == &kui::scene::release &&
@@ -222,7 +227,7 @@ int main() {
            kTable.terrain_watch == &kui::region::request && kTable.terrain_read == &kui::region::read &&
            kTable.camera_photo == &kui::rtex::camera_photo && kTable.outline_set_color == &kui::outline_set_color &&
            kTable.outline_color == &kui::outline_color && kTable.outline_colors == &kui::outline_colors &&
-           kTable.outline_copy == &kui::outline_copy && kTable.view_room == &kui::wview::query);
+           kTable.outline_copy == &kui::outline_copy && kTable.view_room == &kui::wview::query && kTable.view_set == &kui::wview::view_set && kTable.view_read == &kui::wview::view_read);
     const float quad[8] = {0, 0, 10, 0, 12, 10, -2, 10}, quad_uv[8] = {0, 0, 1, 0, 1, 1, 0, 1};
     kui::image_ready = true;
     t_image_quad(1, quad, quad_uv, ~0u);  // out of callback: no-op

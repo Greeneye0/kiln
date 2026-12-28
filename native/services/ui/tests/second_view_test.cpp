@@ -45,7 +45,17 @@ struct Book final : Machine {
     std::vector<std::string> lines;
     std::function<void()> inside;            // runs in the middle of a drawing
 
-    bool links(bool on) override { ++(on ? links_in : links_out); CHECK(on != in); in = on && link_ok; return link_ok; }
+    uint32_t links(bool on, const char** why) override {
+        ++(on ? links_in : links_out);
+        CHECK(on != in);
+        in = on && link_ok;
+        if (!link_ok && link_reason != KILN_RENDER_VIEWS_UNSUPPORTED) *why = "in the game's own words";
+        return link_ok ? uint32_t(KILN_RENDER_VIEWS_OK) : link_reason;
+    }
+    uint32_t link_reason = KILN_RENDER_VIEWS_UNSUPPORTED;
+    bool starves(uint32_t, uint64_t) override { ++asked_starving; return starving; }
+    bool starving = false;
+    unsigned asked_starving = 0;
     uint64_t world() override { ++calls; return world_; }
     bool lost() override { ++calls; return lost_; }
     uint32_t reserve(uint32_t s, const KilnRenderView&, uint32_t, uint32_t, const char**) override {
@@ -83,7 +93,10 @@ struct Book final : Machine {
         ++changes;
         return change_answer;
     }
-    uint32_t may_draw(uint32_t s, const char**) override { CHECK(slots[s].joined); return may; }
+    uint32_t may_draw(uint32_t s, uint64_t view, const char**) override {
+        CHECK(slots[s].joined && (!view || fed.count(view)));
+        return may;
+    }
     Did tick(uint32_t s, const Shot&, const KilnRenderView&, int64_t ns, const char**) override {
         CHECK(slots[s].joined && !lost_);
         ++ticks, told = ns;
@@ -111,6 +124,8 @@ struct Book final : Machine {
     }
     void no_pictures(uint32_t s) override { CHECK(slots[s].pictures && !slots[s].view); trace += 'q'; slots[s].pictures = false; }
     void unreserve(uint32_t s) override { CHECK(slots[s].scene && !slots[s].pictures); trace += 'u'; slots[s] = {}; }
+    int64_t clock_ns() override { return time += 250'000; }
+    int64_t time = 0;
     float drawing_ms(uint32_t, uint64_t) override { return ms; }
     float free_ms() override { return free; }
     uint32_t feed(KilnOwner, KilnHandle, uint64_t view, const char** why) override {
@@ -206,7 +221,7 @@ void life() {
     CHECK(r.book.last.view == h && !r.book.last.cut && !r.book.last.hold);
     const auto s = r.state(h);
     CHECK(s.drawn >= 100 && s.age <= 2 && s.every == 3 && s.used_width == 1360 && s.made == 1 && s.reason == 0 && !s.detail[0]);
-    CHECK(s.drawing_ms > 1.9f && s.average_ms < 0.7f);
+    CHECK(s.drawing_ms > 1.9f && s.average_ms < 0.7f && s.step_ms == 0.25f && s.record_ms == 0.25f);
     CHECK(r.views.end(1, h) == KILN_OK && r.views.end(1, h) == KILN_ERR_NOT_FOUND);
     KilnRenderViewState gone{};
     CHECK(r.views.read(1, h, &gone) == KILN_ERR_NOT_FOUND && r.book.fed.empty());
@@ -272,6 +287,48 @@ void failures() {
         CHECK(r.book.links_in == 1);
         r.views.retire(1);
         CHECK(!r.views.counts().views && !r.views.counts().linked);
+    }
+    {   // no room was made at this start: the reason and its words, also for the view that comes after
+        Rig r;
+        r.book.link_ok = false;
+        r.book.link_reason = KILN_RENDER_VIEWS_NEEDS_RESTART;
+        const auto h = make(r);
+        const auto two = make(r, view(51));
+        for (auto x : {h, two}) CHECK(r.state(x).reason == KILN_RENDER_VIEWS_NEEDS_RESTART && std::string(r.state(x).detail) == "in the game's own words");
+        CHECK(r.book.links_in == 1);
+    }
+    {   // the player's own terrain waits and this view is hidden: its scene goes back, and comes when it is shown again
+        Rig r;
+        auto v = view();
+        const auto h = make(r, v);
+        CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
+        r.book.starving = true;
+        r.frame(200);
+        CHECK(!r.book.asked_starving && r.state(h).state == KILN_RENDER_VIEW_LIVE);  // drawn: nobody asks
+        v.flags |= KILN_RENDER_VIEW_HIDDEN;
+        KilnHandle same = 0;
+        CHECK(r.views.set(1, h, v, 1360, 768, &same) == KILN_OK && same == h);
+        r.frame(100);
+        CHECK(r.book.trace == "rpcj");
+        r.frame(60);
+        CHECK(r.book.trace == "rpcjdqu" && r.book.empty() && r.state(h).state == KILN_RENDER_VIEW_WAITING && r.state(h).detail[0]);
+        r.book.starving = false;
+        r.frame(2000);
+        CHECK(r.book.trace == "rpcjdqu");
+        v.flags &= ~KILN_RENDER_VIEW_HIDDEN;
+        CHECK(r.views.set(1, h, v, 1360, 768, &same) == KILN_OK);
+        CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
+    }
+    {   // hidden and nobody waits: it stays
+        Rig r;
+        auto v = view();
+        const auto h = make(r, v);
+        CHECK(r.until(h, KILN_RENDER_VIEW_LIVE));
+        v.flags |= KILN_RENDER_VIEW_HIDDEN;
+        KilnHandle same = 0;
+        r.views.set(1, h, v, 1360, 768, &same);
+        r.frame(2000);
+        CHECK(r.book.trace == "rpcj" && r.state(h).state == KILN_RENDER_VIEW_LIVE);
     }
     {   // the game keeps the scene: nothing of it is given out again
         Rig r;

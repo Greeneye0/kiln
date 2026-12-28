@@ -710,7 +710,7 @@ internal static unsafe class RenderNative
         public fixed byte Detail[128];
     }
 
-    /// <summary>KilnRenderWork (200 bytes).</summary>
+    /// <summary>KilnRenderWork (208 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Work
     {
@@ -720,6 +720,7 @@ internal static unsafe class RenderNative
         public ulong ViewFrame;
         public long ViewGpuNs;
         public fixed byte Detail[128];
+        public uint Pairs, ViewPairs;
     }
 
     /// <summary>1.0: the three functions after view_room.</summary>

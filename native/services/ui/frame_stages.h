@@ -62,6 +62,12 @@ struct Scope {
 // The picture a checked secondary call leaves: the colour its smoothing or upscaling wrote, else the one it read. False:
 // the pass is not that view's own.
 bool secondary_colour(const Frame&, const void* state, const void* input, Image& colour);
+// For the owner of a second view, inside the game's call for the player's own view, with that call's scene, context, input
+// and target in the frame: the checks a stage gets. True: it is the player's, and state, graph, device, client, session and
+// the numbers are this frame's.
+bool identify(Frame&);
+// After a checked secondary call returned: its pictures get the matrices it was drawn with.
+void pose(const Frame&);
 inline Kind view_kind() { return current ? current->kind : Kind::unknown; }
 
 // A service that borrows the primary for a clean photo, or calls the original for a

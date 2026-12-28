@@ -66,7 +66,7 @@ void sums() {
     core.finished(7, s.data(), 3, 256);
     auto r = core.read(1002, 9);
     CHECK(r.frame == 7 && r.gpu && r.gpu_ns == 60 && r.own[P(Part::meshes)] == 42 && r.own[P(Part::copies)] == 3 &&
-          !r.own[P(Part::pictures)] && r.view_frame == 7 && r.view_gpu && r.view_ns == 50);
+          !r.own[P(Part::pictures)] && r.view_frame == 7 && r.view_gpu && r.view_ns == 50 && r.pairs == 3 && r.view_pairs == 2);
     CHECK(!core.read(1002, 8).view_frame && !core.read(1002).view_frame);
     // The view rests: its last drawing stays readable while whole frames go on.
     core.frame(8, 1003, true);
@@ -80,6 +80,7 @@ void sums() {
     core.drew(1, 9, 2, 3);
     core.finished(9, s.data(), 3, 256);
     CHECK(core.read(1004, 1).view_ns == 40 && core.read(1004, 2).view_ns == 20);
+    CHECK(core.read(1004, 1).view_pairs == 2 && core.read(1004, 2).view_pairs == 1 && !core.read(1004, 3).view_pairs);
     // What is not known is not a smaller number: a missing stamp, stamps out of order, no list, pairs run out, no stamps.
     const auto unknown = [&](uint64_t n, const std::function<void(std::vector<kwork::Stamps>&)>& change, uint32_t first,
                              uint32_t last, uint32_t limit, bool frame_known) {

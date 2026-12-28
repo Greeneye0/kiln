@@ -20,6 +20,7 @@ namespace kui::wview {
 
 inline constexpr float kWidest = 10.f;        // the tangent of a lens' half: about 168 degrees; wider ones become this
 inline constexpr float kNearest = 0.01f;      // the eye's distance to the opening's plane, metres
+// kiln-game-value: not a game value: Kiln's own bound for a place a mod hands in
 inline constexpr double kFarthest = 1e6;      // the world is a few kilometres; the game's terrain numbers end here
 inline constexpr uint32_t kSmallest = 256;    // of a picture and of the part that is drawn
 inline constexpr uint32_t kEvery = 3, kMostEvery = 600;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (second_view.cpp's pure part: Kiln's own records; the game comes through Machine only)
 // The order of a second view's life after Town Portals 2.0.14, Copyright (c) 2026 GreeneyeDS.
 //
 // kiln.ui: the life of a second view of the world (since 1.0). Pure: the game comes through Machine; host test
@@ -42,6 +43,8 @@ inline constexpr uint32_t kNoSlot = UINT32_MAX;
 inline constexpr uint64_t kBreath = 250;         // between two steps of a view's making, milliseconds
 inline constexpr uint64_t kAgain = 1000;         // before something that failed is tried again
 inline constexpr uint64_t kJoinWithin = 10000;   // a free task queue has to come up in this time
+inline constexpr uint64_t kIdle = 2000;          // without a drawing for this long a view may be in the way of the player's terrain
+inline constexpr uint64_t kAside = 10000;        // and is made again no sooner than this
 inline constexpr uint64_t kQuiet = 2000;         // how long a leaving view's own worker may finish by itself
 inline constexpr int64_t kLongestStep = 250'000'000;  // the most time one step of a scene is told, nanoseconds
 inline constexpr double kCut = 8;                // a move this far in one drawing is a cut, metres
@@ -64,7 +67,8 @@ struct Drawing {
 };
 
 struct Machine {
-    virtual bool links(bool in) = 0;       // the ways into the game's frame; false: not all of them on this build
+    // The ways into the game's frame. KILN_RENDER_VIEWS_OK, or why there is no second view in this start of the game.
+    virtual uint32_t links(bool in, const char** why) = 0;
     virtual uint64_t world() = 0;          // the player's view of the world now, joined; 0: none. Another one: another number
     virtual bool lost() = 0;               // the graphics card stopped answering
     // KILN_RENDER_VIEWS_OK or why not (*why: more words, or null). Each of these undoes itself when it fails.
@@ -74,16 +78,19 @@ struct Machine {
     virtual Did join(uint32_t slot, const char** why) = 0;
     virtual Did change(uint32_t slot, const KilnRenderView& v, uint32_t w, uint32_t h) = 0;  // wrong: it has to be made anew
     // Before a drawing. yes: the scene has what it needs; later: stepped, and not yet; wrong: something in it is not its own.
-    virtual uint32_t may_draw(uint32_t slot, const char** why) = 0;
+    virtual uint32_t may_draw(uint32_t slot, uint64_t view, const char** why) = 0;  // view: fed to its texture; 0: not yet
     virtual Did tick(uint32_t slot, const Shot& s, const KilnRenderView& v, int64_t elapsed_ns, const char** why) = 0;
     virtual void touch(uint32_t slot, const Shot& s, const KilnRenderView& v) = 0;  // its terrain stays loaded
     virtual Tree3 tree(uint32_t slot) = 0;
     virtual void draw(Drawing& d) = 0;
     virtual bool past(uint32_t slot) = 0;   // the graphics card is past the view's last drawing
     virtual bool quiet(uint32_t slot) = 0;  // its own worker has nothing in hand
+    // The player's own terrain has waited too long for its meshes, and this view's worker, which does nothing, is free to go.
+    virtual bool starves(uint32_t slot, uint64_t now) = 0;
     virtual bool destroy(uint32_t slot) = 0;  // false: the game may still have it; its scene and memory stay taken
     virtual void no_pictures(uint32_t slot) = 0;
     virtual void unreserve(uint32_t slot) = 0;
+    virtual int64_t clock_ns() = 0;         // the processor's, only grows
     // Milliseconds; negative: not known. The view's last drawing, once each, and what the player's frame has left.
     virtual float drawing_ms(uint32_t slot, uint64_t view) = 0;
     virtual float free_ms() = 0;
@@ -113,7 +120,9 @@ class SecondViews {
         Shot seen{};            // what it draws next
         KilnRenderView want{};
         bool cut_next = true, has_view = false, anew = false, fed = false;
-        uint64_t since = 0, not_before = 0, due = 0, last = 0, drawings = 0, touched = 0, world = 0;
+        bool aside = false;     // given back for the player's terrain
+        float step_ms = 0;
+        uint64_t since = 0, not_before = 0, due = 0, last = 0, drawings = 0, touched = 0, world = 0, busy_at = 0;
         int64_t clock = 0;
         double at[3]{}, place[3]{};  // of the last drawing; where the terrain was waited for
         Settling settling;
@@ -229,6 +238,11 @@ public:
                 continue;
             }
             if (!moved) moved = go_on(*i, now, world);
+            // A view that is not drawn still has work of the terrain's in hand, and the game makes the player's after it.
+            if ((i->phase == Phase::settling || i->phase == Phase::live) && now - i->busy_at >= kIdle && i->world == world && m_.starves(i->slot, now)) {
+                i->anew = i->aside = true;
+                line(1, "render: second view %llu gives its scene back: it was not drawn, and the player's own terrain waited for it", static_cast<unsigned long long>(i->handle));
+            }
             if (i->anew || hidden(*i) || (i->phase != Phase::settling && i->phase != Phase::live) || i->world != world) continue;
             if (steps_ >= i->due && (!turn || i->due < turn->due || (i->due == turn->due && i->last < turn->last))) turn = i;
         }
@@ -335,22 +349,20 @@ private:
         linking_ = true;
         while (linked_ != (!items_.empty() && !off_) && !(refused_ && !items_.empty())) {
             const bool in = !linked_;
+            const char* why = nullptr;
             lock.unlock();
-            const bool ok = m_.links(in);
+            const uint32_t reason = m_.links(in, &why);
             lock.lock();
-            linked_ = in && ok;
-            if (in && !ok) {
-                refused_ = true;
-                for (auto& i : items_) {
-                    i->state.reason = KILN_RENDER_VIEWS_UNSUPPORTED;
-                    words(i->state, words(KILN_RENDER_VIEWS_UNSUPPORTED));
-                }
-            }
+            linked_ = in && reason == KILN_RENDER_VIEWS_OK;
+            if (in && !linked_) refused_ = reason, refused_why_ = why && *why ? why : words(reason);
         }
-        if (items_.empty()) refused_ = false;
+        if (items_.empty()) refused_ = KILN_RENDER_VIEWS_OK;
+        if (refused_)
+            for (auto& i : items_) i->state.reason = refused_, words(i->state, refused_why_);
         linking_ = false;
     }
-    bool refused_ = false;
+    uint32_t refused_ = KILN_RENDER_VIEWS_OK;
+    const char* refused_why_ = nullptr;
 
     // ---- the game's side ----
     bool enter(uint32_t steps = 0) {
@@ -437,6 +449,7 @@ private:
         if (i.phase == Phase::waiting) {
             if (closed) return i.phase = Phase::ended, true;
             if (!world) return say(i, KILN_RENDER_VIEWS_NO_WORLD, nullptr), false;
+            if (i.aside && hidden(i)) return false;
             return now >= i.not_before && make(i, now, world);
         }
         if (i.phase == Phase::ended) return false;
@@ -454,6 +467,7 @@ private:
             if (did == Did::later && now - i.since < kJoinWithin) return false;
             if (did == Did::yes) {
                 i.phase = Phase::settling;
+                i.busy_at = now;
                 i.settling.begin(now);
                 std::memcpy(i.place, i.seen.position, sizeof i.place);
                 i.clock = clock_;
@@ -484,8 +498,8 @@ private:
         }
         case Phase::leaving:
             if (!m_.past(i.slot) || (!m_.quiet(i.slot) && now - i.since < kQuiet)) return false;
-            back(i, now, KILN_RENDER_VIEWS_OK, "it is being made again");
-            i.not_before = now;
+            back(i, now, KILN_RENDER_VIEWS_OK, i.aside ? "it made room for the player's own terrain" : "it is being made again");
+            i.not_before = i.aside ? now + kAside : now;
             return true;
         default: return false;
         }
@@ -513,7 +527,7 @@ private:
         slots_[slot] = true;
         i.slot = slot;
         i.has_view = true;
-        i.anew = false;
+        i.anew = i.aside = false;
         i.cut_next = true;
         i.is = i.want;
         i.world = world;
@@ -557,10 +571,11 @@ private:
         say(i, reason, why);
     }
 
+    float since(int64_t begun) { return float(double(m_.clock_ns() - begun) / 1e6); }
     // This view is drawn in this frame, if nothing speaks against it: its scene is stepped now.
     void prepare(Item& i, uint64_t now) {
         const char* why = nullptr;
-        const uint32_t reason = m_.may_draw(i.slot, &why);
+        const uint32_t reason = m_.may_draw(i.slot, i.fed ? i.handle : 0, &why);
         if (reason != KILN_RENDER_VIEWS_OK) return skipped(i, reason, why);
         if (i.phase == Phase::live && apart(i.place, i.seen.position) > kFar) {
             i.phase = Phase::settling;
@@ -580,7 +595,9 @@ private:
         i.clock = clock_;
         m_.touch(i.slot, i.seen, i.want);
         i.touched = steps_;
+        const int64_t begun = m_.clock_ns();
         const Did did = m_.tick(i.slot, i.seen, i.want, elapsed, &why);
+        i.step_ms = since(begun);
         if (did == Did::wrong) {
             i.anew = true;
             return skipped(i, KILN_RENDER_VIEWS_LAYOUT, why);
@@ -602,9 +619,12 @@ private:
         d.scale = i.pace.scale();
         d.cut = i.cut_next || !i.drawings || apart(i.at, i.seen.position) > kCut;
         d.hold = i.phase == Phase::settling && i.settling.hold();
+        const int64_t begun = m_.clock_ns();
         m_.draw(d);
+        const float record_ms = since(begun);
         if (!d.drawn) return skipped(i, KILN_RENDER_VIEWS_OK, "the game drew nothing for it in this frame");
         i.cut_next = false;
+        i.busy_at = now;
         i.last = steps_;
         i.due = steps_ + after(i.pace.every(), i.is.shadow_maps, i.drawings++);
         std::memcpy(i.at, i.seen.position, sizeof i.at);
@@ -616,7 +636,8 @@ private:
                      i.settling.timed_out() ? "; its terrain never stood still, so walls far from its eye may stay coarse" : "");
             }
         }
-        if (i.phase == Phase::live && i.pace.sample(m_.drawing_ms(i.slot, i.handle), m_.free_ms()))
+        const float took = i.phase == Phase::live ? m_.drawing_ms(i.slot, i.handle) : -1;
+        if (took >= 0 && i.pace.sample(took, m_.free_ms()))
             line(0, "render: second view %llu: %.0f %% of its size, one game frame in %u", static_cast<unsigned long long>(i.handle), i.pace.scale() * 100, i.pace.every());
         const float ms = i.pace.drawing_ms();
         std::lock_guard lock(mu_);
@@ -636,6 +657,7 @@ private:
         std::memcpy(s.shift, i.seen.shift, sizeof s.shift);
         s.drawing_ms = ms;
         s.average_ms = ms < 0 ? -1 : ms / float(s.every);
+        s.step_ms = i.step_ms, s.record_ms = record_ms;
         s.features = i.is.features;
     }
 };

@@ -955,7 +955,10 @@ typedef struct KilnRenderWork {
     uint64_t view_frame;    /* view: the frame of its last measured drawing; 0: none */
     int64_t view_gpu_ns;    /* view: that drawing's work on the graphics card; -1: not known */
     char detail[128];       /* why a number is missing; empty when none is */
-} KilnRenderWork;
+    uint32_t pairs;         /* command lists the game put time stamps around in that frame. It has room for 256 pairs and adds up
+                             * 128 of them itself: its dynamic resolution goes by a part of the time from there on */
+    uint32_t view_pairs;    /* of these, `view`'s, in its last measured drawing */
+} KilnRenderWork;           /* 208 bytes */
 
 /* One client-local photo, since 1.0. The hide is visible in the player's own view.
  * Only the game's local camera-distance and linked equipment decisions are borrowed. */
@@ -1173,10 +1176,12 @@ typedef struct KilnRenderViewState {
     float shift[2];           /* where the lens' middle lies in the picture: 0, 0 in its middle, 1 at its right and upper edge */
     float drawing_ms;         /* graphics time of one drawing, average of the last ones; negative: unknown */
     float average_ms;         /* the same for each game frame; negative: unknown */
+    float step_ms;            /* processor time of the last drawing on the game's own thread: stepping its scene */
+    float record_ms;          /* ... and recording it */
     uint32_t features;        /* in use now */
     uint32_t made;            /* how often the game made it (again after each change of world) */
     char detail[200];         /* why, in words; "" when nothing is wrong */
-} KilnRenderViewState;        /* 352 bytes */
+} KilnRenderViewState;        /* 360 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -1432,6 +1437,14 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* mesh_texture)(KilnOwner owner, KilnHandle mesh, KilnHandle texture, KilnRenderMeshTexture* out);
     KilnResult(KILN_CALL* mesh_texture_read)(KilnOwner owner, KilnHandle mesh, KilnRenderMeshTexture* out);
     KilnResult(KILN_CALL* work_read)(KilnHandle view, KilnRenderWork* out);
+    /* ---- a second view of the world (1.0; check header.size through view_read; any thread) ----
+     * view_set: handle 0 makes one, else changes that one; all of `view` counts each time. KILN_OK: taken; what comes of it
+     *   is in view_read. The texture cannot change. KILN_ERR_INVALID_ARGUMENT: a short record, a value out of its range or not finite,
+     *   corners that are no opening, another texture. KILN_ERR_NOT_FOUND: not this mod's view, or ended; or not its texture.
+     *   KILN_ERR_REVOKED: the mod is unloading. KILN_ERR_UNAVAILABLE: the game is closing.
+     * view_read: the view as it is now. NULL ends it: at once for the mod, in the game once the graphics card is done with it. */
+    KilnResult(KILN_CALL* view_set)(KilnOwner owner, KilnHandle handle, const KilnRenderView* view, KilnHandle* out);
+    KilnResult(KILN_CALL* view_read)(KilnOwner owner, KilnHandle handle, KilnRenderViewState* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1482,13 +1495,15 @@ static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(Kiln
               "outline colours and copies (1.0) are appended at 568");
 static_assert(sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, terrain_bytes) == 256 && offsetof(KilnRenderApi, view_room) == 600,
               "the room for a second view (1.0) is appended at 600");
-static_assert(sizeof(KilnRenderWork) == 200 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
-              offsetof(KilnRenderApi, work_read) == 624 && sizeof(KilnRenderApi) == 632,
+static_assert(sizeof(KilnRenderWork) == 208 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderWork, pairs) == 200 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
+              offsetof(KilnRenderApi, work_read) == 624,
               "pictures on meshes and the cost of a frame (1.0) are appended at 608");
 static_assert(sizeof(KilnRenderView) == 232 && offsetof(KilnRenderView, corners) == 40 && offsetof(KilnRenderView, features) == 176 &&
               offsetof(KilnRenderView, detail) == 216, "KilnRenderView is 232 bytes");
-static_assert(sizeof(KilnRenderViewState) == 352 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
-              offsetof(KilnRenderViewState, detail) == 152, "KilnRenderViewState is 352 bytes");
+static_assert(sizeof(KilnRenderViewState) == 360 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
+              offsetof(KilnRenderViewState, step_ms) == 144 && offsetof(KilnRenderViewState, detail) == 160, "KilnRenderViewState is 360 bytes");
+static_assert(offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648,
+              "second views (1.0) are appended at 632");
 static_assert(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 &&
               offsetof(KilnRenderMeshTexture, detail) == 176, "KilnRenderMeshTexture is 304 bytes");
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);

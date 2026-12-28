@@ -142,7 +142,7 @@ public sealed unsafe class MeshTextureTests : IDisposable
         Assert.Equal(304, sizeof(RenderNative.MeshTexture));
         Assert.Equal(48, (int)Marshal.OffsetOf<RenderNative.MeshTexture>(nameof(RenderNative.MeshTexture.View)));
         Assert.Equal(176, (int)Marshal.OffsetOf<RenderNative.MeshTexture>(nameof(RenderNative.MeshTexture.Detail)));
-        Assert.Equal(200, sizeof(RenderNative.Work));
+        Assert.Equal(208, sizeof(RenderNative.Work));
         Assert.Equal(16, (int)Marshal.OffsetOf<RenderNative.Work>(nameof(RenderNative.Work.GpuNs)));
         Assert.Equal(56, (int)Marshal.OffsetOf<RenderNative.Work>(nameof(RenderNative.Work.ViewFrame)));
         Assert.Equal(72, (int)Marshal.OffsetOf<RenderNative.Work>(nameof(RenderNative.Work.Detail)));

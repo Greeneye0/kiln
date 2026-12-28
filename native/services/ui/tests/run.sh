@@ -140,6 +140,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/view_reserve_sigdb_test.py" ${KILN_C
 bash "$here/scene_memory_test.sh"
 # ... and the life of the view itself over a fake game: every step, every failure in between, its lens, size and rate.
 bash "$here/second_view_test.sh"
+# ... and what the game is asked for: its records, the bytes of a drawing's input, where they lie on the measured client copies.
+bash "$here/second_view_scene_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/second_view_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
 # Demand-driven view wrappers and the complete draw packet over fake game graphics.
 bash "$here/frame_stages_test.sh"
 bash "$here/terrain_region_test.sh"

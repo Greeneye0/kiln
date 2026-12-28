@@ -1,0 +1,410 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "A second view of the world while it lives (1.0; native/services/ui/second_view.cpp, second_view_scene.h). Room for it is client.d/render-view.json. Several of these places were first found by Town Portals 2.0.14, MIT, Copyright (c) 2026 GreeneyeDS; each one here is read again in the game's own code. Found on client 27410447.",
+  "symbols": {
+    "@second/BlockMade": {
+      "comment": "The view's own quality block with the game's defaults, field by field: features (from the description), fog at +4, the size at +0xc, the scale at +0x14, reflections at +0x30, water at +0x38 and +0x78, corner shading at +0x48, shadows at +0x50, bounced light at +0x5c, distances of light at +0x64, light shadows at +0x68, detail at +0x6c, snow at +0x88, dynamic resolution's rate at +0x8c. The numbers themselves may change; the places are Kiln's struct ViewQuality (second_view_scene.h).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewCreate",
+            "size": 1024
+          },
+          "pattern": "44 89 70 10 66 C7 40 14 ?? ?? C7 40 18 ?? 00 00 00 48 8B 05 ?? ?? ?? ?? 48 89 46 1C C7 46 24 00 00 80 3F C6 46 28 01 C7 46 2C ?? ?? ?? ?? C7 46 30 ?? ?? ?? ?? C7 46 34 ?? ?? ?? ?? C7 46 38 ?? ?? ?? ?? C7 46 3C ?? ?? ?? ?? C7 46 40 ?? ?? ?? ?? 66 44 89 76 44 C7 46 48 ?? ?? ?? ?? 66 44 89 76 4C C7 46 50 ?? ?? ?? ?? 66 C7 46 54 ?? ?? 44 88 76 56 C7 46 58 ?? ?? ?? ?? C7 46 5C ?? ?? ?? ?? C7 46 60 ?? ?? ?? ?? C7 46 64 ?? ?? ?? ?? C7 46 68 ?? ?? ?? ?? C7 46 6C ?? ?? ?? ?? C7 46 70 ?? ?? ?? ?? C7 46 74 ?? ?? ?? ?? C7 46 78 ?? ?? ?? ?? C7 46 7C ?? ?? ?? ?? C7 86 80 00 00 00 ?? ?? ?? ?? C7 86 84 00 00 00 ?? ?? ?? ?? C7 86 88 00 00 00 ?? ?? ?? ?? C6 86 8C 00 00 00 ?? C7 86 90 00 00 00 ?? ?? ?? ?? C6 86 94 00 00 00 ?? C7 86 98 00 00 00 ?? ?? ?? ?? C7 86 9C 00 00 00 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@second/BlockAsked": {
+      "comment": "The description's quality block (render/ViewCreate prints its features), and the same place handed to render/ViewUpdate once the view is made.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewCreate",
+            "size": 512
+          },
+          "pattern": "49 8D 40 {second/asked.quality:d8} 0F 11 45 C8 4C 8D 45 80 48 89 45 C0"
+        }
+      ]
+    },
+    "@second/BlockKept": {
+      "comment": "render/ViewUpdate compares the block it gets with the one the view has: a flag (1) leaves everything as it is when nothing changed.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewUpdate",
+            "size": 512
+          },
+          "pattern": "44 0F B6 E3 41 80 E4 01 0F 84 ?? ?? ?? ?? 39 41 {second/view.quality:d8} 0F 85 ?? ?? ?? ?? 0F B6 44 24 34 38 41 14 0F 85 ?? ?? ?? ?? 0F B6 44 24 35 38 41 15 0F 85 ?? ?? ?? ?? 8B 44 24 38 39 41 18 0F 85 ?? ?? ?? ?? 48 8B 49 1C"
+        }
+      ]
+    },
+    "@second/BlockMemory": {
+      "comment": "... and makes the view's pictures again only for another set of features, light distances, number or size of shadow maps.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/ViewUpdate",
+            "size": 1536
+          },
+          "pattern": "39 56 {second/view.quality:d8} 75 1D 8B 45 94 39 46 74 75 15 8B 45 84 39 46 64 75 0D 8B 45 88 39 46 68 75 05 45 32 FF"
+        }
+      ]
+    },
+    "@second/ScaleSizes": {
+      "comment": "The size drawn at is the full size times the scale, kept for this and the last drawing.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/RenderScale",
+            "size": 256
+          },
+          "pattern": "8B 85 {second/state.parity:d32} 44 8D 49 01 8D 4E 01 41 8B D1 48 83 E2 FE 48 D1 E9 48 C1 E2 1F 44 8D 47 01 48 0B D1 48 89 BC C5 {second/state.sizes:d32}"
+        }
+      ]
+    },
+    "@second/FullSize": {
+      "comment": "The view's full size, two u32.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/RenderScale",
+            "size": 256
+          },
+          "pattern": "48 8B 99 {second/state.full:d32} 48 8B E9 0F 29 74 24 70"
+        }
+      ]
+    },
+    "@second/DrawnSizes": {
+      "comment": "A drawing reads both: this one's size, the last one's and the full size.",
+      "find": [
+        {
+          "pattern": "48 8B 9F {second/state.full:d32} 2B C1 4C 8B A7 ?? ?? 00 00 8B 57 {stages/view.features:d8} 48 8B B4 CF {second/state.sizes:d32}"
+        }
+      ]
+    },
+    "@second/ScaleStep": {
+      "comment": "Dynamic resolution: the scale and its last step, from the graphics time of the whole frame. Its last act is the one call of render/RenderScale.",
+      "find": [
+        {
+          "pattern": "F3 0F 11 97 {second/state.scale_step:d32} F3 0F 10 87 {second/state.scale:d32} F3 0F 58 C2 F3 0F 11 87 {second/state.scale:d32}"
+        }
+      ]
+    },
+    "@second/ScaleCall": {
+      "comment": "The clamped scale goes into render/RenderScale with the view's state.",
+      "find": [
+        {
+          "pattern": "F3 0F 11 87 {second/state.scale:d32} F3 0F 10 8F {second/state.scale:d32} 48 8B CF E8 {render/RenderScale:rel32} 4C 8D AF {second/state.parity:d32}"
+        }
+      ]
+    },
+    "@second/Mesher": {
+      "comment": "A view's own terrain mesher is run while the view is drawn; without one the drawing leaves it out.",
+      "find": [
+        {
+          "pattern": "48 8B 8F {second/state.mesher:d32} 48 85 C9 0F 84 ?? ?? ?? ?? 80 7C 24 50 00 0F 84 ?? ?? ?? ?? 80 BB 94 02 00 00 00"
+        }
+      ]
+    },
+    "@second/MesherRun": {
+      "comment": "The run itself.",
+      "find": [
+        {
+          "pattern": "48 8B 8F {second/state.mesher:d32} E8 {render/SceneMesher:rel32} 80 BB 48 02 00 00 00"
+        }
+      ]
+    },
+    "@second/MesherBusy": {
+      "comment": "The mesher's worker is away with a batch: the next run waits for it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/SceneMesher",
+            "size": 128
+          },
+          "pattern": "80 BE {second/mesher.busy:d32} 00 0F 85 ?? ?? ?? ?? 48 8B CE E8 ?? ?? ?? ?? 8B 86"
+        }
+      ]
+    },
+    "@second/MesherSent": {
+      "comment": "Set when a batch went out.",
+      "find": [
+        {
+          "pattern": "84 C0 74 07 C6 86 {second/mesher.busy:d32} 01 48 85 FF 74 08"
+        }
+      ]
+    },
+    "@second/MesherReady": {
+      "comment": "All meshes in reach are there.",
+      "find": [
+        {
+          "pattern": "48 8D 54 24 40 88 86 {second/mesher.ready:d32} 48 8D 05 ?? ?? ?? ?? 48 89 44 24 40"
+        }
+      ]
+    },
+    "@second/MesherReads": {
+      "comment": "The question the game asks.",
+      "find": [
+        {
+          "pattern": "75 03 B0 01 C3 32 C0 C3 CC CC CC CC CC CC CC 0F B6 81 {second/mesher.ready:d32} C3"
+        }
+      ]
+    },
+    "@second/TreeDetail": {
+      "comment": "How full the tree's memory is, against how fine it may be (a higher factor is coarser).",
+      "find": [
+        {
+          "pattern": "41 8B 8F {second/tree.total:d32} 0F 57 D2 F3 41 0F 10 8F {second/tree.factor:d32} 8B C1 41 2B 87 {second/tree.free:d32} 0F 57 C0"
+        }
+      ]
+    },
+    "@second/Light": {
+      "comment": "A scene's light of its surroundings by guid, 4 bytes into this record.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/SceneEnvironment",
+            "size": 64
+          },
+          "pattern": "48 8D 59 {second/scene.light:d8} 66 0F 6F C1 66 48 0F 7E C8 48 33 43 04"
+        }
+      ]
+    },
+    "@second/Pose": {
+      "comment": "The camera of an input is copied from here; the place the terrain's detail follows is the camera's or, with its flag set, one of its own.",
+      "find": [
+        {
+          "pattern": "4C 8D 6B {second/input.camera:d8} 88 45 80 4D 8B C5 4C 89 AD ?? ?? 00 00 48 8D 8B {second/input.focus:d32} 48 8D 95 ?? ?? 00 00 E8"
+        }
+      ]
+    },
+    "@second/FocusFlag": {
+      "comment": "The flag behind that place.",
+      "find": [
+        {
+          "pattern": "80 79 {second/focus.own:d8} 00 48 8B C2 74 11 0F 10 01 F2 0F 10 49 10 0F 11 02"
+        }
+      ]
+    },
+    "@second/Weather": {
+      "comment": "Rain and snow over the picture, only with this byte of the input.",
+      "find": [
+        {
+          "pattern": "48 83 BA ?? ?? 00 00 00 0F 84 ?? ?? ?? ?? 80 B9 {second/input.weather:d32} 00 0F 84 ?? ?? ?? ?? 4C 8D 8D"
+        }
+      ]
+    },
+    "@second/Glass": {
+      "comment": "The blurred picture behind the game's menus, only with this byte of the input.",
+      "find": [
+        {
+          "pattern": "48 8B 93 ?? ?? 00 00 48 85 D2 74 4D 80 BF {second/input.glass:d32} 00 74 44 4C 8B 85"
+        }
+      ]
+    },
+    "@second/Grid": {
+      "comment": "A terrain source: whether it has data, and per level the size of a block in cells and the number of blocks (4 u32, 0x28 bytes from level to level).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/TerrainRequest",
+            "size": 256
+          },
+          "pattern": "4C 8D 24 BF 4B 8B 5C E7 {second/source.grid:d8}"
+        }
+      ]
+    },
+    "@second/GridCount": {
+      "comment": "The number of blocks lies 8 bytes behind.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/TerrainRequest",
+            "size": 512
+          },
+          "pattern": "4B 8B 6C E7 48 0F 57 C9 F3 0F 5F C8 33 D2 41 0F 28 C2"
+        }
+      ]
+    },
+    "@second/SourceReady": {
+      "comment": "Nothing is read while this u32 is 0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "render/TerrainRequest",
+            "size": 128
+          },
+          "pattern": "41 83 7F {second/source.ready:d8} 00 48 89 AC 24 ?? ?? 00 00 0F 84"
+        }
+      ]
+    },
+    "@second/TickTime": {
+      "comment": "render/SceneTick adds the first i64 of its description to the scene's clock (at the ends of its range it stays there), and stops when the scene is not ready.",
+      "find": [
+        {
+          "pattern": "48 8B 41 {second/scene.clock:d8} 33 F6 48 8B 59 18 49 B8 FF FF FF FF FF FF FF 7F 4C 8B F2 48 8B 12"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "second/asked.quality": {
+      "min_votes": 1,
+      "comment": "Offset of the quality block in the description of render/ViewCreate."
+    },
+    "second/view.quality": {
+      "min_votes": 2,
+      "comment": "Offset of the quality block in a view, 0x90 bytes."
+    },
+    "second/state.full": {
+      "min_votes": 2,
+      "comment": "Two u32 in a view's state: the full size."
+    },
+    "second/state.sizes": {
+      "min_votes": 2,
+      "comment": "The size drawn at, twice (this drawing's and the last one's), by parity."
+    },
+    "second/state.parity": {
+      "min_votes": 2,
+      "comment": "u32: which of the two is this drawing's."
+    },
+    "second/state.scale": {
+      "min_votes": 4,
+      "comment": "f32: the scale of dynamic resolution."
+    },
+    "second/state.scale_step": {
+      "min_votes": 1,
+      "comment": "f32: its last step."
+    },
+    "second/state.mesher": {
+      "min_votes": 2,
+      "comment": "The view's own terrain mesher."
+    },
+    "second/mesher.busy": {
+      "min_votes": 2,
+      "comment": "Byte: its worker is away with a batch."
+    },
+    "second/mesher.ready": {
+      "min_votes": 2,
+      "comment": "Byte: all meshes in reach are there."
+    },
+    "second/tree.total": {
+      "min_votes": 1,
+      "comment": "u32: bricks the tree has room for."
+    },
+    "second/tree.free": {
+      "min_votes": 1,
+      "comment": "u32: bricks still free."
+    },
+    "second/tree.factor": {
+      "min_votes": 1,
+      "comment": "f32: how coarse the tree is, 0.2 to 16."
+    },
+    "second/scene.light": {
+      "min_votes": 1,
+      "comment": "Offset of the record of the scene's surrounding light; the guid is 4 bytes in."
+    },
+    "second/scene.clock": {
+      "min_votes": 1,
+      "comment": "i64: the scene's clock."
+    },
+    "second/input.camera": {
+      "min_votes": 1,
+      "comment": "Offset of the camera in the input of render.view."
+    },
+    "second/input.focus": {
+      "min_votes": 1,
+      "comment": "Offset of the terrain's own place of detail."
+    },
+    "second/focus.own": {
+      "min_votes": 1,
+      "comment": "Byte in that record: use it."
+    },
+    "second/input.weather": {
+      "min_votes": 1,
+      "comment": "Byte: rain and snow over the picture."
+    },
+    "second/input.glass": {
+      "min_votes": 1,
+      "comment": "Byte: the blurred picture behind menus."
+    },
+    "second/source.ready": {
+      "min_votes": 1,
+      "comment": "u32: the source has data."
+    },
+    "second/source.grid": {
+      "min_votes": 1,
+      "comment": "Offset of the first level's block size and count."
+    }
+  },
+  "features": {
+    "render.second_view": {
+      "comment": "Draw a second view of the world. All of it or nothing.",
+      "requires": [
+        "render.scene_views",
+        "render.frame_stages",
+        "render.terrain_region",
+        "render.primary_frame"
+      ],
+      "symbols": [
+        "render/ViewUpdate",
+        "render/SceneTick",
+        "render/SceneReady",
+        "render/SceneEnvironment",
+        "render/RenderScale",
+        "render/SceneMesher",
+        "render/TerrainRequest",
+        "@second/BlockMade",
+        "@second/BlockAsked",
+        "@second/BlockKept",
+        "@second/BlockMemory",
+        "@second/ScaleSizes",
+        "@second/FullSize",
+        "@second/DrawnSizes",
+        "@second/ScaleStep",
+        "@second/ScaleCall",
+        "@second/Mesher",
+        "@second/MesherRun",
+        "@second/MesherBusy",
+        "@second/MesherSent",
+        "@second/MesherReady",
+        "@second/MesherReads",
+        "@second/TreeDetail",
+        "@second/Light",
+        "@second/Pose",
+        "@second/FocusFlag",
+        "@second/Weather",
+        "@second/Glass",
+        "@second/Grid",
+        "@second/GridCount",
+        "@second/SourceReady",
+        "@second/TickTime"
+      ],
+      "constants": [
+        "second/asked.quality",
+        "second/view.quality",
+        "second/state.full",
+        "second/state.sizes",
+        "second/state.parity",
+        "second/state.scale",
+        "second/state.scale_step",
+        "second/state.mesher",
+        "second/mesher.busy",
+        "second/mesher.ready",
+        "second/tree.total",
+        "second/tree.free",
+        "second/tree.factor",
+        "second/scene.light",
+        "second/scene.clock",
+        "second/input.camera",
+        "second/input.focus",
+        "second/focus.own",
+        "second/input.weather",
+        "second/input.glass",
+        "second/source.ready",
+        "second/source.grid"
+      ]
+    }
+  }
+}

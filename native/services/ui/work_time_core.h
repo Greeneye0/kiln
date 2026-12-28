@@ -36,6 +36,7 @@ struct Report {
     uint64_t view_frame = 0;  // the asked view's last measured drawing, 0: none
     bool view_gpu = false;
     uint64_t view_ns = 0;
+    uint32_t pairs = 0, view_pairs = 0;  // the lists the game timed in the frame, and in that drawing
 };
 
 class Core {
@@ -51,6 +52,7 @@ class Core {
     struct Last {
         uint64_t view = 0, frame = 0, ns = 0;
         bool known = false;
+        uint32_t pairs = 0;
     };
 
     std::atomic<bool> wanted_{false};
@@ -102,7 +104,7 @@ public:
         wanted_.store(true, std::memory_order_relaxed);
         Report out = latest_;
         for (const Last& v : views_)
-            if (view && v.view == view) out.view_frame = v.frame, out.view_gpu = v.known, out.view_ns = v.ns;
+            if (view && v.view == view) out.view_frame = v.frame, out.view_gpu = v.known, out.view_ns = v.ns, out.view_pairs = v.pairs;
         return out;
     }
     // The render thread, before anything of frame `number` is recorded. `stamps`: finished() will come for it. False:
@@ -142,10 +144,11 @@ public:
         if (!f) return;
         for (size_t i = 0; i < f->spans.size(); ++i) {
             const uint64_t view = f->spans[i].view;
-            Last done{view, frame, 0, true};
+            Last done{view, frame, 0, true, 0};
             for (size_t k = i; k < f->spans.size(); ++k) {  // a view drawn twice in a frame counts once, whole
                 if (f->spans[k].view != view) continue;
                 uint64_t ns = 0;
+                done.pairs += f->spans[k].last > f->spans[k].first ? f->spans[k].last - f->spans[k].first : 0;
                 done.known &= sum(stamps, pairs, limit, f->spans[k].first, f->spans[k].last, &ns);
                 if (ns > INT64_MAX - done.ns) done.known = false;
                 else done.ns += ns;
@@ -157,6 +160,7 @@ public:
             if (views_.size() >= kViewsKept) views_.erase(views_.begin());
             views_.push_back(done);
         }
+        f->report.pairs = pairs;
         f->report.gpu = sum(stamps, pairs, limit, 0, pairs, &f->report.gpu_ns);
         if (!f->report.gpu) f->report.gpu_ns = 0;
         publish(*f);

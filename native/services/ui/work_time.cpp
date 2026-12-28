@@ -174,6 +174,7 @@ KilnResult KILN_CALL read(KilnHandle view, KilnRenderWork* out) {
     out->meshes_ns = static_cast<int64_t>(r.own[static_cast<size_t>(Part::meshes)]);
     out->views_ns = static_cast<int64_t>(r.own[static_cast<size_t>(Part::views)]);
     out->view_frame = r.view_frame;
+    out->pairs = r.pairs, out->view_pairs = r.view_pairs;
     if (r.view_gpu) out->view_gpu_ns = static_cast<int64_t>(r.view_ns);
     if (why) copy(out->detail, why);
     else if (!r.gpu || (r.view_frame && !r.view_gpu))

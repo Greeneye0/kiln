@@ -57,6 +57,7 @@
 #include "imgui_errors_setting.h"
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): the id of the owner whose drawing erred
 #include "ui_text.h"
+#include "second_view.h"
 #include "view_room.h"
 #include "ui_memory_internal.h"
 #include "theme.h"
@@ -1102,6 +1103,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     gate_attach(api, owner);  // the Gate's client-owned kind localRender (gate_kind.cpp), before the game's UI goes in
     const bool owner_cleanup = owner_retire_attach(api, owner);
     stages::ready(owner_cleanup);
+    wview::views_ready(owner_cleanup);
     region::ready(owner_cleanup);
     kiln::gate::functions::bind_from(api);  // kiln.gate.functions v1 typed C++ bindings (game_functions/ui.g.h)
     // the game's own UI (screens, menu entries, crafting): independent of the overlay's Vulkan hooks
@@ -1132,6 +1134,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     // (chat_input_probe.cpp); the rich chat lines' crash guard knows the game did not end in their drawing (chat_rich.cpp)
     if (info->size >= offsetof(KilnPluginInfo, on_unload) + sizeof(info->on_unload))
         info->on_unload = [](void*) {
+            wview::views_shutdown();
             region::shutdown();
             stages::shutdown();
             art_exit();

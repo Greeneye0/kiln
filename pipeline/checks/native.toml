@@ -280,6 +280,7 @@ discover = ["native/services/assets/tests/svc_reader_sigdb_test.py", "native/ser
             "native/services/ui/tests/terrain_region_sigdb_test.py",
             "native/services/ui/tests/native_pass_sigdb_test.py",
             "native/services/ui/tests/render_sigdb_test.py", "native/services/ui/tests/scene_picture_sigdb_test.py",
+            "native/services/ui/tests/second_view_sigdb_test.py",
             "native/services/ui/tests/ui_damagenumbers_sigdb_test.py",
             "native/services/ui/tests/ui_enemybars_sigdb_test.py", "native/services/ui/tests/ui_playerbars_sigdb_test.py",
             "native/services/ui/tests/ui_screen_rows_sigdb_test.py", "native/services/world/tests/entity_lifetime_sigdb_test.py",
