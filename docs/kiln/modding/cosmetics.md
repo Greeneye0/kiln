@@ -366,7 +366,15 @@ The cook doesn't read code. A look written only in code needs a step in `assets/
 ```
 `model`, `lods`, `attach` and `materials` say what the look says; paths are relative to the mod's folder. A step for a file a look also names wins. A look in code whose file a data file also names needs no step, as the sample's hood. Code can name a block of its own mod's data files, and the other way round ([blocks.md](blocks.md)).
 
-The model's GUID follows from `<mod>:model:<path without the extension>`, and the block works out the same, so there's nothing to copy between them. The cooked files are `assets/cooked/<path with _ for />.bin`, `.blob` and `.model.json`.
+**One file, several looks.** Two looks can name the same model file with other `Materials`, another `Attach` or other `Lods`/`PixelSizes`: a red hat and a blue one from one glTF. Each shows its own (checked in tests, not yet seen in a real game). There is nothing to write for it: the cook makes a small model for each such look, stores the mesh once where it is the same, and says in its warnings which look it could make none for. What to know:
+- `Bones` is the file's: looks of one file name the same bone set, or the cook stops and names both.
+- With a step for the file in `assets/cook.json`, every look of it that differs needs a step of its own, which says what the look says. Of several steps, the last one's model has the file's plain name.
+- A Kiln up to 0.2.0-dev.33.42 shows the first look's materials on all of them, and so does a mod cooked by one until it is cooked again. Give each look its own copy of the file under another name when those players have to see the difference too.
+- A later look inherits omitted `Materials`, `Attach`, `Lods` and `PixelSizes` from the first look for that file. For example, a blue hat can change just `materials` and keep the red hat's attachment and levels. An empty material map also inherits. A supplied map replaces the whole map. If the number of levels changes, give one pixel size per level or let the cook choose them.
+- If the first look maps every material, map every material on later looks too. Use `"*"` for a default. A later look that would need a new material block in the mod falls back to the first model with a cook warning.
+- For explicit `worn` steps, the last step for that file provides the defaults.
+
+The model's GUID follows from `<mod>:model:<path without the extension>`, and the block works out the same, so there's nothing to copy between them. The cooked files are `assets/cooked/<path with _ for />.bin`, `.blob` and `.model.json`. The model of a second look of the file has `-look-` and eight letters or digits after that name, and `assets/cooked/looks.v1.json` lists it, not `assets/assets.json`. The list and the extra models stay directly under `assets/cooked/` even if the recipe writes the plain model to a subfolder.
 
 The build copies a mod's `models/` folder with it, as `blocks/` and `assets/` (`KilnModFolders`, [mdk.md](mdk.md)).
 
@@ -381,7 +389,7 @@ A Kiln client with the mod but without a cook sees the look the block starts fro
 | When | What |
 |---|---|
 | Load | `block cosmetic x, look.model: "models/hat.glb" is not in the mod's folder`, a slot or fit that doesn't exist with the ones that do, a variant its slot never looks at, clients too low |
-| Load, client | A file that isn't cooked, a file cooked on another skeleton or with another `attach`, a morph target the slot never raises |
+| Load, client | A file that isn't cooked, a file cooked on another skeleton or with another `attach`, a morph target the slot never raises, two looks of one file that differ and have only one cooked model |
 | Cook | A weighted vertex past four joints, a mesh with no skin and no `attach`, joints not where the player's skeleton has them, a delta a 16-bit float can't hold |
 | `kiln lint` | The schema, a look's missing file, `clients` too low |
 

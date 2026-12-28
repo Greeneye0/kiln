@@ -176,7 +176,8 @@ files, and outside one folder nothing differs.
   `lods`), `skeleton` and `attach` make the same `.blob`, whatever their materials (only looks that make different parts
   transparent have one each), so the cook writes it once and each
   model's entry in `assets.json` names that one file. Twenty coats or armour mixes of a creature add one small `.bin`
-  each. There is nothing to write in the recipe. Where a package leaves the cooked files out, `kiln pack` gives each
+  each. There is nothing to write in the recipe. Worn looks that name one file in different ways share it too
+  ([cosmetics.md](cosmetics.md#the-cook)). Where a package leaves the cooked files out, `kiln pack` gives each
   model its own file name again, so that every player's cook agrees with the manifest. So give players what `kiln pack`
   makes, not a copy of your project or build folder: a Kiln before 0.2.0-dev.33.28 that cooks such a copy rewrites its
   `assets.json`, and that player then has another mod than the server.

@@ -222,14 +222,16 @@ public sealed record WornLook : IBlock
     /// real game.</summary>
     public IReadOnlyList<string>? HidesRegions { get; init; }
 
-    /// <summary>Coarser files of <see cref="Model"/>, from the next level on. One level is fine.</summary>
+    /// <summary>Coarser files of <see cref="Model"/>, from the next level on. Omit to keep the plain model's levels.</summary>
     public IReadOnlyList<string>? Lods { get; init; }
 
-    /// <summary>When each level shows: one per level, 0 first. Null: a default.</summary>
+    /// <summary>When each level shows. Give one size per level, starting at 0. Omit to keep the plain model's sizes when the level count matches.</summary>
     public IReadOnlyList<double>? PixelSizes { get; init; }
 
-    /// <summary>What draws it: a glTF material's name to a material block's name or a game material's GUID, and <c>"*"</c> for every material. A glTF material it leaves out becomes a block of its own.</summary>
-    public IDictionary<string, string> Materials { get; init; } = new Dictionary<string, string>();
+    /// <summary>Map glTF material names to material blocks or game material GUIDs. Use <c>"*"</c> for the default.
+    /// An empty map inherits the plain model's materials. A nonempty map replaces the whole map. Cover every material
+    /// on an extra look if the plain model has no generated material blocks.</summary>
+    public IDictionary<string, string> Materials { get; init => field = value ?? new Dictionary<string, string>(); } = new Dictionary<string, string>();
 
     /// <summary>The icon: a PNG in the mod's folder, or <c>item:&lt;name&gt;</c>. Null: <see cref="Like"/>'s, or the starter's. A PNG is never sent to players and
     /// asks nothing more of them: with <c>clients: kiln</c>, a player who hasn't the mod gets the item with the icon it would have without the PNG.</summary>

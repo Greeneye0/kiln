@@ -76,6 +76,38 @@ pub fn model_name(file: &str) -> String {
     }
 }
 
+/// What tells the looks of one model file apart: a hash of the materials, slot and levels a look or its recipe step says, as
+/// the cook and Kiln.Blocks work it out (tools/modelcook cook/worn.py look_key, Items/OwnLooks.cs). The cooked model of a look
+/// that wears another look's file in its own way is named `<file's name>-look-<this>`. `levels`: the file is the look's
+/// model, whose levels are its own. None: a field says it in no way a look can.
+fn look_key(look: &Value, levels: bool) -> Option<String> {
+    let list = |k: &str| match look.get(k).filter(|v| levels && !v.is_null()) {
+        Some(v) => v.as_array().map(Vec::as_slice),
+        None => Some(&[][..]),
+    };
+    let text = |k: &str| match look.get(k).filter(|v| !v.is_null()) {
+        Some(v) => v.as_str(),
+        None => Some(""),
+    };
+    let mut said = vec!["attach".to_string(), text("attach")?.to_string(), "lods".into()];
+    for f in list("lods")? {
+        said.push(f.as_str()?.replace('\\', "/"));
+    }
+    said.push("pixelSizes".into());
+    for size in list("pixelSizes")? {
+        let n = size.as_f64()? as f32;
+        said.push(format!("{:08x}", if n == 0.0 { 0 } else { n.to_bits() }));
+    }
+    said.push("materials".into());
+    if let Some(v) = look.get("materials").filter(|v| !v.is_null()) {
+        let sorted: BTreeMap<&String, &Value> = v.as_object()?.iter().collect();
+        for (name, material) in sorted {
+            said.extend([name.clone(), material.as_str()?.to_string()]);
+        }
+    }
+    Some(crate::hash::sha256_hex(said.join("\0").as_bytes())[..8].to_string())
+}
+
 /// Where Kiln.Blocks writes the report of a mod in the game's `kiln/mods`.
 pub fn report_path(game: &Path, mod_id: &str) -> PathBuf {
     game.join("kiln/data/blocks").join(format!("{mod_id}.json"))
@@ -206,8 +238,8 @@ fn read_materials(v: Option<&Value>) -> BTreeMap<String, String> {
 
 type NamedModel = (String, Option<String>, Option<BTreeMap<String, String>>);
 /// A model a mod's files name: [`NamedModel`] by its name as written, and what a worn step or look says of its bones
-/// (None: nothing, a model step; Some(None): the player's; Some(set): bones of the mod's own).
-type Named = (String, Option<String>, Option<BTreeMap<String, String>>, Option<Option<String>>);
+/// (None: nothing, a model step; Some(None): the player's; Some(set): bones of the mod's own), and a look's [`look_key`].
+type Named = (String, Option<String>, Option<BTreeMap<String, String>>, Option<Option<String>>, Option<String>);
 
 /// The models the mod's own files name, each name as written (the game derives a model's GUID from that, whatever case
 /// the file has) with the `attach`, `materials` mapping and `bones` they give it: the look in a blocks file that names the
@@ -220,14 +252,16 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
         let bones = look.get("bones").and_then(Value::as_str).map(str::trim).filter(|b| !b.is_empty());
         let files = [look.get("model"), look.get("female")];
         let variants = look.get("variants").and_then(Value::as_object).into_iter().flat_map(Map::values);
+        let model = files[0].and_then(Value::as_str);
         for f in files.into_iter().flatten().chain(variants).filter_map(Value::as_str) {
-            out.push((model_name(f), attach.map(str::to_string), Some(mats.clone()), Some(bones.map(str::to_string))));
+            let key = look_key(look, model.is_some_and(|m| m.replace('\\', "/") == f.replace('\\', "/")));
+            out.push((model_name(f), attach.map(str::to_string), Some(mats.clone()), Some(bones.map(str::to_string)), key));
         }
     }
     let mut out = Vec::new();
     let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
-    // the recipe first: a step that names the same file as a block wins in the cook (cook/recipe.py)
-    for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten() {
+    // the recipe first, from its end: a step that names the same file as a block or an earlier step wins in the cook (cook/recipe.py)
+    for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten().rev() {
         match step.get("op").and_then(Value::as_str) {
             Some("worn") => take(&mut out, step),
             Some("model") => {
@@ -240,20 +274,27 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
                 let name = step.get("name").and_then(Value::as_str).map(model_name).or_else(|| file.map(model_name));
                 if let Some(n) = name {
                     let bones = step.get("bones").and_then(Value::as_str).map(|b| Some(b.trim().to_string()));
-                    out.push((n, attach, (!mats.is_empty() || step.get("base").is_none()).then_some(mats), bones));
+                    out.push((n, attach, (!mats.is_empty() || step.get("base").is_none()).then_some(mats), bones, None));
                 }
             }
             _ => {}
         }
     }
+    // serde_json maps may sort keys. Preserve the cook's file and declaration order, including
+    // the first position but last value of a repeated key.
+    fn ordered(object: &crate::jsonc::Node) -> impl Iterator<Item = &crate::jsonc::Node> {
+        let mut last: HashMap<_, _> = object.members().iter().map(|m| (&m.key, &m.value)).collect();
+        object.members().iter().filter_map(move |m| last.remove(&m.key))
+    }
     for f in block_files(tree) {
-        let Some(doc) = read_jsonc(tree, &f, MAX_BLOCKS) else { continue };
-        let entries = |sec: &str| doc.get(sec).and_then(Value::as_object).into_iter().flat_map(Map::values);
-        entries("wornLooks").for_each(|v| take(&mut out, v));
+        let Ok(bytes) = tree.read(Path::new(&f), MAX_BLOCKS) else { continue };
+        let Ok((_, doc)) = crate::jsonc::parse_tree_bytes(&bytes) else { continue };
+        let entries = |sec: &str| doc.get(sec).into_iter().flat_map(ordered);
+        entries("wornLooks").for_each(|v| take(&mut out, &v.to_value()));
         for sec in ["cosmetics", "armor", "hair", "beards", "bodyParts"] {
-            entries(sec).filter_map(|c| c.get("look")).for_each(|v| take(&mut out, v));
+            entries(sec).filter_map(|c| c.get("look")).for_each(|v| take(&mut out, &v.to_value()));
         }
-        entries("armorSets").filter_map(Value::as_object).flat_map(Map::values).for_each(|v| take(&mut out, v));
+        entries("armorSets").flat_map(ordered).for_each(|v| take(&mut out, &v.to_value()));
     }
     out
 }
@@ -370,10 +411,25 @@ impl<'a> Models<'a> {
         let named = named_models(&tree);
         let mut bone_hints: HashMap<String, Option<String>> = HashMap::new();
         let mut boned: HashMap<String, String> = HashMap::new();
-        for (name, attach, mats, bones) in &named {
+        // a look that wears another look's file in its own way has a model of its own: whichever does, the block report says it
+        let mut own_looks: HashMap<String, NamedModel> = HashMap::new();
+        for (name, attach, mats, bones, look) in &named {
+            if let (Some(look), Some(file)) = (look, lower.get(&name.to_ascii_lowercase())) {
+                let guid = derive_guid(mod_id, "model", &format!("{name}-look-{look}"));
+                if let Some(Some(set)) = bones {
+                    boned.entry(guid.clone()).or_insert_with(|| set.clone());
+                }
+                // Hash what was written. The cook takes omitted fields from the file's plain model.
+                let key = name.to_ascii_lowercase();
+                let at = attach.clone().or_else(|| hints.get(&key).cloned());
+                let mapping = mats.clone().filter(|m| !m.is_empty()).or_else(|| mat_hints.get(&key).cloned()).or_else(|| mats.clone());
+                own_looks.entry(guid).or_insert_with(|| (file.clone(), at, mapping));
+            }
             let key = name.to_ascii_lowercase();
             if let Some(a) = attach {
-                hints.entry(key.clone()).or_insert_with(|| a.clone());
+                if !bone_hints.contains_key(&key) {
+                    hints.entry(key.clone()).or_insert_with(|| a.clone());
+                }
             }
             // as in the cook, the first worn step or look to name the file says, also that it is on the player's bones
             if let Some(b) = bones {
@@ -392,6 +448,9 @@ impl<'a> Models<'a> {
         // (what the mod's own files say of that comes first: an older cook may say another)
         for v in sidecars(&tree, mod_id, data) {
             let (Some(guid), Some(name)) = (v.get("guid").and_then(Value::as_str), v.get("name").and_then(Value::as_str)) else { continue };
+            if own_looks.contains_key(&guid.to_ascii_lowercase()) && !guid.eq_ignore_ascii_case(&derive_guid(mod_id, "model", name)) {
+                continue;
+            }
             let key = name.replace('\\', "/").to_ascii_lowercase();
             let Some(file) = lower.get(&key) else { continue };
             let attach = hints.get(&key).cloned().or_else(|| v.get("attach").and_then(Value::as_str).map(str::to_string));
@@ -409,7 +468,7 @@ impl<'a> Models<'a> {
         }
         // one that fits is there too (a package's own beside those the cook made)
         strays.retain(|ours, _| !by_guid.contains_key(ours));
-        for (name, _, _, _) in &named {
+        for (name, ..) in &named {
             let key = name.to_ascii_lowercase();
             if let Some(file) = lower.get(&key) {
                 by_guid.entry(derive_guid(mod_id, "model", name)).or_insert_with(|| {
@@ -426,6 +485,9 @@ impl<'a> Models<'a> {
             by_guid.entry(derive_guid(mod_id, "model", &name)).or_insert_with(|| {
                 (f.clone(), hints.get(&key).cloned(), mat_hints.get(&key).cloned())
             });
+        }
+        for (guid, own) in own_looks {
+            by_guid.entry(guid).or_insert(own);
         }
         let rigs = if boned.is_empty() { HashMap::new() } else { bone_set_models(&tree) };
         Models {
@@ -446,8 +508,7 @@ impl<'a> Models<'a> {
 
     /// A model entry as look-parts.js reads it: `{item}`, `{gltf, morphs, attach[, materials][, bones, rig]}`, or null (not
     /// found, not copied).
-    /// The materials are the ones the model's cook takes ([`Models::by_guid`]: one cooked model per file, whichever looks
-    /// have it). `item_mats`, the look block's own `worn.materials` (from the block report), count where none of those says:
+    /// The materials are the ones the model's cook takes ([`Models::by_guid`]: a cooked model of the file, or a look's own). `item_mats`, the look block's own `worn.materials` (from the block report), count where none of those says:
     /// a look in code whose file has no step yet.
     fn entry(&mut self, v: Option<&Value>, what: &str, item_mats: &BTreeMap<String, String>, problems: &mut Vec<String>) -> Value {
         let Some(s) = v.and_then(Value::as_str) else { return Value::Null };
@@ -638,7 +699,7 @@ fn game_styles() -> &'static HashMap<String, u32> {
 /// not.
 fn jsonc(tree: &ModTree, rel: &str, max: u64) -> std::result::Result<Value, String> {
     let b = tree.read(Path::new(rel), max)?;
-    super::modded::parse_jsonc(&String::from_utf8_lossy(&b)).map_err(|e| e.message)
+    super::modded::parse_jsonc(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).map_err(|e| e.message)
 }
 
 fn read_jsonc(tree: &ModTree, rel: &str, max: u64) -> Option<Value> {
@@ -648,6 +709,7 @@ fn read_jsonc(tree: &ModTree, rel: &str, max: u64) -> Option<Value> {
 /// The mod's `blocks/*.json` and `blocks/generated/*.json` (Kiln.Blocks reads both), sorted.
 fn block_files(tree: &ModTree) -> Vec<String> {
     let mut v = tree.list("blocks", "json");
+    v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     v.extend(tree.list("blocks/generated", "json"));
     v
 }
@@ -1554,6 +1616,65 @@ mod tests {
         assert!(item("bare")["model"].get("materials").is_none());
         // ... and for a step that only names a base model, the cooked file
         assert_eq!(item("based")["model"]["materials"], json!({ "*": skin_guid }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The same looks and keys as the cook's test (tools/modelcook/tests/test_two_looks.py, KEYS).
+    #[test]
+    fn a_looks_key_is_the_cooks() {
+        let look = |m: &str| json!({ "model": "models/hat.gltf", "attach": "Head", "materials": { "*": m } });
+        assert_eq!(look_key(&look("red"), true).as_deref(), Some("6ed0ede2"));
+        assert_eq!(look_key(&look("blue"), true).as_deref(), Some("90f17e2b"));
+        assert_eq!(look_key(&json!({ "model": "models/hat.gltf", "attach": null }), true).as_deref(), Some("92d3006d"));
+        let all = json!({ "model": "models/hat.gltf", "attach": "Hips", "lods": ["models\\hat1.gltf", "models/hat2.gltf"], "pixelSizes": [0.01, 0.0000025, 3],
+            "materials": { "b": "x", "a": "y", "*": "z", "\u{e9}": "w", "\u{1f600}": "v", "\u{ffee}": "u" } });
+        assert_eq!(look_key(&all, true).as_deref(), Some("a1266550"));
+        assert_ne!(look_key(&all, false).as_deref(), Some("a1266550"));
+        assert_eq!(look_key(&json!({ "materials": [] }), true), None);
+        assert_ne!(look_key(&json!({"pixelSizes": [0, 0.0000011]}), true), look_key(&json!({"pixelSizes": [0.0, 0.0000012]}), true));
+    }
+
+    /// Two looks of one file, each with a cooked model of its own or (an older cook) both with the file's.
+    #[test]
+    fn looks_of_one_file_have_their_own_materials() {
+        let root = tmp("two-looks");
+        let game = root.join("game");
+        let id = "two-looks";
+        let dir = root.join("mods").join(id);
+        let (red, blue) = ("00000000-0000-0000-0000-00000000b0d1", "00000000-0000-0000-0000-00000000fac3");
+        for name in ["hat", "cap"] {
+            put(&dir.join(format!("models/{name}.glb")), &glb(&json!({ "asset": { "version": "2.0" } })));
+        }
+        let look = |file: &str, m: &str, attach: &str| json!({ "model": file, "attach": attach, "materials": { "*": m } });
+        let coat = json!({ "model": "models/hat.glb", "attach": "Neck" });
+        let dye = json!({ "model": "models/hat.glb", "materials": { "*": blue } });
+        let blocks = format!(r#"{{ "format": 1, "cosmetics": {{
+            "z": {{ "look": {} }}, // first even when a JSON map would sort it last
+            "a": {{ "look": {} }}, "c": {{ "look": {coat} }}, "d": {{ "look": {dye} }},
+        }} }}"#, look("models/hat.glb", red, "Head"), look("models/hat.glb", blue, "Hips"));
+        put(&dir.join("blocks/hats.json"), format!("\u{feff}{blocks}").as_bytes());
+        let step = |m: &str| json!({ "op": "worn", "model": "models/cap.glb", "attach": "Head", "materials": { "*": m } });
+        put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [step(red), step(blue)] })).unwrap().as_slice());
+        let own = |file: &str, look: &Value| derive_guid(id, "model", &format!("{file}-look-{}", look_key(look, true).unwrap()));
+        let plain = |file: &str| derive_guid(id, "model", file);
+        let hat_b = own("models/hat", &look("", blue, "Hips"));
+        let cap_a = own("models/cap", &look("", red, "Head"));
+        let hat_c = own("models/hat", &coat);
+        let hat_d = own("models/hat", &dye);
+        for (stem, guid, name, m) in [("models_hat", plain("models/hat"), "models/hat", red), ("models_hat-look-1", hat_b.clone(), "models/hat", blue),
+            ("models_cap", plain("models/cap"), "models/cap", blue), ("models_cap-look-1", cap_a.clone(), "models/cap", red)] {
+            put(&dir.join(format!("assets/cooked/{stem}.model.json")), serde_json::to_vec(&json!({ "format": 1, "guid": guid, "name": name, "materials": [m] })).unwrap().as_slice());
+        }
+        let block = |n: u32, model: String| json!({ "items": [{ "guid": format!("1000000{n}-0000-4000-8000-000000000001"), "name": format!("Kiln_{n}") }], "bodyPart": "Head", "worn": { "model": model } });
+        let report = json!({ "format": 1, "mod": id, "blocks": { "a": block(1, plain("models/hat")), "b": block(2, hat_b), "c": block(3, cap_a), "d": block(4, plain("models/cap")), "e": block(5, hat_c), "f": block(6, hat_d) } });
+        put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
+        let v = build(&[ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }], Some(&game), &root.join("out/modded"));
+        let model = |k: &str| v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:{k}")).unwrap()["model"].clone();
+        for (k, m, attach) in [("a", red, "Head"), ("b", blue, "Hips"), ("c", red, "Head"), ("d", blue, "Head"), ("e", red, "Neck"), ("f", blue, "Head")] {
+            assert_eq!((&model(k)["materials"], &model(k)["attach"]), (&json!({ "*": m }), &json!(attach)), "{k}");
+        }
+        assert_eq!(model("a")["gltf"], model("b")["gltf"]);
+        assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
