@@ -83,6 +83,9 @@
     "native/services/assets/hooks.cpp#install_ui_hooks": [
       "bool install_ui_hooks"
     ],
+    "native/services/assets/hooks.cpp#make_resource_room": [
+      "void make_resource_room"
+    ],
     "native/services/assets/hooks.cpp#merge_by_type_out": [
       "void merge_by_type_out"
     ],
@@ -98,6 +101,9 @@
     ],
     "native/services/assets/hooks.cpp#on_init_after": [
       "void on_init_after(gf"
+    ],
+    "native/services/assets/hooks.cpp#on_init_before": [
+      "void on_init_before("
     ],
     "native/services/assets/hooks.cpp#on_io_create_override": [
       "void on_io_create_override",
@@ -138,6 +144,12 @@
       "void loaded_report_capability",
       "const char* write_off"
     ],
+    "native/services/assets/resource_room.h#make": [
+      "inline Made make(Memory"
+    ],
+    "native/services/assets/resource_room.h#needed": [
+      "inline Need needed(Source"
+    ],
     "native/services/assets/store.cpp#add_blob_locked": [
       "KilnResult add_blob_locked"
     ],
@@ -164,6 +176,9 @@
     ],
     "sigdb/symbols/server.d/assets.json#assets.content": [
       "\"assets.content\": {"
+    ],
+    "sigdb/symbols/server.d/assets.json#assets.resource_room": [
+      "\"assets.resource_room"
     ],
     "sigdb/symbols/server.d/assets.json#assets.resources": [
       "\"assets.resources\": {"

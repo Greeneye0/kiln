@@ -227,6 +227,43 @@
       "confidence": "checked",
       "note": "the field offset is the caller's (Kiln.Assets' reflected resources take it from kiln.types by name); refused where kiln.assets serves the key. Reported on both sides; a client has no server world, so it only writes where a server world runs."
     },
+    "assets.resource_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "assets/ResourceInit",
+          "mode": "steer",
+          "at": "native/services/assets/hooks.cpp#on_init_before"
+        }
+      ],
+      "writes": [
+        {
+          "what": "only when the .kfc's streams unpack to more than the game's area holds: allocate a replacement, decommit the original without releasing its address, and put the replacement's {address, size} in the settings ResourceInit is about to read",
+          "via": [
+            "assets/ResourceInit"
+          ],
+          "constants": [
+            "assets/init.area",
+            "assets/init.kfc"
+          ],
+          "at": "native/services/assets/hooks.cpp#make_resource_room"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/assets.json#assets.resource_room",
+        "native/services/assets/resource_room.h#needed",
+        "native/services/assets/resource_room.h#make",
+        "native/services/assets/hooks.cpp#install_resource_hooks"
+      ],
+      "confidence": "checked",
+      "note": "The game reserves 490 MiB and adds the streams' sizes without comparing the sum with it (@assets/ResourceInit.unchecked_sum; docs/re/resources.md section 9). Off: the game keeps its area and kiln.log says so."
+    },
     "assets.resources": {
       "kind": "sigdb-feature",
       "sides": [
