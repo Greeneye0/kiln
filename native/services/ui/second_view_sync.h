@@ -101,6 +101,7 @@ struct Sync {
     const KilnApi* services = nullptr;
     KilnOwner owner = 0;
     Local local;
+    bool interrupted = false;
     unsigned cancelled = 0;
     uint64_t retry_actors = 0;
     void prepare(const KilnApi& api, KilnOwner who) {
@@ -163,7 +164,7 @@ struct Sync {
     }
     // No lock is held here. Both families share the table snapshot and revalidate it after calls.
     bool update(Mem& m, Clock clock, uint64_t now, Address player, Address owned, const Shot& shot, const Options& opt) {
-        if (player == owned || (scene && scene != owned)) return false;
+        if (interrupted || player == owned || (scene && scene != owned)) return false;
         scene = owned;
         cost = {};
         auto& a = cost.objects;
@@ -208,7 +209,10 @@ struct Sync {
         else p.reasons = calls.plants() ? KILN_RENDER_VIEW_ALLOCATION : KILN_RENDER_VIEW_MISSING;
         if (tables && plants && !s.recheck()) return false;
         p.ms = all.elapsed() - a.ms;
-        return animated(s, clock, now, tables);
+        const bool ok = animated(s, clock, now, tables);
+        // No replay after losing the store in the middle of a removal or dense compaction.
+        interrupted = !s.safe;
+        return ok;
     }
 
     // The renderer has already staged its draw lists. A despawn now cancels this one drawing.
@@ -244,6 +248,7 @@ struct Sync {
         return true;
     }
     bool finish(Mem& m, Address owned) {
+        if (interrupted) return false;
         if (!scene || ((!objects || objects->shown.empty()) && (!actors || actors->live.empty()))) return true;
         Step s{m, calls, {}, {}, {}, {}};
         if (owned != scene || !s.to.load(m, owned) || !same_store(s.to)) return false;
@@ -251,6 +256,7 @@ struct Sync {
             Groups to;
             if (!to.load(m, owned)) return false;
             actors->clear(s, to, cost.actors);
+            if (!s.safe) return false;
         }
         if (objects) {
             for (auto& e : objects->shown) s.drop(e.twin.own);

@@ -356,5 +356,20 @@ void actors() {
     draw();
     CHECK(!fail_read_once && b.live && current());
     clear();
+
+    // A new page can present the same generation as a former group. It never inherits ownership.
+    src.add(0, skeleton.at(), 0, 1, body.at(), 5, 11);
+    draw();
+    CHECK(b.live && current());
+    Block other = dst.entries;
+    dst.page.set(8, other.at());
+    const auto prior_destroys = destroyed;
+    CHECK(!current());
+    CHECK(!sync.finish(g_mem, b.scene.at()) && destroyed == prior_destroys);
+    dst.page.set(8, dst.entries.at());
+    // The caller is retiring the scene. The fake destructor reclaims any unverified allocations.
+    removed += std::popcount(b.live);
+    destroyed += (destroyed == prior_destroys);
+    b.live = 0;
 }
 }  // namespace furniture

@@ -37,9 +37,9 @@ struct Groups {
         // kiln-game-value: sigdb @items/PoseEntry, anim/scene.entry_pose
         return pages.entry(m, id, 0x98);
     }
-    bool read(Mem& m, Id id, Pose& p, Guid& guid) const {
+    bool read(Mem& m, Id id, Pose& p, Guid& guid, Address expected = 0) const {
         const auto e = entry(m, id);
-        return e && m.get(e + 8, &p) && p.allocation && p.count && p.count <= 1024 &&
+        return e && (!expected || expected == e) && m.get(e + 8, &p) && p.allocation && p.count && p.count <= 1024 &&
                p.start <= joints && p.count <= joints - p.start &&
                range(p.skeleton, sizeof guid) && m.get(p.skeleton, &guid) && bool(guid);
     }
@@ -72,6 +72,7 @@ struct Actor {
         }
     } pose;
     uint64_t last;
+    Address owned_entry;  // Identity only. Re-resolve through today's page directory before use.
 };
 struct Actors {
     Queue q;
@@ -123,32 +124,37 @@ struct Actors {
         word &= ~mask;
         return false;
     }
-    // Remove all parts before their group, including a partly constructed one.
+    static bool owns(Step& s, const Groups& to, const Actor& a) {
+        Groups current;
+        return a.owned_entry && current.load(s.m, s.to.scene) && current.pages == to.pages &&
+               current.entry(s.m, a.group.own) == a.owned_entry;
+    }
+    // Removing a bound part also unlinks it from the group. Verify its page before both calls.
     void drop(Step& s, const Groups& to, const Actor& a) {
+        if (!s.safe || (a.group.own && !owns(s, to, a))) { s.safe = false; return; }
         ids.clear();
         for (uint32_t i = 0; i < a.count; ++i) {
             const auto id = parts[a.start + i].own;
             if (s.removable(id)) ids.push_back(id);
             if (!s.safe) return;
         }
-        if (!s.safe) return;
         if (!ids.empty()) {
             const Span batch{ids.data(), ids.size()};
             s.call.remove(s.scene(), &batch);
             if (!s.recheck()) return;
         }
         if (a.group.own) {
-            Groups current;
-            if (!current.load(s.m, s.to.scene) || current.pages != to.pages) { s.safe = false; return; }
-            if (current.entry(s.m, a.group.own)) {
-                s.call.destroy(s.scene(), a.group.own);
-                if (!s.recheck()) return;
-            }
+            if (!owns(s, to, a)) { s.safe = false; return; }
+            s.call.destroy(s.scene(), a.group.own);
+            if (!s.recheck()) return;
         }
         present[a.group.source & 65535] = 0;
     }
     void clear(Step& s, const Groups& to, Count& c) {
-        for (auto& a : live) drop(s, to, a);
+        for (auto& a : live) {
+            drop(s, to, a);
+            if (!s.safe) return;
+        }
         c.removed += uint32_t(live.size());
         live.clear();
         parts.clear();
@@ -160,7 +166,7 @@ struct Actors {
         Guid guid;
         if (!from.unchanged(s.m, s.from.scene) || !to.unchanged(s.m, s.to.scene) || !from.away(to) ||
             !from.read(s.m, a.group.source, p, guid) || guid != a.group.guid ||
-            !to.read(s.m, a.group.own, other, guid) || guid != a.group.guid || other.count != p.count) return false;
+            !to.read(s.m, a.group.own, other, guid, a.owned_entry) || guid != a.group.guid || other.count != p.count) return false;
         const auto size = size_t(p.count) * 48;
         return separate(from.locals + size_t(p.start) * 48, size, to.locals + size_t(other.start) * 48, size);
     }
@@ -229,6 +235,12 @@ struct Actors {
             return KILN_RENDER_VIEW_INVALID;
         }
         to = grown;
+        a.owned_entry = to.entry(s.m, a.group.own);
+        if (!a.owned_entry || !from.unchanged(s.m, s.from.scene) ||
+            a.owned_entry == from.entry(s.m, a.group.source)) {
+            s.safe = false;
+            return KILN_RENDER_VIEW_INVALID;
+        }
         if (!valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
         for (auto& id : ids) {
             Instance x, y;
@@ -243,7 +255,7 @@ struct Actors {
             id = made;
         }
         for (auto id : ids) if (!s.to.live(s.m, id)) return KILN_RENDER_VIEW_INVALID;
-        if (!to.unchanged(s.m, s.to.scene) || !to.entry(s.m, a.group.own)) return KILN_RENDER_VIEW_POSE;
+        if (!to.unchanged(s.m, s.to.scene) || to.entry(s.m, a.group.own) != a.owned_entry) return KILN_RENDER_VIEW_POSE;
         const Span batch{ids.data(), ids.size()};
         s.call.bind(s.scene(), &batch, a.group.own);
         if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
