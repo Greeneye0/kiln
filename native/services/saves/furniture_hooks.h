@@ -10,6 +10,9 @@
 #include <optional>
 #include <span>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "furniture_record.h"
 
@@ -60,6 +63,7 @@ struct Rules {
     std::vector<Piece> pieces;     // what comes back as itself now
     std::vector<Rule> rules;       // the same, by the same index
     std::vector<Guid> kept;        // every template that had storage since the start: a mod that goes while the game runs loses nobody's items
+    std::vector<uint32_t> items;   // their placing items for undo, even before the first scan
     std::vector<uint64_t> titles;  // every name a mod gave its pieces since the start
     std::vector<Box> boxes;        // the game's storage boxes; places are looked up per world
 };
@@ -80,11 +84,20 @@ public:
     template <class Work>
     bool attempt(Work&& work) {
         if (blocked()) return false;
-        try {
-            if (work()) return true;
-        } catch (...) {
-            // Allocation failures and test fault injection. The Windows hook also guards access faults.
+        volatile bool in_game = false;  // local to this invocation, including recursive calls
+#ifdef _WIN32
+        __try {
+            if (work(in_game)) return true;
+        } __except (in_game ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_EXECUTE_HANDLER) {
+            // Keep game faults on the game's path. Never resume a partially completed conversion.
         }
+#else
+        try {
+            if (work(in_game)) return true;
+        } catch (...) {
+            if (in_game) throw;
+        }
+#endif
         fail();
         return false;
     }
@@ -125,13 +138,16 @@ public:
         std::lock_guard lk(mu_);
         auto next = std::make_unique<Rules>();
         const Rules* now = all_.empty() ? nullptr : all_.back().get();
-        if (now) next->kept = now->kept, next->titles = now->titles;
+        if (now) next->kept = now->kept, next->titles = now->titles, next->items = now->items;
         for (const auto& r : rules) {
             next->pieces.push_back(r.piece);
+            next->items.push_back(r.piece.item);
             if (std::find(next->kept.begin(), next->kept.end(), r.piece.guid) == next->kept.end()) next->kept.push_back(r.piece.guid);
             if (r.piece.title && std::find(next->titles.begin(), next->titles.end(), r.piece.title) == next->titles.end()) next->titles.push_back(r.piece.title);
         }
         std::sort(next->kept.begin(), next->kept.end());
+        std::sort(next->items.begin(), next->items.end());
+        next->items.erase(std::unique(next->items.begin(), next->items.end()), next->items.end());
         std::sort(next->titles.begin(), next->titles.end());
         next->rules = std::move(rules);
         next->boxes = boxes.empty() && now ? now->boxes : std::move(boxes);
@@ -142,6 +158,12 @@ public:
     }
 
     const Rules* rules() const { return rules_.load(std::memory_order_acquire); }
+
+    bool protect(bool tracked, uint32_t item, std::optional<bool> empty) const {
+        if (tracked) return !empty.value_or(false);
+        const auto* r = rules();
+        return empty == false && r && std::binary_search(r->items.begin(), r->items.end(), item);
+    }
 
     // ---- a save ----
 
@@ -305,7 +327,7 @@ private:
 
     static bool same(const Rules& a, const Rules& b) {
         const auto piece = [](const Piece& x, const Piece& y) { return x.item == y.item && x.guid == y.guid && x.slots == y.slots && x.title == y.title; };
-        return a.kept == b.kept && a.titles == b.titles &&
+        return a.kept == b.kept && a.titles == b.titles && a.items == b.items &&
                std::equal(a.rules.begin(), a.rules.end(), b.rules.begin(), b.rules.end(),
                           [&](const Rule& x, const Rule& y) { return piece(x.piece, y.piece) && x.parts == y.parts && x.setup == y.setup && x.slots_at == y.slots_at && x.state == y.state && x.empty_at == y.empty_at; }) &&
                std::equal(a.boxes.begin(), a.boxes.end(), b.boxes.begin(), b.boxes.end(),

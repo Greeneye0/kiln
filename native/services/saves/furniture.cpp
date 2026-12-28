@@ -48,6 +48,7 @@ KilnOwner g_owner = 0;
 Furniture g_f;
 uint32_t g_guid_at = 0;            // where the reader keeps the template's GUID on its stack
 uint32_t g_empty = 0, g_empty_at = 0;  // InventoryEmptyState and its flag
+uint32_t g_used = 0;
 uintptr_t g_site = 0, g_create = 0, g_result = 0;
 uint32_t g_full = 0;
 
@@ -65,8 +66,6 @@ Hooks& hooks() {
     static auto* h = new Hooks;
     return *h;
 }
-
-thread_local volatile bool t_in_game = false;  // the SEH filter reads it
 
 std::shared_mutex g_tracked_mu;
 std::unordered_set<KilnEntity> g_tracked;
@@ -149,6 +148,11 @@ std::string types() {
             break;
         }
     if (!found) return "the game's available slot count can't be read";
+    const KilnType* used = t->type_by_name(ks("keen::ecs::UsedItem"));
+    info = {};
+    info.size = sizeof info;
+    if (!used || t->type_info(used, &info) != KILN_OK || info.type_size != sizeof(uint32_t)) return "the placing item can't be read";
+    g_used = info.hash;
     const KilnType* empty = t->type_by_name(ks("keen::ecs::InventoryEmptyState"));
     info = {};
     info.size = sizeof info;
@@ -184,36 +188,27 @@ std::string window(const KilnHooksApi* h) {
 
 using Write = gf::saves::writePiece::OverrideEvent;
 
-bool write(Write& ev) {
+bool write(Write& ev, volatile bool& in_game) {
     if (!g_f.ours(ev.record)) {
-        t_in_game = true;
+        in_game = true;
         (void)ev.call_original();
-        t_in_game = false;
+        in_game = false;
         return true;
     }
     const uint8_t own = ev.family;
     const auto boxed = g_f.counts.boxed.load(std::memory_order_relaxed);
     const int status = g_f.write(ev.piece, ev.record, own, [&](uint8_t family) {
         // The piece's own writer is the rest of the chain, once at most (write_piece runs it last). The chests' goes straight to the game.
-        t_in_game = true;
+        in_game = true;
         const bool called = family == own ? ev.call_original() == KILN_OK :
             gf::saves::writePiece::call_unhooked(g_owner, ev.out, ev.piece, ev.record, family).ok();
-        t_in_game = false;
+        in_game = false;
         return called ? static_cast<int>(*static_cast<const uint8_t*>(ev.out)) : -1;
     });
     ev.set_result(ev.out);
     if (!boxed && g_f.counts.boxed.load(std::memory_order_relaxed))
         say(KILN_LOG_INFO, "saves: furniture with items in it is saved as the game's own storage boxes (the first one of this run)");
     return status == 0;
-}
-
-// False: a fault of this file's own. One in the game's writers goes on to whoever takes the game's.
-bool guarded(Write& ev) {
-    __try {
-        return write(ev);
-    } __except (t_in_game ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
 }
 
 void broke() {
@@ -234,7 +229,7 @@ void on_write(Write& ev) {
         (void)ev.call_original();
         return;
     }
-    if (g_f.guard.attempt([&] { return guarded(ev); })) return;
+    if (g_f.guard.attempt([&](volatile bool& in_game) { return write(ev, in_game); })) return;
     store<uint64_t>(static_cast<uint8_t*>(ev.out), 0, g_full);
     ev.set_result(ev.out);
     broke();
@@ -262,18 +257,26 @@ void KILN_CALL on_create(KilnRegisters* r, void*) {
 void on_pick_up(gf::gameplay::pickUpProp::BeforeEvent& ev) {
     if (!ev.what) return;
     const KilnEntity piece = *static_cast<const KilnEntity*>(ev.what);
+    bool tracked;
     {
         std::shared_lock lk(g_tracked_mu);
-        if (!g_tracked.count(piece)) return;
+        tracked = g_tracked.count(piece) != 0;
     }
     const uintptr_t world = g_api->world(KILN_WORLD_SERVER);
-    if (!world) return;
     struct {
         const uint8_t* bytes = nullptr;
         uint64_t size = 0;
     } state;
-    const auto got = gf::world::getComponent::call(g_owner, &state, reinterpret_cast<void*>(world), g_empty, piece);
-    if (got.ok() && state.bytes && state.size > g_empty_at && state.bytes[g_empty_at]) return;  // it holds nothing
+    std::optional<bool> empty;
+    uint32_t item = 0;
+    if (world) {
+        auto* w = reinterpret_cast<void*>(world);
+        if (gf::world::getComponent::call(g_owner, &state, w, g_empty, piece).ok() && state.bytes && state.size > g_empty_at)
+            empty = state.bytes[g_empty_at] != 0;
+        if (!tracked && empty == false && gf::world::getComponent::call(g_owner, &state, w, g_used, piece).ok() && state.bytes && state.size >= sizeof item)
+            item = load<uint32_t>(state.bytes, 0);
+    }
+    if (!g_f.protect(tracked, item, empty)) return;
     g_kept.fetch_add(1, std::memory_order_relaxed);
     ev.cancel(0);
 }

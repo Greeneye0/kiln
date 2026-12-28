@@ -13,4 +13,7 @@ for san in address,undefined thread; do
         "$out/$t-${san%%,*}"
     done
 done
-if [ -n "${KILN_SERVER_EXE:-}${KILN_CLIENT_EXE:-}" ]; then python3 -I "$here/furniture_save_sigdb_test.py"; fi
+images=()
+if [[ -n ${KILN_SERVER_EXE:-} ]]; then images+=(--server "$KILN_SERVER_EXE"); fi
+if [[ -n ${KILN_CLIENT_EXE:-} ]]; then images+=(--client "$KILN_CLIENT_EXE"); fi
+if ((${#images[@]})); then python3 -I "$here/furniture_save_sigdb_test.py" "${images[@]}"; fi

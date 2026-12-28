@@ -97,7 +97,13 @@ struct Save {
 } *g_save = nullptr;
 
 uint64_t find_record(const void* map, const uint32_t* id) {
-    if (g_save->fail_lookup) throw 42;  // first read back after the game has changed the record
+    if (g_save->fail_lookup) {  // first read back after the game has changed the record
+#ifdef _WIN32
+        RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+#else
+        throw 42;
+#endif
+    }
     check(map == g_save->self.data() + 0x178, "the map of the save");
     const auto it = g_save->where.find(*id);
     return it == g_save->where.end() ? UINT64_MAX : it->second;
@@ -151,7 +157,7 @@ struct Turn {
         const auto writer = [&](uint8_t family) { return game_writes(e, family, changed); };
         result = 0;
         // As in the game, the batch ignores individual errors. Only the serializer result gates publication.
-        f.guard.attempt([&] { return (f.ours(e.head.data()) ? f.write(piece.data(), e.head.data(), own, writer) : writer(own)) == 0; });
+        f.guard.attempt([&](volatile bool&) { return (f.ours(e.head.data()) ? f.write(piece.data(), e.head.data(), own, writer) : writer(own)) == 0; });
         f.guard.finish(&result, 0x27);
         if (!result) published = turn;
     }
@@ -206,12 +212,17 @@ void saving() {
     chest.pages = 2;
     chest.stacks = {0, 9};
     check(!f.ours(cabinet.head.data()), "no rule yet: nothing is ours");
+    check(!f.protect(false, kCabinetItem, false), "no protection without a rule");
     t.run(cabinet, kProp);
     check(save.own_writes == 1 && save.chest_writes == 0, "and the game writes the piece as ever");
 
     check(f.set({rule(kCabinet, kCabinetItem, 48), rule(kShelf, 0x5E1F, 8)}, kBoxes), "rules taken");
     check(!f.set({rule(kCabinet, kCabinetItem, 48), rule(kShelf, 0x5E1F, 8)}, kBoxes), "the same rules again change nothing");
     check(f.ours(cabinet.head.data()) && !f.ours(lamp.head.data()) && !f.ours(chest.head.data()) && !f.ours(nullptr), "ours by its template only");
+    check(f.protect(false, kCabinetItem, false), "a filled cabinet is protected before the first scan");
+    check(!f.protect(false, kCabinetItem, std::nullopt), "an ordinary cabinet has no inventory");
+    check(!f.protect(false, kChestItem, false) && !f.protect(true, kCabinetItem, true), "leave other chests and empty pieces to the game");
+    check(f.protect(true, 0, std::nullopt), "a tracked piece is protected while the world is unreadable");
 
     cabinet.pages = 6;
     t.run(cabinet, kProp);
@@ -255,6 +266,7 @@ void saving() {
     // the mod goes while the game runs: what is in the piece is still saved
     cabinet.stacks = {0, 1};
     check(f.set({}, {}), "no rule any more");
+    check(f.protect(false, kCabinetItem, false), "a late deposit after the mod goes is protected too");
     t.run(cabinet, kProp);
     check(load<uint8_t>(save.handle(11), 0) == kChest && load<uint16_t>(save.record(11), 0x56) == g_world.place(guid(56)), "a mod that goes while the game runs loses nobody's items");
     cabinet.room = false;
