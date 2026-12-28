@@ -48,9 +48,10 @@ internal static class CharacterEditorShape
     internal static void Set(BodyShape? shape, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetPreviewShape";
-        if (!ModContext.TryCallerOrRetired(api, out _)) return;
+        if (!ModContext.TryCaller(api, callerAssembly, out _)) return;
         CharacterEditorRuntime.RequireClientSide(api);
         CharacterEditorRuntime.EnsureStarted();
+        if (shape is not null && CharacterEditorRuntime.CurrentMode() == CharacterEditorMode.None && !ShowsOwnFigure(_hud)) return;
         var owner = CharacterEditorRuntime.RequireOwner(api, callerAssembly, out var mod);
         if (shape is not null && !CharacterEditorRuntime.Host.PreviewShapeAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.PreviewShapeCapability, "the game's character preview can't show a body shape here");
@@ -99,6 +100,9 @@ internal static class CharacterEditorShape
         var host = CharacterEditorRuntime.Host;
         var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer);
         if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen) return;
+        if ((_seen.Session != 0 && (_seen.Session != now.ClientWorldSession || _seen.Player != now.LocalPlayer)) ||
+            ShowsOwnFigure(_hud) && !ShowsOwnFigure(hud) && mode == CharacterEditorMode.None)
+            lock (Gate) Given.Clear();
         _seen = now;
         _hud = hud;
         Refresh();

@@ -167,7 +167,8 @@ public static class CharacterEditor
     /// <summary>Shows a body shape on the figure in the game's character previews without staging it: the creator, the barber,
     /// the inventory and character pages. It is drawn with the next picture, over the draft's shape and the character's own;
     /// of several mods the one that set it last shows. It goes with null, <see cref="ClearPreview"/>, the creator or barber
-    /// closing, and the mod's unload. To keep a shape, give the draft one: <see cref="SetDraft"/> shows it here by itself.
+    /// closing, leaving the inventory pages or the world, and the mod's unload. With no such screen open a new shape is
+    /// ignored. To keep a shape, give the draft one with <see cref="SetDraft"/>.
     /// Not yet seen in a running game. Since 1.0.</summary>
     /// <param name="shape">The shape (<see cref="BodyShape.Normal"/>: the game's size), or null to take the mod's back.</param>
     /// <exception cref="KilnUnavailableException"><see cref="PreviewShapeAvailable"/> is false.</exception>

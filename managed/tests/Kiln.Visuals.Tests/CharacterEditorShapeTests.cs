@@ -232,4 +232,32 @@ public sealed class CharacterEditorShapeTests : IDisposable
         Assert.Equal(0.1f, Shown!.Height);
         Assert.StartsWith("Warn: the character preview shows a size outside", Assert.Single(_host.Logs));
     }
+
+    [Fact]
+    public void A_late_shape_does_not_survive_into_the_next_screen()
+    {
+        Open();
+        Close(false);
+        CharacterEditor.SetPreviewShape(Tall);
+        Assert.Null(CharacterEditor.PreviewShape);
+        Open();
+        Assert.Empty(_host.PreviewShapes);
+    }
+
+    [Fact]
+    public void An_inventory_preview_ends_with_its_page_and_world()
+    {
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Backpack);
+        CharacterEditor.SetPreviewShape(Tall);
+        Assert.Equal(Tall, Shown);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Null(CharacterEditor.PreviewShape);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Character);
+        Assert.True(_host.PreviewShapes[^1].IsGame);
+        CharacterEditor.SetPreviewShape(Small);
+        _host.ClientWorldSession++;
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Character);
+        Assert.Null(CharacterEditor.PreviewShape);
+        Assert.True(_host.PreviewShapes[^1].IsGame);
+    }
 }

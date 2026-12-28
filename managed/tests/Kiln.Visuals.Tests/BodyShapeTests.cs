@@ -470,4 +470,32 @@ public sealed class BodyShapeTests : IDisposable
         for (var i = 1; i <= 5; i++) BodyShapeSync.SetServerPhysics(new EntityId((uint)i), shape);
         Assert.Equal(3, _host.Logs.Count(l => l.Contains("body physics/camera", StringComparison.Ordinal)));
     }
+
+    [Fact]
+    public void The_first_server_shape_starts_the_inventory_figure_without_an_editor_mod()
+    {
+        _host.IsServer = false;
+        _host.IsClient = true;
+        _host.ClientWorldSession = 1;
+        var editor = new CharacterEditorTests.FakeEditorHost { LocalPlayer = P, ClientWorldSession = 1 };
+        CharacterEditorRuntime.ResetForTests(editor);
+        try
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+            var tick = typeof(BodyShapeSync).GetMethod("OnClientTick", flags)!.CreateDelegate<TickHandler>();
+            var started = typeof(CharacterEditorRuntime).GetField("_started", flags)!;
+            tick(default);
+            Assert.False((bool)started.GetValue(null)!);
+            var tall = BodyShape.Uniform(1.2f);
+            var frame = BodyShapeWire.EncodeSet([new(P.Value, tall)], 4096)[0];
+            Assert.True(BodyShapeSync.OnFrame(true, BodyShapeWire.MsgSet, frame));
+            Assert.False((bool)started.GetValue(null)!);
+            tick(default);
+            Assert.True((bool)started.GetValue(null)!);
+            editor.OwnShape = BodyShapeSync.ClientShapeOf(P)!;
+            CharacterEditorRuntime.OnUiFrame(HudScreen.Backpack);
+            Assert.Equal(tall.Height, Assert.Single(editor.PreviewShapes).Height);
+        }
+        finally { CharacterEditorRuntime.ResetForTests(null); }
+    }
 }
