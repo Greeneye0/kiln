@@ -115,6 +115,17 @@ class Hold(Several):
         self.assertIn("red, then green with the same inputs", r["findings"][0]["message"])
         self.assertEqual("FAIL", r["tries"][0]["verdict"])
 
+    def test_the_door_gets_the_end_of_every_try(self):
+        """A person who decides about an UNSURE step reads why it was red: that is the first try's log, not the last one's."""
+        self.slow(0, target='"slow1"')
+        self.red_once(first="yes | head -c 400000; echo it broke; exit 1", then="echo fine; exit 0")
+        self.home_run(want=2)
+        self.until(lambda: self.door.engine and self.door.engine[0] == "none", "the end at the door")
+        r, log = self.door.results["slow1"]
+        self.assertEqual("UNSURE", r["verdict"])
+        self.assertRegex(log, r"(?s)^--- try 1 of 3: FAIL.*it broke\n--- try 2 of 3: PASS.*fine\n--- try 3 of 3: UNSURE")
+        self.assertLess(len(log), 201_000)
+
     def test_a_red_step_stays_red_on_the_next_machine(self):
         self.slow(0)
         self.write("run/slow.sh", f'#!/bin/bash\necho $$ >>"{self.home}/ran-$1"\n[ $1 = 2 ] || [ "$(wc -l <"{self.home}/ran-1")" -gt 2 ]\n')
