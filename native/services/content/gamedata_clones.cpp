@@ -371,6 +371,25 @@ void dress(const Def& d, const TType* t, uint8_t* rec, size_t n) {
         const gjson kept = d.keeps ? d.body["placeholder"]["kept"] : gjson::object();
         if (!d.keeps) set_u8("despawnOnDeath", 1);
         else if (kept.contains("despawnOnDeath")) set_u8("despawnOnDeath", buff_capture::json_sets_bool_true(kept["despawnOnDeath"]));
+        // RestoreOne selects a slot from this byte. A saved Debuff may be based on a Buff (or even Rested).
+        // New records give the effective group. Older definitions may spell the enum by name or use a set operation.
+        if (const auto group = kept.find("slot"); group != kept.end()) {
+            const auto& slot = group->contains("set") ? (*group)["set"] : *group;
+            const TField* field = t->field("slot");
+            const TType* type = field && field->type() ? field->type()->resolved() : nullptr;
+            if (type && type->en && type->size == 1) {
+                for (const auto& [name, value] : type->en->values) {
+                    if (value < 0 || value > UINT8_MAX) continue;
+                    if (slot.is_string()) {
+                        const auto& text = slot.get_ref<const std::string&>();
+                        if (!std::equal(name.begin(), name.end(), text.begin(), text.end(),
+                                        [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); })) continue;
+                    } else if (!slot.is_number_integer() || slot != value) continue;
+                    set_u8("slot", static_cast<uint8_t>(value));
+                    break;
+                }
+            }
+        }
         if (const TField* f = t->field("color"); f && f->offset + 4 <= n) std::memset(rec + f->offset, 0, 4);
     }
 }
@@ -3465,6 +3484,15 @@ bool in_buff_capture(const Def& d) {
     return BM.capture_header && std::binary_search(BM.capture_slots.begin(), BM.capture_slots.end(), d.slot);
 }
 
+// Capture stores the ID, not its slot group. Remember which group and death rule the last good record used.
+std::optional<uint8_t> saved_field(const Def& d, const char* name) {
+    const TType* type = greg(KILN_GD_BUFFS).type;
+    const TField* f = type ? type->field(name) : nullptr;
+    uint8_t value;
+    if (f && d.data && f->offset < BM.stride && rdv(d.data + f->offset, value)) return value;
+    return {};
+}
+
 // One definition as definitions() lists it (store_mutex and g_mu held).
 gjson listing(const Def& d) {
     char id[16];
@@ -3484,7 +3512,13 @@ gjson listing(const Def& d) {
             if (failed) { x["state"] = "error"; x["error"] = why; }
         }
     }
-    if (d.section == KILN_GD_BUFFS) x["willSave"] = in_buff_capture(d);
+    if (d.section == KILN_GD_BUFFS) {
+        x["willSave"] = in_buff_capture(d);
+        if (in_buff_capture(d)) {
+            if (const auto slot = saved_field(d, "slot")) x["savedSlot"] = *slot;
+            if (const auto death = saved_field(d, "despawnOnDeath")) x["savedDespawnOnDeath"] = *death != 0;
+        }
+    }
     if (d.data) x["address"] = d.data;
     if (!d.texts.empty()) x["texts"] = d.texts;
     if (!d.problem.empty() && !x.contains("error")) x["error"] = d.problem;
@@ -5119,6 +5153,11 @@ std::string clones_json() {
         if (d.section == KILN_GD_BUFFS) {
             const uint8_t ws = in_buff_capture(d) ? 1 : 0;
             add(&ws, 1);
+            if (ws) {
+                const uint8_t slot = saved_field(d, "slot").value_or(UINT8_MAX);
+                const uint8_t death = saved_field(d, "despawnOnDeath").value_or(UINT8_MAX);
+                add(&slot, 1), add(&death, 1);
+            }
         }
         add_s(d.state), add_s(d.problem), add_s(owner_label(d.owner)), add_s(d.mod), add_s(d.source);
         add(&nw, sizeof nw);

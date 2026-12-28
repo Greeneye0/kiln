@@ -1290,6 +1290,8 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
     /// (true for clones in the published capture table, including kept placeholders);
     /// null when not reported by native or for non-buff sections.</summary>
     internal bool? WillSave { get; init; }
+    internal byte? SavedSlot { get; init; }
+    internal bool? SavedDespawnOnDeath { get; init; }
 
     /// <summary>A refused buff whose placeholder is in the published capture table.</summary>
     internal bool KeptInSave { get; init; }
@@ -1313,6 +1315,8 @@ public sealed record GameDataDefinition(GameDataSection Section, Guid Guid, uint
             (o["warnings"] as JsonArray)?.Select(x => (string?)x ?? "").ToList() ?? [], o["definition"]?.ToJsonString() ?? "{}")
         {
             WillSave = (bool?)o["willSave"],
+            SavedSlot = (byte?)o["savedSlot"],
+            SavedDespawnOnDeath = (bool?)o["savedDespawnOnDeath"],
             KeptInSave = (bool?)o["placeholder"] == true && (bool?)o["willSave"] == true,
         };
     }
@@ -1499,6 +1503,8 @@ internal static unsafe partial class GameDataMissing
         public string Definition { get; set; } = "{}";
         /// <summary>Capture's decision, including edits. Null for records from before 0.2.0-dev.33.42.</summary>
         public bool? Saved { get; set; }
+        public byte? SavedSlot { get; set; }
+        public bool? SavedDespawnOnDeath { get; set; }
         public DateTime FirstSeen { get; set; }
         public DateTime LastSeen { get; set; }
     }
@@ -1909,6 +1915,8 @@ internal static unsafe partial class GameDataMissing
         h = MixString(h, d.Mod);
         h = MixString(h, d.DefinitionJson);
         h = MixUInt(h, d.WillSave == true ? 1u : 0u);
+        h = MixUInt(h, d.SavedSlot ?? byte.MaxValue);
+        h = MixUInt(h, d.SavedDespawnOnDeath == true ? 1u : 0u);
         return h;
     }
 
@@ -1948,6 +1956,8 @@ internal static unsafe partial class GameDataMissing
             s.Definition = d.DefinitionJson;
             s.DisplayName = DisplayOf(d.DefinitionJson);
             s.Saved = d.WillSave;
+            s.SavedSlot = d.SavedSlot;
+            s.SavedDespawnOnDeath = d.SavedDespawnOnDeath;
             s.LastSeen = now;
         }
         FinishUnsure();
@@ -2081,7 +2091,8 @@ internal static unsafe partial class GameDataMissing
         JsonNode? Field(string name) => fields?.FirstOrDefault(f => f.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value?.DeepClone();
         if ((seen.Saved == true ? JsonValue.Create(true) : Field("isSaved")) is not { } saved) return null;
         var kept = new JsonObject { ["isSaved"] = saved };
-        if (Field("despawnOnDeath") is { } ends) kept["despawnOnDeath"] = ends;
+        if ((JsonValue.Create(seen.SavedDespawnOnDeath) ?? Field("despawnOnDeath")) is { } ends) kept["despawnOnDeath"] = ends;
+        if ((JsonValue.Create(seen.SavedSlot) ?? Field("slot")) is { } slot) kept["slot"] = slot;
         return kept;
     }
 
