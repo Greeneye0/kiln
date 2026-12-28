@@ -419,10 +419,40 @@ class NoExeTests(Base):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def cook_repo(self):
+        repo = self.dir / "repo"
+        for name in ("animcook", "impact", "kfc", "modelcook", "soundcook"):
+            shutil.copytree(HERE.parent / name, repo / "tools" / name, ignore=shutil.ignore_patterns("tests", "native", "lab", "samples"))
+        package = repo / "tools/package"
+        package.mkdir()
+        archive = repo / ".cache/python-win-x64/python.zip"
+        archive.parent.mkdir(parents=True)
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("python.exe", "fixture")
+            z.writestr("LICENSE.txt", "licence")
+        (package / "fetch-python.sh").write_text("SHA256=" + hashlib.sha256(archive.read_bytes()).hexdigest())
+        return repo, archive
+
+    def test_cooktools_missing_or_wrong_archive(self):
+        repo, archive = self.cook_repo()
+        dest = self.dir / "stage"
+        cmd = [sys.executable, "-I", str(HERE.parent / "package/stage-cooktools.py"), str(repo), str(dest)]
+        archive.unlink()
+        for release in ("0", "1"):
+            done = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, KILN_RELEASE_BUILD=release))
+            self.assertIn("missing", done.stderr)
+            self.assertEqual(done.returncode == 0, release == "0")
+        self.assertFalse((dest / "python.zip").exists())
+        archive.write_bytes(b"wrong")
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not the pinned", done.stderr)
+        self.assertFalse((dest / "python.zip").exists())
+
     def test_staged_cooktools_component_joins_server_pack_with_no_exes(self):
-        repo = HERE.parents[1]
+        repo, archive = self.cook_repo()
         staged = self.dir / "cooktools-stage"
-        r = subprocess.run([sys.executable, "-I", str(repo / "tools/package/stage-cooktools.py"),
+        r = subprocess.run([sys.executable, "-I", str(HERE.parent / "package/stage-cooktools.py"),
                             str(repo), str(staged), "--version", "9.9.9-test"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         extra = {}
@@ -431,6 +461,7 @@ class NoExeTests(Base):
                 rel = "kiln/cooktools/" + p.relative_to(staged).as_posix()
                 self.assertFalse(sp.is_exe(rel), rel)
                 extra[rel] = ("cooktools", p.read_bytes())
+        self.assertEqual(extra["kiln/cooktools/python.zip"], ("cooktools", archive.read_bytes()))
         self.assertIn("kiln/cooktools/VERSION", extra)
         self.assertIn("kiln/cooktools/tools/modelcook/modelcook.py", extra)
         self.assertIn("kiln/cooktools/tools/animcook/animcook.py", extra)
@@ -450,6 +481,7 @@ class NoExeTests(Base):
             names = set(z.namelist())
             for rel in extra:
                 self.assertIn(rel, names)
+            self.assertEqual(z.read("kiln/cooktools/python.zip"), archive.read_bytes())
         self.assertEqual(sp.check(str(out), str(rt2), TEMPLATE, "9.9.9-test", EPOCH), [])
 
     def test_the_readme_and_the_guide_say_so(self):

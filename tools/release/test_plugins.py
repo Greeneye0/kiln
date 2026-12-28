@@ -258,6 +258,9 @@ def deploy_fixture(root):
     }
     # the cook tools a dedicated server gets: the real stager, over one file of each tool
     files[repo / "tools/package/stage-cooktools.py"] = (ROOT / "tools/package/stage-cooktools.py").read_bytes()
+    archive = b"pinned archive fixture"
+    files[repo / ".cache/python-win-x64/python.zip"] = archive
+    files[repo / "tools/package/fetch-python.sh"] = b"SHA256=" + hashlib.sha256(archive).hexdigest().encode()
     for entry in ("animcook/animcook.py", "impact/impact.py", "kfc/kfc/archive.py", "modelcook/modelcook.py", "soundcook/soundcook.py"):
         files[repo / "tools" / entry] = b"# fixture\n"
     for name in ("kiln-labbot.dll", "kiln-labbot.pdb", "kiln-world.dll", "kiln-world.pdb"):
@@ -291,6 +294,7 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((server / "kiln/regmap/notread.json").read_bytes(), (repo / "regmap/notread.json").read_bytes())
             self.assertTrue((server / "kiln/cooktools/tools/animcook/animcook.py").is_file(), "a server gets the cook tools")
+            self.assertEqual((server / "kiln/cooktools/python.zip").read_bytes(), b"pinned archive fixture")
 
     def test_lab_only_parts_are_deployed_to_labs_only(self):
         # tools/deploy-server.sh deploys labs (--policy any) and also real servers: tools/live/live.sh upgrades the live

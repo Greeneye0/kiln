@@ -1139,7 +1139,8 @@ if stage_run cook-tools; then
   sign_pe "$KILN_COOK_HELPERS/kiln-soundcook.exe"
   stage_done cook-tools -- "$KILN_COOK_HELPERS"
 fi
-if ((!skip_windows)); then step "the pinned Python (Windows launcher)"; quiet "$src/tools/package/fetch-python.sh"; fi
+step "the pinned Python (server and Windows launcher)"
+quiet "$src/tools/package/fetch-python.sh"
 # Python's programs and DLLs and NSIS's plugins, which Tauri signs one by one in every setup (its nsis bundler: the
 # resources named .exe or .dll, NSIS_PLUGIN_FILES): signed together here, in copies, and found by authenticode.sh then.
 # (nsis_tauri_utils.dll is not here yet: Tauri fetches it while it packs. It is kept from its first signature on.)
@@ -1267,7 +1268,7 @@ ew_status=$(git -C "$ew_src" -c core.fsmonitor=false status --porcelain --untrac
 [[ -z $ew_status ]] || die "Enshwick's source changed since the loader build: $ew_src"
 nuget_args+=(--enshwick-src "$ew_src")
 # the Windows launcher's Python, when this release builds the Windows files
-if ((!skip_windows)); then nuget_args+=(--python-root "$src/.cache/python-win-x64/root"); fi
+nuget_args+=(--python-root "$src/.cache/python-win-x64/root")
 python3 "$lib/notices.py" --src "$src" --out "$notices" --version "$version" --dotnet-root "$src/.cache/dotnet-win-x64/root" \
   "${nuget_args[@]}" | tee -a "$log"
 if [[ -f $stage/eml/kiln/plugins/kiln-eml.dll ]]; then

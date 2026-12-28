@@ -47,6 +47,12 @@ class FetchPython(unittest.TestCase):
         self.assertIn("URL=https://www.python.org/ftp/python/$VERSION/python-$VERSION-embed-amd64.zip", text)
         self.assertRegex(re.search(r"^SHA256=(\S+)$", text, re.M).group(1), r"^[0-9a-f]{64}$")
 
+        pipeline = (HERE.parents[1] / "pipeline/steps.toml").read_text()
+        fetch = pipeline.split("[step.fetch-python-win]", 1)[1].split("[step.", 1)[0]
+        self.assertIn(f"https://www.python.org/ftp/python/{version}/python-{version}-embed-amd64.zip", fetch)
+        self.assertIn(re.search(r"^SHA256=(\S+)$", text, re.M).group(1), fetch)
+        self.assertIn('"fetch-python-win"', pipeline.split("[step.runtime-stage]", 1)[1].split("[step.", 1)[0])
+
     def test_a_package_with_the_pinned_hash_is_unpacked_once(self):
         z, sha = self.package(WHOLE)
         r = self.run_script(z, sha, "--print-root")

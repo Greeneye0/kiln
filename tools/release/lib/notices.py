@@ -586,7 +586,7 @@ def main():
             [(".NET runtime", "", "MIT", "https://github.com/dotnet/runtime",
               [os.path.join(a.dotnet_root, "LICENSE.txt"), os.path.join(a.dotnet_root, "ThirdPartyNotices.txt")])]))
     if a.python_root:
-        n.add("Python (python/ in the Windows launcher: runs the cook tools; python.org's embeddable package, unchanged)", tree_entries(
+        n.add("Python (Windows launcher and dedicated server cook tools; python.org's embeddable package, unchanged)", tree_entries(
             [("Python", "", "PSF-2.0", "https://www.python.org", [os.path.join(a.python_root, "LICENSE.txt")])]))
     if a.appimage_root:
         n.add("System libraries bundled into the Linux AppImage (from the build machine's packages; LGPL libraries can be "

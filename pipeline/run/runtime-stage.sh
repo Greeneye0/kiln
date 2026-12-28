@@ -8,6 +8,7 @@ for part in "$PIPE_DEP"/*/; do
   cp -a "$part/." "$KILN_OUT/"
   chmod -R u+w "$KILN_OUT"   # the inputs are read only, and so would be the folders that the next part goes into
 done
+install -D -m 644 "$PIPE_DEP"/fetch-python-win/*.zip "$src/.cache/python-win-x64/python.zip"
 install -D -m 644 "$PIPE_DEP"/fetch-dotnet-win/*.zip "$src/.cache/dotnet-win-x64/runtime.zip"
 "$src/tools/package/fetch-dotnet.sh"
 # plugins.py also asks whether third_party/shroudforge is checked out, by its build script. This step gets what was built from it instead

@@ -358,7 +358,7 @@ src     = ["pipeline/run/runtime-env.sh", "VERSION", "agent/skills/kiln-modding/
            "licenses/**", "managed/**", "mods/**", "native/**", "regmap/**", "runtime/**", "sigdb/**", "tools/**",
            "crates/sfi/**"]
 deps    = ["native", "managed-runtime", "sfi", "third-party-eml", "third-party-eml-inspect-linux", "third-party-shroudlink",
-           "third-party-enshwick", "third-party-shroudforge", "third-party-prepass", "fetch-dotnet-win"]
+           "third-party-enshwick", "third-party-shroudforge", "third-party-prepass", "fetch-dotnet-win", "fetch-python-win"]
 kind    = "pack"
 out     = ["kiln-runtime.json", "*/**"]
 env     = ["KILN_RELEASE_VERSION", "KILN_BUILD_BETA"]
@@ -715,7 +715,7 @@ sha256  = "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159"
 out     = ["*"]
 ram_gb  = 1
 est_s   = 3
-why     = "the Python that the Windows launcher brings along (tools/package/fetch-python.sh pins the same)"
+why     = "the Python for the Windows launcher and dedicated servers (tools/package/fetch-python.sh pins the same)"
 
 [step.fetch-vscode-npm]
 run     = "pipeline/run/fetch.py npm tools/vscode/package-lock.json"

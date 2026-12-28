@@ -34,6 +34,9 @@ components=core,sigdb-server,cooktools
 [[ -f $KILN_OUT/enshwick-runtime/enshwick.dll ]] && components+=,enshwick
 "$repo/tools/deploy-server.sh" "$work/deploy" "${args[@]}" >/dev/null
 KILN_DATA_DIR=$work/data "$kilnctl" bundle install "$zip" --dir "$work/bundle" --components "$components" >/dev/null
+if [[ -f $repo/.cache/python-win-x64/python.zip ]]; then
+  cmp "$repo/.cache/python-win-x64/python.zip" "$work/bundle/kiln/cooktools/python.zip"
+fi
 if diff -r -x .install.json -x backups -x 'kiln-labbot.*' "$work/deploy" "$work/bundle"; then
   n=$(cd "$work/bundle" && find . -type f -not -name .install.json | wc -l)
   echo "parity: ok ($n files; components $components; diff -r against tools/deploy-server.sh ${args[*]})"

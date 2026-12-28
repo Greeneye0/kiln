@@ -296,7 +296,7 @@ why     = "kiln cooks a made-up game with the tools it carries, including soundc
 
 [check.check-server-pack]
 run     = "pipeline/run/check-server-pack.sh"
-src     = ["pipeline/run/runtime-version.sh", "pipeline/run/release-time.sh", "tools/release/lib/serverpack.py",
+src     = ["pipeline/run/runtime-version.sh", "pipeline/run/release-time.sh", "tools/release/lib/serverpack.py", "tools/package/fetch-python.sh",
            "tools/release/templates/KILN-SERVER-README.txt", "runner/systemd/*", "release:runtime/kiln-runtime-*.zip",
            "release:runtime/kiln-server-*.zip", "release:runtime/*.service", "release:runtime/*.timer"]
 tier    = "release"

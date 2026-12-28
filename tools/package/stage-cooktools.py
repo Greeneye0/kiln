@@ -12,6 +12,7 @@ without tests, labs, samples, native C sources, __pycache__, dot-files, *.pyc, *
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -79,6 +80,24 @@ def resolve_version(repo: Path, explicit: str | None) -> str:
     return vf.read_text(encoding="utf-8").strip() if vf.is_file() else "0.0.0"
 
 
+def server_python(repo: Path) -> bytes | None:
+    # No network or unpack here. Read once so the bytes staged are the ones verified.
+    archive = repo / ".cache/python-win-x64/python.zip"
+    try:
+        data = archive.read_bytes()
+    except FileNotFoundError:
+        message = f"stage-cooktools: missing {archive}. Run tools/package/fetch-python.sh before staging."
+        if os.environ.get("KILN_RELEASE_BUILD") == "1":
+            raise SystemExit(message)
+        print(f"{message} Test build without bundled server Python.", file=sys.stderr)
+        return None
+    pin = (repo / "tools/package/fetch-python.sh").read_text(encoding="utf-8")
+    match = re.search(r"^SHA256=([0-9a-f]{64})$", pin, re.M)
+    if not match or hashlib.sha256(data).hexdigest() != match[1]:
+        raise SystemExit(f"stage-cooktools: {archive} is not the pinned Python. Run tools/package/fetch-python.sh.")
+    return data
+
+
 def stage(repo: Path, dest: Path, version: str | None = None) -> tuple[int, int, str]:
     files = collect(repo)
     tid = tool_id_of(files)
@@ -86,6 +105,7 @@ def stage(repo: Path, dest: Path, version: str | None = None) -> tuple[int, int,
     # A deployment can already have a cooktools link. Never erase the tree it points at.
     if dest.is_symlink() or getattr(dest, "is_junction", lambda: False)():
         raise SystemExit(f"stage-cooktools: refusing linked destination {dest}")
+    python = server_python(repo)
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True, exist_ok=True)
@@ -100,7 +120,14 @@ def stage(repo: Path, dest: Path, version: str | None = None) -> tuple[int, int,
     ver_file = dest / "VERSION"
     ver_file.write_text(f"{ver}\ntool_id={tid}\n", encoding="utf-8")
     os.chmod(ver_file, 0o644)
-    return len(files) + 1, total_bytes + ver_file.stat().st_size, tid
+    count = len(files) + 1
+    if python is not None:
+        archive = dest / "python.zip"
+        archive.write_bytes(python)
+        os.chmod(archive, 0o644)
+        count += 1
+        total_bytes += len(python)
+    return count, total_bytes + ver_file.stat().st_size, tid
 
 
 def main(argv: list[str] | None = None) -> int:

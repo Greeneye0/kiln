@@ -159,6 +159,11 @@ check_server_pack() {
   python3 "$lib/serverpack.py" check "$out/runtime/kiln-server-$version.zip" --runtime "$out/runtime/kiln-runtime-$version.zip" \
     --readme "$here/templates/KILN-SERVER-README.txt" --version "$version" --epoch "$SOURCE_DATE_EPOCH" || return
   local u
+  # A missing component would otherwise make two equally incomplete archives compare equal.
+  for u in kiln-runtime kiln-server; do
+    unzip -p "$out/runtime/$u-$version.zip" kiln/cooktools/python.zip | cmp - "$src/.cache/python-win-x64/python.zip" \
+      || { echo "$u lacks the verified server Python archive"; return 1; }
+  done
   for u in kiln@.service kiln-backup@.service kiln-backup@.timer kiln-control@.service; do
     cmp "$src/runner/systemd/$u" "$out/runtime/$u" || { echo "runtime/$u missing or not the source's"; return 1; }
   done

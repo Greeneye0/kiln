@@ -68,6 +68,10 @@ fi
 
 out=${KILN_OUT:-$repo/native/build}
 export KILN_OUT=$out
+# Fetch at deployment on a fresh checkout. The server itself needs no network access.
+if [[ ! -f $repo/.cache/python-win-x64/python.zip ]]; then
+  "$repo/tools/package/fetch-python.sh" >&2 || echo "deploy: could not fetch the pinned Python for server cooks" >&2
+fi
 warn() { echo "deploy: WARNING: $*" >&2; }
 if ((build)) && [[ ${KILN_BUILD_FROM:-} == pipe ]]; then
   (to=$(realpath -m -- "$out") && cd "$repo" && tools/pipe/pipe get runtime --to "$to") || { echo "deploy: pipe get runtime failed (see above); without KILN_BUILD_FROM=pipe the build is made here" >&2; exit 1; }
