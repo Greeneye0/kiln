@@ -333,6 +333,12 @@ void going() {
     CHECK(g.remembered == 6 && g.selected[0] == 6 && g.preset() == preset_id(6));
     k.frame(g, 2, false, false);
     CHECK(g.preset() == preset_id(2));
+
+    // An index past this frame's list, whoever left it: taken back before the game reads a record there.
+    k.tiles.mark(0, k.pick, 0);
+    g.selected[0] = g.remembered = 60;
+    k.frame(g);
+    CHECK(g.remembered == 2 && g.selected[0] == 2 && g.preset() == preset_id(2) && !k.last.any);
 }
 
 // Everything at once, in any order.
