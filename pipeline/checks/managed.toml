@@ -49,7 +49,8 @@ discover = ["managed/tests/*/*.csproj", "managed/Kiln.Analyzers/tests/*/*.csproj
             "mods/samples/Paperwing/tests/Paperwing.Tests.csproj", "mods/tests/registry-proof-test/host-tests/RegistryProofTest.Tests.csproj",
             "!managed/tests/Kiln.TestKit.Tests/*", "!managed/tests/Kiln.Saves.Tests/*", "!managed/tests/Kiln.Sdk.Tests/*", "!managed/tests/Kiln.Rules.Tests/*"]
 run      = "pipeline/run/dotnet-test.sh {name} {shard}"
-src      = ["VERSION", "managed/tests/*/*.timing", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh"]
+src      = ["VERSION", "managed/tests/*/*.timing", "managed/tests/skips.txt", "pipeline/run/dotnet_test.py", "pipeline/run/dotnet-env.sh",
+            "sigdb/builds/client/*.json", "sigdb/builds/server/*.json"]
 reads    = "checks.toml"
 deps     = ["managed-check:bin/{name}/**"]
 needs    = ["dotnet"]

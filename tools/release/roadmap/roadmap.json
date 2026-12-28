@@ -1,6 +1,49 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.33.41",
+      "date": "2026-12-28",
+      "title": "Gear and furniture",
+      "summary": "A bug-fix patch: gear in chests should keep what mods put on it after a server restart, and modded chests, seats and beds should work with many more looks.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Gear in chests keeps what mods put on it",
+          "text": "Changed perks and other values from mods should survive every server restart, and what was lost should come back.",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Furniture with any look",
+          "text": "A mod's chest, seat or bed should work when it looks like a cabinet, a stone or a bench.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A spawn bed for each world",
+          "text": "A bed in one world no longer takes the place of the one in another.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Why a server turned you away",
+          "text": "When one of your mods was switched off after errors, the message says so and what to do.",
+          "area": "servers",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Preparing mods without the launcher",
+          "text": "kilnctl cook prepares models, animations and sounds, and tells a script when that is due. Contributed by tomcool420.",
+          "area": "tools",
+          "kind": "new"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.33.40",
       "date": "2026-12-27",
       "title": "EMF mods on servers",
@@ -10187,51 +10230,7 @@
       ]
     }
   ],
-  "upcoming": [
-    {
-      "version": "0.2.0-dev.33.41",
-      "status": "next",
-      "title": "Gear and furniture",
-      "summary": "A bug-fix patch: gear in chests should keep what mods put on it after a server restart, and modded chests, seats and beds should work with many more looks.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Gear in chests keeps what mods put on it",
-          "text": "Changed perks and other values from mods should survive every server restart, and what was lost should come back.",
-          "area": "core",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Furniture with any look",
-          "text": "A mod's chest, seat or bed should work when it looks like a cabinet, a stone or a bench.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "A spawn bed for each world",
-          "text": "A bed in one world no longer takes the place of the one in another.",
-          "area": "content",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Why a server turned you away",
-          "text": "When one of your mods was switched off after errors, the message says so and what to do.",
-          "area": "servers",
-          "kind": "fix",
-          "gamePending": true
-        },
-        {
-          "title": "Preparing mods without the launcher",
-          "text": "kilnctl cook prepares models, animations and sounds, and tells a script when that is due. Contributed by tomcool420.",
-          "area": "tools",
-          "kind": "new"
-        }
-      ]
-    }
-  ],
+  "upcoming": [],
   "later": [
     {
       "title": "World light",
