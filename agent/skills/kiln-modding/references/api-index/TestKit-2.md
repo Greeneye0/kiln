@@ -401,6 +401,7 @@
 - `Of(RenderTexture texture) -> TestKit.FakeRenderTexture?` — The texture behind `texture`, or null: not this harness's, or disposed.
 - `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...
 - `RefuseNext { get; set; } -> RenderTextureReason` — Refuses the next picture a mod sets, once.
+- `ViewRoom { get; set; } -> ViewRoom` — What `Render.ViewRoom` answers a mod: nobody asked for a second view, until a test sets it.
 
 ## TestKit.HarnessRepl `0.2.17` — The fake kiln.repl of a harness (`KilnHarness.Repl`): Kiln.Replication's own code runs on it.
 - `AddComponent(TestKit.FakeReplComponent component) -> void` — Adds a component to the world's registry (what Replication.Component reads from the first step, and what a message's...

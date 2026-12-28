@@ -1,19 +1,5 @@
 # Ui (Kiln.Ui): part 6 of 6
 
-## UiStepper `1.0.0` — The stepper's arithmetic (`UiKit.Stepper`), for a mod that steps an amount its own way (a key of its own, a pad shortcut): the next value, whether a way is open, the...
-- `static CanStep(long value, bool up, long min, long max) -> bool` — A step that way changes `value`: false at that end of `min`..`max` (the stepper dims that button).
-- `static Next(long value, bool up, long min, long max, long step = 0, UiStepSize size = UiStepSize.Normal) -> long` — The value one press makes from `value`, kept in `min`..`max`.
-- `static RoundStep(long value) -> long` — The round step at `value` (its size): 1 below 10, 5 below 100, 50 below 1,000, 500 below 10,000, then 5,000...
-- `static SizeOf(KeyMods mods, float leftTrigger, float rightTrigger) -> UiStepSize` — The step size the keys and triggers held now ask for: Ctrl or both triggers (pulled past half) a hundred, Shift or...
-
-## UiStepperOptions `1.0.0` — How a `UiKit.Stepper` steps and looks: `new() { Step = 5, Tip = "Crafts to keep" }`.
-- `Compact { get; init; } -> bool` — The smaller buttons (40 units tall, as a compact `UiDraw.ActionButton`), for an inspector.
-- `Disabled { get; init; } -> bool` — Neither button takes input (both dimmed) and the amount is drawn muted.
-- `PlateWidth { get; init; } -> float` — The plate's least width in UI units (0: 128); it grows to its text.
-- `Step { get; init; } -> long` — One step (above 0).
-- `Text { get; init; } -> string?` — The text on the plate between the buttons ("1.2k", "3 stacks").
-- `Tip { get; init; } -> string?` — The words of the tip over both buttons (what the amount is); Kiln adds the big-step keys to it.
-
 ## UiStepSize `1.0.0` — How far one press of a `UiKit.Stepper` goes: one step, ten, or a hundred.
 enum: Normal, Big, Huge
 
@@ -426,6 +412,32 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 - `TitleBar { get; init; } -> bool` — Whether the window has a title bar.
 - `TitleMark { get; init; } -> UiTitleMark?` `1.0.0` — The picture at the start of the title row when the window wears the game look's frame: `UiTitleMark.OwnerIcon` (the...
 - `Width { get; init; } -> float` — Initial size in pixels at scale 1 (0 = fit the contents).
+
+## ViewRoom `1.0.0` — Room for a second view of the world on this client (`Render.ViewRoom`).
+- `Detail { get; init; } -> string` — What is in the way, in words a player understands.
+- `DisplayName { get; } -> string` — A short name for the state, for a log line or a debug window.
+- `FailedRequests { get; init; } -> int` — The requests that found no memory all the same: something of the game's was not drawn.
+- `FogRoom { get; init; } -> bool` — The fog has room for a second view's own fog.
+- `MovedBytes { get; init; } -> long` — What the game took from its general memory since it started, in bytes, because its render memory was full while a...
+- `MovedRequests { get; init; } -> int` — How many requests of the game's `ViewRoom.MovedBytes` are.
+- `NextStart { get; init; } -> int` — What the mods ask for by now.
+- `Previews { get; init; } -> int` — The character previews of mods that hold one of the renderer's scenes.
+- `Reason { get; init; } -> ViewRoomReason` — What is in the way, if anything.
+- `Requested { get; init; } -> int` — The second views this start was asked to make room for (`limits.sceneViews`).
+- `Room { get; init; } -> int` — The second views that can be there at the same time now, `ViewRoom.Views` of them included.
+- `Scenes { get; init; } -> int` — The scenes the renderer was made with, the game's own two included.
+- `State { get; init; } -> ViewRoomState` — Whether a second view can be there now.
+- `TaskQueues { get; init; } -> int` — The game's task queues in this world.
+- `TaskQueuesInUse { get; init; } -> int` — How many of the task queues are in use now.
+- `TerrainBytes { get; init; } -> long` — The memory the second views' own terrain takes now, in bytes.
+- `Views { get; init; } -> int` — The second views that are there: being made, live, or not yet given back by the game.
+- `ViewsPerFrame { get; init; } -> int` — The most views the game draws in one frame, its own included.
+
+## ViewRoomReason `1.0.0` — What is in the way of a second view of the world (`ViewRoom`).
+enum: None, NeedsRestart, Unsupported, Layout, NoWorld, Scenes, TaskQueues, DrawLimit, GraphicsCard, SwitchedOff, Memory
+
+## ViewRoomState `1.0.0` — Whether a second view of the world can be there (`ViewRoom`).
+enum: None, Waiting, Ready, Off
 
 ## VisibleSlot `0.2.3` — One slot draw of a frame.
 - `VisibleSlot(uint Occurrence, EntityId InventoryPage, byte SlotIndex, ItemId Item, uint Count, EntityId ClientEntity, EntityId ServerEntity, uint ViewFlags, UiRect? OuterUi, UiRect? InnerUi, IReadOnlyList<byte> NativeState, uint Availability, UiRect? OuterPixels, UiRect? InnerPixels)`
