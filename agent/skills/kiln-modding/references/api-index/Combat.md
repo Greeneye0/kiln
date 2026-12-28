@@ -161,7 +161,7 @@ enum: Game, Kiln, Other
 - `AttributeHeals { get; init; } -> bool` — changeAttributeValue health gains reach `EntityHealEvent`.
 - `AttributeHealsCorrected { get; init; } -> ulong` — Direct health gains that a handler canceled or changed, so Kiln corrected the health.
 - `AttributeHealsSeen { get; init; } -> ulong` — Direct health gains (`changeAttributeValue`: potions, food, skills) kiln.combat saw.
-- `Blocks { get; init; } -> bool` `1.0.0` — The hits a guard takes are read on this build: `HitBlockedEvent` is posted (capability `combat.blocks`, since Kiln 1.0).
+- `Blocks { get; init; } -> bool` `1.0.0` — The hits a guard takes are read on this build: `HitBlockedEvent` is posted (capability `combat.blocks`, since...
 - `Deaths { get; init; } -> bool` — Death events work on this build.
 - `DeathsSeen { get; init; } -> ulong` — Deaths that kiln.combat reported.
 - `DropsCanceled { get; init; } -> ulong` — Loot containers that handlers canceled (they are destroyed).
@@ -188,7 +188,7 @@ enum: Game, Kiln, Other
 - `KilnHits { get; init; } -> ulong` — Hits from `Combat.Damage` and `Combat.Kill` that were applied (a hit of `Combat.DamageOfKind` is a game hit, not...
 - `KnockbacksModified { get; init; } -> ulong` — Push-back and hit-reaction events that a handler changed or canceled.
 - `KnockbacksSeen { get; init; } -> ulong` — Push-back and hit-reaction events kiln.combat saw (see `EntityKnockbackEvent`).
-- `Parries { get; init; } -> bool` `1.0.0` — The game's parries are read on this build: `AttackParriedEvent` is posted (capability `combat.parries`, since Kiln 1.0).
+- `Parries { get; init; } -> bool` `1.0.0` — The game's parries are read on this build: `AttackParriedEvent` is posted (capability `combat.parries`, since...
 - `RegenCanceled { get; init; } -> ulong` — Natural regeneration events that handlers canceled.
 - `Regeneration { get; init; } -> bool` — Natural regeneration reaches `EntityHealEvent`.
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).

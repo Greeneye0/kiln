@@ -227,7 +227,7 @@ enum: Waiting, Ready, Ended, Failed, Unavailable
 - `Deferred { get; init; } -> long` — Overlay frames in which a due capture or picture had to wait for the budget.
 - `Detail { get; init; } -> string` — Why render textures are off, in words; empty when they work.
 - `Live { get; init; } -> int` — Live textures, all mods.
-- `Pending { get; init; } -> int` — Textures with a capture, or since 1.0 a picture a mod set, waiting for one of Kiln's overlay frames.
+- `Pending { get; init; } -> int` — Textures with a capture, or since 0.2.0-dev.33.42 a picture a mod set, waiting for one of Kiln's overlay frames.
 
 ## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
 - `RumbleHandle()`
