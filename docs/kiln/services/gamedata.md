@@ -211,7 +211,7 @@ order, conflicts, reload and revert rules: docs/kiln/services/content.md):
 |---|---|---|---|
 | `templates` | template name (`Enemy_Vukah_Melee`), GUID, `0x` id (FNV-1a of the GUID), glob | `keen::ecs::TemplateResource`; paths start with a component type name | 12,269 |
 | `arsenals` | arsenal GUID, `template:<template name>` (the template's `EnemyArsenalReference.arsenal`) | `keen::enemy::EnemyArsenalResource` (`guid`, `attacks[]`, `behaviors[]`) | 201 |
-| `sequences` | sub-sequence name (`Attack_Player_Staff_FixedAnim_Fireball_fast`), sequence GUID (every sub-sequence of it), `<guid>#k`, glob | `keen::actor::ActorSubSequenceResource` (`events`, `length`, `loop`, `mask`, ...) | 2,162 sub-sequences of 2,157 sequences |
+| `sequences` | sub-sequence name (`Attack_Player_Staff_FixedAnim_Fireball_fast`), sequence GUID (in a pack every sub-sequence of it; in the state a server sends its players only the first), `<guid>#k`, glob | `keen::actor::ActorSubSequenceResource` (`events`, `length`, `loop`, `mask`, ...) | 2,162 sub-sequences of 2,157 sequences |
 | `buffs` | `0x` buff type id (`buff_<id>` as name) | `keen::BuffType` (`defaultLifeTime`, `slot`, `applyType`, `impact`, `impactValues`, `uiValues`, ...) | 274 |
 | `perks` | debug name (`Perk_Damage_Ice`), GUID | `keen::Perk` (`impactValues`, `damageModifier`, `perkArmorSetup`, `uiValues`, ...) | 365 |
 | `skills` | `0x` node id (`skill_<id>`), `item:<ability item>` (the node that unlocks it) | `keen::SkillTreeNode` (`costs`, `maxLevel`, `configValues`, `uiPosition`, ...) | 243 |
