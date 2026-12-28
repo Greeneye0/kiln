@@ -46,7 +46,7 @@ public enum ViewRoomReason
     /// <summary>Only for a <see cref="RenderView"/>: the graphics card stopped answering. Nothing more is drawn until the game
     /// starts again.</summary>
     GraphicsLost = 12,
-    /// <summary>Only for a <see cref="RenderView"/>: the game could not make it. Kiln tries again.</summary>
+    /// <summary>For a <see cref="RenderView"/>, Kiln retries a refusal. A caught fault ends all second views until the game restarts.</summary>
     Failed = 13,
 }
 

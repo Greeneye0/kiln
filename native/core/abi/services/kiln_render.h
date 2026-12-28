@@ -1065,7 +1065,7 @@ enum {
     KILN_RENDER_VIEWS_MEMORY = 10,       /* this PC has too little free memory for one now */
     KILN_RENDER_VIEWS_TEXTURE = 11,      /* view_set: the render texture cannot take its pictures; detail says why */
     KILN_RENDER_VIEWS_LOST = 12,         /* view_set: the graphics card stopped answering; nothing more is drawn in this start */
-    KILN_RENDER_VIEWS_FAILED = 13,       /* view_set: the game could not make it; Kiln tries again */
+    KILN_RENDER_VIEWS_FAILED = 13,       /* a refusal is retried. A caught fault ends second views until restart */
 };
 typedef struct KilnRenderViews {
     uint32_t size;        /* set to sizeof(KilnRenderViews) before calling */
