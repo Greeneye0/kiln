@@ -1872,6 +1872,7 @@ void graphs_told() {
     std::sort(want.begin(), want.end());
     check(gone == want, "graphs: at that world's end its two are taken back, the other mod's stays");
     op_revert_owner(a);
+    check(g_wants.size() == 6, "graphs: a mod removed between worlds must withdraw before the next world opens");
     store_graphs_tell();
     check(g_wants.size() == 6 && g_wants.back() == "mod-a||" + std::to_string(made.g[0]), "graphs: and the last one");
     g_bodies_there = false;

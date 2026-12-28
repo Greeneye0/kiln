@@ -1442,6 +1442,11 @@ void cleanup_worker() {
             StoreLock lock;
             drain_retired_locked();
         }
+        try {
+            if (!g_world_run.load(std::memory_order_acquire)) store_graphs_tell();
+        } catch (...) {
+            // A later graph put or world close retries the snapshot.
+        }
         g_retire_worker.store(false);
         if (!g_retire_due.load() || g_retire_worker.exchange(true)) return;
     }
@@ -2807,9 +2812,12 @@ int32_t op_icon_state(const uint8_t guid[16]) {
 // Also for an owner the core revoked: whichever of this and the deferred revert comes second finds nothing left.
 void op_revert_owner(KilnOwner owner) {
     catalog_release_owner(owner);  // its catalog handles (the catalog's own lock, not g_mu)
-    StoreLock lock;
-    drain_retired_locked();
-    revert_owners_locked({owner});
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        revert_owners_locked({owner});
+    }
+    if (!g_world_run.load(std::memory_order_acquire)) store_graphs_tell();
 }
 
 // ---- the asset registry (registry.h, DESIGN 6.1) ---------------------------------------------------------------------
