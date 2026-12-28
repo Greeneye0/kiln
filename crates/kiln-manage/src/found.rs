@@ -374,6 +374,18 @@ fn profile_entry<'a>(dirs: &DataDirs, p: &'a Profile, kind: ModKind, id: Option<
 
 // ---- one entry ----
 
+/// A mod in the game folder that the profile has too, as `pm`.
+fn in_profile(mut m: FoundMod, pm: &ProfileMod) -> FoundMod {
+    m.state = FoundState::InProfile;
+    m.reason = if pm.enabled {
+        "This profile has this mod too. The profile's copy loads.".into()
+    } else {
+        "This profile has this mod too, switched off. The profile's copy wins.".into()
+    };
+    m.profile_mod = Some(pm.id.clone());
+    m
+}
+
 fn kiln_owned(dir: &Path) -> bool {
     [crate::engine_mods::MARKER, crate::paths::game::SOURCE_MARKER, ENSHWICK_MANAGED, crate::paths::game::DISABLED_MARKER]
         .iter()
@@ -484,6 +496,10 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zi
         return Some(sf_eml_entry(cx, m, abs));
     }
     if !root.kinds.contains(&kind) {
+        // no loader reads this copy, but the mod is not left out: the profile has its own
+        if let Some(pm) = profile_entry(cx.dirs, cx.profile, kind, d.id.as_deref(), abs) {
+            return Some(in_profile(m, pm));
+        }
         m.reason = format!("Nothing loads {} mods from {}: Kiln looks for them in {}.", short(kind), root.rel, folders_of(kind));
         m.fix = Some(FoundFix::Add);
         return Some(m);
@@ -513,14 +529,7 @@ fn entry(cx: &Ctx, root: &Root, abs: &Path, file_name: &str, is_dir: bool, is_zi
                 }
             }
         }
-        m.state = FoundState::InProfile;
-        m.reason = if pm.enabled {
-            "This profile has this mod too. The profile's copy loads.".into()
-        } else {
-            "This profile has this mod too, switched off. The profile's copy wins.".into()
-        };
-        m.profile_mod = Some(pm.id.clone());
-        return Some(m);
+        return Some(in_profile(m, pm));
     }
     // An EMF Lua mod needs both a reader for its folder and a Lua host. Only kiln-emf can use the private bundle;
     // the real EMF still reads its own folder and switches, as before.

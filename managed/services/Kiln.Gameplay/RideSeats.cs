@@ -850,10 +850,27 @@ public static class RideSeats
         {
             var request = AsOwner(() => CreatureControl.Acquire(EntityRef.Of(_seat.Body.Id), ControlRole.Ridden,
                 CreatureControl.NewRequestId()));
-            if (!request.Ok) return null;
+            if (!request.Ok)
+            {
+                LeaseRefusal = Because(RefusedLease(request), request.Reason ?? "the creature's control was refused");
+                return null;
+            }
             _lease = request.Lease;
             return new LeaseRelease(this);
         }
+
+        public RideReason LeaseRefusal { get; private set; } = RideReason.AuthorityLost;
+
+        // The refusal's own reason where RideReason has one. Taken by another lease, or anything else: AuthorityLost.
+        private static RideReason RefusedLease(ControlRequestResult request) => request.Initial?.Result switch
+        {
+            ControlResultCode.BodyGone or ControlResultCode.WorldEnded or ControlResultCode.Retired => RideReason.Stale,
+            ControlResultCode.CapabilityOff => RideReason.Unavailable,
+            ControlResultCode.OwnerUnloaded => RideReason.OwnerUnloaded,
+            // refused before the broker was asked: only the words say it
+            null when request.Reason?.StartsWith("BodyGone", StringComparison.Ordinal) == true => RideReason.Stale,
+            _ => RideReason.AuthorityLost,
+        };
 
         public RideAuthority Authority => CurrentAuthority() switch
         {

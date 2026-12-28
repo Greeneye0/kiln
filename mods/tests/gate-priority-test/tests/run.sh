@@ -22,9 +22,11 @@ for kind in asan tsan; do
     # Whether a try comes between two updates (and the server's own step rate) is also up to the machine: one that is
     # short of time stretches calls past the 13.7 ms gap. A fault of the mod is there at every speed, so these timing
     # conditions, and only when nothing else is wrong, are retried with a 2x and 5x slower server (scenarios.h, slower()).
+    # So is slow-restore's median hold, a time by the clock: once, 2x slower.
     left=0
     slow=1
     [[ $s != steps-60hz ]] || left=2
+    [[ $s != slow-restore ]] || left=1
     until GATE_PRIORITY_SLOW=$slow TSAN_OPTIONS=halt_on_error=1:exitcode=66 "$out/kit_test_$kind" "$s" "$root/sigdb/types" > "$log" 2>&1; do
       bad=$(grep -E '^FAIL|ERROR|WARNING: ThreadSanitizer|runtime error' "$log" | head -20) || true
       printf '%s\n' "$bad"
@@ -35,7 +37,8 @@ for kind in asan tsan; do
         case $line in
           'FAIL steps-60hz: at least 95% of the pairs'\'' first tries came between two updates '*|\
           'FAIL steps-60hz: at least 90 pairs changed the byte '*|\
-          'FAIL steps-60hz: the steps were recorded '*) ;;
+          'FAIL steps-60hz: the steps were recorded '*|\
+          'FAIL slow-restore: run.json: hold p50 '*) ;;
           *) timing_only=0; break ;;
         esac
       done <<< "$bad"

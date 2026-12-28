@@ -25,6 +25,7 @@ namespace fw {
 constexpr uint32_t kImpacts = 0x130, kUi = 0x140, kSequences = 0x148;  // the made-up ItemInfo's lists (free bytes of fake::kItemSize)
 constexpr uint32_t kHealth = 0x9d74c0c0, kDebuff = 0x5adb2644;          // regmap/common/items.json: bonus.health, debuff
 constexpr uint32_t kSpeedRow = 0xce1adcb5;                               // the attack speed row's loca id
+constexpr uint32_t kHealthRow = 0xf38b388c;                              // the health row's, by the regmap
 constexpr uint32_t kHealthHash = 0x1001, kRefHash = 0x1002;
 constexpr uint8_t kHealthTag = 0x4c;  // the health config's loca tag: 16 of these bytes
 using kc::gd::TType;
@@ -123,8 +124,10 @@ uintptr_t list_at(uintptr_t header) {
 }
 uintptr_t block(size_t n) { return reinterpret_cast<uintptr_t>(fake::alloc(n)); }
 
+constexpr int32_t kLikeRow = 41;  // what the like item's tooltip says of its health config 40
 struct Like {
     bool health = false, speed_row = false, debuff = false;
+    bool own_tag = true;  // false: the health config names no row; the item has the registry's own row for the field
 };
 // The like item's own lists: its health config 40 with the tooltip row that shows it, an attack speed row of 1000 ms, a debuff.
 void give(uintptr_t item, const Like& l) {
@@ -142,7 +145,7 @@ void give(uintptr_t item, const Like& l) {
         if (l.health) {
             const uintptr_t c = variant(fw::kHealthHash, 28);
             put(c, fw::kHealth), put<int32_t>(c + 4, 40);
-            std::memset(reinterpret_cast<void*>(c + 8), fw::kHealthTag, 16);
+            if (l.own_tag) std::memset(reinterpret_cast<void*>(c + 8), fw::kHealthTag, 16);
         }
         if (l.debuff) {
             const uintptr_t c = variant(fw::kRefHash, 20);
@@ -156,7 +159,7 @@ void give(uintptr_t item, const Like& l) {
         if (l.health) {
             uint8_t tag[16];
             std::memset(tag, fw::kHealthTag, 16);
-            put(r, kc::fnv1a(tag, 16)), put<int32_t>(r + 4, 40);
+            put(r, l.own_tag ? kc::fnv1a(tag, 16) : fw::kHealthRow), put<int32_t>(r + 4, kLikeRow);
             r += 12;
         }
         if (l.speed_row) put(r, fw::kSpeedRow), put<int32_t>(r + 4, 1000);
@@ -236,6 +239,13 @@ void numbers(uintptr_t item, uint32_t config, int32_t want, int32_t likes, const
     check(now == want && like == likes, what + ": " + std::to_string(now) + ", the like item's " + std::to_string(like));
 }
 
+// The number the item's tooltip has for the bonus; the like item's stays its own.
+void shows(uintptr_t item, int32_t want, uint32_t row = health_row()) {
+    check(row_of(item, row) == want && row_of(server_base, row) == kLikeRow,
+          "its tooltip shows " + std::to_string(want) + ": " + std::to_string(row_of(item, row)) + ", the like item's " +
+              std::to_string(row_of(server_base, row)));
+}
+
 void case_config_first_world() {
     start({.health = true});
     check(add(R"({"bonus.health":55})"), "a mod adds an item like one with a health bonus");
@@ -244,8 +254,7 @@ void case_config_first_world() {
     check(it != 0, "the item is in the server's first world, before its lists are read" + refusal());
     if (!it) return;
     numbers(it, fw::kHealth, 55, 40, "it has its own bonus");
-    // (its row has the like item's number: a new item's first values do not move it yet, in any world)
-    check(row_of(it, health_row()) != -1 && row_of(server_base, health_row()) == 40, "it has its tooltip row, the like item's row is as it was");
+    shows(it, 55);
     lists_are_read(fake::server_world);
     items_go_in(KILN_WORLD_SERVER, fake::server_world);
     check(in_server() == it, "and it is still that one item once the lists are read");
@@ -256,7 +265,25 @@ void case_config_client_first_world() {
     check(add(R"({"bonus.health":55})"), "a mod adds an item like one with a health bonus");
     items_go_in(KILN_WORLD_CLIENT, fake::client_world);
     check(in_client() != 0, "the item is in a client's first world" + refusal());
-    if (in_client()) numbers(in_client(), fw::kHealth, 55, 40, "with its own bonus");
+    if (in_client()) numbers(in_client(), fw::kHealth, 55, 40, "with its own bonus"), shows(in_client(), 55);
+}
+
+// A config that names no row of its own, on an item that has the field's row all the same.
+void case_config_without_its_tag() {
+    start({.health = true, .own_tag = false});
+    check(add(R"({"bonus.health":55})"), "a mod adds an item like one with a health bonus");
+    items_go_in(KILN_WORLD_SERVER, fake::server_world);
+    check(in_server() != 0, "the item is in the world" + refusal());
+    if (in_server()) numbers(in_server(), fw::kHealth, 55, 40, "it has its own bonus"), shows(in_server(), 55, fw::kHealthRow);
+}
+
+// The bonus the like item has too: the row stays the game's, whose number need not be the config's.
+void case_same_config() {
+    start({.health = true});
+    check(add(R"({"bonus.health":40})"), "a mod adds an item with the like item's own health bonus");
+    items_go_in(KILN_WORLD_SERVER, fake::server_world);
+    check(in_server() != 0, "the item is in the world" + refusal());
+    if (in_server()) numbers(in_server(), fw::kHealth, 40, 40, "it has the bonus"), shows(in_server(), kLikeRow);
 }
 
 void case_config_second_world() {
@@ -265,7 +292,7 @@ void case_config_second_world() {
     check(add(R"({"bonus.health":55})"), "a mod adds an item like one with a health bonus");
     items_go_in(KILN_WORLD_SERVER, fake::server_world);
     check(in_server() != 0, "the item is in a later world" + refusal());
-    if (in_server()) numbers(in_server(), fw::kHealth, 55, 40, "with its own bonus");
+    if (in_server()) numbers(in_server(), fw::kHealth, 55, 40, "with its own bonus"), shows(in_server(), 55);
 }
 
 void case_row_first_world() {
@@ -343,6 +370,8 @@ int main() {
         {"first world of a server: the like item has a config", &case_config_first_world},
         {"first world of a client: the like item has a config", &case_config_client_first_world},
         {"a later world: the like item has a config", &case_config_second_world},
+        {"first world: the like item has the same config value", &case_same_config},
+        {"first world: the like item's config names no tooltip row", &case_config_without_its_tag},
         {"first world: the like item has a tooltip row", &case_row_first_world},
         {"first world: a debuff of its own", &case_debuff_first_world},
         {"a later world: a debuff of its own", &case_debuff_later_world},

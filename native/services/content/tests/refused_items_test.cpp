@@ -77,7 +77,10 @@ void is_the_stand_in(const std::string& when) {
     check(in_server() != 0, when + ": its id is in the registry, the game keeps its stacks");
     check(e.value("placeholder", false) && e.value("refused", false) && e.value("state", "") == "registered",
           "the listing shows the stand-in: " + e.dump().substr(0, 220));
-    check(e.value("error", "").find("a config its like item lacks") != std::string::npos, "with the item's own reason: " + e.value("error", ""));
+    const std::string error = e.value("error", "");
+    check(error.find("items.debuff") != std::string::npos && error.find("a config its like item lacks") != std::string::npos,
+          "with the item's own reason, which names the field: " + error);
+    check(error.find("edit the item once it is added") != std::string::npos, "and what to do instead");
     check(shown_name() == "[Missing: test-items:item]", "under the stand-in's name: " + shown_name());
     check(kc::map_count(fake::server_reg.addr() + kc::E.items_map) == 2, "once (and the like item)");
 }
@@ -95,6 +98,16 @@ void case_refused_is_kept() {
     check(state == "unchanged", "the same stand-in again changes nothing: " + state);
     items_go_in(KILN_WORLD_CLIENT, fake::client_world);
     check(in_client() != 0, "a client's world of the same process has the stand-in too");
+}
+
+void case_row_is_named() {
+    start({});
+    check(add_named(R"({"maxStack":7,"attackSpeedShown":0.5})"), "a mod adds an item with a tooltip number its like item has no row for");
+    world_ready();
+    const std::string error = listed().value("error", "");
+    check(in_server() == 0 && error.find("items.attackSpeedShown") != std::string::npos && error.find("a tooltip row its like item lacks") != std::string::npos &&
+              error.find("edit the item once it is added") != std::string::npos,
+          "the refusal names the field and what to do instead: " + error);
 }
 
 void case_repaired_in_the_same_world() {
@@ -322,6 +335,7 @@ void case_recipe_of_game_item() {
 int main() {
     const std::pair<const char*, void (*)()> cases[] = {
         {"a refused item is kept", &case_refused_is_kept},
+        {"a tooltip row the like item lacks: the refusal names the field", &case_row_is_named},
         {"repaired in the same world", &case_repaired_in_the_same_world},
         {"other worlds of the process", &case_other_worlds},
         {"taken by one world, refused by the next", &case_accepted_then_refused},
