@@ -2,6 +2,7 @@
 // Parts in mods' places (KilnVisualsApi.placed_part_defs / placed_parts / placed_part_state): body_places.cpp; the rules
 // are in body_places_core.h.
 #pragma once
+#include <memory>
 #include "kiln_api.h"
 #include "services/kiln_visuals.h"
 
@@ -40,9 +41,12 @@ KilnResult KILN_CALL placed_part_state(uint32_t entity, KilnVisualsPlacedPartSta
 // ---- the figure of the game's own character preview (preview_parts.cpp), on the thread the game updates it on ----
 // kiln-game-value: not a game value: the number the figure goes by in its own list
 constexpr uint32_t kPreviewCharacter = 1;
+struct PreviewItems;
+// Only model IDs cross from the prefix to Update. The item registry belongs to the producer.
+std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t blend);
 struct PreviewFigure {
     const void* scene = nullptr;      // the preview's own RenderScene
-    const void* items = nullptr;      // the item registry; null: not known yet
+    std::shared_ptr<const PreviewItems> items;
     uint32_t list = 0;                // whose parts it wears (placed_parts' entity); 0: none
     const void* transform = nullptr;  // WorldTransform, 16-byte aligned
     uint32_t pose = 0, hide = 0, worn_hide = 0, blend = 0;

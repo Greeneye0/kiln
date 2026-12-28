@@ -77,7 +77,7 @@ struct Filled {  // by the last call for the figure
     bool there = false;
     uint8_t models[kSlots][16]{};
     uint32_t worn_hide = 0;
-    const void* items = nullptr;
+    std::shared_ptr<const kpl::PreviewItems> items;
 } g_filled;
 kpl::PreviewMasks g_masks;  // of the last update
 
@@ -106,6 +106,7 @@ bool g_said = false;
 struct Call {
     bool active = false;
     uint64_t revision = 0;
+    uint32_t list = 0;
     Outfit outfit{};
     uint32_t setup_beard_was = 0, setup_hair_was = 0;
     alignas(16) uint8_t setup[kMaxSetup]{};
@@ -175,6 +176,7 @@ void on_prefix(Prefix& ev) {
     for (Worn& w : c.outfit)
         if (w.set && w.item && !g_knows.there(w.item, ev.itemRegistry)) w = {};  // the game's part, as in the world
     c.preset = u32(c.setup + g_l.setup_preset);
+    c.list = f.list;
     c.registry = ev.presetRegistry;
     if (!c.table.fill(g_l, c.registry, c.preset, &copy)) return;
     c.setup_hair_was = hair;
@@ -232,12 +234,12 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
             if (const uint8_t* at = item_of(c.table.preset, g_l, s)) item = u32(at);
         if (item) hide |= g_knows.hides(item, ev.itemRegistry);
     }
+    uint32_t blend = 0;
+    if (ev.outMask) (void)read(reinterpret_cast<uintptr_t>(ev.outMask), &blend);
     // The eyebrows are the one slot the game leaves out here.
     if (const Worn& w = c.outfit[g_l.eyebrow]; w.set && w.item && w.when_empty) {
-        uint32_t blend = 0;
         uint8_t model[16]{};
         const uint32_t own = g_knows.hides(w.item, ev.itemRegistry);
-        if (ev.outMask) (void)read(reinterpret_cast<uintptr_t>(ev.outMask), &blend);
         if (!(hide >> g_l.eyebrow & 1u) && kpl::preview_model(ev.itemRegistry, w.item, blend, model)) {
             bool loaded = false;
             {
@@ -253,11 +255,12 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
             }
         }
     }
+    auto items = kpl::preview_items(ev.itemRegistry, c.list, blend);
     std::lock_guard lock(g_mu);
     if (!g_on.load() || c.revision != g_revision.load()) return;
     g_filled.there = true;
     g_filled.worn_hide = hide;
-    g_filled.items = ev.itemRegistry;
+    g_filled.items = std::move(items);
     for (uint32_t s = 0; s < kSlots; ++s) guid_of(records, g_l, s).put(g_filled.models[s]);
 }
 

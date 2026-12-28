@@ -84,6 +84,7 @@ std::map<std::string, uint32_t> g_rows;
 
 namespace kpl {
 bool places_drawn() { return true; }
+std::shared_ptr<const PreviewItems> preview_items(const void*, uint32_t, uint32_t) { return {}; }
 bool preview_worn(uint32_t list) { return g_lists.count(list) != 0; }
 bool preview_model(const void*, uint32_t item, uint32_t, uint8_t model[16]) {
     if (!g_items.count(item)) return false;

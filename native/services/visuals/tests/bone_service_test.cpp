@@ -26,6 +26,8 @@
 #include "bone_layer.h"
 #include "bone_run.h"
 #include "bone_test_skeleton.h"
+#include "body_places.h"
+#include "preview_parts.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/preview.g.h"
 #include "own_pose.h"
@@ -39,6 +41,27 @@
 #include "services/kiln_own_bones.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+
+// The drawing stage has its own renderer tests. Count accepted poses here while both preview services run.
+namespace kpl {
+int draws = 0;
+bool places_drawn() { return true; }
+std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t) {
+    assert(registry && list == 12);
+    return {};
+}
+bool preview_worn(uint32_t list) { return list == 12; }
+bool preview_model(const void*, uint32_t, uint32_t, uint8_t[16]) { return false; }
+bool preview_step(const PreviewFigure& f, kpp::Loads&, PreviewMasks* out) {
+    assert(f.list == 12 && f.pose && f.scene);
+    assert(!f.items);  // the item registry belonged to the producer, not Update
+    ++draws;
+    *out = {};
+    return true;
+}
+bool preview_drop(const void*, kpp::Loads&, bool) { return true; }
+uint32_t preview_gradient(const void*, uint32_t) { return 0; }
+}  // namespace kpl
 
 namespace {
 
@@ -302,7 +325,7 @@ struct Tap {
 };
 constexpr const char* kPrograms[] = {"client_update_animation_graph_2", "update_animation_graph_pose_2"};
 constexpr int32_t kGraph = 0, kPose = 1;
-KilnHandle g_next = 1;
+std::atomic<KilnHandle> g_next{1};
 std::vector<Wrap> g_wraps;
 std::vector<Tap> g_taps;
 std::recursive_mutex g_gate_mu;  // the lists of taps and subscriptions, and whoever runs them
@@ -456,14 +479,16 @@ void fake_core() {
         assert(d->func_id == kiln::gate::functions::preview::update::kStableId ||
                d->func_id == kiln::gate::functions::preview::appearancePrefix::kStableId);
         std::lock_guard lock(g_gate_mu);
-        g_subs.push_back({g_next, d->func_id, d->phase, fn, user, d->destroy_user});
-        return *out = g_next++, KILN_OK;
+        *out = g_next++;
+        g_subs.push_back({*out, d->func_id, d->phase, fn, user, d->destroy_user});
+        return KILN_OK;
     };
     g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void* user, KilnHandle* out) -> KilnResult {
         assert(d->tap_index == PoseTap::kTapIndex);
         std::lock_guard lock(g_gate_mu);
-        g_taps.push_back({g_next, fn, user, d->destroy_user});
-        return *out = g_next++, KILN_OK;
+        *out = g_next++;
+        g_taps.push_back({*out, fn, user, d->destroy_user});
+        return KILN_OK;
     };
     g_gate.unsubscribe = [](KilnHandle h) -> KilnResult {
         std::lock_guard lock(g_gate_mu);  // the core too returns only once no handler of it runs
@@ -699,11 +724,20 @@ void produce(Preview& p, uintptr_t source, uint16_t slot = 0) {
     uint64_t stack[2]{};
     frame.stack = stack;
     frame.gpr[0] = reinterpret_cast<uintptr_t>(records);
+    // One empty preset. As in the client, the registry, selection and setup are borrowed for this call.
+    uint8_t registry[256]{}, setup[64]{}, selections[24 * 48]{}, preset[8 + 0x214]{};
+    put(preset, 8u);
+    put(preset + 4, 1u);
+    put(registry + at_of("preview/presets.list"), &preset[0]);
+    frame.gpr[2] = reinterpret_cast<uintptr_t>(setup);
+    frame.gpr[3] = reinterpret_cast<uintptr_t>(selections);
+    stack[0] = stack[1] = reinterpret_cast<uintptr_t>(registry);
     KilnGameFuncCall call{};
     call.size = sizeof call, call.func_id = kiln::gate::functions::preview::appearancePrefix::kStableId;
     call.frame = &frame, call.caller = source;
-    for (const Sub& s : g_subs)
-        if (s.id == call.func_id && s.phase == KILN_GF_PHASE_AFTER) s.fn(&call, s.user);
+    for (const auto phase : {KILN_GF_PHASE_BEFORE, KILN_GF_PHASE_AFTER})
+        for (const Sub& s : g_subs)
+            if (s.id == call.func_id && s.phase == phase) s.fn(&call, s.user);
     std::memcpy(p.options.data(), records, at_of("preview/play.prefix_bytes"));
 }
 void update(Preview& p, uintptr_t caller = kFromTheGame, Actor* meanwhile = nullptr, uintptr_t source = kLocal, uint16_t slot = 0) {
@@ -1499,6 +1533,68 @@ void figure_threads() {
     stop();
 }
 
+// The mark belongs to both links. Exercise the real prefix, Update, pose tap and matrix continuation together.
+void parts_threads() {
+    start(1);
+    kpp::parts_ready(&g_api, kSelf, &g_caps,
+                     {nullptr, nullptr, [](uint32_t, const void*) { return 0u; }, nullptr}, nullptr);
+    assert(g_rows.at("visuals.preview_parts") == KILN_CAP_AVAILABLE);
+    Preview p(true);
+    const KilnVisualsFigure parts{sizeof parts, KILN_VISUALS_FIGURE_OWN, KILN_VISUALS_FIGURE_ROWS, 12, 12, 0, 0, 0, nullptr};
+    const auto set = [&](bool on) { assert(kpp::figure(kOther, on ? &parts : nullptr, nullptr) == KILN_OK); };
+    set(true);
+    update(p);
+    assert(g_subs.size() == 5 && kpl::draws == 1 && as_the_game_has_it(p.figure));
+    assert(show(kMod, 1.5f, {{40, 0, 1, 2}}) == KILN_OK && g_subs.size() == 7);
+    update(p);
+    assert(kpl::draws == 2 && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    assert(show(kMod, 1, {}) == KILN_OK);
+    around(p, KILN_GF_PHASE_BEFORE, kFromTheGame);
+    around(p, KILN_GF_PHASE_AFTER, kFromTheGame);
+    assert(kpl::draws == 3);  // cached mark survived the shape leaving
+    assert(show(kMod, 1.5f, {{40, 0, 1, 2}}) == KILN_OK);
+    set(false);
+    around(p, KILN_GF_PHASE_BEFORE, kFromTheGame);
+    evaluate(p.figure, true);
+    around(p, KILN_GF_PHASE_AFTER, kFromTheGame);
+    assert(!as_the_game_has_it(p.figure));  // cached mark survived the parts leaving
+    set(false);
+    assert(show(kMod, 1, {}) == KILN_OK && nothing_in_the_game());
+    assert(show(kMod, 1.5f, {}) == KILN_OK);
+    around(p, KILN_GF_PHASE_BEFORE, kFromTheGame);
+    evaluate(p.figure, true);
+    around(p, KILN_GF_PHASE_AFTER, kFromTheGame);
+    assert(as_the_game_has_it(p.figure));  // both left, cached mark expired
+
+    std::atomic<bool> end{false};
+    std::thread ui([&] {
+        for (unsigned i = 0; !end; ++i) set(i % 5 != 0);
+    });
+    std::thread slider([&] {
+        for (unsigned i = 0; !end; ++i) {
+            if (i % 7) assert(show(kMod, 1.2f, {{40, 0, 1, 1.1f}}) == KILN_OK);
+            else assert(show(kMod, 1, {}) == KILN_OK);
+        }
+    });
+    int frames = 0;
+    for (const auto until = kbr::Clock::now() + std::chrono::seconds(3); kbr::Clock::now() < until; ++frames) {
+        update(p);
+        if (frames % 11 == 0) kpp::parts_retire(kOther);
+    }
+    end = true;
+    ui.join();
+    slider.join();
+    set(true);
+    update(p);
+    const int before = kpl::draws;
+    std::thread unload([] { kpp::parts_unload(); });
+    update(p);
+    unload.join();
+    update(p);
+    assert(frames > 50 && before > 3 && kpl::draws <= before + 1 && !said("faulted"));
+    stop();
+}
+
 // What a step costs. The game's own part (evaluate, submit, matrices) is measured once without the services and taken off.
 double microseconds_a_step(int n, const std::function<void()>& before = {}) {
     std::vector<double> times;
@@ -1572,6 +1668,7 @@ int main(int argc, char** argv) {
                                                             {"figure_identity", &figure_identity},
                                                             {"figure_clear", &figure_clear},
                                                             {"figure_threads", &figure_threads},
+                                                            {"parts_threads", &parts_threads},
                                                             {"bench", &bench}};
         all.at(what)();
     }
