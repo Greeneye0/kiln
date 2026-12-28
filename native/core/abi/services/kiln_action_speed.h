@@ -92,7 +92,7 @@ enum {
     KILN_SPEED_CLASSES = 1u << 8,      /* the game's weapon classes were read (or the server's arrived; since 0.2.0-dev.32.9) */
     KILN_SPEED_CAST = 1u << 9,         /* staffs and wands: the bow parameter site resolved (combat.bow_timing) and the build's
                                           reflection names WeaponType Staff and Wand (since 0.2.0-dev.32.37) */
-    KILN_SPEED_COMBO_HANDOVER = 1u << 10, /* combo hand-over timing site resolved (sigdb combat.combo_handover; since Kiln 1.0) */
+    KILN_SPEED_COMBO_HANDOVER = 1u << 10, /* combo hand-over timing site resolved (sigdb combat.combo_handover; since 0.2.0-dev.33.42) */
 };
 
 /* Weapon class ids: 1 + the game's keen::WeaponCategoryType value, 1..KILN_ACTION_CLASSES; 0 = no class. */
@@ -248,7 +248,7 @@ typedef struct KilnCreatureSpeedStatus {
     char detail[256];             /* why a part is off, in words, NUL-terminated; "" when everything works */
 } KilnCreatureSpeedStatus;
 
-/* ---- combo hand-over timing per player (since Kiln 1.0; members appended to KilnActionSpeedApi, version stays 1) ----
+/* ---- combo hand-over timing per player (since 0.2.0-dev.33.42; members appended to KilnActionSpeedApi, version stays 1) ----
  * Scales the followUpTime stored into FollowUp.localExecutionTime (+0x188) by keen::actor::SetActionOportunity inside
  * actor_basics (server and prediction worlds), without scaling the running action sequence clock or animation graph.
  * Managed face: Kiln.ComboHandover (Kiln.Combat); docs/kiln/services/combat.md, "Combo hand-over".
@@ -378,7 +378,7 @@ typedef struct KilnActionSpeedApi {
     KilnResult(KILN_CALL* set_remote_creature_instances)(const KilnCreatureInstance* rows, uint32_t count);
     KilnResult(KILN_CALL* creature_status)(KilnCreatureSpeedStatus* out);
 
-    /* ---- combo hand-over timing: appended since Kiln 1.0 (version stays 1). Check header.size ---- */
+    /* ---- combo hand-over timing: appended since 0.2.0-dev.33.42 (version stays 1). Check header.size ---- */
 
     /* Replaces the combo hand-over table: `count` rules (count <= KILN_COMBO_HANDOVER_RULES_MAX). Finite factors >= 0.0
      * with no balance floor or cap; NaN, infinity, negative factor, bad kind/entity/class/item/trigger or duplicate

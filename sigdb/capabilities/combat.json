@@ -335,7 +335,7 @@
         {
           "symbol": "speed/FollowUpTime",
           "mode": "steer",
-          "at": "native/services/combat/action_speed.cpp:520"
+          "at": "native/services/combat/action_speed.cpp#activate"
         }
       ],
       "writes": [
@@ -356,15 +356,15 @@
             "keen::actor::ActionSequenceTrigger.Heavy",
             "keen::actor::ActionSequenceTrigger.SpecialAbility"
           ],
-          "at": "native/services/combat/action_speed.cpp:520"
+          "at": "native/services/combat/action_speed.cpp#activate"
         }
       ],
       "api": [
         "ComboHandover"
       ],
       "evidence": [
-        "native/services/combat/action_speed.cpp:520",
-        "native/services/combat/speed_core.h:1120"
+        "native/services/combat/action_speed.cpp#activate",
+        "native/services/combat/speed_core.h"
       ],
       "confidence": "checked",
       "note": "scales only FollowUp.localExecutionTime without altering the running sequence clock or animation graph; installed lazily on the first non-identity combo hand-over rule"

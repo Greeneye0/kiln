@@ -1088,7 +1088,7 @@ else ActionSpeed.Set(player, ActionKind.Melee, 1.12);
 Native: `combo_speed(item, nodes, count, KilnActionComboSpeed*)` in `kiln.combat.speed` (appended); every offset, size and
 number from kiln.types by name, the resources through kiln.assets (`combo_core.h`, host-tested on the real data).
 
-### Combo hand-over (since Kiln 1.0)
+### Combo hand-over (since 0.2.0-dev.33.42)
 `ActionSpeed` scales the whole running swing (its sequence clock and animation graph). `Kiln.ComboHandover` scales only
 the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` when the game stores
 it into `FollowUp.localExecutionTime` inside `actor_basics`), leaving the running swing's animation and hit timing at
@@ -1125,11 +1125,11 @@ ComboHandover.Clear(player);                                      // restores th
 - **Authority and multiplayer:** writes are server or host only on the tick thread (`InvalidOperationException` on a
   joined client). Effective factors sync on `kiln:speed` v1 as message 7 (`ComboHandover`) and apply in both the server
   world (authority) and joined Kiln clients' prediction (`actor_basics` in `KILN_WORLD_SERVER` and `KILN_WORLD_PREDICTION`).
-  Older 33.x clients drop message 7 and predict the game's hand-over timing while the server stays authoritative.
+  Clients older than 0.2.0-dev.33.42 drop message 7 and predict the game's hand-over timing while the server stays authoritative.
 - **Capability and native table:** capability `combat.combo_handover` (`ComboHandover.Available`, `ComboHandover.Status`,
   sigdb site `speed/FollowUpTime` in `combat-speed.json`). Appended to `kiln.combat.speed` v1 (`set_combo_handover`,
   `combo_handover_status`; `KILN_SPEED_COMBO_HANDOVER` bit `1 << 10`). With every factor at `1.0`, the hook is not
-  installed. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-kiln-10).
+  installed. Evidence: [../../re/action-speed.md](../../re/action-speed.md#combo-hand-over-since-020-dev3342).
 
 ### What Kiln scales
 For a classified action of a player, together:

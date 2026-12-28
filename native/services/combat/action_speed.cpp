@@ -129,7 +129,7 @@ std::mutex g_mu;  // activation, wraps, detail
 std::string g_detail;
 bool g_seq_on = false, g_graph_on = false, g_bow_on = false;
 
-// ---- combo hand-over (since Kiln 1.0): FollowUp.localExecutionTime scaling in actor_basics ----
+// ---- combo hand-over (since 0.2.0-dev.33.42): FollowUp.localExecutionTime scaling in actor_basics ----
 ComboHandoverTable g_combo;
 ComboCounters g_combo_counters;
 kiln::MidHook2 g_follow_up;
@@ -356,7 +356,7 @@ WrapSpec g_wraps[] = {
     {KILN_WORLD_SERVER, "server_update_animation_graph_slots_2", kAuthority, kProgSlots},
     {KILN_WORLD_SERVER, "sequence_event_collider", kAuthority, kProgCollider},
     {KILN_WORLD_SERVER, "impact_prepare", kAuthority, kProgImpact},
-    // combo hand-over's (server and prediction worlds: SetActionOportunity in actor_basics; since Kiln 1.0)
+    // combo hand-over's (server and prediction worlds: SetActionOportunity in actor_basics; since 0.2.0-dev.33.42)
     {KILN_WORLD_SERVER, "actor_basics", kAuthority, kProgBasics},
     {KILN_WORLD_PREDICTION, "actor_basics", kPrediction, kProgBasics},
 };
@@ -482,7 +482,7 @@ KilnResult activate_combo() {
             return KILN_ERR_UNAVAILABLE;
         g_follow_up_on = g_follow_up.install_checked(g_api, g_owner, g_follow_up_site, &hk_follow_up, "speed/FollowUpTime");
         if (!g_follow_up_on) {
-            LOGW("mid link speed/FollowUpTime could not be installed");
+            LOGW("mid link speed/FollowUpTime could not be installed: combo hand-over times stay the game's until the next start");
             g_combo_detail += "the speed/FollowUpTime link could not be installed; ";
         }
         g_follow_up_active.store(true);
@@ -1426,7 +1426,7 @@ double KILN_CALL i_registry_item_rate(uint32_t item, KilnOwner* owner) { return 
 const KilnActionSpeedInternalApi kInternal = {
     {sizeof(KilnActionSpeedInternalApi), KILN_ACTIONSPEED_INTERNAL_VERSION}, &i_set_registry_item_rate, &i_registry_item_rate};
 
-// ---- combo hand-over (since Kiln 1.0) ----
+// ---- combo hand-over (since 0.2.0-dev.33.42) ----
 KilnResult KILN_CALL t_set_combo_handover(const KilnComboHandoverRule* rules, uint32_t count) {
     if (in_program_now()) return KILN_ERR_WRONG_THREAD;
     bool any = false;

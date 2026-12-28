@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Kiln.ComboHandover's state (Kiln 1.0): per-mod factors on combo follow-up hand-over time, their product (no balance
-// floor or cap), push to kiln.combat.speed's combo hand-over table, and sync over kiln:speed (ActionSpeedRelay).
+// Kiln.ComboHandover's state (since 0.2.0-dev.33.42): per-mod factors on combo follow-up hand-over time, their product
+// (no balance floor or cap), push to kiln.combat.speed's combo hand-over table, and sync over kiln:speed (ActionSpeedRelay).
 using System.Reflection;
 
 namespace Kiln;
@@ -228,14 +228,14 @@ internal static unsafe class ComboHandoverState
 
     public static void Write(string api, EntityId? player, double? factor, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller(api, calling, out var mod)) return;
+        var mod = Caller(api, calling);
         Refuse(api);
         ValidateMask(api, triggers);
         if (factor is { } f) ValidateFactor(api, f);
         if (player is { } p && !p.IsPlayer)
             throw new ArgumentException($"ComboHandover.{api}: {p} is not a player entity (1 to 1023)", nameof(player));
         Services.RequireTickThread($"ComboHandover.{api}");
-        if (ModContext.LateCall($"ComboHandover.{api}", mod)) return;
+        if (LateCall(api, mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -266,7 +266,7 @@ internal static unsafe class ComboHandoverState
 
     public static void WriteClass(string api, WeaponCategory category, EntityId? player, double? factor, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller(api, calling, out var mod)) return;
+        var mod = Caller(api, calling);
         Refuse(api);
         ValidateMask(api, triggers);
         var name = category.Name;
@@ -275,7 +275,7 @@ internal static unsafe class ComboHandoverState
         if (player is { } p && !p.IsPlayer)
             throw new ArgumentException($"ComboHandover.{api}: {p} is not a player entity (1 to 1023)", nameof(player));
         Services.RequireTickThread($"ComboHandover.{api}");
-        if (ModContext.LateCall($"ComboHandover.{api}", mod)) return;
+        if (LateCall(api, mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -318,13 +318,13 @@ internal static unsafe class ComboHandoverState
 
     public static void WriteItem(string api, ItemId item, double? factor, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller(api, calling, out var mod)) return;
+        var mod = Caller(api, calling);
         Refuse(api);
         ValidateMask(api, triggers);
         if (item.IsNone) throw new ArgumentException($"ComboHandover.{api}: an item factor needs an item (not ItemId.None)", nameof(item));
         if (factor is { } f) ValidateFactor(api, f);
         Services.RequireTickThread($"ComboHandover.{api}");
-        if (ModContext.LateCall($"ComboHandover.{api}", mod)) return;
+        if (LateCall(api, mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -348,11 +348,11 @@ internal static unsafe class ComboHandoverState
 
     public static void ClearPlayer(EntityId player, ComboHandoverTrigger triggers, Assembly? calling = null)
     {
-        if (!Caller("Clear", calling, out var mod)) return;
+        var mod = Caller("Clear", calling);
         Refuse("Clear");
         ValidateMask("Clear", triggers);
         Services.RequireTickThread("ComboHandover.Clear");
-        if (ModContext.LateCall("ComboHandover.Clear", mod)) return;
+        if (LateCall("Clear", mod)) return;
         var changed = false;
         lock (Gate)
         {
@@ -389,8 +389,17 @@ internal static unsafe class ComboHandoverState
         return changed;
     }
 
-    private static bool Caller(string api, Assembly? calling, out ModContext? mod) =>
-        ModContext.TryCallerOrRetired($"ComboHandover.{api}", calling, out mod);
+    /// <summary>The mod whose callback runs here, else the calling code's mod (null: neither names one).</summary>
+    private static ModContext? Caller(string api, Assembly? calling) =>
+        ModContext.CurrentMod ?? ModAttribution.Calling($"ComboHandover.{api}", calling);
+
+    /// <summary>A mod that has already unloaded: its call does nothing, for nothing would take the value back.</summary>
+    private static bool LateCall(string api, ModContext? mod)
+    {
+        if (mod is not { Alive: false }) return false;
+        SpeedLog.Warn($"ComboHandover.{api}: {mod.Info.Id} has unloaded: the call did nothing");
+        return true;
+    }
 
     private static void Refuse(string api)
     {
@@ -521,7 +530,12 @@ internal static unsafe class ComboHandoverState
         EnsureWatchers();
     }
 
-    internal static void ClearRemote() => SetRemote(View.Empty);
+    internal static void ClearRemote()
+    {
+        lock (Gate)
+            if (_tick is null && ReferenceEquals(_remote, View.Empty)) return;  // no factor was ever set or received here: nothing to watch
+        SetRemote(View.Empty);
+    }
 
     internal static void RepushClasses()
     {
@@ -662,7 +676,6 @@ internal static unsafe class ComboHandoverState
                 var ev = new ComboHandoverChanged(new EntityId(e), TriggerFromIndex(k), now);
                 foreach (var (fn, mod) in handlers)
                 {
-                    if (ModContext.Skips("ComboHandover.Changed", mod)) continue;
                     using var admission = ModAttribution.Admit(mod);
                     if (admission.Refused) continue;
                     var outer = ModAttribution.Capture();
@@ -688,7 +701,8 @@ internal static unsafe class ComboHandoverState
     public static void AddHandler(Action<ComboHandoverChanged>? fn, Assembly? calling = null)
     {
         if (fn is null) return;
-        if (!ModContext.TryCaller("ComboHandover.Changed", calling, out var mod, fn)) return;
+        var mod = Caller("Changed", calling);
+        if (LateCall("Changed", mod)) return;
         lock (Gate)
         {
             if (mod is not null && !Watch(mod)) return;
@@ -709,8 +723,9 @@ internal static unsafe class ComboHandoverState
 
     private static bool Watch(ModContext mod)
     {
-        if (Watched.Contains(mod)) return !mod.Gone;
-        if (!mod.TryOnRetiring(() => Retire(mod))) return false;
+        if (Watched.Contains(mod)) return mod.Alive;
+        mod.Retiring += () => Retire(mod);
+        if (!mod.Alive) return false;  // it unloaded meanwhile: nothing would take the value back
         Watched.Add(mod);
         return true;
     }
@@ -748,7 +763,6 @@ internal static unsafe class ComboHandoverState
             if (_leftSub is null)
             {
                 var outer = ModContext.CurrentMod;
-                using var noModFlow = ModAttribution.WithoutModFlow();
                 ModContext.CurrentMod = null;
                 try
                 {
@@ -765,7 +779,6 @@ internal static unsafe class ComboHandoverState
             if (_tick is null)
             {
                 var outer = ModContext.CurrentMod;
-                using var noModFlow = ModAttribution.WithoutModFlow();
                 ModContext.CurrentMod = null;
                 try
                 {
@@ -820,6 +833,9 @@ internal static unsafe class ComboHandoverState
             _warnedHigh = false;
             _warnedRuleLimit = false;
             _pushedClasses = -1;
+            _leftSub?.Dispose();
+            _tick?.Dispose();
+            _leftSub = _tick = null;
         }
     }
 }

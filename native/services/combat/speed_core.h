@@ -39,7 +39,7 @@ enum Program : uint8_t {
     kProgNone = 0, kProgSim = 1, kProgGraph = 2, kProgRanged = 3,
     // the melee sampler's programs (server world only; sampler_bind.h)
     kProgSlots = 4, kProgCollider = 5, kProgImpact = 6,
-    // actor_basics: SetActionOportunity store (server and prediction worlds; since Kiln 1.0)
+    // actor_basics: SetActionOportunity store (server and prediction worlds; since 0.2.0-dev.33.42)
     kProgBasics = 7,
 };
 struct Mark {
@@ -160,7 +160,7 @@ inline int64_t scale_follow_up_time(int64_t ns, float factor) {
     return v <= 0.0 ? 0 : static_cast<int64_t>(v);
 }
 
-// Single trigger bucket (0..3) for a SetActionOportunity follow-up trigger (since Kiln 1.0).
+// Single trigger bucket (0..3) for a SetActionOportunity follow-up trigger (since 0.2.0-dev.33.42).
 inline uint8_t combo_trigger_bit(uint16_t trigger, const Routes& r) {
     const int t = trigger;
     if (t == r.primary || t == r.primary_tap || t == r.primary_hold) return 0;  // Primary
@@ -1148,7 +1148,7 @@ inline void bow_timing(KilnRegisters& r, const Layout& L, const Env& env, Counte
     (kind == KILN_ACTION_BOW ? c.bow : c.cast).fetch_add(1, std::memory_order_relaxed);
 }
 
-// ---- combo hand-over table (since Kiln 1.0): seqlock-protected sorted key -> float bits, lock-free reads on hooks ----
+// ---- combo hand-over table (since 0.2.0-dev.33.42): seqlock-protected sorted key -> float bits, lock-free reads on hooks ----
 // Each expanded entry maps one (rule_kind, trig_bit 0..3, entity 0..1023, weapon_class 0..32, item) to its effective
 // factor (>= 0.0, finite; no balance floor or cap). Per-player entries at 1.0 are kept while a table is active so they
 // override a non-1.0 default for that player. When every entry is 1.0 (or count == 0), the table clears to empty.
@@ -1279,7 +1279,7 @@ struct ComboCounters {
     std::atomic<uint64_t> scaled{0}, unmarked{0};
 };
 
-// actor_basics SetActionOportunity store (speed/FollowUpTime, since Kiln 1.0):
+// actor_basics SetActionOportunity store (speed/FollowUpTime, since 0.2.0-dev.33.42):
 // rax = followUpTime (keen::Time, ns), rbx = FollowUp* (+seq_trigger u16, +seq_item u32),
 // [rbp + L.fu_actor] = Actor*, [rbp + L.fu_ctx] = ProgramContext*.
 inline void follow_up_time(KilnRegisters& r, const Layout& L, const ComboEnv& env, ComboCounters& c) {

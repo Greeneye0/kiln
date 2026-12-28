@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Kiln.ComboHandover (Kiln 1.0, kiln.combat.speed): native mirror layout, trigger masks, per-mod multiplication,
+// Kiln.ComboHandover (since 0.2.0-dev.33.42, kiln.combat.speed): native mirror layout, trigger masks, per-mod multiplication,
 // defaults/player/category/item layering, no balance floor or cap, authority, unload, departures, Changed, and kiln:speed
 // message 7.
 using System.Runtime.CompilerServices;
@@ -319,6 +319,47 @@ public sealed unsafe class ComboHandoverStateTests : FakeTableTest
         ActionSpeedRelay.Receive(decoded);
         Assert.Equal(1.0, ComboHandover.Get(P1, ComboHandoverTrigger.Primary));
         ComboHandover.Changed -= seen.Add;
+    }
+
+    [Fact]
+    public void An_unloaded_mod_takes_its_values_and_handler_along_and_a_late_call_changes_nothing()
+    {
+        As(_other);
+        var seen = new List<ComboHandoverChanged>();
+        ComboHandover.Changed += seen.Add;
+        ComboHandover.SetDefault(0.5, ComboHandoverTrigger.Primary);
+        ComboHandover.SetItem(SwordItem, 0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(2, seen.Count);  // both players of the roster
+
+        As(Mod);
+        _other.Retire();
+        Assert.Equal(1.0, ComboHandover.GetDefault(ComboHandoverTrigger.Primary));
+        Assert.Equal(1.0, ComboHandover.GetItem(SwordItem, ComboHandoverTrigger.Primary));
+        Assert.Empty(Pushed[^1]);
+
+        As(_other);
+        var pushes = Pushed.Count;
+        ComboHandover.SetDefault(0.5);
+        ComboHandover.Set(P1, 0.5);
+        ComboHandover.SetCategoryDefault(Sword, 0.5);
+        ComboHandover.SetItem(SwordItem, 0.5);
+        ComboHandover.Clear(P1);
+        ComboHandover.Changed += seen.Add;
+        Assert.Equal(pushes, Pushed.Count);
+        Assert.Equal(1.0, ComboHandover.Get(P1, ComboHandoverTrigger.Primary));
+
+        As(Mod);
+        ComboHandover.SetDefault(0.5, ComboHandoverTrigger.Primary);
+        Assert.Equal(0.5, ComboHandover.Get(P1, ComboHandoverTrigger.Primary));
+        Assert.Equal(2, seen.Count);  // the gone mod's handler hears nothing
+    }
+
+    [Fact]
+    public void A_client_that_leaves_a_server_pushes_nothing_when_no_factor_was_ever_set()
+    {
+        ComboHandoverState.ClearRemote();
+        ComboHandoverState.RepushClasses();
+        Assert.Empty(Pushed);
     }
 
     [Fact]

@@ -15,9 +15,9 @@
 //  - ItemRates (6, since 0.2.0-dev.32.37): the effective item factors (every mod's SetItem and the items registry's
 //    attackSpeed, multiplied), with every Rates and again when the registry's factors change. A client of an older Kiln
 //    drops it and predicts without item factors; the server stays in charge.
-//  - ComboHandover (7, since Kiln 1.0): the effective combo hand-over factors (defaults, per-player, per weapon category
-//    and per item, per trigger bucket). A 33.x client drops message 7 and predicts the game's hand-over timing while the
-//    server stays authoritative.
+//  - ComboHandover (7, since 0.2.0-dev.33.42): the effective combo hand-over factors (defaults, per-player, per weapon
+//    category and per item, per trigger bucket). A client of an older Kiln drops message 7 and predicts the game's
+//    hand-over timing while the server stays authoritative.
 // The server sends both when a client's Kiln handshake is done, and again once that client has a player (in game): a
 // joining client does the handshake on its loading screen, and a client whose kiln:speed came after its handshake is
 // only served then. A client keeps what arrives before it is in game and applies it once it is (since
@@ -368,7 +368,7 @@ internal static unsafe class ActionSpeedRelay
         return new ItemRatesMsg(version, items);
     }
 
-    // ---- combo hand-over (since Kiln 1.0) ----
+    // ---- combo hand-over (since 0.2.0-dev.33.42) ----
 
     private static float[] ToFloatRow(double[] src)
     {

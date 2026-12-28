@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Kiln.ComboHandover (Kiln 1.0): per-player factor on combo follow-up hand-over time (keen::actor::SetActionOportunity
-// followUpTime -> FollowUp.localExecutionTime) without scaling the running swing's action clock or animation graph.
+// Kiln.ComboHandover (since 0.2.0-dev.33.42): per-player factor on combo follow-up hand-over time
+// (keen::actor::SetActionOportunity followUpTime -> FollowUp.localExecutionTime) without scaling the running swing's action clock or animation graph.
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Kiln;
 
 /// <summary>Which follow-up triggers of a combo (<c>keen::actor::SetActionOportunity.triggeredBy</c>) a
-/// <see cref="ComboHandover"/> factor applies to. Since Kiln 1.0.</summary>
+/// <see cref="ComboHandover"/> factor applies to. Since 0.2.0-dev.33.42.</summary>
 [Flags]
 public enum ComboHandoverTrigger
 {
@@ -27,14 +27,14 @@ public enum ComboHandoverTrigger
     All = Primary | Heavy | Special | Other,
 }
 
-/// <summary>An effective combo hand-over factor changed (<see cref="ComboHandover.Changed"/>). Since Kiln 1.0.</summary>
+/// <summary>An effective combo hand-over factor changed (<see cref="ComboHandover.Changed"/>). Since 0.2.0-dev.33.42.</summary>
 /// <param name="Player">The player whose factor changed.</param>
 /// <param name="Trigger">The single trigger bucket whose factor changed.</param>
 /// <param name="Factor">The new effective player-layer factor (every mod's value multiplied).</param>
 public readonly record struct ComboHandoverChanged(EntityId Player, ComboHandoverTrigger Trigger, double Factor);
 
 /// <summary>Which parts of <see cref="ComboHandover"/> work in this game (capability <c>combat.combo_handover</c>).
-/// Since Kiln 1.0.</summary>
+/// Since 0.2.0-dev.33.42.</summary>
 /// <param name="Authority">The server world (dedicated server or host) scales <c>FollowUp.localExecutionTime</c>.</param>
 /// <param name="Prediction">A joined client applies the server's factors to its own player's prediction.</param>
 /// <param name="WeaponCategories">The game's weapon categories are known here, so category layers apply.</param>
@@ -43,7 +43,7 @@ public sealed record ComboHandoverStatus(bool Authority, bool Prediction, bool W
 
 /// <summary>Per-player multiplier on the time until the next swing of a combo may start
 /// (<c>keen::actor::SetActionOportunity.followUpTime</c> written into <c>FollowUp.localExecutionTime</c>) without
-/// speeding up the running swing itself. Since Kiln 1.0.</summary>
+/// speeding up the running swing itself. Since 0.2.0-dev.33.42.</summary>
 /// <remarks>
 /// <para>A factor of <c>1.0</c> keeps the game's own hand-over time. Values below <c>1.0</c> allow the next swing
 /// earlier (for example <c>0.7</c> hands over at 70 % of the game's wait; <c>0.0</c> hands over as soon as the
@@ -56,7 +56,7 @@ public sealed record ComboHandoverStatus(bool Authority, bool Prediction, bool W
 /// per-player value overrides that mod's own default for that player. A mod's values and handlers end automatically when
 /// it unloads, and a player's values end when that player leaves.</para>
 /// <para>Applies in both the server world (authority) and joined Kiln clients' prediction via the <c>kiln:speed</c>
-/// channel. Older 33.x clients ignore the combo hand-over message and predict the game's timing while the server stays
+/// channel. Clients older than 0.2.0-dev.33.42 ignore the combo hand-over message and predict the game's timing while the server stays
 /// authoritative. Does not change <see cref="ActionSpeed.GameComboSpeedOf"/> (which reads static weapon sequence data).
 /// Composes with weapon chains retimed by <c>WeaponMoves</c> by multiplying the retimed <c>followUpTime</c>.</para>
 /// </remarks>
@@ -75,7 +75,7 @@ public static class ComboHandover
     /// <paramref name="triggers"/> is <see cref="ComboHandoverTrigger.None"/> or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetDefault(double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.Write(nameof(SetDefault), null, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -83,7 +83,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearDefault(ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.Write(nameof(ClearDefault), null, null, triggers, Assembly.GetCallingAssembly());
 
@@ -101,7 +101,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity (1 to 1023).</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Set(EntityId player, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.Write(nameof(Set), player, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -110,7 +110,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Clear(EntityId player, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.ClearPlayer(player, triggers, Assembly.GetCallingAssembly());
 
@@ -128,7 +128,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetCategoryDefault(WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.WriteClass(nameof(SetCategoryDefault), category, null, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -137,7 +137,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearCategoryDefault(WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.WriteClass(nameof(ClearCategoryDefault), category, null, null, triggers, Assembly.GetCallingAssembly());
 
@@ -154,7 +154,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="player"/> is not a player entity or <paramref name="category"/> has no name.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetCategory(EntityId player, WeaponCategory category, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.WriteClass(nameof(SetCategory), category, player, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -163,7 +163,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearCategory(EntityId player, WeaponCategory category, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.WriteClass(nameof(ClearCategory), category, player, null, triggers, Assembly.GetCallingAssembly());
 
@@ -181,7 +181,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentException"><paramref name="item"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void SetItem(ItemId item, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) =>
         ComboHandoverState.WriteItem(nameof(SetItem), item, factor, triggers, Assembly.GetCallingAssembly());
 
@@ -190,7 +190,7 @@ public static class ComboHandover
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="triggers"/> is empty or has unknown bits.</exception>
     /// <exception cref="InvalidOperationException">Called on a joined client.</exception>
     [TickThreadOnly]
-    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearItem(ItemId item, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) =>
         ComboHandoverState.WriteItem(nameof(ClearItem), item, null, triggers, Assembly.GetCallingAssembly());
 
@@ -221,7 +221,7 @@ public static class ComboHandover
     /// server's factors arrive. A handler goes when its mod unloads.</remarks>
     public static event Action<ComboHandoverChanged>? Changed
     {
-        [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
+        [MethodImpl(MethodImplOptions.NoInlining)]
         add => ComboHandoverState.AddHandler(value, Assembly.GetCallingAssembly());
         remove => ComboHandoverState.RemoveHandler(value);
     }

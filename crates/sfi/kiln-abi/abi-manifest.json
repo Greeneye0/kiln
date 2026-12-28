@@ -586,6 +586,7 @@
         "KilnActionSpeedApi": {
           "align": 8,
           "fields": {
+            "combo_handover_status": 144,
             "combo_speed": 64,
             "creature_incarnation": 104,
             "creature_instances": 112,
@@ -594,6 +595,7 @@
             "item_kinds": 24,
             "registry_item_rates": 88,
             "set_class_rates": 40,
+            "set_combo_handover": 136,
             "set_creature_rates": 96,
             "set_item_kinds": 32,
             "set_item_rates": 80,
@@ -604,7 +606,7 @@
             "status": 16,
             "weapon_classes": 48
           },
-          "size": 136
+          "size": 152
         },
         "KilnActionSpeedStatus": {
           "align": 8,
@@ -639,6 +641,36 @@
             "reserved": 1
           },
           "size": 44
+        },
+        "KilnComboHandoverRule": {
+          "align": 4,
+          "fields": {
+            "entity": 0,
+            "factor": 12,
+            "item": 4,
+            "reserved": 11,
+            "rule_kind": 8,
+            "trigger_mask": 10,
+            "weapon_class": 9
+          },
+          "size": 16
+        },
+        "KilnComboHandoverStatus": {
+          "align": 8,
+          "fields": {
+            "active": 8,
+            "detail": 40,
+            "parts": 4,
+            "reserved": 10,
+            "reserved2": 20,
+            "rules": 16,
+            "scaled": 24,
+            "scaling": 9,
+            "size": 0,
+            "unmarked": 32,
+            "wraps": 12
+          },
+          "size": 296
         },
         "KilnCreatureInstance": {
           "align": 8,
@@ -684,7 +716,7 @@
           "size": 344
         }
       },
-      "sha256": "4e919e11cea8205c0ec116d00b077ca06a8b324bfea7caca5c74150601dcf4f1"
+      "sha256": "94da131b21f8b9e47613e9e5fd7c8589c43aa7caa5bdf89bff1d3ae4bdc2edaf"
     },
     "native/core/abi/services/kiln_assets.h": {
       "function_macros": [],
@@ -17959,9 +17991,9 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "c625a997d1abec4994a291747a4389aaf69cf003c7178ef73d2783bbb6e77027",
+    "src/layout.rs": "1383db31cb6d27294f52b5b24efa4fbba1638228abd83e01eca0582875817e44",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
-    "src/services/kiln_action_speed.rs": "e85964d82278505ab6b9debd9f29e553a260cab6157a916b6e337c3105a83d7c",
+    "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
     "src/services/kiln_assets_vfx.rs": "0bc0b6bac3b56f79f0609293a0661050fdfc1deadffc111f030ac8be44946e26",
     "src/services/kiln_attachments.rs": "e783d3b406c389b17b572df45fa5b23d7d62f6819a1e450a87933a4bc1b06135",
