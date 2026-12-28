@@ -3523,13 +3523,16 @@ void buffs_sync() {
     if (!g_batch) sync_buff_capture_locked();
 }
 
-std::unordered_set<uint32_t> saved_buff_clones_locked() {
+std::unordered_set<uint32_t> saved_buff_clones_locked(std::unordered_set<uint32_t>& placeholders) {
     std::lock_guard lock(g_mu);
     // The slot policy can hear of a store flush before the next periodic sync. Share capture's one pass.
     sync_buff_capture_locked();
     std::unordered_set<uint32_t> ids;
     ids.reserve(BM.capture_slots.size());
     for (uint32_t slot : BM.capture_slots) ids.insert(BM.ids[slot]);
+    if (BM.placeholders && !ids.empty())
+        for (const Def& d : g_defs)
+            if (d.keeps && in_buff_capture(d)) placeholders.insert(BM.ids[d.slot]);
     return ids;
 }
 

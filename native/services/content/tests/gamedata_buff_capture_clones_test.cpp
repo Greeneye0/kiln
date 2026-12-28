@@ -701,6 +701,15 @@ void test_refused_buff_stays_in_the_save() {
         check(capture.redirect && capture.first_omitted_saved == id && capture.scratch_ptr[0].type == kGameSavedId &&
                   rows[0].type == id && owner && owner->bank.back().type == kGameSavedId,
               "a kept stand-in cannot displace a real effect from the last bank row or change live rows");
+        KilnBuffRoomBudget budget{};
+        budget.size = sizeof budget;
+        check(mgr.service_budget(1, container, true, true, &budget) == KILN_OK && budget.capacity == 128 &&
+                  budget.saved == 17 && budget.saved_over == 1, "the 128-row budget counts the kept effect before the save limit");
+        mgr.on_capture_after(fake::kWorld, 1, 0x9000);
+        rows[1].clear();
+        const auto fit = mgr.on_capture_buffs(fake::kWorld, 1, container, win, bc::global_swap().header(), 0, 0x9000, 1, 0x9000);
+        check(fit.redirect && fit.saved_total == 16 && !fit.saved_over && fit.scratch_ptr[0].type == id &&
+                  fit.scratch_ptr[1].type == kGameSavedId, "both stay in the save when there is room");
     }
     check(clones_define(10, KILN_GD_BUFFS, def("No_Such_Buff", own), false, "pack.json", &rep) != KILN_OK && saved(), "the same mistake again changes nothing");
     check(clones_define(10, KILN_GD_BUFFS, def("0x11000001", own), false, "pack.json", &rep) == KILN_OK && saved() && byte(fake::kHideUiOff) == 0,
