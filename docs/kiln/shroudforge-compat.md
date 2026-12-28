@@ -772,7 +772,10 @@ waits on that auto-reset event. This is SF's real `shroudforge.ui.toggle_modload
 with the installed helper for events. The fallback key is remappable in Kiln's Keys tab; unsupported/mouse-only/Meta
 or empty configured bindings do not silently become F9, nor does a `toggleKey` that is not text (null, a number:
 ShroudForge refuses those too), which reports `menuKey` "" and a warning in kiln.log. Helper exit hands ownership to Kiln; stopped runtime removes
-the fallback binding. SF module-off and self-hosted behavior stay intact. An installed `shroudforge.exe` older than the
+the fallback binding. With `menu: helper` Kiln binds nothing: `ShroudForgeMenu.WindowKey` holds `menuKey` for the Keys page's
+read-only row (`KeysModel.WithWindow`) and `SharedKeyNotice` (since 0.2.0-dev.33.42), because the helper reads raw input without the focus
+and hears a press Kiln keeps from the game. `menuKey` is ShroudForge's setting at the start of the game; the shortcuts of
+ShroudForge's mods (`keybind` settings) and the World Editor's key are not compared. SF module-off and self-hosted behavior stay intact. An installed `shroudforge.exe` older than the
 runtime Kiln runs (by its install's `<game>/shroudforge/version.json`; the exe has no version resource) opens neither
 window, since it refuses the newer settings that runtime writes (a 1.7.9 app beside the bundled 1.8.1: `Additional
 properties are not allowed ('uiTargets' was unexpected)`): kiln.log says so in one warning, Kiln's page takes the

@@ -55,6 +55,11 @@ Notes:
   and `shroudforge.ui.toggle_modloader()` toggle Kiln's ShroudForge page. Remap `shroudforge.menu` in Kiln's **Keys**
   tab. A supported configured keyboard chord is used initially; an explicitly empty, mouse-only, Meta or unsupported
   chord gets no Kiln default binding, not a surprise F9. The **Mods** entry remains available.
+- **A mod on the same key** (since 0.2.0-dev.33.42; not yet seen in a real game): one press then opens ShroudForge and does the mod's
+  action, whether ShroudForge's own window or Kiln's page opens. Kiln says so and changes nothing: the **Keys** page marks both
+  actions, `kiln.log` has a line for each at every start, and a note comes up once in a world for each action and pair of keys.
+  Give the mod's action another key under **Keys**, or change ShroudForge's in its own window under **Compatibility > Hotkeys**
+  (Kiln sees that change at the next start).
 - **Installed / self-hosted SF:** an installed `shroudforge/shroudforge.exe` still supplies SF's own Modloader and
   World Editor windows, respecting SF's module switches. Kiln does not consume the real helper's toggle event.
   If that hosted helper exits, Kiln takes over the menu shortcut. Self-hosted SF retains its own shortcut behavior.

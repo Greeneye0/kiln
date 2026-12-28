@@ -223,6 +223,10 @@ and a **Controller** column. The columns have a fixed layout: nothing to drag or
   which button to hold for the action shown.
 - Actions that share a key glow ember and say who they share it with (**Shared with <owner>: <action>**, with how many more
   when there are several); the side panel lists them all, and the Keys tab shows a dot while any key clashes.
+- **ShroudForge's own window** (since 0.2.0-dev.33.42): while ShroudForge's window runs beside the game, the key that opens it is a
+  row in the **ShroudForge** group and clashes like any other. ShroudForge reads the keyboard itself, so its key and a mod's action on
+  the same key both act on one press. That row is only shown: its key is set in ShroudForge's own window (**Compatibility >
+  Hotkeys**), which Kiln reads when the game starts. The mod's key can be changed here. Not yet seen in a real game.
 - The menu's own key is a keyboard key or a mouse button and cannot be unbound.
 - **Sort** (since 0.2.0-dev.33.18): the selector beside the search orders the groups with the Mods page's choices: **Name**
   (the list starts in it), **Load order**, **Author** or the day a mod was **added**, each both ways. Kiln's group stays

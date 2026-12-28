@@ -265,6 +265,45 @@ internal static class SfShortcuts
         return (0, 0);
     }
 
+    /// <summary>A ShroudForge shortcut as Kiln chords: its keyboard and its mouse chord, each one Kiln can hold. Left out: the
+    /// Windows key as a modifier, the left and right mouse button, a key Kiln has no name for. A letter or digit by what its
+    /// place gives on this keyboard layout, as a Kiln binding on it fires; empty for a text that is no shortcut.</summary>
+    public static IReadOnlyList<KeyChord> ToChords(string binding)
+    {
+        if (binding.Length == 0 || !ShroudForgePackages.ValidShortcut(binding)) return [];
+        var chords = new List<KeyChord>(2);
+        foreach (var alternative in binding.Split('|'))
+        {
+            var parts = alternative.Split('+');
+            var mods = KeyMods.None;
+            var meta = false;
+            foreach (var m in parts[..^1])
+                switch (m)
+                {
+                    case "Ctrl": mods |= KeyMods.Ctrl; break;
+                    case "Shift": mods |= KeyMods.Shift; break;
+                    case "Alt": mods |= KeyMods.Alt; break;
+                    default: meta = true; break;
+                }
+            var trigger = parts[^1].Split(':');
+            var n = int.Parse(trigger[1], CultureInfo.InvariantCulture);
+            var vk = trigger[0] == "SDL" ? VkOfSdl(n) : n switch { 2 => MouseKeys.Middle, 4 => MouseKeys.Mouse4, 5 => MouseKeys.Mouse5, _ => 0u };
+            if (vk != 0 && !meta) chords.Add(new KeyChord(vk, mods));
+        }
+        return chords;
+    }
+
+    // the virtual key of an SDL code: a letter or digit where the layout has it, a punctuation key by its place, others fixed
+    private static uint VkOfSdl(int sdl)
+    {
+        if (sdl == 88) return 0x0D;  // the numpad's Enter has Enter's virtual key
+        if (!VkBySdl.TryGetValue(sdl, out var us)) return 0;
+        if (us is not (>= 'A' and <= 'Z' or >= '0' and <= '9') || KeyLayout.Map is not { } map || !IndexOf.TryGetValue(sdl, out var index)) return us;
+        var vk = map((uint)index, KeyLayout.VscToVkEx);
+        // punctuation at a letter's place (a French keyboard's M key): no name of Kiln's says that place
+        return vk == 0 ? us : vk is >= 'A' and <= 'Z' or >= '0' and <= '9' ? vk : 0;
+    }
+
     // ---------------------------------------------------------------------------------------- names ----
 
     /// <summary>The name of a key by its SDL code: the character it makes on this keyboard for a letter or punctuation key ("Ü" on a German one), else Kiln's name of the key ("F5", "Numpad7", "LeftBracket" without a layout), else
