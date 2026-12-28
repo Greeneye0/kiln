@@ -47,7 +47,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         CharacterEditorDraftNet.SendNews = m => { _news.Add(m); return true; };
         CharacterEditorDraftNet.SendDraft = m => { _drafts.Add(m); return true; };
         CharacterEditorDraftNet.SendOwn = (to, m) => { _sizes.Add((to, m)); return true; };
-        _peer.Player = P;
+        Give(_peer, P);
         ModLooksTests.RegisterRaces();
         _original = ModLooksTests.GamePreset.Look;
         Spawn(P, Key);
@@ -70,6 +70,8 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         ModLooks.ResetForTests();
         CharacterCatalog.ResetForTests();
     }
+
+    private static void Give(NetPeer peer, EntityId player) => typeof(NetPeer).GetProperty(nameof(NetPeer.Player))!.SetValue(peer, player);
 
     private void Spawn(EntityId player, CharacterKey key)
     {
@@ -157,7 +159,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         for (var i = 0; i < 3; i++) AppearanceRuntime.Pump(1);
 
         var change = Assert.Single(_changing);
-        Assert.Equal(P, change.Entity);
+        Assert.Equal(P, change.Character);
         Assert.Equal(want, change.Look);
         Assert.Equal(want, Appearance.Of(P));
         Assert.Equal(Tall, _looks.Store[Key].ShapeOf());
@@ -245,7 +247,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         var known = CharacterEditorDraftNet.Known(new()
         {
             Preset = _original.Preset.Value, Hair = _original.Hair.Value, Skin = CharacterCatalog.SkinColors[1].Id.Value, Beard = 0x1234, Eyes = 0x99,
-            HairColor = ModLooksTests.Ash, Body = (byte)BodyType.Female, Regions = new() { ["m:tail"] = true },
+            HairColor = ModLooksTests.Ash, Body = (byte)BodyType.Female, Regions = ["m:tail"],
             Extra = new() { ["later"] = System.Text.Json.JsonSerializer.SerializeToElement(1) },
             Parts = new() { ["Feet"] = ModFeet, ["Head"] = 0, ["Nonsense"] = 0 },
             Places = new() { ["m:nowhere"] = new() { Part = 5 } },
@@ -300,9 +302,9 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Spawn(Other, new(8, Guid.NewGuid()));
         AppearanceRuntime.Pump(1);
         var layer = new LookOverlayValue { Shape = LookShapeValue.From(Tall) };
-        _peer.Player = EntityId.None;
+        Give(_peer, EntityId.None);
         Hear(Draft(1, layer, _original));
-        _peer.Player = P;
+        Give(_peer, P);
         CharacterEditorDraftNet.OnDraft(_server!, Draft(1, layer, _original));
         typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(_peer, NetPeerState.Closed);
         Hear(Draft(1, layer, _original));
@@ -310,7 +312,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         Assert.Empty(_changing);
         typeof(NetPeer).GetProperty(nameof(NetPeer.State))!.SetValue(_peer, NetPeerState.Ready);
         Hear(Draft(1, layer, _original));
-        _peer.Player = Other;   // the connection has another character by the time it is looked at
+        Give(_peer, Other);   // the connection has another character by the time it is looked at
         AppearanceRuntime.Pump(1);
         Assert.Empty(_changing);
         Assert.Equal(BodyShape.Normal, Appearance.Of(Other)!.Shape);
