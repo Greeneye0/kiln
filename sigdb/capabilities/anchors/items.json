@@ -842,6 +842,9 @@
     "native/services/items/received.cpp#install_locked": [
       "auto sub_after = gf::"
     ],
+    "native/services/items/received.cpp#install_rollback_locked": [
+      "void install_rollback_locked"
+    ],
     "native/services/items/recipe_layout.h#recipe_station": [
       "struct Level { uint32_t"
     ],

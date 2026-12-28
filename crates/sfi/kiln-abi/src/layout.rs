@@ -4349,7 +4349,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, origin) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, change) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, level) == 32);
-    assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, reserved) == 36);
+    assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, pickup_level) == 36);
+    assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, pickup_rarity) == 37);
+    assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherLine, reserved) == 38);
     assert!(core::mem::size_of::<crate::services::kiln_gather::KilnGatherReward>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_gather::KilnGatherReward>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_gather::KilnGatherReward, size) == 0);

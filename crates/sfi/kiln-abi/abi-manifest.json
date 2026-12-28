@@ -6189,7 +6189,9 @@
             "item": 16,
             "level": 32,
             "origin": 24,
-            "reserved": 36,
+            "pickup_level": 36,
+            "pickup_rarity": 37,
+            "reserved": 38,
             "template_guid": 0
           },
           "size": 40
@@ -6233,7 +6235,7 @@
           "size": 168
         }
       },
-      "sha256": "7a6d52676e16251f459b36a0d09d1bc4e3e9fd177775f760c0f3661d7937dab1"
+      "sha256": "4e57d04cbc6a7ad3b25d7d31bbba2667af3a6c762ce7ac9a3af3bf4b2de71870"
     },
     "native/core/abi/services/kiln_gemcraft.h": {
       "function_macros": [],
@@ -19931,7 +19933,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "af8e84133fca77f1dd2df2793b1ed5b21c15694e0d402c424bd1bca28c859424",
+    "src/layout.rs": "50c5d88dc74ea421bb7eb9c01a88a55e21c57ef93feace8e8846ed1eb1b4a087",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19987,7 +19989,7 @@
     "src/services/kiln_gate.rs": "3777de3b49c1d2ba204609fb13cc3c9ec4d3da16715e3b5bce45297e5d18ebf1",
     "src/services/kiln_gate_actions.rs": "84d9d285174c4a4f5ca8c18636c1472e7057c882adad72d42422b3005b2b1ce5",
     "src/services/kiln_gate_functions.rs": "bcaa3dc04a5a5ab03bf766354f1274899beb115e600aadd368e55f7c00bed7d4",
-    "src/services/kiln_gather.rs": "8efb9356b57b768dac36b098448273c2b3c9874a7ea95f25231248b75807dfae",
+    "src/services/kiln_gather.rs": "1a6cea76aec493bb36d28dada54d6751b866653564b97cf27614f29edacefb9a",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_grapple.rs": "9130b9234fad4919cbd69e24d6d3e95a31169d3a45b13746a6b12dad574a43b1",
     "src/services/kiln_hit_shapes_internal.rs": "fa4f37c9f1483f0a903f16ea9125a9d6a70fbe892513c466ce8d98c37050f115",

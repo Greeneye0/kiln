@@ -29,7 +29,9 @@ pub struct KilnGatherLine {
     pub origin: i32,
     pub change: u32,
     pub level: u32,
-    pub reserved: u32,
+    pub pickup_level: u8,
+    pub pickup_rarity: u8,
+    pub reserved: u16,
 }
 
 #[repr(C)]
