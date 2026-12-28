@@ -416,7 +416,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
   pack may name the clone. That key is a 32-bit hash, so two GUIDs can share it: a new sequence whose key another
   sequence has, the game's or a mod's, is refused and the log names both (since 0.2.0-dev.33.29; until then it could
   replace the other one). Give it another GUID. Defining your own sequence again still replaces it.
-  Since 1.0.0 a clone can also get events its base has not: [`addEvents`](#events-added-to-a-sequence-clone).
+  Since 0.2.0-dev.33.42 a clone can also get events its base has not: [`addEvents`](#events-added-to-a-sequence-clone).
 - **A template's base by item**: `"base": "item:<name>"` is the template that item places (`equipment.placedEntity`),
   found when the items are there, a mod's new item included.
 - **Components the base lacks**: `"addComponents": ["ComfortProvider"]` gives the clone those components of the game's
@@ -483,7 +483,7 @@ made here too, under the entry's stable GUID ([registries](../modding/registries
 
 ### Events added to a sequence clone
 
-Since 1.0.0. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
+Since 0.2.0-dev.33.42. `fields` changes the events a clone has; `addEvents` gives it more. Each added event is a **whole copy of an
 event of this or another sequence**, with every list, string and reference in it, put into the clone's list by its time.
 Say the sword's heavy attack scales how far its animation carries the body (a `RootMotionScaleModifierEvent`) and the
 daggers' does not: this is the daggers' attack with the sword's event.
@@ -507,7 +507,7 @@ The same from code, with what the clone holds afterwards:
 ```csharp
 using Kiln;
 
-Content.OnReady(_ =>
+if (Capabilities.Is("kiln.content")) Content.OnReady(_ =>
 {
     if (!Content.GameDataAvailable || !Capabilities.Is("gamedata.template_clones")) return;
     var made = Content.Sequences.Define(new GameDataClone
@@ -575,8 +575,8 @@ Content.OnReady(_ =>
 - **When it does not work**, the definition's state and error say why, in words: "the base … has no SpawnImpact#3 (it
   has 1 of that kind, counted from 0)", "its time 2 s is past the end of sub-sequence 0 (1 s)", "there is no sequence …".
 - **Multiplayer.** The server sends the definition to joining players, who build the same clone. A joined player needs
-  Kiln 1.0.0 or newer: an older Kiln builds the clone without the added events, so their game does not match the
-  server's. Set your mod's minimum Kiln version to 1.0.0. Without Kiln there are no clones at all (see **Clients**
+  Kiln 0.2.0-dev.33.42 or newer: an older Kiln builds the clone without the added events, so their game does not match the
+  server's. Set your mod's minimum Kiln version to 0.2.0-dev.33.42. Without Kiln there are no clones at all (see **Clients**
   above).
 
 ## Perk and buff clones

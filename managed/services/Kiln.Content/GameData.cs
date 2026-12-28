@@ -1222,7 +1222,7 @@ public sealed class GameDataClone
 
     /// <summary>Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time
     /// (the data pack's <c>"addEvents"</c>). What is added when the clone is first built stays for this run of the game;
-    /// each entry's <see cref="GameDataEventCopy.Fields"/> can be redefined. Since 1.0.0.</summary>
+    /// each entry's <see cref="GameDataEventCopy.Fields"/> can be redefined. Since 0.2.0-dev.33.42.</summary>
     public List<GameDataEventCopy> AddEvents { get; init; } = new();
 
     /// <summary>The clone as the data pack's <c>"add"</c> object.</summary>
@@ -1277,7 +1277,7 @@ public sealed class GameDataClone
 /// <summary>
 /// One event a sequence clone gets (<see cref="GameDataClone.AddEvents"/>): a copy of an event of the game, or of another
 /// sequence clone, with everything hanging on it (its lists, strings and references). An event is not made from nothing:
-/// name one that exists, then change what should differ with <see cref="Fields"/>. Since 1.0.0.
+/// name one that exists, then change what should differ with <see cref="Fields"/>. Since 0.2.0-dev.33.42.
 /// </summary>
 public sealed class GameDataEventCopy
 {
