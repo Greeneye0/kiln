@@ -1617,7 +1617,7 @@ internal static partial class KilnApis
         "P:Kiln.MapGameMarkers.MarkerLooksAvailable=markers.game_rows,markers.game_rules,markers.marker_looks", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.marker_looks")]
         "P:Kiln.MapGameMarkers.MarkerRulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
         "P:Kiln.MapGameMarkers.RulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
-        "P:Kiln.MapMarkerKinds.Available=markers.kinds", // [CapabilityGuard("markers.kinds")]
+        "P:Kiln.MapMarkerTypes.Available=markers.types", // [CapabilityGuard("markers.types")]
         "P:Kiln.MapPinSize.Available=markers.map_pin_size", // [CapabilityGuard("markers.map_pin_size")]
         "P:Kiln.Markers.Compass.Available=markers.compass", // [CapabilityGuard("markers.compass")]
         "P:Kiln.Markers.MapDeleteAvailable=markers.map_delete", // [CapabilityGuard("markers.map_delete")]
@@ -1694,7 +1694,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.PlayerBars.Available=ui.player_bars", // [CapabilityGuard("ui.player_bars")]
         "P:Kiln.Ui.ShieldBars.Available=ui.shield_bars", // [CapabilityGuard("ui.shield_bars")]
         "P:Kiln.Ui.ShieldBars.OverheadAvailable=ui.shield_overhead", // [CapabilityGuard("ui.shield_overhead")]
-        "P:Kiln.Ui.World.LiveSilhouettesAvailable=ui.world_outline.copies", // Is("ui.world_outline.copies")
+        "P:Kiln.Ui.World.LiveSilhouettesAvailable=ui.world_outline.live", // Is("ui.world_outline.live")
         "P:Kiln.Ui.World.MeshSilhouettesAvailable=ui.world_outline.mesh", // Is("ui.world_outline.mesh")
         "P:Kiln.Ui.World.OutlinesAvailable=ui.world_outline", // Is("ui.world_outline")
         "P:Kiln.Ui.World.ShapeOutlinesAvailable=ui.world_outline.shape", // Is("ui.world_outline.shape")

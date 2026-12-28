@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "client",
-  "comment": "kiln.markers.map v5 on the game client (GitHub issue 453; docs/re/map.md, \"One marker's look\" and \"The map filter's list\"; addresses of clients 26430625 and 27410447). markers.marker_looks: a before and an after on markers/MapIconDraw change the draw item for one draw: the type's record (a copy with the custom-pin byte and the dot's colour), the picture's reference and the size, and the opacity is pushed on the UI context the item's scope leads to. markers.kinds: a mod's own marker type is answered at markers/TypeRecord (an after, only where the game has no record) with a copy of its base type's record, and stands in the filter's list, which kiln.markers fills up after each client step; the filter's clicks on it end in Kiln (an override of markers/TypeFilterSet) because the game's own list of hidden types is saved with the character, and Kiln follows markers/TypeFilterSolo and TypeFilterReset. The fixed constants must equal their captures: a layout change turns the feature off. Checked by tools/sigport/tests/test_markers_map_rules.py.",
+  "comment": "kiln.markers.map v5 on the game client (GitHub issue 453; docs/re/map.md, \"One marker's look\" and \"The map filter's list\"; addresses of clients 26430625 and 27410447). markers.marker_looks: a before and an after on markers/MapIconDraw change the draw item for one draw: the type's record (a copy with the custom-pin byte and the dot's colour), the picture's reference and the size, and the opacity is pushed on the UI context the item's scope leads to. markers.types: a mod's own marker type is answered at markers/TypeRecord (an after, only where the game has no record) with a copy of its base type's record, and stands in the filter's list, which kiln.markers fills up after each client step; the filter's clicks on it end in Kiln (an override of markers/TypeFilterSet) because the game's own list of hidden types is saved with the character, and Kiln follows markers/TypeFilterSolo and TypeFilterReset. The fixed constants must equal their captures: a layout change turns the feature off. Checked by tools/sigport/tests/test_markers_map_rules.py.",
   "symbols": {
     "@markers/MapIconDraw.scope": {
       "comment": "the icon draw takes its UI scope from the draw item (27410447 0xd9443a, 26430625 0xd7a55a) and the scope's node right after: where the opacity of one draw is pushed",
@@ -302,7 +302,7 @@
         "runtime_requirement": "kiln-markers requires qualified/markers.marker_looks and the hook at the game's map icon draw. Static analysis only; without it a rule can still hide a marker and give it a title, and its picture, colour, size and opacity stay the game's."
       }
     },
-    "markers.kinds": {
+    "markers.types": {
       "symbols": [
         "markers/TypeRecord",
         "markers/TypeFilterSet",
@@ -458,7 +458,7 @@
             }
           }
         ],
-        "runtime_requirement": "kiln-markers requires qualified/markers.kinds and its hooks on the type lookup and the map filter's three switches. Static analysis only; without it the markers of a mod's own kind are drawn as the game's type it is based on."
+        "runtime_requirement": "kiln-markers requires qualified/markers.types and its hooks on the type lookup and the map filter's three switches. Static analysis only; without it the markers of a mod's own kind are drawn as the game's type it is based on."
       }
     }
   }

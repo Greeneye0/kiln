@@ -320,7 +320,7 @@
         "outline/inst.pose"
       ]
     },
-    "ui.world_outline.copies": {
+    "ui.world_outline.live": {
       "symbols": [
         "outline/Instance",
         "outline/SetGroups",

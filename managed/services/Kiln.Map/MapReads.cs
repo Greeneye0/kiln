@@ -66,7 +66,7 @@ internal static unsafe class MapReadCalls
         uint n = 0;
         if (!Read(t->Filters(rows, MapHoldNative.FilterMax, &n), "Map.Filters")) return null;
         var list = new MapFilterState[Math.Min(n, (uint)MapHoldNative.FilterMax)];
-        var names = MapMarkerKindStore.Names();
+        var names = MapMarkerTypeStore.Names();
         for (var i = 0; i < list.Length; i++)
         {
             var icon = new MarkerIcon(rows[i].Type);

@@ -2,7 +2,7 @@
 // A mod's own marker kinds on the game's map (1.0, GitHub issue 453, point 3): a picture, a size and a name, and a place
 // in the map's filter like the game's types have. Wraps kiln.markers.map v5 (native/core/abi/services/kiln_markers_map.h,
 // kiln-markers.dll). The game's own filter list is saved with the character and must never hold a type the game does not
-// know, so the player's choice for a kind is Kiln's: kiln/data/map-filter.json. Testable: MapMarkerKindStore.
+// know, so the player's choice for a kind is Kiln's: kiln/data/map-filter.json. Testable: MapMarkerTypeStore.
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -15,7 +15,7 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>A mod's own marker kind for <see cref="MapMarkerKinds.Register"/>. Since 1.0.</summary>
+/// <summary>A mod's own marker kind for <see cref="MapMarkerTypes.Register"/>. Since 1.0.</summary>
 /// <param name="Id">Its id within the mod: 1 to 64 characters of <c>A-Z a-z 0-9 _ . : -</c>. Keep it: the player's choice in
 /// the map's filter is remembered by it.</param>
 /// <param name="DisplayName">Its name for players, on one line, at most 128 bytes of UTF-8: the tooltip of its markers that
@@ -23,7 +23,7 @@ namespace Kiln;
 /// <param name="Base">The game's marker type it behaves like (<see cref="Markers.Icons"/>). It gives everything the kind
 /// does not say, and its markers are drawn as this type where the kind is not there.</param>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
-public sealed record MapMarkerKindSpec(string Id, string DisplayName, MarkerIcon Base)
+public sealed record MapMarkerTypeSpec(string Id, string DisplayName, MarkerIcon Base)
 {
     /// <summary>Its picture: the id of a UI texture of the game or of a mod's content (<see cref="MarkerIconInfo.Texture"/>
     /// is one). <see cref="Guid.Empty"/>: the base type's.</summary>
@@ -33,7 +33,7 @@ public sealed record MapMarkerKindSpec(string Id, string DisplayName, MarkerIcon
     public float Size { get; init; } = 1;
 
     /// <summary>The map's filter lists it. True by default. The game's list holds 40 types: a kind that finds no room is
-    /// drawn, and <see cref="MapMarkerKindInfo.Listed"/> says it is not in the list.</summary>
+    /// drawn, and <see cref="MapMarkerTypeInfo.Listed"/> says it is not in the list.</summary>
     public bool InFilter { get; init; } = true;
 
     /// <summary>The section of the filter it is in: 1 to 4 in the game's order, or 0 for the base type's.</summary>
@@ -50,7 +50,7 @@ public sealed record MapMarkerKindSpec(string Id, string DisplayName, MarkerIcon
     public bool StartsOn { get; init; } = true;
 }
 
-/// <summary>A registered marker kind as it is now (<see cref="MapMarkerKinds.All"/>). Since 1.0.</summary>
+/// <summary>A registered marker kind as it is now (<see cref="MapMarkerTypes.All"/>). Since 1.0.</summary>
 /// <param name="ModId">The mod whose kind it is.</param>
 /// <param name="Id">Its id within that mod.</param>
 /// <param name="DisplayName">Its name for players. Never null or empty.</param>
@@ -66,28 +66,28 @@ public sealed record MapMarkerKindSpec(string Id, string DisplayName, MarkerIcon
 /// <param name="DotRgba">The colour of its dot on a zoomed-out map, or null for the base type's.</param>
 /// <param name="On">The filter has it on: its markers are drawn.</param>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
-public sealed record MapMarkerKindInfo(string ModId, string Id, string DisplayName, MarkerIcon Icon, MarkerIcon Base, Guid Texture,
+public sealed record MapMarkerTypeInfo(string ModId, string Id, string DisplayName, MarkerIcon Icon, MarkerIcon Base, Guid Texture,
     float Size, bool InFilter, bool Listed, int Section, bool AboveFog, uint? DotRgba, bool On)
 {
     /// <summary><c>{ModId}:{Id}</c>.</summary>
     public string FullId => $"{ModId}:{Id}";
 }
 
-/// <summary>A kind was turned on or off in the map's filter (<see cref="MapMarkerKinds.FilterChanged"/>). Since 1.0.</summary>
+/// <summary>A kind was turned on or off in the map's filter (<see cref="MapMarkerTypes.FilterChanged"/>). Since 1.0.</summary>
 /// <param name="Kind">The kind, as it is now.</param>
 /// <param name="On">Whether it was turned on.</param>
-/// <param name="ByPlayer">The player did it in the filter; false: a mod did (<see cref="MapMarkerKinds.SetOn"/>).</param>
+/// <param name="ByPlayer">The player did it in the filter; false: a mod did (<see cref="MapMarkerTypes.SetOn"/>).</param>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
-public sealed record MapMarkerKindFilterEvent(MapMarkerKindInfo Kind, bool On, bool ByPlayer);
+public sealed record MapMarkerTypeFilterEvent(MapMarkerTypeInfo Kind, bool On, bool ByPlayer);
 
-/// <summary>A registered marker kind's handle (<see cref="MapMarkerKinds.Register"/>). Dispose it to take the kind away: its
+/// <summary>A registered marker kind's handle (<see cref="MapMarkerTypes.Register"/>). Dispose it to take the kind away: its
 /// markers are then drawn as the base type. Since 1.0.</summary>
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
-public sealed class MapMarkerKindHandle : IDisposable
+public sealed class MapMarkerTypeHandle : IDisposable
 {
     private readonly object? _entry;
 
-    internal MapMarkerKindHandle(object? entry, MarkerIcon icon)
+    internal MapMarkerTypeHandle(object? entry, MarkerIcon icon)
     {
         _entry = entry;
         Icon = icon;
@@ -99,11 +99,11 @@ public sealed class MapMarkerKindHandle : IDisposable
 
     /// <summary>The kind as it is now, or null once it is gone (disposed, registered again, its mod unloaded).</summary>
     [AnyThread]
-    public MapMarkerKindInfo? Kind => MapMarkerKindStore.IsNewest(_entry) ? MapMarkerKinds.Find(Icon) : null;
+    public MapMarkerTypeInfo? Kind => MapMarkerTypeStore.IsNewest(_entry) ? MapMarkerTypes.Find(Icon) : null;
 
     /// <summary>Takes the kind away, if this is still its newest handle. Any thread.</summary>
     [AnyThread]
-    public void Dispose() => MapMarkerKindStore.Remove(_entry);
+    public void Dispose() => MapMarkerTypeStore.Remove(_entry);
 }
 
 /// <summary>Marker kinds of a mod's own on this client's world map, each with its own picture, size and name, in the map's
@@ -115,84 +115,84 @@ public sealed class MapMarkerKindHandle : IDisposable
 /// <para>A kind is this client's: a server cannot send a marker with one. The mod's client half sets such markers itself
 /// (<see cref="Markers.Set"/>); a marker a server sends has a type of the game.</para>
 /// <para>The game's filter shows a type's picture without its name.</para>
-/// <para>Capability: <c>markers.kinds</c> (<see cref="Available"/>).</para>
+/// <para>Capability: <c>markers.types</c> (<see cref="Available"/>).</para>
 /// </remarks>
 [ClientOnly]
 [Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
-public static class MapMarkerKinds
+public static class MapMarkerTypes
 {
     /// <summary>The most kinds there can be at one time, of all mods together.</summary>
-    public const int MaxKinds = MapNative.MarkerKindsMax;
+    public const int MaxTypes = MapNative.MarkerKindsMax;
 
-    /// <summary>Kinds are drawn and listed here (capability <c>markers.kinds</c>). Where this is false,
+    /// <summary>Kinds are drawn and listed here (capability <c>markers.types</c>). Where this is false,
     /// <see cref="Register"/> throws; draw your markers with the base type there.</summary>
-    [AnyThread, CapabilityGuard("markers.kinds")]
-    public static bool Available => MapMarkerKindStore.Can(out _);
+    [AnyThread, CapabilityGuard("markers.types")]
+    public static bool Available => MapMarkerTypeStore.Can(out _);
 
     /// <summary>Why kinds do not work here ("" when they do).</summary>
     [AnyThread]
-    public static string UnavailableReason => MapMarkerKindStore.Can(out var why) ? "" : why;
+    public static string UnavailableReason => MapMarkerTypeStore.Can(out var why) ? "" : why;
 
     /// <summary>Registers a marker kind, or changes the one this mod registered with that id, until the handle is disposed or
     /// the mod unloads. Call it once <see cref="Markers.Icons"/> is ready (<see cref="Markers.CatalogChanged"/> says when).
     /// Any thread.</summary>
     /// <param name="spec">The kind.</param>
-    /// <exception cref="ArgumentException">A value outside what its property says, a <see cref="MapMarkerKindSpec.Base"/>
-    /// that is not a map icon of <see cref="Markers.Icons"/>, or already <see cref="MaxKinds"/> kinds.</exception>
+    /// <exception cref="ArgumentException">A value outside what its property says, a <see cref="MapMarkerTypeSpec.Base"/>
+    /// that is not a map icon of <see cref="Markers.Icons"/>, or already <see cref="MaxTypes"/> kinds.</exception>
     /// <exception cref="InvalidOperationException">Not called from a mod's code, the mod is unloading, or
     /// <see cref="Markers.Icons"/> is not ready yet.</exception>
-    /// <exception cref="KilnUnavailableException"><c>markers.kinds</c> is off here (<see cref="UnavailableReason"/>).</exception>
+    /// <exception cref="KilnUnavailableException"><c>markers.types</c> is off here (<see cref="UnavailableReason"/>).</exception>
     /// <seealso cref="All"/>
-    [AnyThread, RequiresCapability("markers.kinds")]
+    [AnyThread, RequiresCapability("markers.types")]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: the mod whose kind this is
-    public static MapMarkerKindHandle Register(MapMarkerKindSpec spec)
+    public static MapMarkerTypeHandle Register(MapMarkerTypeSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        MapMarkerKindStore.Validate(spec);
-        var who = MapMenuModel.Caller(nameof(Register), Assembly.GetCallingAssembly(), nameof(MapMarkerKinds));
-        return who is { } w ? MapMarkerKindStore.Register(w.Mod, w.Id, spec) : MapMarkerKindStore.Inert;
+        MapMarkerTypeStore.Validate(spec);
+        var who = MapMenuModel.Caller(nameof(Register), Assembly.GetCallingAssembly(), nameof(MapMarkerTypes));
+        return who is { } w ? MapMarkerTypeStore.Register(w.Mod, w.Id, spec) : MapMarkerTypeStore.Inert;
     }
 
     /// <summary>Every registered kind of all mods, the oldest first. Any thread.</summary>
     [AnyThread]
-    public static IReadOnlyList<MapMarkerKindInfo> All => MapMarkerKindStore.All();
+    public static IReadOnlyList<MapMarkerTypeInfo> All => MapMarkerTypeStore.All();
 
     /// <summary>The kind with this marker type, or null.</summary>
-    /// <param name="icon">Its type (<see cref="MapMarkerKindInfo.Icon"/>).</param>
+    /// <param name="icon">Its type (<see cref="MapMarkerTypeInfo.Icon"/>).</param>
     [AnyThread]
-    public static MapMarkerKindInfo? Find(MarkerIcon icon) => icon.Id == 0 ? null : All.FirstOrDefault(k => k.Icon == icon);
+    public static MapMarkerTypeInfo? Find(MarkerIcon icon) => icon.Id == 0 ? null : All.FirstOrDefault(k => k.Icon == icon);
 
     /// <summary>A mod's kind by its id, or null.</summary>
     /// <param name="modId">The mod.</param>
     /// <param name="id">The kind's id within it.</param>
     [AnyThread]
-    public static MapMarkerKindInfo? Find(string modId, string id) => All.FirstOrDefault(k => k.ModId == modId && k.Id == id);
+    public static MapMarkerTypeInfo? Find(string modId, string id) => All.FirstOrDefault(k => k.ModId == modId && k.Id == id);
 
     /// <summary>Turns a kind on or off, as the player does in the map's filter: its markers are drawn or not, and the choice is
-    /// remembered. <see cref="MapMarkerKindInfo.On"/> reads it. Any thread.</summary>
-    /// <param name="icon">The kind's type (<see cref="MapMarkerKindInfo.Icon"/>).</param>
+    /// remembered. <see cref="MapMarkerTypeInfo.On"/> reads it. Any thread.</summary>
+    /// <param name="icon">The kind's type (<see cref="MapMarkerTypeInfo.Icon"/>).</param>
     /// <param name="on">Whether its markers are drawn.</param>
     /// <returns>False when there is no such kind.</returns>
     [AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]  // GetCallingAssembly: a late call changes nothing
     public static bool SetOn(MarkerIcon icon, bool on) =>
-        ModContext.TryCaller("MapMarkerKinds.SetOn", Assembly.GetCallingAssembly(), out _) && MapMarkerKindStore.SetOn(icon.Id, on);
+        ModContext.TryCaller("MapMarkerTypes.SetOn", Assembly.GetCallingAssembly(), out _) && MapMarkerTypeStore.SetOn(icon.Id, on);
 
     /// <summary>A kind was turned on or off, by the player in the map's filter or by a mod. On the client's main thread. A
     /// mod's handlers go when it unloads.</summary>
-    public static event Action<MapMarkerKindFilterEvent>? FilterChanged
+    public static event Action<MapMarkerTypeFilterEvent>? FilterChanged
     {
-        add => MapMarkerKindStore.AddChanged(value);
-        remove => MapMarkerKindStore.RemoveChanged(value);
+        add => MapMarkerTypeStore.AddChanged(value);
+        remove => MapMarkerTypeStore.RemoveChanged(value);
     }
 }
 
-internal static unsafe class MapMarkerKindStore
+internal static unsafe class MapMarkerTypeStore
 {
-    public const string Cap = "markers.kinds";
+    public const string Cap = "markers.types";
 
     /// <summary>What a late call gets: no kind.</summary>
-    internal static readonly MapMarkerKindHandle Inert = new(null, MarkerIcon.None);
+    internal static readonly MapMarkerTypeHandle Inert = new(null, MarkerIcon.None);
 
     /// <summary>Tests: the capability's state, and kiln.markers.map v5's four calls for kinds.</summary>
     internal static Func<(bool On, string Why)>? CapOverride;
@@ -210,7 +210,7 @@ internal static unsafe class MapMarkerKindStore
     // The native id belongs to the key for the whole process. A click can arrive one step after unload.
     private static readonly Dictionary<uint, string> Keys = new();
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
-    private static (Action<MapMarkerKindFilterEvent> Fn, ModContext? Owner)[] _changed = [];
+    private static (Action<MapMarkerTypeFilterEvent> Fn, ModContext? Owner)[] _changed = [];
     private static ulong _owner;
     private static bool _subscribed;
 
@@ -237,7 +237,7 @@ internal static unsafe class MapMarkerKindStore
         return false;
     }
 
-    internal static void Validate(MapMarkerKindSpec s)
+    internal static void Validate(MapMarkerTypeSpec s)
     {
         if (!MapCustomPinStore.ValidId(s.Id)) throw new ArgumentException("Id must be 1 to 64 characters of A-Z a-z 0-9 _ . : -", nameof(s));
         if (MapMarkerRuleCalls.LineProblem(s.DisplayName ?? "") is { } problem) throw new ArgumentException("DisplayName " + problem, nameof(s));
@@ -253,9 +253,9 @@ internal static unsafe class MapMarkerKindStore
         return _owner;
     }
 
-    internal static MapMarkerKindHandle Register(ModContext? mod, string modId, MapMarkerKindSpec s)
+    internal static MapMarkerTypeHandle Register(ModContext? mod, string modId, MapMarkerTypeSpec s)
     {
-        const string api = "MapMarkerKinds.Register";
+        const string api = "MapMarkerTypes.Register";
         var key = $"{modId}:{s.Id}";
         if (Encoding.UTF8.GetByteCount(key) > 128) throw new ArgumentException("the mod's id and Id are longer than 128 bytes together", nameof(s));
         if (!Can(out var why)) throw new KilnUnavailableException(Cap, why);
@@ -301,7 +301,7 @@ internal static unsafe class MapMarkerKindStore
             Newest[key] = e;
             Keys[type] = key;
             Subscribe();
-            return new MapMarkerKindHandle(e, new MarkerIcon(type));
+            return new MapMarkerTypeHandle(e, new MarkerIcon(type));
         }
     }
 
@@ -388,10 +388,10 @@ internal static unsafe class MapMarkerKindStore
         return rows;
     }
 
-    internal static IReadOnlyList<MapMarkerKindInfo> All()
+    internal static IReadOnlyList<MapMarkerTypeInfo> All()
     {
         var rows = Rows();
-        var list = new MapMarkerKindInfo[rows.Length];
+        var list = new MapMarkerTypeInfo[rows.Length];
         for (var i = 0; i < rows.Length; i++)
         {
             ref var k = ref rows[i];
@@ -399,7 +399,7 @@ internal static unsafe class MapMarkerKindStore
             fixed (byte* pk = k.Key, pn = k.Name) (key, name) = (MapNative.TextOf(pk, 135), MapNative.TextOf(pn, 135));
             var colon = key.IndexOf(':');  // a mod's id has none; a kind's may
             var (mod, id) = colon > 0 ? (key[..colon], key[(colon + 1)..]) : ("", key);
-            list[i] = new MapMarkerKindInfo(mod, id, name.Length > 0 ? name : id, new MarkerIcon(k.Type), new MarkerIcon(k.Base),
+            list[i] = new MapMarkerTypeInfo(mod, id, name.Length > 0 ? name : id, new MarkerIcon(k.Type), new MarkerIcon(k.Base),
                 (k.Flags & MapNative.KindImage) != 0 ? k.Image : Guid.Empty, k.Scale, (k.Flags & MapNative.KindInFilter) != 0,
                 (k.Flags & MapNative.KindListed) != 0, (int)k.Category, (k.Flags & MapNative.KindAboveFog) != 0,
                 (k.Flags & MapNative.KindDot) != 0 ? k.Rgba : null, k.On != 0);
@@ -436,15 +436,15 @@ internal static unsafe class MapMarkerKindStore
             return;
         }
         MapFilterFile.Put(kind.FullId, on);
-        (Action<MapMarkerKindFilterEvent> Fn, ModContext? Owner)[] handlers;
+        (Action<MapMarkerTypeFilterEvent> Fn, ModContext? Owner)[] handlers;
         lock (Lock) handlers = _changed;
-        var ev = new MapMarkerKindFilterEvent(kind, on, byPlayer);
-        foreach (var (fn, owner) in handlers) MapCalls.Invoke(owner, () => fn(ev), "a MapMarkerKinds.FilterChanged handler");
+        var ev = new MapMarkerTypeFilterEvent(kind, on, byPlayer);
+        foreach (var (fn, owner) in handlers) MapCalls.Invoke(owner, () => fn(ev), "a MapMarkerTypes.FilterChanged handler");
     }
 
-    internal static void AddChanged(Action<MapMarkerKindFilterEvent>? fn)
+    internal static void AddChanged(Action<MapMarkerTypeFilterEvent>? fn)
     {
-        const string api = "MapMarkerKinds.FilterChanged";
+        const string api = "MapMarkerTypes.FilterChanged";
         // a late += adds nothing; a live mod's own thread is that mod's, so its unload takes the handler out
         if (fn is null || !ModContext.TryCaller(api, null, out var owner, fn)) return;
         lock (Lock)
@@ -463,7 +463,7 @@ internal static unsafe class MapMarkerKindStore
         }
     }
 
-    internal static void RemoveChanged(Action<MapMarkerKindFilterEvent>? fn)
+    internal static void RemoveChanged(Action<MapMarkerTypeFilterEvent>? fn)
     {
         if (fn is null) return;
         lock (Lock)
@@ -507,7 +507,7 @@ internal static class MapFilterFile
     private static bool _dirty;
     private static Task _writer = Task.CompletedTask;
 
-    private static string FilePath => MapMarkerKindStore.FileOverride ?? Path.Combine(KilnPaths.Root, "data", "map-filter.json");
+    private static string FilePath => MapMarkerTypeStore.FileOverride ?? Path.Combine(KilnPaths.Root, "data", "map-filter.json");
 
     internal static bool? Get(string key)
     {

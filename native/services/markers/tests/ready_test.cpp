@@ -264,7 +264,7 @@ int main() {
             CHECK(F.rows["markers.map_text"].text.find("markers.send") != std::string::npos);
             // issue 162: so is the map pin colour; a server sends the Rgba and each player's Kiln picks the colour
             CHECK(row_is("markers.map_color", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
-            for (const char* name : {"markers.marker_looks", "markers.kinds", "markers.game_hidden"})
+            for (const char* name : {"markers.marker_looks", "markers.types", "markers.game_hidden"})
                 CHECK(row_is(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
             CHECK(F.rows["markers.map_color"].text.find("markers.send") != std::string::npos);
             CHECK_EQ(F.registered.size(), 3u);  // markers, pins (unavailable on a server), bridge

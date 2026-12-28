@@ -101,7 +101,7 @@ public sealed record MapMarkerEntry
         var icon = new MarkerIcon(m.Type);
         var place = (m.Flags & MapHoldNative.MarkerPlace) != 0;
         var (name, source) = place ? (PlaceName, DisplayNameSource.Derived) :
-            MapMarkerKindStore.Names().TryGetValue(icon.Id, out var kind) ? (kind, DisplayNameSource.Mod) :
+            MapMarkerTypeStore.Names().TryGetValue(icon.Id, out var kind) ? (kind, DisplayNameSource.Mod) :
             MapHoverMarkers.NameOf(m.Name, icon);
         return new MapMarkerEntry(icon, new WorldPosition(m.X, m.Y, m.Z), m.Id, m.Name, place, name, source);
     }

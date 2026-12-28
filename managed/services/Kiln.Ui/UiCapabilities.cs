@@ -216,7 +216,7 @@ internal static unsafe class UiCaps
         if (!ok) ServiceCaps.LowerOff(Ui.World.MeshSilhouetteCapability, reason, why);
     }
 
-    // ui.world_outline.copies (1.0): the sigdb feature, off here when the outline through walls it belongs to is off.
+    // ui.world_outline.live (1.0): the sigdb feature, off here when the outline through walls it belongs to is off.
     private static void ReportLiveSilhouettes()
     {
         if (DedicatedServer)
@@ -232,7 +232,7 @@ internal static unsafe class UiCaps
         if (!ok) ServiceCaps.LowerOff(Ui.World.LiveSilhouetteCapability, reason, why);
     }
 
-    /// <summary>ui.world_outline.shape (1.0): Kiln.Ui's own row for Ui.World.OutlineShape. Kiln.Ui reads and draws the shape:
+    /// <summary>ui.world_outline.shape (1.0): Kiln.Ui's own row for Ui.World.ShapeOutline. Kiln.Ui reads and draws the shape:
     /// kiln.ui's overlay, kiln.render's camera and lines, the game's resources and kiln.types' layout of a model. No outline
     /// hook, so it can be on where outlines are off.</summary>
     internal static (bool Ok, CapabilityReason Reason, string Why) ShapeOutlinesState()

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // 1.0 (GitHub issue #454): WorldOutline.SetColor and ShownColor, Ui.World.OutlineColors, SilhouetteShape.Live and
-// Ui.World.OutlineShape against the fake kiln.render of WorldOutlineTests.cs. What the game does with them is
+// Ui.World.ShapeOutline against the fake kiln.render of WorldOutlineTests.cs. What the game does with them is
 // native/services/ui/tests/outline_test.sh; the pictures are the client's.
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -116,9 +116,11 @@ public sealed unsafe partial class WorldOutlineTests
         Assert.Equal((Ui.World.DefaultOutlineColor, (Color?)null), (o.Color, o.ShownColor));
         var c = Ui.World.OutlineColors;
         Assert.Equal((2, 0, 0), (c.Room, c.Used, c.TakenByOthers));
-        Assert.Contains("older", c.Why);
+        Assert.Contains("older", c.Reason);
         InstallOutlineControls();
         Assert.Equal(new OutlineColors(3, 3, 5, 1, "x"), Ui.World.OutlineColors);
+        Assert.Equal("", default(OutlineColors).Reason);  // never null, also for a value nobody filled
+        Assert.Equal(default, new OutlineColors(0, 0, 0, 0, null!));
     }
 
     [Fact]
@@ -208,7 +210,7 @@ public sealed unsafe partial class WorldOutlineTests
     [Fact]
     public void A_shape_is_read_once_drawn_moved_and_recoloured() => WithShapes(() =>
     {
-        var s = Ui.World.OutlineShape(GameModelRef.Model(SomeModel), new WorldPosition(0, 0, 10), new ShapeOutlineOptions { Color = Color.Green });
+        var s = Ui.World.ShapeOutline(GameModelRef.Model(SomeModel), new WorldPosition(0, 0, 10), new ShapeOutlineOptions { Color = Color.Green });
         Assert.Equal((ShapeOutlineState.Reading, true), (s.State, s.Active));
         DrawShapes();  // asks the worker
         WaitForModel();
@@ -231,7 +233,7 @@ public sealed unsafe partial class WorldOutlineTests
     [Fact]
     public void A_shape_of_an_unknown_model_and_a_switched_off_setting_say_so() => WithShapes(() =>
     {
-        using var s = Ui.World.OutlineShape(GameModelRef.Model(Guid.NewGuid()), new WorldPosition(0, 0, 10));
+        using var s = Ui.World.ShapeOutline(GameModelRef.Model(Guid.NewGuid()), new WorldPosition(0, 0, 10));
         Assert.True(SpinWait.SpinUntil(() => { DrawShapes(); return s.State == ShapeOutlineState.NoShape; }, 5000));
         FakeRender.Table->GetOutlineStatus = &SwitchedOff;
         DrawShapes();
@@ -239,7 +241,7 @@ public sealed unsafe partial class WorldOutlineTests
         Capabilities.Report(Ui.World.ShapeOutlineCapability, CapabilityState.Unavailable, CapabilityReason.Policy, "off by the test");
         DrawShapes();
         Assert.Equal((ShapeOutlineState.Unavailable, 0), (s.State, _silhouettePolylines));
-        var e = Assert.Throws<KilnUnavailableException>(() => Ui.World.OutlineShape(GameModelRef.Model(SomeModel), default));
+        var e = Assert.Throws<KilnUnavailableException>(() => Ui.World.ShapeOutline(GameModelRef.Model(SomeModel), default));
         Assert.Equal(Ui.World.ShapeOutlineCapability, e.Capability);
     });
 
@@ -256,7 +258,7 @@ public sealed unsafe partial class WorldOutlineTests
         var asked = new List<GameModelRef>();
         (int, Guid) answer = (UiValuesNative.NotFound, default);
         ShapeOutlines.ModelOf = m => { asked.Add(m); return answer; };
-        using var s = Ui.World.OutlineShape(GameModelRef.Prop("Prop_Lantern_01"), new WorldPosition(0, 0, 10));
+        using var s = Ui.World.ShapeOutline(GameModelRef.Prop("Prop_Lantern_01"), new WorldPosition(0, 0, 10));
         Assert.Empty(asked);  // not in the mod's call
         ShapeOutlines.LookUp();
         Assert.Equal((GameModelRef.Prop("Prop_Lantern_01"), ShapeOutlineState.NoModel), (Assert.Single(asked), s.State));
@@ -275,25 +277,25 @@ public sealed unsafe partial class WorldOutlineTests
     public void Shapes_end_with_time_world_and_mod() => WithShapes(() =>
     {
         var model = GameModelRef.Model(SomeModel);
-        var brief = Ui.World.OutlineShape(model, default, new ShapeOutlineOptions { Duration = TimeSpan.FromMilliseconds(1) });
+        var brief = Ui.World.ShapeOutline(model, default, new ShapeOutlineOptions { Duration = TimeSpan.FromMilliseconds(1) });
         Assert.True(SpinWait.SpinUntil(() => brief.State == ShapeOutlineState.Expired, 5000));
         var mod = NewMod(73);
-        var theirs = As(mod, () => Ui.World.OutlineShape(model, default));
-        using var kilns = Ui.World.OutlineShape(model, default);
+        var theirs = As(mod, () => Ui.World.ShapeOutline(model, default));
+        using var kilns = Ui.World.ShapeOutline(model, default);
         mod.Retire();
         Assert.Equal((ShapeOutlineState.ModUnloaded, ShapeOutlineState.Reading), (theirs.State, kilns.State));
         ShapeOutlines.World = () => 8;
         DrawShapes();
         Assert.Equal((ShapeOutlineState.WorldEnded, false), (kilns.State, ShapeOutlines.Drawing));
         ShapeOutlines.World = () => 0;
-        Assert.Equal(ShapeOutlineState.WorldEnded, Ui.World.OutlineShape(model, default).State);
+        Assert.Equal(ShapeOutlineState.WorldEnded, Ui.World.ShapeOutline(model, default).State);
         Assert.False(ShapeOutlines.Drawing);
     });
 
     [Fact]
     public void A_shape_cannot_be_moved_or_recoloured_after_its_world_ends_between_frames() => WithShapes(() =>
     {
-        using var s = Ui.World.OutlineShape(GameModelRef.Model(SomeModel), default);
+        using var s = Ui.World.ShapeOutline(GameModelRef.Model(SomeModel), default);
         ShapeOutlines.World = () => 9;
         Assert.False(s.MoveTo(new WorldPosition(1, 2, 3)));
         Assert.False(s.SetColor(Color.Red));
@@ -308,7 +310,7 @@ public sealed unsafe partial class WorldOutlineTests
         ShapeOutlines.ModelOf = _ => { calls++; return (UiValuesNative.NotFound, default); };
         for (var i = 0; i < 10; ++i)
         {
-            Ui.World.OutlineShape(GameModelRef.Prop("Missing_" + i), default);
+            Ui.World.ShapeOutline(GameModelRef.Prop("Missing_" + i), default);
             ShapeOutlines.LookUp();
         }
         Assert.Equal(10, calls);
@@ -326,7 +328,7 @@ public sealed unsafe partial class WorldOutlineTests
         var blobs = 0;
         MeshShapes.ReadModel = _ => head;
         MeshShapes.ReadBlob = _ => { Interlocked.Increment(ref blobs); return blob; };
-        using var shape = Ui.World.OutlineShape(GameModelRef.Model(SomeModel), new WorldPosition(0, 0, 10));
+        using var shape = Ui.World.ShapeOutline(GameModelRef.Model(SomeModel), new WorldPosition(0, 0, 10));
         Assert.True(SpinWait.SpinUntil(() => { DrawShapes(); return shape.State != ShapeOutlineState.Reading; }, 5000));
         Assert.Equal(ShapeOutlineState.NoShape, shape.State);
         Assert.Equal(0, Volatile.Read(ref blobs));
@@ -384,10 +386,10 @@ public sealed unsafe partial class WorldOutlineTests
     public void Late_calls_show_and_clear_nothing() => WithShapes(() =>
     {
         var model = GameModelRef.Model(SomeModel);
-        using var kilns = Ui.World.OutlineShape(model, default);
+        using var kilns = Ui.World.ShapeOutline(model, default);
         var mod = NewMod(96);
         ShapeOutlineState State() => kilns.State;
-        UiLateExact.ThrowsNothing(mod, () => Ui.World.OutlineShape(model, default), State);
+        UiLateExact.ThrowsNothing(mod, () => Ui.World.ShapeOutline(model, default), State);
         UiLateExact.ThrowsNothing(mod, () => kilns.SetColor(Color.Red), () => kilns.Color);
         UiLateExact.ThrowsNothing(mod, () => kilns.MoveTo(new WorldPosition(1, 2, 3)), () => kilns.Position);
         using var mark = Ui.World.Outline(Chest);
@@ -401,10 +403,10 @@ public sealed unsafe partial class WorldOutlineTests
     public void Shape_arguments_are_checked() => WithShapes(() =>
     {
         var model = GameModelRef.Model(SomeModel);
-        Assert.Throws<ArgumentException>(() => Ui.World.OutlineShape(GameModelRef.None, default));
-        Assert.Throws<ArgumentException>(() => Ui.World.OutlineShape(model, new WorldPosition(double.NaN, 0, 0)));
-        Assert.Throws<ArgumentException>(() => Ui.World.OutlineShape(model, default, new ShapeOutlineOptions { Color = Color.Red.WithAlpha(0) }));
-        Assert.Throws<ArgumentException>(() => Ui.World.OutlineShape(model, default, new ShapeOutlineOptions { Rotation = default }));
+        Assert.Throws<ArgumentException>(() => Ui.World.ShapeOutline(GameModelRef.None, default));
+        Assert.Throws<ArgumentException>(() => Ui.World.ShapeOutline(model, new WorldPosition(double.NaN, 0, 0)));
+        Assert.Throws<ArgumentException>(() => Ui.World.ShapeOutline(model, default, new ShapeOutlineOptions { Color = Color.Red.WithAlpha(0) }));
+        Assert.Throws<ArgumentException>(() => Ui.World.ShapeOutline(model, default, new ShapeOutlineOptions { Rotation = default }));
         foreach (var bad in new[] { 0f, -1f, float.NaN, float.PositiveInfinity })
             Assert.Throws<ArgumentOutOfRangeException>(() => new ShapeOutlineOptions { Scale = bad });
         Assert.Throws<ArgumentOutOfRangeException>(() => new ShapeOutlineOptions { GlowIntensity = 1.5f });

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Read-only exact-build checks for single markers' looks and a mod's own marker kinds (GitHub issue 453; sigdb features
-markers.marker_looks and markers.kinds in sigdb/symbols/client.d/marker-looks.json; docs/re/map.md "One marker's look" and
+markers.marker_looks and markers.types in sigdb/symbols/client.d/marker-looks.json; docs/re/map.md "One marker's look" and
 "The map filter's list"). These tests never execute a game binary.
 
 The checks pin what native/services/markers/marker_looks.cpp and marker_kinds.cpp rest on, in every client build the
@@ -27,7 +27,7 @@ from sigdb_check import Resolver
 ROOT = Path(__file__).resolve().parents[3]
 ENV = "KILN_MARKERS_CLIENT_EXE"
 FRAGMENT = ROOT / "sigdb/symbols/client.d/marker-looks.json"
-FEATURES = ("markers.marker_looks", "markers.kinds")
+FEATURES = ("markers.marker_looks", "markers.types")
 BUILDS = (26430625, 27054636, 27063612, 27093864, 27234833, 27410447)
 
 
@@ -47,7 +47,7 @@ class Definitions(unittest.TestCase):
                 self.assertEqual(sorted(f["constants"]), sorted(b["constants"]), (name, b["steam_build"]))
 
     def test_the_filters_count_follows_its_entries(self):
-        for b in feature("markers.kinds")["qualification"]["builds"]:
+        for b in feature("markers.types")["qualification"]["builds"]:
             c = b["constants"]
             self.assertEqual(c["markers/filter.list"] + c["markers/filter.capacity"] * 8, c["markers/filter.count"])
             self.assertEqual(c["markers/filter.capacity"] * 8, c["markers/filter.count_from_list"])
@@ -55,7 +55,7 @@ class Definitions(unittest.TestCase):
     def test_the_catalogs_record_layout_is_the_measured_one(self):
         source = (ROOT / "native/services/markers/catalog.h").read_text()
         fields = dict(re.findall(r"(\w+) = (0x[0-9a-f]+)", source[source.index("struct TypeField"):source.index("struct IconRow")]))
-        constants = feature("markers.kinds")["qualification"]["builds"][0]["constants"]
+        constants = feature("markers.types")["qualification"]["builds"][0]["constants"]
         for name in ("id", "category", "filterable", "custom", "icon", "muted_icon", "dot"):
             self.assertEqual(constants[f"markers/type.{name}"], int(fields[name], 16), name)
 

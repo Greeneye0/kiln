@@ -382,7 +382,7 @@
     "markers.game_hidden": true,
     "markers.game_identity": true,
     "markers.game_visibility": true,
-    "markers.kinds": true,
+    "markers.types": true,
     "markers.map_delete": true,
     "markers.map_pin_color": true,
     "markers.map_pin_size": true,
@@ -700,7 +700,7 @@
     "ui.world_faces.depth": true,
     "ui.world_outline": true,
     "ui.world_outline.colors": true,
-    "ui.world_outline.copies": true,
+    "ui.world_outline.live": true,
     "ui.world_outline.mesh": true,
     "upscale.swap": true,
     "vfx.data_store": true,
@@ -10980,7 +10980,7 @@
         "markers/type.size": "static"
       },
       "features": {
-        "markers.kinds": "static",
+        "markers.types": "static",
         "markers.marker_looks": "static"
       }
     },
@@ -11669,7 +11669,7 @@
         "ui.self_invisible": "static",
         "ui.world_outline": "static",
         "ui.world_outline.colors": "static",
-        "ui.world_outline.copies": "static",
+        "ui.world_outline.live": "static",
         "ui.world_outline.mesh": "static"
       }
     },

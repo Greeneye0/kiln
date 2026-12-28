@@ -167,8 +167,22 @@ public enum SilhouetteReason
 /// the lowest priority show the nearest of the others (<see cref="WorldOutline.ColorShared"/>).</param>
 /// <param name="TakenByOthers">Highlight groups another tool uses now. Kiln looks while more than two colours are asked
 /// for; 0 before that.</param>
-/// <param name="Why">Why there are never more than two on this version of the game, or why there are none; empty otherwise.</param>
-public readonly record struct OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Why);
+/// <param name="Reason">Why there are never more than two on this version of the game, or why there are none; "" otherwise, never
+/// null.</param>
+public readonly record struct OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string Reason)
+{
+    private readonly string? _reason = Said(Reason);  // null for "", so that default equals a value made with ""
+
+    /// <summary>Why there are never more than two on this version of the game, or why there are none; "" otherwise, never
+    /// null.</summary>
+    public string Reason
+    {
+        get => _reason ?? "";
+        init => _reason = Said(value);
+    }
+
+    private static string? Said(string? reason) => string.IsNullOrEmpty(reason) ? null : reason;
+}
 
 /// <summary>Where an outline stands (<see cref="WorldOutline.State"/>; <see cref="WorldOutline.Reason"/> says why).
 /// Since 0.2.0-dev.30.3 (mod API 0.2.13).</summary>
@@ -449,7 +463,7 @@ public static partial class Ui
         /// <summary>The capability row of <see cref="SilhouetteShape.Live"/>, a creature's living shape through walls: a sigdb
         /// feature of the game client; kiln.render lowers it when the copies stop, Kiln.Ui when
         /// <see cref="ThroughWallsCapability"/> is off or kiln-core is older than 1.0. Since 1.0.</summary>
-        public const string LiveSilhouetteCapability = "ui.world_outline.copies";
+        public const string LiveSilhouetteCapability = "ui.world_outline.live";
 
         /// <summary>The capability row of the third and fourth outline colour at once (<see cref="OutlineColors"/>): a sigdb
         /// feature of the game client. While it is off two colours show at once. Since 1.0.</summary>

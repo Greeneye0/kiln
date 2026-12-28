@@ -132,7 +132,7 @@ FilterState sync_filter(uint8_t* ui, const FilterLayout& layout, const KindSet& 
 Kinds& marker_kinds();  // the process's (never destroyed)
 
 // ---- the glue (marker_kinds.cpp; surfaces.cpp calls it on the client's main thread) ------------------------------------
-void marker_kinds_setup();       // surfaces_ready: the guards and the capability row markers.kinds
+void marker_kinds_setup();       // surfaces_ready: the guards and the capability row markers.types
 bool marker_kinds_on();          // the game knows the kinds: their markers may carry the kind's type
 bool marker_kinds_wanted();      // a kind is there, or an entry of one is still in the filter's list
 // The end of a client step: takes the newest kinds, hooks the game at the first one, puts them into the filter's list.

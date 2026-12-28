@@ -8896,7 +8896,7 @@ Sets the world map's built-in visibility filter for one marker type ID (hidden =
 
 ### `markers.typeFilterSolo`
 
-Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.
+Leaves one marker type on in the world map's filter and hides every other type the filter lists: the right click on a type in it. markerTypes is the same object as in markers.typeFilterSet. Watch out: the hidden types are saved with the character, so a call changes what the player finds on the map next time. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerTypes for a mod's own.
 
 - Stable id: `0x003603a2`
 - Symbol: `markers/TypeFilterSolo` (client, clientMain, win64)
@@ -8906,7 +8906,7 @@ Leaves one marker type on in the world map's filter and hides every other type t
 
 ### `markers.typeFilterReset`
 
-Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerKinds for a mod's own.
+Shows every marker type in the world map's filter again: the right click on the only type that is on. markerTypes is the same object as in markers.typeFilterSet. Watch out: it empties the hidden types that are saved with the character. Kiln's own way: MapGameMarkers.SetRules for the game's markers, MapMarkerTypes for a mod's own.
 
 - Stable id: `0x003603a3`
 - Symbol: `markers/TypeFilterReset` (client, clientMain, win64)

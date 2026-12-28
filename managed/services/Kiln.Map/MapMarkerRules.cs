@@ -76,7 +76,7 @@ public sealed record MapMarkerRule
     public bool Hide { get; init; }
 
     /// <summary>It is drawn with this type's picture: one of <see cref="Markers.Icons"/> or a mod's own
-    /// (<see cref="MapMarkerKindHandle.Icon"/>). At most one of <see cref="Icon"/>, <see cref="Texture"/> and
+    /// (<see cref="MapMarkerTypeHandle.Icon"/>). At most one of <see cref="Icon"/>, <see cref="Texture"/> and
     /// <see cref="KeepIcon"/>.</summary>
     public MarkerIcon Icon { get; init; }
 

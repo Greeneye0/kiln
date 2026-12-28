@@ -1271,8 +1271,8 @@ v5 (`native/services/markers/marker_rules.cpp`, `marker_looks.cpp`), `Kiln.Map.M
 
 ## The map filter's list
 
-Same builds, same issue; `kiln.markers.map` v5 (`native/services/markers/marker_kinds.cpp`), `Kiln.Map.MapMarkerKinds`
-(experimental), sigdb feature `markers.kinds`. Proofs: the same sigport test and `marker_kinds_test.cpp`.
+Same builds, same issue; `kiln.markers.map` v5 (`native/services/markers/marker_kinds.cpp`), `Kiln.Map.MapMarkerTypes`
+(experimental), sigdb feature `markers.types`. Proofs: the same sigport test and `marker_kinds_test.cpp`.
 
 ### The list and its switches **[dis]**
 - **Where.** In the UI's play data at +0x412070 (26430625: +0x40eaa0): 40 entries of 8 bytes, `{u32 type, u8 category, u8 on}`,

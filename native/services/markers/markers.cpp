@@ -118,7 +118,7 @@ uint32_t g_catalog_off_reason = KILN_CAP_REASON_POLICY;
 // The rows of the glue; each part reports its own (anchors_ready, surfaces_ready, link_ready).
 void report_rows() {
     if (g.side != KILN_SIDE_CLIENT)
-        for (const char* name : {"markers.kinds", "markers.marker_looks", "markers.game_hidden"})
+        for (const char* name : {"markers.types", "markers.marker_looks", "markers.game_hidden"})
             report(name, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "only a game client draws the map");
     if (g_catalog_reader)
         report(kCatalog, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");

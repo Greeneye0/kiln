@@ -462,7 +462,7 @@ Kiln.Ui projects a box there and draws its hull on its UI layer. The model's own
 were not mapped: the box is a fixed 1.2 m.
 
 ### A second instance of a creature's model [static]
-Client 27410447, since 1.0 (`KILN_RENDER_OUTLINE_COPY`, feature `ui.world_outline.copies`; addresses in
+Client 27410447, since 1.0 (`KILN_RENDER_OUTLINE_COPY`, feature `ui.world_outline.live`; addresses in
 `sigdb/symbols/client.d/outline.json`). No depth-free pass takes a highlight (above), so a creature's moving shape needs a
 second instance that stands in front of the walls:
 - The renderer makes an instance from a model GUID, which the model resource keeps at +0x18, and destroys it by handle. A

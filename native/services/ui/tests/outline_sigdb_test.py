@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Offline checks of the outlines' colours and living copies (features ui.world_outline.colors and
-ui.world_outline.copies in sigdb/symbols/client.d/outline.json, outline.cpp); no game process.
+ui.world_outline.live in sigdb/symbols/client.d/outline.json, outline.cpp); no game process.
 
 On every static client copy there is (KILN_CLIENT_EXE, KILN_CLIENT_NEW_EXE and the wave's copies; read as files, never
 run): each extra colour tap follows its own conversion call, where the game first consumes XMM3.
@@ -31,7 +31,7 @@ docs = {name: d for name, d, _ in compose('client')}
 outline = docs['outline.json']
 code = (root / 'native/services/ui/outline.cpp').read_text()
 for feature, names in (('ui.world_outline.colors', ('outline/pal.group3', 'outline/pal.group4')),
-                       ('ui.world_outline.copies', ('outline/inst.binding', 'visuals/model.guid'))):
+                       ('ui.world_outline.live', ('outline/inst.binding', 'visuals/model.guid'))):
     gated = set(outline['features'][feature]['constants'])
     for name in names:
         check(f'"{name}"' in code and name in gated, f'outline.cpp reads {name}, gated by {feature}')
@@ -52,7 +52,7 @@ if not exes:
 for exe in exes:
     image, where = Image(exe), exe.parent.name
     found, consts, feats = Resolver(image, doc).run()
-    for feature in ('ui.world_outline', 'ui.world_outline.colors', 'ui.world_outline.copies'):
+    for feature in ('ui.world_outline', 'ui.world_outline.colors', 'ui.world_outline.live'):
         check(feats[feature], f'{feature} resolves on {where}')
     first = consts['outline/pal.group1']['value']
     check([consts[f'outline/pal.group{k}']['value'] - first for k in (2, 3, 4)] == [4, 8, 12], f'four palette entries in a row on {where}')

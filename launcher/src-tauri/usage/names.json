@@ -3032,7 +3032,7 @@
 "Kiln.LootChestUnlockedEvent",
 "Kiln.LootEvent",
 "Kiln.MapCustomPinChangedEvent",
-"Kiln.MapMarkerKindFilterEvent",
+"Kiln.MapMarkerTypeFilterEvent",
 "Kiln.MarkerCatalogChangedEvent",
 "Kiln.MarkerChangedEvent",
 "Kiln.MarkerVisibilityChangedEvent",

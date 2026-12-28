@@ -334,7 +334,7 @@ namespace {
 
 namespace gf = kiln::gate::functions;
 
-constexpr char kKinds[] = "markers.kinds";
+constexpr char kKinds[] = "markers.types";
 // kiln-game-value: not a game value: Kiln's link order (what a mod's own hook on the type lookup returns comes last)
 constexpr int32_t kKindPriority = -900;
 // kiln-game-value: not a game value: Kiln's own bound on a sane offset inside the client's UI play data
@@ -387,7 +387,7 @@ void on_filter_reset(gf::markers::typeFilterReset::AfterEvent& ev) {
 void on_hook_disabled(KilnHandle) {
     if (g_on.exchange(false, std::memory_order_acq_rel))
         off(KILN_CAP_REASON_FAULTED, "a hook of the mods' marker kinds faulted and was switched off: their markers are drawn as "
-                                     "the game's type they are based on (markers.kinds)");
+                                     "the game's type they are based on (markers.types)");
 }
 
 bool hook_in() {
@@ -422,8 +422,8 @@ void marker_kinds_setup() {
             icon = 0, muted = 0, dot = 0;
     if (!g.client_post)
         return off(KILN_CAP_REASON_SERVICE_MISSING, "the client world's step could not be subscribed: a mod's marker kinds are "
-                                                    "drawn as the game's type they are based on (markers.kinds)");
-    if (!g.api->feature || !g.api->feature(str("qualified/markers.kinds")) || !gf::markers::typeRecord::is_resolved() ||
+                                                    "drawn as the game's type they are based on (markers.types)");
+    if (!g.api->feature || !g.api->feature(str("qualified/markers.types")) || !gf::markers::typeRecord::is_resolved() ||
         !gf::markers::typeFilterSet::is_resolved() || !gf::markers::typeFilterSolo::is_resolved() ||
         !gf::markers::typeFilterReset::is_resolved() || !constant("markers/filter.list", &list) ||
         !constant("markers/filter.count", &count) || !constant("markers/filter.capacity", &cap) ||
@@ -432,7 +432,7 @@ void marker_kinds_setup() {
         !constant("markers/type.category", &rec_category) || !constant("markers/type.filterable", &filterable) ||
         !constant("markers/type.custom", &custom) || !constant("markers/type.icon", &icon) ||
         !constant("markers/type.muted_icon", &muted) || !constant("markers/type.dot", &dot))
-        return off(KILN_CAP_REASON_SYMBOL_MISSING, "a mod's marker kinds cannot be added on this game build (markers.kinds): their "
+        return off(KILN_CAP_REASON_SYMBOL_MISSING, "a mod's marker kinds cannot be added on this game build (markers.types): their "
                                                    "markers are drawn as the game's type they are based on");
     const bool record_same = size == static_cast<int64_t>(kTypeRecordSize) && id == static_cast<int64_t>(TypeField::id) &&
                              rec_category == static_cast<int64_t>(TypeField::category) &&
@@ -442,7 +442,7 @@ void marker_kinds_setup() {
     if (!record_same || list <= 0 || list > kUiOffsetMax || cap != KILN_MAP_FILTERS || count != list + cap * FilterLayout::kEntry ||
         category < 4 || category >= FilterLayout::kEntry || on < 4 || on >= FilterLayout::kEntry || on == category)
         return off(KILN_CAP_REASON_FAULTED, "the game's marker types or the map filter's list differ from the measured ones: a "
-                                            "mod's marker kinds are drawn as the game's type they are based on (markers.kinds)");
+                                            "mod's marker kinds are drawn as the game's type they are based on (markers.types)");
     g_filter = {list, count, static_cast<uint32_t>(cap), static_cast<uint32_t>(category), static_cast<uint32_t>(on)};
     g_on = true;
     report(kKinds, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
@@ -460,11 +460,11 @@ bool marker_kinds_step(uint8_t* ui) {
         if (!hook_in()) {
             g_hook = -1;
             off(KILN_CAP_REASON_FAULTED, "the game's marker type lookup or its map filter could not be hooked: a mod's marker "
-                                         "kinds are drawn as the game's type they are based on (markers.kinds)");
+                                         "kinds are drawn as the game's type they are based on (markers.types)");
             return true;
         }
         g_hook = 1;
-        logf(KILN_LOG_INFO, "markers: the map knows the mods' own marker kinds (markers.kinds)");
+        logf(KILN_LOG_INFO, "markers: the map knows the mods' own marker kinds (markers.types)");
     }
     uint32_t left_out = 0;
     const FilterState state = sync_filter(ui, g_filter, *g_now, &g_put, &left_out);
@@ -488,7 +488,7 @@ void marker_kinds_reset() {
 void marker_kinds_fault() {
     if (g_on.load(std::memory_order_relaxed))
         off(KILN_CAP_REASON_FAULTED, "the map filter's list did not look as measured: a mod's marker kinds are drawn as the game's "
-                                     "type they are based on until the game restarts (markers.kinds)");
+                                     "type they are based on until the game restarts (markers.types)");
 }
 
 #endif  // KILN_MARKERS_KINDS_PURE

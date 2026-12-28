@@ -476,7 +476,7 @@
       "confidence": "checked",
       "note": "GitHub issue 453. A before and an after on the game's map icon draw (markers.mapIconDraw), installed at the first client step with a marker rule that changes a look: the entry's slot in the list finds the look in a table the last client step filled. An opacity is pushed with the game's own ui/OpacityPush and popped after the call. Everything is put back after the call, also on unwind or reentrant draws; a gate fault drops the capability to FAULTED. Nothing of the game's data is written. Not yet seen in a running game."
     },
-    "markers.kinds": {
+    "markers.types": {
       "kind": "sigdb-feature",
       "sides": [
         "client"
@@ -519,9 +519,9 @@
         }
       ],
       "api": [
-        "MapMarkerKinds.Available",
-        "MapMarkerKinds.UnavailableReason",
-        "MapMarkerKinds.Register"
+        "MapMarkerTypes.Available",
+        "MapMarkerTypes.UnavailableReason",
+        "MapMarkerTypes.Register"
       ],
       "evidence": [
         "sigdb/symbols/client.d/marker-looks.json",
