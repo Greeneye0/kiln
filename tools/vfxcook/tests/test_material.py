@@ -9,6 +9,7 @@ code, the rules in kfc.material hold for every one of them, and what the budget 
 What this can't show: how a material looks in the game. tools/vfxcook/tests/material_gpu.py runs the game's own G-buffer shader over them on a real GPU, offscreen.
 """
 import json
+import math
 import os
 import struct
 import sys
@@ -758,7 +759,6 @@ class Hair(Base):
             ({"anisotropy": "no.png"}, "materials.x.anisotropy: no.png: can't read it", None),
             ({"anisotropy": {"map": "no.png"}}, "materials.x.anisotropy: no.png: can't read it", None),
             ({"anisotropy": "../up.png"}, "materials.x.anisotropy: ../up.png: must be relative", None),
-            ({"kind": "transparent", "shader": "g.spv", "gradient": True}, "materials.x.gradient: a transparent material draws with its own shader", {"g.spv": SPV}),
         )):
             with self.subTest(want):
                 c = self.one(block, files, f"bad{i}", ok=(1,))

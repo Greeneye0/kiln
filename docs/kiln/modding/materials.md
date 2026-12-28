@@ -254,6 +254,7 @@ filtering blends nearby values, so light can still come through at a mask edge. 
 
 The effect covers characters, items and props drawn by the game's four supported model shaders. Terrain, walls,
 particles, glowing pixels, brushed metal and surfaces using the game's old translucency keep their usual light.
+So does hair with [`anisotropy`](#hair): a material that has both warns.
 Torches and lamps soften the turn from light to dark as a surface curves away from them. Only sunlight spreads
 across the edge of a cast shadow. Ambient light stays the same.
 
@@ -377,7 +378,7 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 | What | Room | Over it |
 |---|---|---|
 | Materials | 4,096 alive at once, and the game has 3,403: 693 for all mods | Warns; a model whose material gets no slot doesn't draw, whichever mod it is from |
-| Streamed textures | 16,384 slots, and the game uses 13,930: 2,453 for all mods. A texture shared by materials counts once. A material has three, one more each with an emissive map, with `height` and with `anisotropy`, and one more for each painted channel of its `tintMask` | The whole mod is refused, by name |
+| Streamed textures | 16,384 slots, and the game uses 13,930: 2,453 for all mods. A texture shared by materials counts once. A material has three, one more each with an emissive map, with `height`, with `anisotropy` and with a PNG in `subsurface`, and one more for each painted channel of its `tintMask` | The whole mod is refused, by name |
 
 In the log: `vfx: built 4 Kiln material(s): materials 3403+4 of 4096, streamed textures 13930+12 of 16383`, and `vfx: <mod>: over the game's limits, ...` for a refusal. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 

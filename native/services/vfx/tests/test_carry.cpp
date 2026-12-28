@@ -737,6 +737,10 @@ static void hair_materials(const fs::path& root) {
         mod = read_mod("hair-mod", dir);
         case_(what, mod, cache, &index, 5, 1, &index);
     };
+    change("hair: with light under the skin, the most maps there are", "full", "subsurface", R"({"mask": "tex/b.png", "thickness": "tex/a.png"})");
+    recs = records_of(index);
+    CHECK(rec(recs, "full").maps.size() == 10 && rec(recs, "full").maps.back().what == "subsurface");
+    case_("hair: all ten maps from the index", mod, cache, &index, 6, 0, &index);
     change("hair: the gradient off", "strand", "gradient", "false");
     change("hair: another strength", "strand", "anisotropy", "0.8");
     change("hair: the direction turned", "full", "anisotropy", R"({"map": "tex/c.png", "strength": 0.5, "rotation": 90})");

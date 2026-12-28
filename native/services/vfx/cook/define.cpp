@@ -1025,6 +1025,8 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         }
     }
     if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
+    if (def.anisotropy > 0 && def.scattering)  // subsurface.h, kPixelKeepsGameLight
+        p.warn("subsurface", "the game lights a surface with \"anisotropy\" by a rule of its own: this material keeps the game's light. Take \"anisotropy\" or \"subsurface\" out");
     // The place for a surface shader. Nothing can run one yet, so a material that names one must not silently draw without it.
     if ((it = value.find("shader")) != value.end())
         p.err("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
