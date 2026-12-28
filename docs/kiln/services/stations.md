@@ -1476,7 +1476,7 @@ player's own bags pay, and [linked sources](#player-crafting-sources) a mod gave
 | Who | What they get |
 |---|---|
 | Player with 1.0, server with 1.0 and the mod | the forge's actions, and **Craft** |
-| Player without Kiln | the forge's four actions, no crafting. The recipe makes the mod need Kiln clients, so most servers don't let them in |
+| Player without Kiln | the forge's four actions, no crafting. The recipe makes the mod need Kiln on players' PCs, so a server may turn them away |
 | Player on 0.2.0-dev.33, server with 1.0 | the forge's four actions, no **Craft** panel; the recipe itself is known to their game |
 | Player with 1.0 and the mod, server without Kiln or on 0.2.0-dev.33 | the forge's four actions, no **Craft** panel |
 
