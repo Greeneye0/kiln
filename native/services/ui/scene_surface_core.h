@@ -274,6 +274,8 @@ public:
             if (it == s_.end() || !it->second.live() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
             old = &it->second;
         }
+        // the estimate so far goes on: without it each update would show the surface at its full tint until the next capture
+        const int brightness = old && d.light && old->d.light == d.light ? old->meter.brightness : -1;
         if (old) end(*old, KILN_RENDER_SURFACE_REPLACED, "replaced by a newer surface of its mod");
         Surface& s = s_[handle];
         s = Surface{};
@@ -282,6 +284,7 @@ public:
         s.session = session;
         s.seq = ++seq_;
         s.d = d;
+        s.meter.brightness = brightness;
         if (refusal) finish(s, KILN_RENDER_SURFACE_UNAVAILABLE, refusal, why);
         return KILN_OK;
     }

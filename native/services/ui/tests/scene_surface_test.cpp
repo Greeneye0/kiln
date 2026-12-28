@@ -400,12 +400,27 @@ static void light_pass() {
     CHECK(near(d.tint[0], 64.f / 255) && near(d.tint[2], 128.f / 255) && near(d.tint[3], 0.4f));
     c.drawn(plan, 5, {});
     CHECK(info(c, h).reserved == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
-    d.meter.brightness = 0;
+    // an update goes on with the estimate it had; under another light it has none yet
+    KilnRenderLitSurface next = s;
+    next.base.replaces = h;
+    const auto updated = make(c, 1, next.base);
+    CHECK(updated && info(c, updated).reserved == 129 && c.plan(frame_in()).draws.front().meter.brightness == 128);
+    KilnRenderLitSurface other = s;
+    other.light = 130;
+    other.base.replaces = updated;
+    const auto elsewhere = make(c, 1, other.base);
+    CHECK(elsewhere && info(c, elsewhere).reserved == 0);
+    c.release(elsewhere);
+    const auto dark = make(c, 1, s.base);
+    plan = c.plan(frame_in());
+    CHECK(dark && plan.draws.size() == 1);
+    if (plan.draws.empty()) return;
+    plan.draws[0].meter.brightness = 0;
     c.drawn(plan, 6, {});
-    CHECK(info(c, h).reserved == 1);
-    d.meter = {};
+    CHECK(info(c, dark).reserved == 1);
+    plan.draws[0].meter = {};
     c.drawn(plan, 7, {});
-    CHECK(info(c, h).reserved == 0);
+    CHECK(info(c, dark).reserved == 0);
 
     // a picture that has its own colours at half the light: 2 x the estimate, never above the picture itself
     s.base.tint[0] = s.base.tint[1] = s.base.tint[2] = 2;
