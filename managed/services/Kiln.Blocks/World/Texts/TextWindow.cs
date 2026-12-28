@@ -39,7 +39,7 @@ internal static class TextWindow
             try
             {
                 using var noModFlow = ModAttribution.WithoutModFlow();
-                w = Ui.Window(ask.Title, Draw, new UiWindowOptions { Width = 460, AutoResize = true, StartOpen = false, PlacementId = "kiln-text" });
+                w = Ui.Window(ask.Title, Draw, new UiWindowOptions { Width = 460, Position = (0.5f, 0.45f), AutoResize = true, StartOpen = false, PlacementId = "kiln-text" });
             }
             finally { ModContext.CurrentMod = outer; }
             lock (Gate) _window = w;
