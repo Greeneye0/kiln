@@ -155,6 +155,8 @@ internal static unsafe partial class GameDataMissing
             if (!HasServerWorld) return;
             MissingContent.WorldLoaded(e.NewWorld);  // a hosted world's item stand-ins are placed now: which came too late is part of the answer
             if (e.NewWorld) return;
+            // a hosted world's record opens with its load: its perk and buff placeholders now, before a character's effects are read
+            if (Saves.WorldDataReady && Saves.WorldId is { } id && id != _world) OnReady(false);
             CheckLoaded(force: false);
         }
         catch (Exception ex)

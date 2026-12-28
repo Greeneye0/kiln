@@ -1731,7 +1731,7 @@ internal static unsafe partial class GameDataMissing
             }
             if (!reload || world != _world)
             {
-                _world = world;
+                _world = Saves.WorldDataReady ? world : null;  // a hosted world's record is not open yet: its load asks again
                 _lastCount = -1;
                 _lastSignature = 0;
                 _placed.Clear();

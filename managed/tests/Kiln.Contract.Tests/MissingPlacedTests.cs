@@ -827,6 +827,17 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     }
 
     [Fact]
+    public void Hosted_a_refused_buff_has_its_placeholder_with_the_worlds_load()
+    {
+        WorldWithClones([Warm], [Warm with { Refused = "unknown base buff" }]);
+        StartClient();
+        Host(WorldA, 5);  // no step after the load: a character may be read in the next one
+        Assert.NotNull(StandIn(Warm)["placeholder"]!["kept"]);
+        Run(300);
+        Assert.Single(CloneStandIns);
+    }
+
+    [Fact]
     public void The_things_have_their_players_names_and_a_loaded_mod_is_told_from_a_missing_one()
     {
         Items.Add(new Item(ChestItem, "chestmod.big_chest", Definition: $$$"""{"base":"Base_Item","refs":{"equipment.placedEntity":"{{{Chest:D}}}"},"displayName":"Big Chest"}"""));
