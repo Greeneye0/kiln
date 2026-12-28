@@ -7,6 +7,8 @@
 //  - saves/ChestReaderCreate (mid): such a box is made as the piece it was, with the parts a chest has beyond it
 //  - gameplay.pickUpProp (before): the game's undo, which picks a piece up without looking, is refused while it holds something
 // All or none: with one of them missing no piece gets storage (Kiln.Blocks' GameFurnitureRuntime), so none can hold an item the save would drop.
+// A fault in the first one's own code is caught for that piece, and nothing here reads the save after it. The pieces that have storage keep the record they had
+// then: their own writer would find a chest's record, not notice, and damage it.
 #include <windows.h>
 
 #include "furniture.h"
@@ -62,6 +64,9 @@ Hooks& hooks() {
     static auto* h = new Hooks;
     return *h;
 }
+
+std::atomic<bool> g_broken{false};
+thread_local bool t_in_game = false;  // in one of the game's own writers: a fault there isn't this code's
 
 std::shared_mutex g_tracked_mu;
 std::unordered_set<KilnEntity> g_tracked;
@@ -160,18 +165,23 @@ std::string window(const KilnHooksApi* h) {
 
 // ---- the hooks ----
 
-void on_write(gf::saves::writePiece::OverrideEvent& ev) {
-    // a template of the chests' own family is a chest already: the game keeps what it holds
-    if (!ev.piece || ev.family == g_f.record.chest_family || !g_f.ours(ev.record)) {
+using Write = gf::saves::writePiece::OverrideEvent;
+
+void write(Write& ev) {
+    if (!g_f.ours(ev.record)) {
+        t_in_game = true;
         (void)ev.call_original();
+        t_in_game = false;
         return;
     }
     const uint8_t own = ev.family;
     const auto boxed = g_f.counts.boxed.load(std::memory_order_relaxed), refused = g_f.counts.refused.load(std::memory_order_relaxed);
     g_f.write(ev.piece, ev.record, own, [&](uint8_t family) {
         // The piece's own writer is the rest of the chain, once at most (write_piece runs it last). The chests' goes straight to the game.
+        t_in_game = true;
         if (family == own) (void)ev.call_original();
         else (void)gf::saves::writePiece::call_unhooked(g_owner, ev.out, ev.piece, ev.record, family);
+        t_in_game = false;
         return 0;
     });
     ev.set_result(ev.out);
@@ -180,6 +190,46 @@ void on_write(gf::saves::writePiece::OverrideEvent& ev) {
     if (!refused && g_f.counts.refused.load(std::memory_order_relaxed))
         say(KILN_LOG_ERROR, "saves: a piece of furniture holds items, and none of the game's storage boxes is in this world: it is saved as a chest without a kind. "
                             "Take the items out before the server stops");
+}
+
+// False: a fault of this file's own. One in the game's writers goes on to whoever takes the game's.
+bool guarded(Write& ev) {
+    __try {
+        write(ev);
+        return true;
+    } __except (t_in_game ? EXCEPTION_CONTINUE_SEARCH : EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void broke() {
+    if (g_broken.exchange(true, std::memory_order_acq_rel)) return;
+    constexpr const char* why = "Kiln's own code failed in a save, so furniture is saved as it was before that";
+    {
+        std::lock_guard lk(g_mu);
+        g_why = why;
+    }
+    g_state.store(State::Off, std::memory_order_release);
+    row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+    say(KILN_LOG_ERROR, "saves: Kiln's own code failed while a piece of furniture that holds items was saved. Every piece that has storage stays in the save as it was "
+                        "before that, and what changes in it from now on isn't kept. Start the server again now, and please report this with the log");
+}
+
+void on_write(Write& ev) {
+    // a template of the chests' own family is a chest already: the game keeps what it holds
+    if (ev.piece && ev.family != g_f.record.chest_family) {
+        if (!g_broken.load(std::memory_order_acquire)) {
+            if (guarded(ev)) return;
+            broke();
+        }
+        std::shared_lock lk(g_tracked_mu);
+        if (g_tracked.count(load<uint32_t>(static_cast<const uint8_t*>(ev.piece), g_f.at.piece_id))) {
+            store<uint64_t>(static_cast<uint8_t*>(ev.out), 0, 0);  // the game's "written"
+            ev.set_result(ev.out);
+            return;
+        }
+    }
+    if (!ev.original_called()) (void)ev.call_original();
 }
 
 void KILN_CALL on_create(KilnRegisters* r, void*) {
@@ -306,6 +356,8 @@ KilnResult KILN_CALL t_track(KilnEntity entity, uint32_t on) {
     if (!entity) return KILN_ERR_INVALID_ARGUMENT;
     try {
         std::unique_lock lk(g_tracked_mu);
+        // after a fault a piece that comes new has no record to keep: the game saves it as it always did, and it gets no storage
+        if (on && g_broken.load(std::memory_order_acquire)) return KILN_ERR_UNAVAILABLE;
         if (on) g_tracked.insert(entity);
         else g_tracked.erase(entity);
         return KILN_OK;
