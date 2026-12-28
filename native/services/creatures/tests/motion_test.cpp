@@ -181,6 +181,12 @@ void rouse(Fixture& f) {
     CHECK(rouse_ready_api(&reason)==KILN_OK && text(reason).find("MoveToMarker")!=std::string::npos);
     put_state(58);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==0 && state()==58 && r.reason.len);
     put_state(53);CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
+    // the names are looked up once, not at every step for every creature; rouse_ready looks again
+    const auto named=values;values.clear();put_state(53);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
+    CHECK(rouse_ready_api(&reason)==KILN_ERR_UNAVAILABLE);put_state(53);
+    CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_ERR_UNAVAILABLE && state()==53);
+    values=named;CHECK(rouse_api(7,20,KILN_CREATURE_ROUSE_FIGHT,&r)==KILN_OK && r.changed==1 && state()==45);
     // without Combat (or Idle) on this build nothing can be written
     std::erase_if(values,[](const auto& v){return v.first=="Combat";});put_state(41);const auto kept=f.writes.size();
     CHECK(rouse_ready_api(&reason)==KILN_ERR_UNAVAILABLE && reason.len);

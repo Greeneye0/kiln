@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 #include "internal.h"
 #include "../movement_fields.h"
@@ -118,6 +119,9 @@ RouseLayout rouse_layout(kiln::movement::Fields& f) {
     }
     return r;
 }
+// The last good layout. kiln-emf asks at every step for every creature that is out of its fight, and the names are the
+// build's: they are looked up once, and again by rouse_ready. A failed look is not kept. Tick thread only.
+std::optional<RouseLayout> rouse_known;
 }
 
 KilnResult KILN_CALL npc_motion_api(KilnEntity entity, KilnNpcMotionSnapshot* out) {
@@ -317,6 +321,7 @@ KilnResult KILN_CALL rouse_ready_api(KilnStr* reason) {
     if (why.empty()) {
         kiln::movement::Fields f(g_api,movement_world(),&seh_read);
         const auto layout=rouse_layout(f); why=layout.why; missing=layout.missing;
+        if (why.empty()) rouse_known=layout; else rouse_known.reset();
     }
     report("creatures.rouse",why.empty(),why);
     if (!why.empty()) { *reason=stable(why); return KILN_ERR_UNAVAILABLE; }
@@ -334,8 +339,12 @@ KilnResult KILN_CALL rouse_api(KilnOwner owner, KilnEntity entity, uint32_t mode
     if (!gate()) return no("Synchronous Gate data writes unavailable");
     if (!entity_exists(entity)) return KILN_ERR_NOT_FOUND;
     kiln::movement::Fields f(g_api,w,&seh_read);
-    const auto layout=rouse_layout(f);
-    if (!layout.why.empty()) return no(layout.why);
+    if (!rouse_known) {
+        auto found=rouse_layout(f);
+        if (!found.why.empty()) return no(found.why);
+        rouse_known=std::move(found);
+    }
+    const auto& layout=*rouse_known;
     // one creature's lack, not the build's: no capability report
     if (!f.has(entity,"DynamicEnemy01BehaviorState")) { out->reason=stable("No enemy AI (DynamicEnemy01BehaviorState)"); return KILN_ERR_UNAVAILABLE; }
     uint8_t state=0; uint32_t pick=0;
