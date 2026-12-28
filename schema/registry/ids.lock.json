@@ -46144,7 +46144,7 @@
       "retired": {},
       "kind": "function",
       "stability": "stable",
-      "frozen": "0.1.56",
+      "frozen": "0.1.57",
       "contract": {
         "kind": "function",
         "typeName": "GameFunctions",
