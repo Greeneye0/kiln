@@ -764,12 +764,16 @@
     "native/services/ui/ui.cpp#OverlayDemandApi": [
       "// kiln.internal.ui."
     ],
+    "native/services/ui/ui.cpp#glyphs_read": [
+      "KilnResult KILN_CALL glyphs_read"
+    ],
     "native/services/ui/ui.cpp#kiln_plugin_main": [
       "if (side != KILN_SIDE_CLIENT",
       "api->register_service(owner, KilnStr{\"kiln.internal.ui.overlay",
       "if (result == KILN_OK",
       "api->register_service(owner, KilnStr{\"kiln.internal.ui.hudpanels",
-      "api->register_service(owner, KilnStr{\"kiln.internal.ui.memory"
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.memory",
+      "api->register_service(owner, KilnStr{\"kiln.internal.ui.glyphs"
     ],
     "native/services/ui/ui.cpp#memory_video": [
       "uint32_t KILN_CALL memory_video"

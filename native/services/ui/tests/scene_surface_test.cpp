@@ -406,6 +406,24 @@ static void light_pass() {
     d.meter = {};
     c.drawn(plan, 7, {});
     CHECK(info(c, h).reserved == 0);
+
+    // a picture that has its own colours at half the light: 2 x the estimate, never above the picture itself
+    s.base.tint[0] = s.base.tint[1] = s.base.tint[2] = 2;
+    const auto gain = make(c, 1, s.base);
+    CHECK(gain);
+    plan = c.plan(frame_in());
+    for (auto& g : plan.draws) {
+        if (g.handle != gain) continue;
+        auto dim = [&](int brightness) { auto x = g; x.meter.brightness = brightness; x.dim(); return x.tint[1]; };
+        CHECK(near(dim(51), 0.4f) && near(dim(0), 0) && near(dim(200), 1) && near(dim(-1), 1));
+    }
+    s.base.tint[0] = 16.5f;
+    CHECK(!make(c, 1, s.base));
+    s.base.tint[0] = 1, s.base.tint[3] = 2;
+    CHECK(!make(c, 1, s.base));  // the alpha stays 0..1
+    KilnRenderSurface plain = surface();
+    plain.tint[0] = 2;
+    CHECK(!make(c, 1, plain));  // and so does everything without a light
 }
 
 int main() {

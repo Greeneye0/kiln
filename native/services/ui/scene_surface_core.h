@@ -23,6 +23,8 @@ inline constexpr double kMaxCenter = 1e9;
 inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answering surface_info (oldest go; surface_clear forgets)
 inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_LIGHT;
 
+inline constexpr float kMaxLitTint = 16;   // a lit surface's colour multiplier (its brightness estimate dims it)
+
 using kfaces::copy_text;
 
 // A checked request: right and up made unit length.
@@ -67,8 +69,9 @@ inline KilnResult read_surface(const KilnRenderSurface* in, Desc* out) {
     if (!kfaces::in_range(in->width, 0, kMaxSize) || !kfaces::in_range(in->height, 0, kMaxSize) || !(in->width > 0) || !(in->height > 0))
         return KILN_ERR_INVALID_ARGUMENT;
     if (!in->texture) return KILN_ERR_INVALID_ARGUMENT;
-    for (float t : in->tint)
-        if (!kfaces::in_range(t, 0, 1)) return KILN_ERR_INVALID_ARGUMENT;
+    // with LIGHT a colour may be above 1 (KilnRenderLitSurface): what the picture gets back where the estimate dims it
+    for (int k = 0; k < 4; ++k)
+        if (!kfaces::in_range(in->tint[k], 0, d.light && k < 3 ? kMaxLitTint : 1)) return KILN_ERR_INVALID_ARGUMENT;
     for (float u : in->uv)
         if (!std::isfinite(u) || std::fabs(u) > 1e6f) return KILN_ERR_INVALID_ARGUMENT;
     if (!kfaces::in_range(in->depth_bias, 0, 1000) || !kfaces::in_range(in->depth_bias_rel, 0, 1)) return KILN_ERR_INVALID_ARGUMENT;
@@ -224,8 +227,10 @@ struct Draw {
     float bias = 0, bias_rel = 0;
     bool test = false;
     void dim() {
-        if (meter.brightness >= 0)
-            for (int i = 0; i < 3; ++i) tint[i] *= meter.brightness / 255.f;
+        for (int i = 0; i < 3; ++i) {
+            if (meter.brightness >= 0) tint[i] *= meter.brightness / 255.f;
+            tint[i] = std::min(tint[i], 1.f);  // never brighter than the picture itself
+        }
     }
 };
 struct Plan {

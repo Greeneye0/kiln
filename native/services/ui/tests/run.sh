@@ -16,6 +16,8 @@ bash "$here/run-window-hover.sh"
 bash "$here/run-table-sort.sh"
 # struck-through text (text_strike, ui.Strikethrough())
 bash "$here/run-text-strike.sh"
+# letters as pictures, for the texts Kiln.Ui puts on things in the world (glyph_pictures.h)
+bash "$here/run-glyph-pictures.sh"
 # Kiln's pointer space, raw-motion fallback gate, and raw/message button pairing (pointer_space.h)
 bash "$here/pointer_space_test.sh"
 # Native HUD panel registration, current-frame reads and owner retirement without a CLR.
