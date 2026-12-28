@@ -287,15 +287,16 @@ public static unsafe class Gathering
     /// </remarks>
     /// <param name="handler">What to do with each reward.</param>
     /// <param name="priority">Higher runs earlier; 0 when it does not matter.</param>
-    /// <returns>The subscription.</returns>
+    /// <returns>The subscription. For a mod that is unloading or gone: one that does nothing.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="handler"/> is null.</exception>
     /// <exception cref="KilnUnavailableException"><c>items.gathering</c> is off here.</exception>
-    /// <exception cref="InvalidOperationException">The calling mod is unloading.</exception>
     [AnyThread, ServerOnly, RequiresCapability("items.gathering")]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnReward(Action<GatherReward> handler, int priority = 0)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return GatherDispatch.Add(handler, priority);
+        return ModContext.TryCaller("Gathering.OnReward", System.Reflection.Assembly.GetCallingAssembly(), out var mod, handler)
+            ? GatherDispatch.Add(handler, priority, mod) : GatherDispatch.Nothing;
     }
 
     /// <summary>The reward as a handler sees it, from kiln.gather's record.</summary>
@@ -354,6 +355,7 @@ internal static unsafe class GatherNative
     public const uint Last = 0x1, Planted = 0x2, PlantedKnown = 0x4, ToBag = 0x8;
     // kiln-game-value: not a game value: Kiln's own ABI codes KILN_GATHER_KEEP/AMOUNT/ITEM (kiln_gather.h)
     public const uint ChangeKeep = 0, ChangeAmount = 1, ChangeItem = 2;
+    public const int Revoked = 6;  // kiln-game-value: not a game value: KILN_ERR_REVOKED (kiln_api.h)
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Line
@@ -451,25 +453,30 @@ internal static unsafe class GatherDispatch
     private static long _ids;
     [ThreadStatic] private static int _inside;
 
-    internal static IDisposable Add(Action<GatherReward> handler, int priority)
+    private sealed class Inert : IDisposable
+    {
+        public void Dispose() { }
+    }
+
+    /// <summary>What a mod that is going gets: nothing was subscribed.</summary>
+    internal static readonly IDisposable Nothing = new Inert();
+
+    internal static IDisposable Add(Action<GatherReward> handler, int priority, ModContext? mod)
     {
         var table = GatherNative.T;
         if (!Gathering.Available || table == null)
             throw ServiceCaps.Unavailable(Gathering.Capability, $"Gathering.OnReward: {Why()}");
-        var mod = ModContext.CurrentMod ?? ModContext.OwnerOf(handler);
         var state = mod is null ? NoMod : States.GetValue(mod, _ => new ModState());
         lock (Gate)
         {
             if (mod is not null && !state.Watched)
             {
-                if (!mod.TryOnRetiring(() => Retire(mod, state)))
-                    throw new InvalidOperationException("Gathering.OnReward: the calling mod is unloading");
+                if (!mod.TryOnRetiring(() => Retire(mod, state))) return Nothing;
                 state.Watched = true;
                 mod.UnloadStarting += () => Close(state);
             }
             // Watch before checking admission: BeginUnload may otherwise finish its snapshot before we subscribe.
-            if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0)
-                throw new InvalidOperationException("Gathering.OnReward: the calling mod is unloading");
+            if (mod is { Alive: false } or { Unloading: true } || Volatile.Read(ref state.Closed) != 0) return Nothing;
             var entry = new Entry { Id = Interlocked.Increment(ref _ids), Handler = handler, Mod = mod, State = state };
             Entries[entry.Id] = entry;
             ulong handle = 0;
@@ -477,8 +484,8 @@ internal static unsafe class GatherDispatch
             entry.Native = handle;
             if (rc == ItemsNative.Ok && handle != 0 && Volatile.Read(ref state.Closed) == 0) return entry;
             Remove(entry);
-            if (!Gathering.Available) throw ServiceCaps.Unavailable(Gathering.Capability, $"Gathering.OnReward: {Why()}");
-            throw new InvalidOperationException($"Gathering.OnReward: kiln.gather refused the handler ({rc}), or its mod is unloading");
+            if (rc == GatherNative.Revoked || Volatile.Read(ref state.Closed) != 0) return Nothing;  // the mod went meanwhile
+            throw ServiceCaps.Unavailable(Gathering.Capability, $"Gathering.OnReward: kiln.gather refused the handler ({rc}): {Why()}");
         }
     }
 

@@ -308,7 +308,8 @@ public sealed unsafe class GatheringTests : IDisposable
         _a.Retire();
         Assert.Equal(22ul, Assert.Single(Listeners).Owner);
         HostAccess.Current = _a;
-        Assert.Throws<InvalidOperationException>(() => Gathering.OnReward(_ => { }));
+        Gathering.OnReward(_ => calls++).Dispose();  // a mod that is gone: nothing is subscribed, nothing thrown
+        Assert.Equal(22ul, Assert.Single(Listeners).Owner);
     }
 
     [Fact]
