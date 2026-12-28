@@ -625,12 +625,11 @@ internal static class HudArrange
             var row1 = row2 - k.U(10) - big;
             var details = row1 - k.U(14);
 
-            // the list of entries, above the numbers (a line more for the two switches in a language with longer words)
-            var switches = Switches(ui, k, x1 - x0);
-            var detailH = k.U(320) + (switches.Stack ? k.U(SwitchLine) : 0);
+            // the list of entries, above the numbers
+            var detailH = k.U(320);
             var listBottom = details - detailH;
             DrawList(ui, k, x0, y, x1, listBottom, paused);
-            DrawDetails(ui, k, x0, listBottom + k.U(8), x1, switches, paused);
+            DrawDetails(ui, k, x0, listBottom + k.U(8), x1, details, paused);
 
             var apply = KilnText.T("hudarrange.apply");
             var cancel = KilnText.T("hudarrange.cancel");
@@ -688,12 +687,8 @@ internal static class HudArrange
                         continue;
                     }
                     var e = entry!;
-                    // a long name (Russian's for Vitals) is smaller before it is cut
-                    var room = x1 - x0 - k.U(70);
-                    var size = TextFit.SizeFor(k.Measure(HudNames.Of(e), GameTextStyle.UiListName, 24).Width, room, 24, 20);
-                    var content = PageHud.RowOf(e, badge: false, k, room, size) with { Height = 60 };
+                    var content = PageHud.RowOf(e, badge: false, k, x1 - x0 - k.U(70)) with { Height = 60 };
                     var disabled = !e.HasRect || paused;
-                    using var type = ui.TokenOverride(UiKit.Sized(k.Tokens, GameTextStyle.UiListName, size));
                     if (ui.ListRow("##kiln.hudarrange.r" + e.Key, content, new UiWidgetOptions { Selected = e.Key == c.Selected, Disabled = disabled, Compact = true }) && !disabled)
                         c.Select(e.Key);
                 }
@@ -702,17 +697,8 @@ internal static class HudArrange
             ui.EndChild();
         }
 
-        private const float SwitchLine = 36;
-
-        // how the two switches stand in the panel's width: with smaller words, or one under the other
-        private static (float Size, bool Stack) Switches(UiDraw ui, UiKit k, float width) =>
-            HudFit.Switches(ui.MeasureStyledText(KilnText.T("hudarrange.hidden"), GameTextStyle.UiControl).Width,
-                ui.MeasureStyledText(KilnText.T("hudarrange.snap"), GameTextStyle.UiControl).Width, width, k.U(1),
-                k.Tokens.TypeOf(GameTextStyle.UiControl).Size);
-
-
         // The selection's numbers: its place and scale with steppers, the hide and snap switches, a word for an inner part.
-        private void DrawDetails(UiDraw ui, UiKit k, float x0, float y, float x1, (float Size, bool Stack) switches, bool paused)
+        private void DrawDetails(UiDraw ui, UiKit k, float x0, float y, float x1, float bottom, bool paused)
         {
             var c = Controller;
             var sel = c.SelectedEntry;
@@ -751,16 +737,10 @@ internal static class HudArrange
             var hid = sel is { Layout.Hidden: true };
             k.At(x0, y);
             using (ui.PushVar(UiStyleVar.ItemSpacing, k.U(12), k.U(4)))
-            using (ui.TokenOverride(UiKit.Sized(k.Tokens, GameTextStyle.UiControl, switches.Size)))
             {
                 if (ui.Toggle(KilnText.T("hudarrange.hidden") + "##kiln.hudarrange.hidden", ref hid, new UiWidgetOptions { Disabled = sel is not { Editable: true } || HudBarItems.IsBar(sel) || paused, Compact = true }))
                     c.ToggleHidden();
-                if (switches.Stack)
-                {
-                    y += k.U(SwitchLine);
-                    k.At(x0, y);
-                }
-                else ui.SameLine();
+                ui.SameLine();
                 var snap = c.Snap;
                 if (ui.Toggle(KilnText.T("hudarrange.snap") + "##kiln.hudarrange.snap", ref snap, new UiWidgetOptions { Compact = true, Disabled = paused })) c.Snap = snap;
             }
@@ -823,24 +803,5 @@ internal static class HudArrange
                 [new(UiHintAction.Search, KilnText.T("hudarrange.hint.reset"), "R"), new(UiHintAction.Alt, KilnText.T("hudarrange.hint.nosnap"), "Alt")],
                 [new(UiHintAction.Confirm, KilnText.T("hudarrange.hint.apply"), "Enter"), new(UiHintAction.Back, KilnText.T("hudarrange.hint.cancel"), "Esc")],
             ];
-    }
-}
-
-/// <summary>How the narrow arrange panel fits a language with longer words.</summary>
-internal static class HudFit
-{
-    // native widgets_state.h: kToggleCompactW and kToggleGap; then the panel's own gap between the two switches
-    private const float Track = 46 + 6, Gap = 12;
-    private const float LeastSwitchText = 18;
-
-    /// <summary>Two compact switches (Hidden in play, Snap) with words this wide (pixels at <paramref name="full"/> units) in
-    /// <paramref name="width"/> pixels at <paramref name="unit"/> pixels a unit: the size of their words, and whether they
-    /// need a line each even so (then at the full size).</summary>
-    internal static (float Size, bool Stack) Switches(float first, float second, float width, float unit, float full)
-    {
-        float room = width - (2 * Track + Gap) * unit, words = first + second;
-        if (words <= room) return (full, false);
-        var size = TextFit.SizeFor(words, room, full, LeastSwitchText);
-        return size > 0 && words * size / full <= room ? (size, false) : (full, true);
     }
 }

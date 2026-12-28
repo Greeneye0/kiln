@@ -108,28 +108,12 @@ public sealed class LineBreaksTests
 public sealed class HudFitTests
 {
     [Fact]
-    public void WordsThatFitKeepTheirSize()
-    {
-        Assert.Equal(24, TextFit.SizeFor(200, 274, 24, 20));
-        Assert.Equal((21f, false), HudFit.Switches(140, 40, 344, 1, 21));
-    }
+    public void WordsThatFitKeepTheirSize() => Assert.Equal(24, TextFit.SizeFor(200, 274, 24, 20));
 
     [Fact]
-    public void LongerWordsGetSmallerAndThenALineEach()
+    public void LongerWordsGetSmaller()
     {
         Assert.Equal(22, TextFit.SizeFor(290, 274, 24, 20));
         Assert.Equal(20, TextFit.SizeFor(900, 274, 24, 20));  // the caller cuts the rest
-        // Russian: 148 + 101 at 21 units, 228 pixels for both
-        Assert.Equal((19f, false), HudFit.Switches(148, 101, 344, 1, 21));
-        Assert.Equal((21f, true), HudFit.Switches(230, 120, 344, 1, 21));
-        // a line each, and the longer one is still wider than its line
-        Assert.Equal((18f, true), HudFit.Switches(340, 120, 344, 1, 21));
-        // a word of one character: the switch is 80 units wide all the same (native kToggleMinW)
-        Assert.Equal((19f, false), HudFit.Switches(212, 10, 344, 1, 21));
-        // at twice the size everything is twice as wide
-        Assert.Equal((19f, false), HudFit.Switches(296, 202, 688, 2, 21));
     }
-
-    [Fact]
-    public void NoSizeYetIsNotDividedBy() => Assert.Equal((0f, true), HudFit.Switches(300, 300, 344, 1, 0));
 }
