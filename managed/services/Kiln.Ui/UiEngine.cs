@@ -745,10 +745,12 @@ internal static unsafe partial class UiEngine
         KeyInput.RemoveOwnedBy(mod);
         FrameHandlers.RemoveOwnedBy(mod);
         HudMouseKey.Changed.RemoveOwnedBy(mod);
+        UiLayouts.Applied.RemoveOwnedBy(mod);
         HudMouseKey.PanelClosed();
         Recount();
         UiPlacements.Flush();  // a remembered placement changed under a second ago is not lost with the unload (or the game's quit)
         HudLayouts.Flush();
+        UiLayouts.Flush();
         PlayerLook.FlushSave();  // nor a change of Settings > Kiln or Graphics that waits for its half second (kiln.json)
         GraphicsTools.FlushSave();
     }

@@ -242,7 +242,8 @@ internal static class UrlOpener
     private static extern nint ShellExecuteW(nint hwnd, string operation, string file, string? parameters, string? directory, int show);
 }
 
-/// <summary>Text onto the system clipboard (Windows and Wine: CF_UNICODETEXT), for the dialogs' Copy.</summary>
+/// <summary>Text onto the system clipboard (Windows and Wine: CF_UNICODETEXT), for the dialogs' Copy, and from it for a Paste
+/// the player clicked.</summary>
 internal static unsafe class ClipboardText
 {
     // The platform seam keeps ownership/failure tests off the runner's real clipboard.
@@ -262,6 +263,8 @@ internal static unsafe class ClipboardText
         internal virtual bool Unlock(nint h) => GlobalUnlock(h);
         internal virtual nint Free(nint h) => GlobalFree(h);
         internal virtual nint Put(nint h) => SetClipboardData(13 /* CF_UNICODETEXT */, h);
+        internal virtual nint Take() => GetClipboardData(13 /* CF_UNICODETEXT */);
+        internal virtual nuint Size(nint h) => GlobalSize(h);
     }
 
     public static bool Set(string text) => OperatingSystem.IsWindows() && SetWithPlatform(text, new Platform());
@@ -305,12 +308,44 @@ internal static unsafe class ClipboardText
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
+    /// <summary>The text on the clipboard, its first <paramref name="max"/> characters; null when there is none, or it cannot be
+    /// read. Only for a click of the player's: what is there is theirs.</summary>
+    public static string? Get(int max) => OperatingSystem.IsWindows() ? GetWithPlatform(max, new Platform()) : null;
+
+    internal static string? GetWithPlatform(int max, Platform api)
+    {
+        try
+        {
+            var owner = api.Owner();
+            if (owner == 0 || max <= 0 || !api.Open(owner)) return null;
+            try
+            {
+                var h = api.Take();  // the clipboard's own: never freed here
+                if (h == 0) return null;
+                var p = api.Lock(h);
+                if (p == 0) return null;
+                try
+                {
+                    // another program made it: it need not end in a zero, so never past its size
+                    var text = new ReadOnlySpan<char>((void*)p, (int)Math.Min(api.Size(h) / 2, (nuint)max));
+                    var end = text.IndexOf('\0');
+                    return new string(end < 0 ? text : text[..end]);
+                }
+                finally { api.Unlock(h); }
+            }
+            finally { api.Close(); }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
+    }
+
     [DllImport("user32")] private static extern nint GetForegroundWindow();
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32")] private static extern bool OpenClipboard(nint owner);
     [DllImport("user32")] private static extern bool CloseClipboard();
     [DllImport("user32")] private static extern bool EmptyClipboard();
     [DllImport("user32")] private static extern nint SetClipboardData(uint format, nint data);
+    [DllImport("user32")] private static extern nint GetClipboardData(uint format);
+    [DllImport("kernel32")] private static extern nuint GlobalSize(nint h);
     [DllImport("kernel32")] private static extern nint GlobalAlloc(uint flags, nuint bytes);
     [DllImport("kernel32")] private static extern nint GlobalLock(nint h);
     [DllImport("kernel32")] private static extern bool GlobalUnlock(nint h);

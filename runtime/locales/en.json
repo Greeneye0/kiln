@@ -1501,6 +1501,71 @@
       "arrange": "Arrange"
     }
   },
+  "hudlayouts": {
+    "group": "Layouts",
+    "now": "Your layout now",
+    "used": "Used last",
+    "default_name": "Layout {n}",
+    "caption": "Layout",
+    "now_text": "Save where your windows and HUD pieces are now, and come back to it with one click. Your layouts are there in every profile.",
+    "none": "No layout saved yet. Arrange things the way you like them, then save them here.",
+    "name": "Name",
+    "save": "Save layout",
+    "use": "Use",
+    "copy": "Copy",
+    "paste": "Paste",
+    "undo": "Undo",
+    "save_over": "Save over",
+    "rename": "Rename",
+    "remove": "Remove",
+    "keep": "Save layout",
+    "cancel": "Cancel",
+    "windows": "Windows",
+    "pieces": "HUD pieces",
+    "hides": "Hides",
+    "nothing": "Nothing",
+    "more": {
+      "one": "{list} and {count} more",
+      "other": "{list} and {count} more"
+    },
+    "missing": {
+      "one": "{count} place is for a mod you don't have: {mods}. It is kept for when you do.",
+      "other": "{count} places are for mods you don't have: {mods}. They are kept for when you do."
+    },
+    "from_code": "Pasted layout",
+    "preview": "This is what the code holds. Save it, then click Use when you want it.",
+    "undo_text": "Undo puts back what you had before you used {name}.",
+    "said": {
+      "saved": "Saved as {name}.",
+      "used": "{name} is in place. Undo brings back what you had.",
+      "undone": "Your layout from before is back.",
+      "copied": "Copied. Paste it into a chat to share it.",
+      "copied_long": "Copied: {count} characters. Discord takes 2,000 in one message, so send it as a file.",
+      "copy_failed": "The clipboard could not be used. Try again.",
+      "too_big": "This layout holds too much for a code.",
+      "renamed": "Now called {name}.",
+      "removed": "{name} is removed. What is on your screen stays.",
+      "taken": "You already have a layout called {name}.",
+      "no_name": "Give it a name first.",
+      "editor": "A HUD editor has unsaved changes. Apply or discard them first.",
+      "gone": "This layout is not there any more.",
+      "failed": "That did not work here."
+    },
+    "ask": {
+      "over_title": "Save over {name}?",
+      "over_text": "It will hold what is on your screen now.",
+      "remove_title": "Remove {name}?",
+      "remove_text": "Only the saved layout goes. What is on your screen stays."
+    },
+    "code": {
+      "none": "There is no layout code on your clipboard. A code starts with KILNUI1:",
+      "newer": "This code was made with a newer Kiln. Update Kiln to use it.",
+      "damaged": "This code is not complete. Copy all of it and try again.",
+      "large": "This code holds more than a layout can."
+    },
+    "unavailable": "Layouts need a game with Kiln's overlay.",
+    "read_only": "Your layouts file could not be read, so it is left as it is. What you save now is gone when you close the game."
+  },
   "hudbars": {
     "group": "Player bars",
     "name": {
