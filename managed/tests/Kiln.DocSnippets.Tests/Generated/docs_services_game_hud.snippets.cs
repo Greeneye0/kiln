@@ -6,7 +6,7 @@ namespace DocSnippets.docs_services_game_hud_2
 {
     public sealed partial class Snippet : Mod
     {
-#line 269 "docs/kiln/services/game-hud.md"
+#line 271 "docs/kiln/services/game-hud.md"
 private sealed record Shot(bool Start);
 private NetChannel? _shots;
 private IDisposable? _hold;
