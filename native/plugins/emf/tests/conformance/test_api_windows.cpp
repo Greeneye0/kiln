@@ -29,9 +29,7 @@
 //    module, so the production fallback is what the case reads: <emf folder>/mods. Paths use "/" on this host.
 //  - EMF's refusal wordings come from its overlay hook; kiln-emf words its own, and the case asserts those.
 //
-// The module statics of api_windows.cpp (the open window, the event queue, the picture list) are reset by the
-// world-started hook before each case, except the picture list, which has no reset: each picture case uses its own
-// folder, so no two cases load the same file. g_shutdown is never set here (it is for good).
+// The world-started hook resets window events. Pictures resets the image table and the shutdown flag between cases.
 #include <doctest.h>
 
 #include <unistd.h>
@@ -47,6 +45,8 @@
 #include <map>
 #include <set>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "emf_internal.h"
@@ -171,6 +171,8 @@ KilnHandle g_next_image = 100;
 std::set<KilnHandle> g_live;      // kiln.ui's pictures of kiln-emf, not freed
 std::vector<KilnHandle> g_freed;  // freed ones, in order
 std::vector<KilnHandle> g_shown;  // the pictures kiln.ui drew in the last frame
+std::function<void()> g_on_upload;
+size_t g_fail_at = SIZE_MAX;
 size_t g_room = SIZE_MAX;         // how many pictures kiln.ui takes (960 for all mods in the game)
 int g_linger = 0;                 // a freed picture keeps its place for this many more image_load_rgba calls
 std::vector<int> g_dying;         // the places freed pictures still keep
@@ -237,6 +239,8 @@ void wire_ui() {
     // kiln-emf decodes PNGs itself (#498) and hands kiln.ui the pixels: a 0 can only mean that kiln.ui has no room
     g_ui.image_load = [](KilnOwner, const void*, size_t) -> KilnHandle { return 0; };
     g_ui.image_load_rgba = [](KilnOwner, const uint8_t* rgba, uint32_t w, uint32_t h) -> KilnHandle {
+        if (auto action = std::exchange(g_on_upload, {})) action();
+        if (g_loaded.size() == g_fail_at) throw std::bad_alloc();
         for (int& d : g_dying) --d;
         g_dying.erase(std::remove_if(g_dying.begin(), g_dying.end(), [](int d) { return d <= 0; }), g_dying.end());
         if (!rgba || !w || !h || g_live.size() + g_dying.size() >= g_room) return 0;
@@ -951,6 +955,64 @@ TEST_CASE("image_load: making room for bytes also counts the slots still retirin
     CHECK(has_frames(extra));
     CHECK(g_live.size() == 64);
     CHECK(windows_test_bytes() == v26::kMaxImageBytes);
+}
+
+TEST_CASE("image_load: overlapping calls for one path reserve and upload just once") {
+    Fixture f;
+    Pictures pics("overlap");
+    pics.add("same", png(8, 8));
+    pics.add("other", png(8, 8));
+    uint32_t same = 0, other = 0;
+    g_on_upload = [&] {
+        std::thread second([&] {
+            same = f.table.image_load("same");
+            other = f.table.image_load("other");
+        });
+        second.join();
+    };
+    const auto first = f.table.image_load("same");
+    REQUIRE(first != 0);
+    CHECK(same == first);
+    CHECK(other != 0);
+    CHECK(other != first);
+    CHECK(g_loaded.size() == 2);
+    CHECK(g_freed.empty());
+    CHECK(windows_test_bytes() == 2 * 8 * 8 * 4);
+}
+
+TEST_CASE("image_load: a disk upload interrupted by shutdown stops and returns every frame once") {
+    Fixture f;
+    Pictures pics("shutdown");
+    pics.add("three/a.png", png(8, 8));
+    pics.add("three/b.png", png(8, 8));
+    pics.add("three/c.png", png(8, 8));
+    g_room = 0;
+    const auto h = f.table.image_load("three");
+    g_room = 3;
+    g_now += 100;
+    KilnHandle out;
+    REQUIRE(image_native(h, &out));
+    REQUIRE(g_io.size() == 1);
+    g_on_upload = [] { windows_shutdown(); };
+    run_io();
+    CHECK(g_loaded.size() <= 1);
+    CHECK(g_live.empty());
+    CHECK(g_loaded.size() == g_freed.size());
+    CHECK(windows_test_bytes() == 0);
+    CHECK_FALSE(image_native(h, &out));
+    windows_test_forget_images();
+}
+
+TEST_CASE("image_load: an exception on a later frame returns the reservation and earlier frames") {
+    Fixture f;
+    Pictures pics("upload-rollback");
+    pics.add("two/a.png", png(16, 16));
+    pics.add("two/b.png", png(16, 16));
+    g_fail_at = 1;
+    CHECK_NOTHROW(f.table.image_load("two"));
+    g_fail_at = SIZE_MAX;
+    CHECK(g_live.empty());
+    CHECK(windows_test_bytes() == 0);
 }
 
 TEST_CASE("image_load: without a disk thread there is no eviction or decode during a draw") {

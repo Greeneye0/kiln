@@ -70,7 +70,8 @@ std::atomic<bool> g_open{false};
 struct Image {
     std::vector<KilnHandle> frames;
     uint32_t w = 0, h = 0;
-    bool resolving = false;  // claimed by the worker; still pending for marker retries
+    bool resolving = false;  // claimed for upload; still pending for marker retries
+    bool shared = false;     // a second caller already received the handle during its first upload
     std::string pending;  // a portrait key still being drawn: no frames yet, loaded when the drawing finishes
     // kiln#498: a picture that does not fit lets go of those used longest ago; one let go loads again when it is drawn
     std::string name;            // as the mod asked for it (log lines)
@@ -568,17 +569,22 @@ bool can_load_pixels() {
 bool upload(const Decoded& d, std::vector<KilnHandle>* out, size_t* placed) {
     out->clear();
     *placed = 0;
-    for (const auto& px : d.frames) {
-        const KilnHandle h = S.ui->image_load_rgba(g_owner, px.data(), d.w, d.h);
-        if (!h) {
-            *placed = out->size();
-            for (auto x : *out) S.ui->image_free(x);
-            out->clear();
-            return false;
+    try {
+        out->reserve(d.frames.size());  // no allocation between receiving a handle and recording it
+        for (const auto& px : d.frames) {
+            if (g_shutdown) break;
+            const KilnHandle h = S.ui->image_load_rgba(g_owner, px.data(), d.w, d.h);
+            if (!h) break;
+            out->push_back(h);
         }
-        out->push_back(h);
+        if (out->size() == d.frames.size()) return true;
+    } catch (const std::bad_alloc&) {
+        // Same rollback as kiln.ui reporting no memory.
     }
-    return true;
+    *placed = out->size();
+    for (auto x : *out) S.ui->image_free(x);
+    out->clear();
+    return false;
 }
 
 // Lets go of a picture: its frames are freed, its handle stays, and it loads again when drawn. g_img_mutex held.
@@ -847,6 +853,7 @@ uint32_t api_image_load(const char* path) {
         const auto it = g_image_keys.find(key);
         if (it == g_image_keys.end()) return 0;
         Image& im = g_images[it->second - 1];
+        if (im.resolving) im.shared = true;
         if (im.gave_up) {
             im.gave_up = false;
             im.retry_at = im.room_since = 0;
@@ -884,7 +891,29 @@ uint32_t api_image_load(const char* path) {
     if (const uint32_t h = known()) return h;  // loaded by another thread meanwhile
     if (!decoded) return refused(why);
     if (g_images.size() >= v26::kMaxImages) return refused("128 pictures are loaded already");
-    if (!reserve_locked(d.bytes, 0)) return refused("the 64 MB for pictures are used up");
+    // Publish a pending handle before releasing the lock. A second caller must not reserve and upload the same
+    // frames again (or be refused because the first caller has just reserved the last bytes).
+    Image initial;
+    initial.name = p;
+    initial.file = file;
+    initial.w = d.w;
+    initial.h = d.h;
+    initial.want_bytes = d.bytes;
+    initial.resolving = true;
+    const auto handle = static_cast<uint32_t>(g_images.size() + 1);
+    g_images.push_back(std::move(initial));
+    bool reserved = false;
+    try {
+        g_image_keys.emplace(key, handle);
+        reserved = reserve_locked(d.bytes, handle);
+    } catch (const std::bad_alloc&) {
+        // No frames have been handed out. All bookkeeping allocations precede the charge.
+    }
+    if (!reserved) {
+        g_image_keys.erase(key);
+        g_images.pop_back();
+        return refused("the 64 MB for pictures are used up");
+    }
     lock.unlock();
     std::vector<KilnHandle> frames;
     size_t placed = 0;
@@ -894,30 +923,21 @@ uint32_t api_image_load(const char* path) {
         for (auto h : frames) S.ui->image_free(h);
         return 0;
     }
-    const uint32_t other = known();
-    if (other || g_images.size() >= v26::kMaxImages) {
-        for (auto h : frames) S.ui->image_free(h);
-        g_image_bytes -= std::min(g_image_bytes, d.bytes);
-        return other ? other : refused("128 pictures are loaded already");
-    }
-    Image im;
-    im.name = p;
-    im.file = file;
-    im.w = d.w;
-    im.h = d.h;
-    im.want_bytes = d.bytes;
+    Image& im = g_images[handle - 1];
+    im.resolving = false;
     if (ok) {
         loaded_locked(im, std::move(frames), d.bytes);
     } else {
         g_image_bytes -= std::min(g_image_bytes, d.bytes);
-        if (!io_threaded()) return refused("kiln.ui has no room and the disk thread did not start");
-        no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), 0);
+        if (!io_threaded()) {
+            g_image_keys.erase(key);
+            if (!im.shared && handle == g_images.size()) g_images.pop_back();
+            return refused("kiln.ui has no room and the disk thread did not start");
+        }
+        no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), handle);
         im.used = ++g_image_use;
         wait_for_room_locked(im);
     }
-    g_images.push_back(std::move(im));
-    const uint32_t handle = static_cast<uint32_t>(g_images.size());
-    g_image_keys[key] = handle;
     return handle;
 }
 
@@ -968,6 +988,7 @@ uint64_t windows_test_bytes() {
     return g_image_bytes;
 }
 void windows_test_forget_images() {
+    g_shutdown = false;
     std::lock_guard lock(g_img_mutex);
     if (S.ui)
         for (const auto& im : g_images)
