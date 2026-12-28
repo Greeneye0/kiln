@@ -155,7 +155,9 @@ does not stop a lock.
   0.2.0-dev.33.42 a server with added buffs refused every such player, also one with the same mods.
   - The game defers its answer while it loads, then tells the server which added buffs it has from its own mods (message 6 on
     `kiln:content`, only to a server whose WELCOME has the handshake property `kiln.content.own-buffs`) and that it doesn't
-    use the state. It waits up to 10 s for a buff of its own that isn't registered yet.
+    use the state. It waits up to 10 s for a buff of its own that isn't registered yet. If a frame goes missing, the server
+    repeats one part every 10 s to ask for the answer again. After 120 s without a complete answer, a server that needs
+    the buff check refuses the player. A reconnect asks for the state again before sending any buff list.
   - Buffs are compared by GUID, not by their values: with the sync on, a clone the game's own mod defines stays as that mod
     made it too. More buffs in the game do no harm. Placeholders of a removed mod's buffs do nothing, so a game that
     lacks one joins, and the server's log says so.
@@ -353,8 +355,9 @@ Channels `kiln:content` v1, `kiln:config` v1 and `kiln:personal` v1, opened by K
 | Channel / id | Direction | Payload |
 |---|---|---|
 | content 0 PART | server → client | u16 format (1), u32 state id, u64 generation, u32 raw length, u32 fields, u16 part, u16 parts (0 = not synced: data is the reason), u8 codec (1 = raw deflate), bytes data |
-| content 1 ACK | client → server | u32 state id, u8 result (0 applied, 1 failed, 2 hosting, 3 refused, 4 deferred), varint applied, reset, errors, ms, str detail |
-| content 6 OWN BUFFS | client → server | u32 state id, u8 why (0 = the server does not send it, 1 = `acceptContent` off, 2 = over this game's `maxContentKiB`), varint count (at most 4096), that many 16-byte GUIDs (since 0.2.0-dev.33.43) |
+| content 1 ACK | client → server | u32 state id, u8 result (0 applied, 1 failed, 2 hosting, 3 refused, 4 deferred), varint applied, reset, errors, ms, str detail. With `kiln.content.own-buffs` only, an optional trailing u32 marks a pending list (4, value 1) or identifies the matching list (3, report number) |
+| content 2 RESEND | client → server | u32 state id, u16 parts, varint count, that many varint part indices. With `kiln.content.own-buffs`, zero parts and zero indices request the withheld state again after reconnecting |
+| content 6 OWN BUFFS | client → server | u32 state id, u8 why (0 = the server does not send it, 1 = `acceptContent` off, 2 = over this game's `maxContentKiB`), varint count (at most 4096), that many 16-byte GUIDs, nonzero u32 report number (since 0.2.0-dev.33.43) |
 | config 0 STATE | server → client | u16 format (1), u32 state id, configs `[str id, str mod, u8 kind, str values JSON]` (at most 512) |
 | config 1 ACK | client → server | u32 state id (the LOCKS state's when one is in use), varint applied, varint refused, str detail |
 | config 2 LOCKS | server → client | u16 format (1), u32 lock state id, u16 part (from 0), u16 parts (0 = nothing locked: use STATE), configs `[str id, str mod, u8 kind, str values JSON]` (at most 512 per part; each part under the channel's message limit) |

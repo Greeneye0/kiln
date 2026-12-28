@@ -59,10 +59,20 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     {
         public readonly ConcurrentQueue<(uint From, byte[] Frame)> Inbox = new();
         public readonly ConcurrentQueue<(uint To, byte[] Frame)> Sent = new();
+        public ushort? LoseOnce;
 
         public int Send(uint peer, byte[] frame)
         {
             Sent.Enqueue((peer, frame));
+            if (peer == NetNative.PeerServer && LoseOnce is { } lost && Wire.TryHeader(frame, out var type) && type == Wire.Type.Data)
+            {
+                var r = new NetReader(frame.AsSpan(Wire.HeaderSize));
+                if (r.UInt16() == ContentChannel.ServerId && r.UInt16() == lost)
+                {
+                    LoseOnce = null;
+                    return NetNative.Ok;
+                }
+            }
             if (peer == NetNative.PeerServer) Inbox.Enqueue((Peer, frame));           // client role -> server role
             else if (peer == Peer) Inbox.Enqueue((NetNative.PeerServer, frame));      // server role -> client role
             return NetNative.Ok;
@@ -246,8 +256,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     /// <summary>The state a dropped connection lost (ContentSync._lostState, KR-36MA) is this test's alone.</summary>
     private static void ForgetLostState()
     {
-        foreach (var kept in new[] { "_lostState", "_lostWithheld" })
-            typeof(ContentSync).GetField(kept, BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
+        typeof(ContentSync).GetField("_lostState", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
     }
 
     private static System.Collections.IDictionary Holds() =>
@@ -1066,6 +1075,107 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         Assert.Equal(next, Assert.Single(Told()).StateId);
         Assert.Contains("lacks 2", RejectTo(Peer));
     });
+
+    [Theory]
+    [InlineData("sendContent", 6)]
+    [InlineData("acceptContent", 6)]
+    [InlineData("sendContent", 1)]
+    [InlineData("acceptContent", 1)]
+    public void Losing_either_frame_of_a_deferred_answer_gets_a_retry(string off, int lost) => WithSwitchOff(off, () =>
+    {
+        var now = DateTime.UtcNow;
+        Swap(typeof(ContentSync), "Clock", (Func<DateTime>)(() => now));
+        _definitions = Own(buffs: [Hunt, Rage]);
+        var p = JoinHeldGame();
+        SendModState(p);
+        NetAdmission.Step(now);
+        _loop.LoseOnce = (ushort)lost;
+        WorldRuns();
+        Assert.Null(_loop.LoseOnce);
+        Assert.Null(RejectTo(Peer));
+        now += ContentSync.AnswerWaitHeld;
+        BothRolesStep();
+        Assert.True(Logged("plays without the server's content"));
+        Assert.Equal(2, Told().Count);
+        Assert.Null(RejectTo(Peer));
+        now = now.AddMinutes(3);
+        BothRolesStep();
+        Assert.Equal(2, Told().Count);
+        Assert.Null(RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_new_server_gets_no_buff_list_or_answer_until_it_sends_its_own_state() => WithSwitchOff("sendContent", () =>
+    {
+        _definitions = Own(buffs: [Rage, Hunt]);
+        SendModState(JoinHeldGame());
+        LeaveBeforeTheWorldRan();
+        var next = JoinHeldGame();
+        WorldRuns();
+        Assert.Empty(Told());
+        Assert.Equal(ContentSync.AckDeferred, Assert.Single(Acks()).Result);
+        SendModState(next);
+        WorldRuns();
+        Assert.Single(Told());
+        Assert.Null(RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_deferred_buff_check_does_not_wait_forever_for_a_world_that_never_loads() => WithSwitchOff("sendContent", () =>
+    {
+        var now = DateTime.UtcNow;
+        Swap(typeof(ContentSync), "Clock", (Func<DateTime>)(() => now));
+        var p = JoinHeldGame();
+        SendModState(p);
+        NetAdmission.Step(now);
+        Assert.Contains(Peer, _gate.Released);
+        for (var i = 0; i < 12; i++)
+        {
+            now += ContentSync.AnswerWaitHeld;
+            SendModState(p);
+        }
+        Assert.Contains("added-buff check in time", RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_buff_list_cannot_excuse_a_later_room_refusal()
+    {
+        var p = Join();
+        var id = SendModState(p);
+        ContentChannel.SendToServer(new ContentSync.OwnBuffsMsg(id, 1, [Rage, Hunt]));
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 3, 0, 0, 1, 0, "No room for these buffs."));
+        _loop.Pump();
+        Assert.Equal("No room for these buffs.", RejectTo(Peer));
+    }
+
+    [Theory]
+    [InlineData(3, 0, 0)]
+    [InlineData(1, 1, 15)]
+    [InlineData(1, 0, 0)]
+    [InlineData(1, 0, 4)]
+    [InlineData(1, 0, 1, 42)]
+    public void Own_buff_lists_require_a_known_reason_and_exact_length(int why, int count, int bytes, int value = 0)
+    {
+        var w = new NetWriter().UInt32(1).Byte((byte)why).VarUInt((ulong)count);
+        if (count == 0 && (bytes != 0 || why != 1)) w.UInt32(1);
+        for (var i = 0; i < bytes; i++) w.Byte((byte)value);
+        Assert.Throws<NetFormatException>(() =>
+        {
+            var r = new NetReader(w.WrittenSpan);
+            ContentSync.OwnBuffsMsg.Decode(ref r);
+        });
+    }
+
+    [Fact]
+    public void A_full_buff_room_and_transport_padding_fit_the_wire()
+    {
+        var w = new NetWriter();
+        new ContentSync.OwnBuffsMsg(1, 0, Enumerable.Repeat(Rage, 4096).ToArray()).Encode(w);
+        Assert.Equal(65547, w.Length);
+        w.Byte(0).Byte(0).Byte(0);
+        var r = new NetReader(w.WrittenSpan);
+        Assert.Equal(4096, ContentSync.OwnBuffsMsg.Decode(ref r).Buffs.Count);
+    }
 
     [Fact]
     public void A_buff_still_on_its_way_in_is_waited_for_a_bounded_time() => WithSwitchOff("sendContent", () =>

@@ -132,11 +132,19 @@ public static unsafe class ContentSync
     /// 3 refused (too big / disabled, no added-buff room), 4 deferred (<see cref="AckDeferred"/>).</summary>
     internal sealed record AckMsg(uint StateId, byte Result, uint Applied, uint Reset, uint Errors, uint Millis, string Detail)
     {
-        public void Encode(NetWriter w) =>
+        // An optional nonzero report number ties a refusal to its list, or marks a deferral awaiting that list.
+        // Old acknowledgements end with the detail and at most three bytes of transport padding.
+        public uint Report { get; init; }
+
+        public void Encode(NetWriter w)
+        {
             w.UInt32(StateId).Byte(Result).VarUInt(Applied).VarUInt(Reset).VarUInt(Errors).VarUInt(Millis).String(Wire.Cut(Detail, 4096));  // the reader's limit
+            if (Report != 0) w.UInt32(Report);
+        }
 
         public static AckMsg Decode(ref NetReader r) =>
-            new(r.UInt32(), r.Byte(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), r.String(4096));
+            new(r.UInt32(), r.Byte(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), (uint)r.VarUInt(), r.String(4096))
+            { Report = r.Remaining >= 4 ? r.UInt32() : 0 };
     }
 
     /// <summary>Client to server (since 0.2.0-dev.32.1): the parts of a state that never arrived, to be sent again. Only to a server
@@ -206,6 +214,7 @@ public static unsafe class ContentSync
     /// is over this game's maxContentKiB.</summary>
     internal sealed record OwnBuffsMsg(uint StateId, byte Why, IReadOnlyList<Guid> Buffs)
     {
+        public uint Report { get; init; } = 1;
         internal const int MaxBuffs = 4096;  // the buff room (kiln.gamedata)
         internal const byte AcceptOff = 1, TooBig = 2;  // kiln-game-value: not a game value: Why in Kiln's own wire message (acceptContent off)
 
@@ -213,17 +222,24 @@ public static unsafe class ContentSync
         {
             w.UInt32(StateId).Byte(Why).VarUInt((ulong)Buffs.Count);
             foreach (var g in Buffs) w.Guid(g);
+            w.UInt32(Report);
         }
 
         public static OwnBuffsMsg Decode(ref NetReader r)
         {
             var state = r.UInt32();
             var why = r.Byte();
+            if (why > TooBig) throw new NetFormatException("unknown added-buff answer");
+            var start = r.Position;
             var n = r.VarUInt();
-            if (n > MaxBuffs) throw new NetFormatException($"{n} added buffs");
+            if (n > MaxBuffs || r.Position - start != (n < 128 ? 1 : 2)) throw new NetFormatException($"invalid added-buff count ({n})");
+            var extra = r.Remaining - (int)n * 16 - 4;
+            if (extra is < 0 or > 3) throw new NetFormatException("wrong added-buff list length");
             var buffs = new List<Guid>((int)n);
             for (var i = 0UL; i < n; i++) buffs.Add(r.Guid());
-            return new OwnBuffsMsg(state, why, buffs);
+            var report = r.UInt32();
+            if (report == 0 || !TransportPadding.Is(r.Rest())) throw new NetFormatException("invalid added-buff report");
+            return new OwnBuffsMsg(state, why, buffs) { Report = report };
         }
     }
 
@@ -363,6 +379,7 @@ public static unsafe class ContentSync
         public bool GaveUp, Answered, Applied;
         /// <summary>What a game that does not take this state said it has itself (null: it said nothing).</summary>
         public OwnBuffsMsg? Own;
+        public DateTime? OwnSince;
         public readonly SortedSet<ushort> Asked = new();
     }
 
@@ -464,7 +481,6 @@ public static unsafe class ContentSync
                 {
                     if (OfferTextSync.PeerReady(peer)) RequestOfferExport();
                     if (RequestLostState(peer) is { } lost) _channel?.SendToServer(lost);
-                    KeepLostAnswer(peer);
                 };
                 Network.Disconnected += _ => OnLeave("left the server");
                 Network.ServerReady += _ => { OnLeave(null); EnsureContentAdmission(); };
@@ -921,7 +937,11 @@ public static unsafe class ContentSync
             Sent.Remove(p.Id);
             Sending.Remove(p.Id);
         }
-        return Deliveries[p.Id] = new Delivery(p, e) { HandedAt = now };
+        return Deliveries[p.Id] = new Delivery(p, e)
+        {
+            HandedAt = now,
+            OwnSince = d != null && ReferenceEquals(d.Peer, p) ? d.OwnSince : null,
+        };
     }
 
     /// <summary>One server tick of the served state <paramref name="e"/> toward <paramref name="p"/>: its next parts until
@@ -930,6 +950,25 @@ public static unsafe class ContentSync
     private static void DeliverLocked(NetPeer p, Export e, DateTime now)
     {
         var d = DeliveryLocked(p, e, now);
+        if (d.OwnSince is { } since)
+        {
+            if (now - since >= TimeSpan.FromSeconds(VanillaGate.DeferredDefinitionsWaitSeconds))
+            {
+                d.OwnSince = null;
+                if (e.Buffs.Any(b => !b.Placeholder) && RequiresBuffAdmission())
+                {
+                    NetAdmission.RefusePeer(p, HoldTimeoutRefusal, "kiln.content");
+                    return;
+                }
+            }
+            else if (d.Answered && now - d.HandedAt >= AnswerWaitHeld)
+            {
+                // The client already has the state. One repeated part asks for both frames of the answer again.
+                d.HandedAt = now;
+                if (e.NotSynced != null) Send(p, e, d.Sends);
+                else _channel!.SendTo(p, PartOf(e, 0));
+            }
+        }
         if (d.Answered)
         {
             Sending.Remove(p.Id);
@@ -1003,7 +1042,9 @@ public static unsafe class ContentSync
     private static void OnResend(ResendMsg m, NetContext ctx)
     {
         var p = ctx.Sender;
-        if (ExportFor(p) is not { } e || e.StateId != m.StateId || e.NotSynced != null || m.Parts != e.Parts.Length) return;
+        if (ExportFor(p) is not { } e || e.StateId != m.StateId) return;
+        var withheld = m.Parts == 0 && m.Missing.Count == 0;
+        if (!withheld && (e.NotSynced != null || m.Parts != e.Parts.Length)) return;
         lock (Sent)
         {
             // while its parts still go, the ones already sent can be asked for (they go once the rest went); later ones come anyway
@@ -1011,6 +1052,7 @@ public static unsafe class ContentSync
             var next = Sending.TryGetValue(p.Id, out var prog) && prog.StateId == e.StateId ? prog.Next : -1;
             if (!whole && next < 0) return;
             if (!Deliveries.TryGetValue(p.Id, out var d) || !ReferenceEquals(d.Peer, p) || d.StateId != e.StateId) return;  // not this connection's
+            if (withheld && d.OwnSince == null) return;
             if (d.Requests >= MaxResendRequests)
             {
                 if (d.Requests++ == MaxResendRequests)
@@ -1018,6 +1060,14 @@ public static unsafe class ContentSync
                 return;
             }
             d.Requests++;
+            if (withheld)
+            {
+                // The link returned but the game forgot this state. Resend it before accepting a fresh answer.
+                Sent.Remove(p.Id);
+                Sending.Remove(p.Id);
+                d.Answered = false;
+                return;
+            }
             var before = d.Asked.Count;
             foreach (var part in m.Missing)
                 if (part < e.Parts.Length && (whole || part < next)) d.Asked.Add(part);
@@ -1485,9 +1535,16 @@ public static unsafe class ContentSync
             if (!Deliveries.TryGetValue(ctx.Sender.Id, out var d) || !ReferenceEquals(d.Peer, ctx.Sender) || d.StateId != a.StateId ||
                 !ServedNow(d.Served)) return;
             current = d.Served;
-            own = d.Own;
+            own = a.Result == 3 && a.Report != 0 && a.Report == d.Own?.Report ? d.Own : null;
             d.Own = null;  // it belongs to the answer that follows it
             d.Answered = true;
+            var missingReport = a.Result == 3 && a.Report != 0 && own == null;
+            if (missingReport || (a.Result == AckDeferred && a.Report != 0))
+            {
+                d.OwnSince ??= Clock();
+                if (missingReport) return;  // no decision on half an answer
+            }
+            else d.OwnSince = null;
             if (a.Result != AckDeferred) d.Applied = a.Result is 0 or 2 || OlderClientAppliedWhole(a, ctx.Sender);
         }
         if (OlderClientAppliedWhole(a, ctx.Sender))
@@ -1498,7 +1555,8 @@ public static unsafe class ContentSync
         }
         var what = a.Result switch
         {
-            0 => _export is { } full && full.StateId != current.StateId ? "applied (balance omitted)" : "applied", 1 => "FAILED", 2 => "skipped (hosting)", 3 => "refused", AckDeferred => "received while joining (applied once its world runs)",
+            0 => _export is { } full && full.StateId != current.StateId ? "applied (balance omitted)" : "applied", 1 => "FAILED", 2 => "skipped (hosting)", 3 => "refused",
+            AckDeferred when a.Report != 0 => "waiting for this game's added buffs", AckDeferred => "received while joining (applied once its world runs)",
             _ => $"result {a.Result}",
         };
         Log(a.Result is 0 or 2 or AckDeferred ? LogLevel.Info : LogLevel.Warn,
@@ -1672,8 +1730,12 @@ public static unsafe class ContentSync
         if (again is { } a)
         {
             Log(LogLevel.Info, $"content state {m.StateId:x8}: the server retried; sending the previous answer ({AckWhat(a.Result)}) again");
-            if (againOwn is { } mine) _channel?.SendToServer(mine);
-            _channel?.SendToServer(a);
+            lock (Lock)
+            {
+                if (!ReferenceEquals(ctx.Sender, Network.Server) || !ReferenceEquals(a, _lastAnswer)) return;
+                if (againOwn is { } mine && TakesOwnBuffs(ctx.Sender)) _channel?.SendToServer(mine);
+                _channel?.SendToServer(a);
+            }
             return;
         }
         if (ask is { } r) _channel?.SendToServer(r);
@@ -1886,22 +1948,7 @@ public static unsafe class ContentSync
     private static Withheld? _withheld;
     // The local registrations wait once, even if the server retries or replaces the state meanwhile. Under Lock.
     private static DateTime? _ownWaitStarted;
-    // One the last connection only deferred: a server that kept the game connection took that for the answer and sends nothing again
-    // (as _lostState), so the next link finishes it (KeepLostAnswer). Another server ignores the answer to a state it never sent.
-    private static Withheld? _lostWithheld;
-
-    /// <summary>Client: kiln:content reaches a server again. The answer the last link still owed is given on this one.</summary>
-    private static void KeepLostAnswer(NetPeer server)
-    {
-        lock (Lock)
-        {
-            if (!server.IsServer || _lostWithheld is not { } lost) return;
-            _lostWithheld = null;
-            if (_withheld is not null || _pending is not null || _incoming is not null) return;  // this server's own state is here
-            _withheld = new Withheld(server, lost.StateId, lost.Why, lost.Detail) { Deferred = true };
-            _dirty = true;
-        }
-    }
+    private static uint _nextReport;
     /// <summary>How long a ready game waits for its own mods' buffs that are not registered yet before it answers without them.</summary>
     internal static readonly TimeSpan OwnBuffsWait = TimeSpan.FromSeconds(10);
 
@@ -1953,7 +2000,7 @@ public static unsafe class ContentSync
                 {
                     if (!ReferenceEquals(w, _withheld) || !ReferenceEquals(w.Sender, Network.Server) || w.Deferred || w.Final) return;
                     w.Deferred = true;
-                    Answer(new AckMsg(w.StateId, AckDeferred, 0, 0, 0, 0, WithheldDeferredDetail));
+                    Answer(new AckMsg(w.StateId, AckDeferred, 0, 0, 0, 0, WithheldDeferredDetail) { Report = 1 });
                 }
                 return;
             }
@@ -1981,11 +2028,17 @@ public static unsafe class ContentSync
             var same = w.Final && own is not null && w.Said is { } said && said.Buffs.SequenceEqual(own.Buffs);
             w.Final = true;
             w.Generation = st?.Generation ?? 0;
-            w.Said = own;
             _ownWaitStarted = null;
             if (same) return;
-            if (own is not null) _channel?.SendToServer(own);
-            Answer(new AckMsg(w.StateId, 3, 0, 0, 0, 0, w.Detail));
+            if (own is not null && TakesOwnBuffs(w.Sender))
+            {
+                if (++_nextReport == 0) _nextReport++;
+                own = own with { Report = _nextReport };
+                _channel?.SendToServer(own);
+            }
+            else own = null;
+            w.Said = own;
+            Answer(new AckMsg(w.StateId, 3, 0, 0, 0, 0, w.Detail) { Report = own?.Report ?? 0 });
         }
     }
     internal const string ContentUnavailable = "client: kiln.content is not available in this game (update or repair Kiln)";
@@ -2396,7 +2449,6 @@ public static unsafe class ContentSync
             if (LostLocked() is { } lost) _lostState = lost;  // kept past the next connection's own OnLeave (ServerReady)
             _incoming = null;
             _pending = null;
-            if (_withheld is { Deferred: true, Final: false } owed && owed.Why != OwnBuffsMsg.AcceptOff) _lostWithheld = owed;  // acceptContent: _lostState
             _withheld = null;
             _ownWaitStarted = null;
             // the next connection's state is answered again. Leave() runs at the next Kiln tick, which a game held at its
@@ -2419,7 +2471,8 @@ public static unsafe class ContentSync
     private static (uint StateId, ushort Parts)? LostLocked()
     {
         if (_incoming is { } inc) return (inc.StateId, (ushort)inc.Parts.Length);
-        if (_pending is not { } p || p.Parts == 0 || _appliedState == p.StateId) return null;
+        if (_withheld is { Deferred: true, Final: false } owed && owed.Why != OwnBuffsMsg.AcceptOff) return (owed.StateId, 0);
+        if (_pending is not { } p || p.Parts == 0 || (!_leavePending && _appliedState == p.StateId)) return null;
         return _lastAnswer is { } a && a.StateId == p.StateId && a.Result != AckDeferred ? null : (p.StateId, p.Parts);
     }
 
@@ -2436,7 +2489,10 @@ public static unsafe class ContentSync
             _lostState = null;  // once: a server that does not have it any more sends its own
             lost = l;
         }
-        if (!ServerTakesResends || lost.Parts == 0 || lost.Parts > MaxParts) return null;
+        if (!ServerTakesResends || lost.Parts > MaxParts) return null;
+        // A server that kept the connection can resend the withheld state. Never volunteer a previous
+        // server's answer to another one, even if the new server happens to serve the same state id.
+        if (lost.Parts == 0) return TakesOwnBuffs(server) ? new ResendMsg(lost.StateId, 0, []) : null;
         var all = new ushort[lost.Parts];
         for (var i = 0; i < all.Length; i++) all[i] = (ushort)i;
         Log(LogLevel.Info, $"content state {lost.StateId:x8}: the connection that got it ended before this game applied it; asked the server for its " +
