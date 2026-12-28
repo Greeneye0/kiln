@@ -78,7 +78,7 @@ def part(rnd, world, among, count, shapes=()):
 
 
 class Models(CM.Both):
-    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=()):
+    def model(self, name, rnd, plain=6, lines=(3,), own=None, lods=2, parts=2, on=None, attach=None, shapes=(), wind=None):
         """A step for a made-up model. own: whether its lines are its own (or a bone set's); on: the names of the joints it has weight on."""
         nodes, ends = tree(rnd, plain, lines)
         world = G.world_matrices(nodes)
@@ -96,7 +96,7 @@ class Models(CM.Both):
             files.append(str(path))
         ball = {"type": "sphere", "x": 0., "y": 1., "z": .1, "radius": .1, "joint": "p0"}
         phys = TC.physics("m.gltf", *ends, colliders=[ball])
-        phys = replace(phys, chains=tuple(replace(c, from_set=not (rnd.random() < .5 if own is None else own)) for c in phys.chains))
+        phys = replace(phys, chains=tuple(replace(c, from_set=not (rnd.random() < .5 if own is None else own), wind=wind) for c in phys.chains))
         above = {c: i for i, node in enumerate(nodes) for c in node["children"]}
         target = TC.S.Target(TC.SKELETON, [node["name"] for node in nodes], world, "test", [above.get(i) for i in range(n)])
         kw = dict(guid=TC.NEW, mode="new", material=TC.fakegame.MATERIAL, target=target, physics=phys, features=TC.CHAINS_ON, mod="chain-mod", stem=name)
@@ -139,9 +139,12 @@ class Lines(Models, M.Base):
     @needs_kiln
     def test_random_models(self):
         rnd = random.Random(77)
-        jobs = [self.model(f"r{i}", rnd, rnd.randint(1, 30), [rnd.randint(2, 8) for _ in range(rnd.randint(1, 9))], lods=1 + i % 3, parts=1 + i % 4) for i in range(24)]
-        for files, _, report in self.compare(jobs):
+        jobs = [self.model(f"r{i}", rnd, rnd.randint(1, 30), [rnd.randint(2, 8) for _ in range(rnd.randint(1, 9))], lods=1 + i % 3, parts=1 + i % 4,
+                           wind=(None, .5)[i % 2]) for i in range(24)]
+        for i, (files, _, report) in enumerate(self.compare(jobs)):
             self.assertTrue(json.loads(report)["ok"])
+            model = next(data for path, data in files.items() if str(path).endswith(".bin"))
+            self.assertEqual(set(TC.CH.wind_marks(model)), {i % 2 == 1}, f"model {i}")
 
     @needs_kiln
     def test_a_set_gives_a_model_the_lines_it_has_weight_on(self):
