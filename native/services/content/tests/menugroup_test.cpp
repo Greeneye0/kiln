@@ -2036,6 +2036,7 @@ void own_workshop_picture() {
     check(all(b).data == data && all(b).count == 2, "another registry's list is not touched");
     own("11111111-2222-4333-8444-555555555555", "brewery");
     check(all(a).count == 4 && picture(a, sign) == 0x201, "two mods share a workshop: first station wins, just one row");
+    check(all(a).data[2].id == sign && all(a).data[2].name == kc::fnv1a(item[0], 16), "and the name goes with that station's picture");
     defs[0]->orphan = true;
     ws.listed.erase(1);
     publish();
