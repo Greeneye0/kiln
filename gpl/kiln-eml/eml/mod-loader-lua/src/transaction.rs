@@ -536,6 +536,41 @@ impl FileIdentity {
     }
 }
 
+/// The borrowed install lock can be empty. On drives without FileIdInfo, compare the two open
+/// handles' resolved device paths (even when no index is available), then test the lock itself.
+#[derive(PartialEq, Eq)]
+pub(crate) enum LockIdentity {
+    File(FileIdentity),
+    #[cfg(windows)]
+    DevicePath(Vec<u16>),
+}
+impl LockIdentity {
+    pub(crate) fn of(file: &File) -> io::Result<Self> {
+        #[cfg(not(windows))]
+        { FileIdentity::of(file).map(Self::File) }
+        #[cfg(windows)] {
+            use std::os::windows::io::AsRawHandle;
+            match file_id_info(file) {
+                Ok(id) => return Ok(Self::File(FileIdentity { index_only: false, id })),
+                Err(error) if question_unknown(&error) => {}
+                Err(error) => return Err(error),
+            }
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetFinalPathNameByHandleW(handle: *mut std::ffi::c_void, path: *mut u16, size: u32, flags: u32) -> u32;
+            }
+            // VOLUME_NAME_NT | FILE_NAME_NORMALIZED. A device name distinguishes drives with the same serial.
+            let mut path = vec![0u16; 32768];
+            // SAFETY: the borrowed handle is open and the size is the buffer's length in wide characters.
+            let len = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), path.as_mut_ptr(), path.len() as u32, 2) } as usize;
+            if len == 0 { return Err(io::Error::last_os_error()); }
+            if len >= path.len() { return Err(io::Error::other("the install lock's path is too long to check")); }
+            path.truncate(len);
+            Ok(Self::DevicePath(path))
+        }
+    }
+}
+
 /// `FileIdInfo` (18) of an open file: 64-bit volume serial number and 128-bit file id (NTFS, ReFS).
 #[cfg(windows)]
 fn file_id_info(file: &File) -> io::Result<(u64, [u8; 16])> {
@@ -562,6 +597,11 @@ fn file_id_info(file: &File) -> io::Result<(u64, [u8; 16])> {
 #[cfg(windows)]
 fn volume_and_index(file: &File) -> io::Result<(u32, u64)> {
     use std::os::windows::io::AsRawHandle;
+    #[cfg(test)]
+    if FILE_ID_ERROR.with(|e| e.get().is_some()) {
+        let meta = file.metadata()?;
+        if meta.is_file() && meta.len() == 0 { return Ok((1, 0)); }
+    }
     /// BY_HANDLE_FILE_INFORMATION
     #[repr(C)]
     #[derive(Default)]
