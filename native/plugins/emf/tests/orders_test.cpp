@@ -76,6 +76,7 @@ struct Ent {
     uint32_t target = 0, guard = 0;
     KilnVec3 home{};
     bool waypoint = false;
+    uint32_t generation = 1;
 };
 static std::map<uint32_t, Ent> ents;
 static uint32_t next_entity = 5000;
@@ -716,6 +717,37 @@ static void test_order_door(EmfApi& t) {
     CHECK(t.enemy_order_cancel(o6) && holds_cleared == cleared && aggro[wolf].count(boar) == 1);
     step();
     aggro[wolf].clear();
+    // Renewal at every step by the same caller must not leave a gap or prevent the first HOLD.
+    ents[wolf].state = ST_IDLE;
+    uint32_t renewed = start(wolf, door);
+    for (int i = 0; i < 10; ++i) {
+        step();
+        renewed = start(wolf, door);
+        if (i > 0) CHECK(aggro[wolf].count(door) == 1);
+    }
+    CHECK(t.enemy_order_cancel(renewed) && aggro[wolf].empty());
+    step();
+    // An order must not follow a recycled target id, even between admission and the first HOLD.
+    for (int steps : {0, 4}) {
+        const uint32_t id = start(wolf, door);
+        run(steps);
+        ++ents[door].generation;
+        step();
+        CHECK(!t.enemy_order_cancel(id) && aggro[wolf].empty() && !held.count(wolf));
+        step();
+    }
+    // A disabled mod's order and a lease ended by the broker cannot strand a hold.
+    for (bool disable : {true, false}) {
+        const uint32_t id = start(wolf, door);
+        run(4);
+        CHECK(aggro[wolf].count(door) == 1);
+        if (disable) mod_a.status = EMF_MOD_DISABLED;
+        else lease_of(wolf, KILN_CONTROL_ROLE_PET_COMBAT)->state = KILN_CONTROL_RELEASED;
+        step();
+        CHECK(aggro[wolf].empty() && !t.enemy_order_cancel(id));
+        mod_a.status = EMF_MOD_LOADED;
+        step();
+    }
     // an older kiln.creatures (its table ends before aggro_hold): as before, in and out of Combat at every step
     creatures_api.header.size = offsetof(KilnCreaturesApi, aggro_hold);
     ents[wolf].state = ST_IDLE;
@@ -942,6 +974,18 @@ int main(int argc, char** argv) {
     api.service = &api_service;
     g_api = &api;
     KilnWorldApi world{};
+    world.header = {sizeof world, KILN_WORLD_VERSION};
+    world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity e, KilnObjectRef* ref) -> KilnResult {
+        if (!ents.count(e)) return KILN_ERR_NOT_FOUND;
+        ref->entity = e; ref->generation = ents[e].generation; ref->session = 1;
+        return KILN_OK;
+    };
+    world.entity_validate = [](KilnOwner, const KilnObjectRef* ref, KilnObjectInfo* info) -> KilnResult {
+        if (!ents.count(ref->entity)) return KILN_ERR_NOT_FOUND;
+        if (ref->generation != ents[ref->entity].generation) return KILN_ECS_ERR_STALE;
+        info->flags = KILN_OBJECT_ALIVE;
+        return KILN_OK;
+    };
     world.exists = &w_exists;
     world.position = &w_position;
     world.component = &w_component;

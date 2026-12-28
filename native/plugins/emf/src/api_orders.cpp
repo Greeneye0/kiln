@@ -259,6 +259,20 @@ orders::Orders& model() {
             *out = {p.x, p.y, p.z};
             return true;
         };
+        d.watch_target = [](uint32_t e) -> orders::CheckTarget {
+            if (S.world->header.size < offsetof(KilnWorldApi, entity_validate) + sizeof(void*) ||
+                !S.world->entity_open || !S.world->entity_validate) return {};
+            KilnObjectRef ref{};
+            ref.size = sizeof ref;
+            if (S.world->entity_open(g_owner, 0, KILN_WORLD_SERVER, 0, e, &ref) != KILN_OK || !ref.generation) return {};
+            return [ref] {
+                KilnObjectInfo info{};
+                info.size = sizeof info;
+                const auto rc = S.world->entity_validate(g_owner, &ref, &info);
+                if (rc == KILN_ERR_NOT_FOUND || rc == KILN_ECS_ERR_STALE) return orders::TargetState::Gone;
+                return rc == KILN_OK && (info.flags & KILN_OBJECT_ALIVE) ? orders::TargetState::Same : orders::TargetState::Unreadable;
+            };
+        };
         d.lease = &take_lease;
         d.lease_view = &view_lease;
         d.release = &give_back;

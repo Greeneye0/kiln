@@ -76,7 +76,12 @@ struct LeaseView {
     std::string reason;
 };
 
+// An older world may have no entity references. Keep its position/death checks in that case.
+enum class TargetState { Same, Gone, Unreadable };
+using CheckTarget = std::function<TargetState()>;
+
 struct Deps {
+    std::function<CheckTarget(uint32_t entity)> watch_target;
     std::function<uint64_t()> now_ms;
     std::function<bool(uint32_t entity, Creature* out)> creature;  // false: no such entity (or not readable now)
     std::function<bool(uint32_t entity)> player;
@@ -162,6 +167,8 @@ private:
         bool cancelled = false;
         bool renewed = false;  // took over the lease of the order it replaced: its target is written at the next step
         bool roused = false;   // this order put it in Combat (while it held the lease): its end may put it back to Idle
+        CheckTarget check_target;
+        bool threatened = false;  // this target has had a step to receive the game's own entry
         bool held = false;     // an entry this order wrote in its threat memory: every end clears it
     };
     struct Move {
