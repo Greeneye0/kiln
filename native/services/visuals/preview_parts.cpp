@@ -66,10 +66,13 @@ struct Figure {
     uint32_t kind = KILN_VISUALS_FIGURE_NONE, entity = 0, list = 0, save_slot = 0;
     bool rows = false;
     Outfit outfit{};
+    bool operator==(const Figure&) const = default;
 };
 std::mutex g_mu;  // everything down to g_arm_mu; never held over the game
 KilnOwner g_figure_owner = 0;
 Figure g_figure;
+// An Update can straddle a change of character or look even while the shared shape link stays in.
+std::atomic<uint64_t> g_revision{0};
 struct Filled {  // by the last call for the figure
     bool there = false;
     uint8_t models[kSlots][16]{};
@@ -83,6 +86,7 @@ Loads& g_loads = *new Loads();
 // The preview that shows the figure (the thread the game updates it on).
 struct Shown {
     const uint8_t* preview = nullptr;
+    uint64_t revision = 0;
     uint32_t misses = 0;
     uint64_t seen = 0;  // the update it was last seen in
     bool dropping = false;
@@ -101,6 +105,7 @@ bool g_said = false;
 
 struct Call {
     bool active = false;
+    uint64_t revision = 0;
     Outfit outfit{};
     uint32_t setup_beard_was = 0, setup_hair_was = 0;
     alignas(16) uint8_t setup[kMaxSetup]{};
@@ -111,6 +116,7 @@ struct Call {
 thread_local Call t_call;
 struct Drawing {
     const uint8_t* preview = nullptr;
+    uint64_t revision = 0;
     uint32_t hide = 0, blend = 0;  // as the game asked for them
     alignas(16) uint8_t options[kMaxOptions];
 };
@@ -150,13 +156,14 @@ void on_prefix(Prefix& ev) {
     t_call.active = false;
     if (!g_on.load(std::memory_order_acquire) || !ev.out || !ev.characterSetup || !ev.presetRegistry || !ev.itemRegistry) return;
     Figure f;
+    Call& c = t_call;
     {
         std::lock_guard lock(g_mu);
         f = g_figure;
+        c.revision = g_revision.load();
     }
     KilnCharEditorState state;
     if (f.kind == KILN_VISUALS_FIGURE_NONE || !kpw::produced(ev.caller(), ev.out, &state) || !of(f, state)) return;
-    Call& c = t_call;
     if (!copy(reinterpret_cast<uintptr_t>(ev.characterSetup), c.setup, g_l.setup_bytes)) return;
     const uint32_t hair = u32(c.setup + g_l.setup_hair), beard = u32(c.setup + g_l.setup_beard);
     for (Worn& w : c.outfit) w = {};
@@ -192,6 +199,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     uint32_t held = 0;
     {
         std::lock_guard lock(g_loads_mu);
+        if (!g_on.load() || c.revision != g_revision.load()) return;
         for (uint32_t s = 0; s < kBodySlots; ++s) {
             if (s == g_l.eyebrow || !c.outfit[s].set || !c.outfit[s].item) continue;
             const Guid model = guid_of(records, g_l, s);
@@ -234,6 +242,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
             bool loaded = false;
             {
                 std::lock_guard lock(g_loads_mu);
+                if (!g_on.load() || c.revision != g_revision.load()) return;
                 loaded = g_loads.want(Guid::of(model));
             }
             if (loaded) {
@@ -245,6 +254,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
         }
     }
     std::lock_guard lock(g_mu);
+    if (!g_on.load() || c.revision != g_revision.load()) return;
     g_filled.there = true;
     g_filled.worn_hide = hide;
     g_filled.items = ev.itemRegistry;
@@ -260,9 +270,9 @@ bool same_records(const uint8_t* options, const Filled& filled) {
 }
 
 // Only borrow a scene from the current Update. Even the last page's RenderScene may already be gone.
-bool take_off(const void* scene) {
+bool take_off(const void* scene, bool replacing = false) {
     std::lock_guard loads(g_loads_mu);
-    if (!kpl::preview_drop(scene, g_loads)) {
+    if (!kpl::preview_drop(scene, g_loads, replacing)) {
         g_shown.dropping = true;
         return false;
     }
@@ -285,7 +295,7 @@ void on_update(Update& ev) {
     (void)read(reinterpret_cast<uintptr_t>(preview) + g_at.scene, &scene);
     std::lock_guard shown(g_shown_mu);
     if (g_shown.dropping && !take_off(scene)) return;
-    const bool mine = g_shown.preview == preview;
+    bool mine = g_shown.preview == preview;
     ++g_updates;
     const bool on = g_on.load(std::memory_order_acquire);
     if (!valid || !on) {  // the game empties the preview, or nothing is worn any more
@@ -308,6 +318,7 @@ void on_update(Update& ev) {
     bool same = false, meant = false;
     {
         std::lock_guard lock(g_mu);
+        d.revision = g_revision.load();
         meant = subject && of(g_figure, state);
         same = meant && same_records(d.options, g_filled);
         masks = g_masks;
@@ -315,6 +326,10 @@ void on_update(Update& ev) {
     if (!meant) {  // somebody else's figure, also one that looks the same
         if (mine) take_off(scene);
         return;
+    }
+    if (mine && g_shown.revision != d.revision) {
+        if (!take_off(scene, same)) return;
+        mine = false;
     }
     if (!same) {  // the figure's records of a step before
         if (mine && ++g_shown.misses >= kMaxMisses) take_off(scene);
@@ -324,8 +339,8 @@ void on_update(Update& ev) {
     if (!mine) {
         // Two previews can show the same character: the figure stays in one while that one is updated.
         if (g_shown.preview && g_updates - g_shown.seen < kQuiet) return;
-        if (g_shown.preview && !take_off(scene)) return;
-        g_shown = {preview};
+        if (g_shown.preview && !take_off(scene, true)) return;
+        g_shown = {preview, d.revision};
         masks = {};
     }
     g_shown.misses = 0;
@@ -341,13 +356,14 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
     Drawing& d = t_draw;
     const uint8_t* preview = d.preview;
     d.preview = nullptr;
-    if (!preview || ev.unwinding() || !g_on.load(std::memory_order_acquire)) return;
+    if (!preview || ev.cancelled() || ev.unwinding() || !g_on.load(std::memory_order_acquire)) return;
     const auto at = reinterpret_cast<uintptr_t>(preview);
     std::lock_guard shown(g_shown_mu);
-    if (g_shown.preview != preview) return;
+    if (g_shown.preview != preview || g_shown.revision != d.revision || g_shown.dropping) return;
     kpl::PreviewFigure f;
     {
         std::lock_guard lock(g_mu);
+        if (!g_on.load() || d.revision != g_revision.load()) return;
         f.list = g_figure.list;
         f.worn_hide = g_filled.worn_hide;
         f.items = g_filled.items;
@@ -380,7 +396,7 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         if (!kpl::preview_step(f, g_loads, &masks)) masks = {};
     }
     std::lock_guard lock(g_mu);
-    g_masks = masks;
+    if (d.revision == g_revision.load()) g_masks = masks;
 }
 
 // ---- in and out ----
@@ -405,7 +421,7 @@ bool anything_left() {
 }
 
 void out_locked() {
-    g_on.store(false, std::memory_order_release);
+    if (g_on.exchange(false)) ++g_revision;
     g_prefix_before.reset();
     g_prefix_after.reset();
     (void)kpw::use(kpw::kParts, false, nullptr);
@@ -572,7 +588,10 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
     {
         std::lock_guard lock(g_mu);
         if (!any && g_figure_owner && g_figure_owner != owner) return KILN_OK;
-        if (g_figure.kind != f.kind || g_figure.save_slot != f.save_slot || g_figure.entity != f.entity) g_filled = {};
+        if (g_figure != f || g_figure_owner != owner) {
+            ++g_revision;
+            g_filled = {};
+        }
         g_figure = f;
         g_figure_owner = any ? owner : 0;
     }

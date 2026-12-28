@@ -1227,7 +1227,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     return !*faulted;
 }
 
-bool preview_drop(const void* scene, kpp::Loads& loads) {
+bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
     char faulted[160] = "";
     {
         std::lock_guard lock(g_stage_mu);
@@ -1244,12 +1244,13 @@ bool preview_drop(const void* scene, kpp::Loads& loads) {
         else p.runner.world_gone([&](const void* model) {
             if (p.models == game.models) game.release(model);
         });
-        if (game.models && (!p.models || game.models == p.models)) loads.drop(game);
+        if (game.models && (!p.models || game.models == p.models)) loads.drop(game, replacing);
         else loads.forget();
         p.plan.list.clear();
         p.version = 0;
         p.list = p.pose = 0;
-        p.renderer = p.models = nullptr;
+        p.renderer = nullptr;
+        p.models = loads.any() ? game.models : nullptr;
         p.raised = false;
         if (game.faulted) say_fault(faulted, game);
     }

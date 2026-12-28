@@ -99,11 +99,11 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     *out = f.list ? g_stage.masks : PreviewMasks{};
     return true;
 }
-bool preview_drop(const void* scene, kpp::Loads& loads) {
+bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
     ++g_stage.drops;
     g_stage.dropped_with = scene;
     g_stage.scene = nullptr;
-    loads.drop(g_models);
+    loads.drop(g_models, replacing);
     return true;
 }
 bool preview_has() { return g_stage.scene != nullptr; }
@@ -580,6 +580,31 @@ void another_caller() {
     all_off(p);
 }
 
+void change_under_update() {
+    Preview p;
+    const Setup setup(50, 0, 0);
+    g_lists = {12, 13};
+    g_stage.masks = {1u << kChest, 4};
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 0, {}, true, 2, 12) == KILN_OK);
+    p.frame(kCreator, setup, 2);
+    CHECK(g_stage.steps == 1);
+    // The other slot was selected and filled before the next update. Same object, pose and base models.
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 0, {}, true, 1, 13) == KILN_OK);
+    p.frame(kCreator, setup, 1);
+    CHECK(!p.drawn_hide && !p.drawn_blend && g_stage.drops == 1);
+    CHECK(g_stage.last.list == 13);
+    KilnCallFrame frame{};
+    frame.gpr[0] = reinterpret_cast<uintptr_t>(p.object.data());
+    frame.gpr[1] = reinterpret_cast<uintptr_t>(p.options.data());
+    constexpr uint32_t id = gf::preview::update::kStableId;
+    around(id, KILN_GF_PHASE_BEFORE, frame, kGame);
+    const int steps = g_stage.steps;
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 0, {}, true, 2, 12) == KILN_OK);
+    around(id, KILN_GF_PHASE_AFTER, frame, kGame);
+    CHECK(g_stage.steps == steps);  // slot 2's list must not be put on slot 1's pose
+    all_off(p);
+}
+
 void owners() {
     Preview p;
     CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{99, 1}}, true) == KILN_ERR_INVALID_ARGUMENT);
@@ -657,6 +682,7 @@ int main() {
     scenario("emptied or rebuilt", emptied_or_rebuilt);
     scenario("twins in the creator", twins_in_the_creator);
     scenario("another caller", another_caller);
+    scenario("change under update", change_under_update);
     scenario("owners", owners);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);

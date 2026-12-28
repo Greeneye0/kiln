@@ -48,6 +48,7 @@ struct Worn {
     bool set = false;         // false: the game's part stays
     uint32_t item = 0;        // 0: nothing is drawn there
     bool when_empty = false;  // also where the game has no part
+    bool operator==(const Worn&) const = default;
 };
 using Outfit = Worn[kBodySlots];
 
@@ -164,10 +165,13 @@ public:
         }
     }
     template <class Game>
-    void drop(Game& game) {
-        for (Model& m : models_)
+    void drop(Game& game, bool replacing = false) {
+        // The new figure's prefix can already have asked for some of the same models.
+        std::erase_if(models_, [&](const Model& m) {
+            if (replacing && m.asked == round_) return false;
             if (m.held) game.release(m.held);
-        models_.clear();
+            return true;
+        });
     }
     // Without a call: the models' manager is not known any more.
     void forget() { models_.clear(); }
