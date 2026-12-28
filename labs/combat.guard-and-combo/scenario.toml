@@ -13,7 +13,7 @@ limit_s = 420
 [server]
 new  = true
 mods = ["lab-agent", "guard-combo-lab"]
-rows = ["kiln.labbot", "labbot.join", "combat.hits", "combat.blocks", "combat.parries", "combat.combo_handover"]
+rows = ["kiln.labbot", "labbot.join", "combat.hits", "combat.blocks", "combat.parries", "combat.combo_handover", "creatures.commands"]
 
 [[player]]
 name  = "Ada"

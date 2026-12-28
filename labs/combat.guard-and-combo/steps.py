@@ -61,7 +61,7 @@ def guard(lab, who):
 
 
 def creature(lab, who):
-    """A creature strikes at the guard until three of its blows were blocked. Whether it fights is its own mind: one that does nothing makes room for another."""
+    """A creature strikes at the guard until three of its blows were blocked. One that does nothing, though sent at the bot, makes room for another."""
     since, enemies = lab.mark_here(), []
     for _ in range(CREATURES):
         enemies.append(_told(lab, who, "gcl enemy")["ENEMY"]["entity"])

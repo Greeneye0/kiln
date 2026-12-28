@@ -277,8 +277,13 @@ public sealed class CircleOrdersLabMod : Mod
         for (var i = 0; i < 600 && (flat = Flat6(at)) is null; i += 30) await Steps(30);  // the ground out there comes a little after the player
         var (door, wolf, yaw) = flat ?? throw new InvalidOperationException("no even ground for a door within 40 m");
         _door = await Spawn.Entity(Door, door, yaw, Options);
-        _wolf = await Spawn.Entity(Wolf, wolf with { Y = wolf.Y + 0.3 }, (yaw + 180) % 360, Options);
-        await Steps(120);
+        for (var i = 0; i < 5; i++)  // it walks about until it has its order: one that went too near makes room for another
+        {
+            if (!_wolf.IsNone) Spawn.Destroy(_wolf);
+            _wolf = await Spawn.Entity(Wolf, wolf with { Y = wolf.Y + 0.3 }, (yaw + 180) % 360, Options);
+            await Steps(120);
+            if (Flat(Here(_wolf), Here(_door)) is >= 5 and <= 8) break;
+        }
         Tell("DOOR", new()
         {
             ["door"] = _door.Value, ["wolf"] = _wolf.Value, ["apart"] = Round(Flat(Here(_wolf), Here(_door))), ["state"] = Creatures.Of(_wolf).State.ToString(),
