@@ -35,3 +35,5 @@ override Kiln.TestKit.FakeRenderTexture.GetHashCode() -> int
 override Kiln.TestKit.FakeRenderTexture.ToString() -> string!
 static Kiln.TestKit.FakeRenderTexture.operator !=(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
 static Kiln.TestKit.FakeRenderTexture.operator ==(Kiln.TestKit.FakeRenderTexture? left, Kiln.TestKit.FakeRenderTexture? right) -> bool
+Kiln.TestKit.HarnessCombat.Block(Kiln.EntityId blocker, Kiln.EntityId attacker = default(Kiln.EntityId), int staminaCost = 0, bool guardBroken = false, Kiln.HitMaterial? guardMaterial = null, Kiln.HitMaterial? sourceMaterial = null, Kiln.AttackCategories attacks = Kiln.AttackCategories.Melee, Kiln.EntityId source = default(Kiln.EntityId), Kiln.WorldPosition? position = null) -> void
+Kiln.TestKit.HarnessCombat.Parry(Kiln.EntityId parrier, Kiln.EntityId attacker, int staminaDrain = 0) -> void

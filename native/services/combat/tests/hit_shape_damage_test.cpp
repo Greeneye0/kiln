@@ -23,12 +23,12 @@ void check(bool cond, const char* msg) {
 }
 
 void test_abi_layout() {
-    static_assert(sizeof(KilnCombatEvent) == 224, "KilnCombatEvent must be 224 bytes");
+    static_assert(sizeof(KilnCombatEvent) == 232, "KilnCombatEvent must be 232 bytes");
     static_assert(offsetof(KilnCombatEvent, hit_shape_damage_factor) == 152);
     static_assert(offsetof(KilnCombatEvent, hit_shape_present) == 156);
     static_assert(offsetof(KilnCombatEvent, hit_shape_name) == 160);
     static_assert(sizeof(KilnHitShapeHitInfo) == 80);
-    check(sizeof(KilnCombatEvent) == 224, "KilnCombatEvent 224B");
+    check(sizeof(KilnCombatEvent) == 232, "KilnCombatEvent 232B");
 }
 
 void test_apply_factor() {
@@ -165,7 +165,7 @@ void test_group_leader_zero_tie() {
 }
 
 void test_abi_compat_both_ways() {
-    // 1. Old 33.28..33.36 listener (152-byte struct) stepping over a 33.37 (224-byte) batch by events[0].size.
+    // 1. Old 33.28..33.36 listener (152-byte struct) stepping over a 33.42 (232-byte) batch by events[0].size.
     KilnCombatEvent batch[2]{};
     batch[0].size = sizeof(KilnCombatEvent);
     batch[0].kind = KILN_COMBAT_HURT;
@@ -185,13 +185,13 @@ void test_abi_compat_both_ways() {
     batch[1].material_b = 404;
 
     const uint32_t stride = batch[0].size;
-    check(stride == 224, "batch stride is 224");
+    check(stride == 232, "batch stride is 232");
     auto* base = reinterpret_cast<uint8_t*>(batch);
     // An older listener reads/writes only its 152-byte prefix via stride.
     auto* e0 = reinterpret_cast<KilnCombatEvent*>(base + 0 * stride);
     auto* e1 = reinterpret_cast<KilnCombatEvent*>(base + 1 * stride);
     check(e0->id == 11 && e0->material_b == 202 && e1->id == 22 && e1->material_b == 404,
-          "old 152B listener sees both 224B events when stepping by events[0].size");
+          "old 152B listener sees both 232B events when stepping by events[0].size");
     e1->amount = 55;
     check(batch[1].amount == 55, "old 152B listener mutation lands in event 1");
 
@@ -206,7 +206,7 @@ void test_abi_compat_both_ways() {
     src.hit_shape_present = 1;
     std::strcpy(src.hit_shape_name, "never_copied");
 
-    alignas(KilnCombatEvent) uint8_t buf152[224];
+    alignas(KilnCombatEvent) uint8_t buf152[232];
     std::memset(buf152, 0xCC, sizeof buf152);
     auto* out152 = reinterpret_cast<KilnCombatEvent*>(buf152);
     out152->size = 152;
@@ -216,7 +216,7 @@ void test_abi_compat_both_ways() {
     for (size_t i = 152; i < sizeof buf152; ++i) check(buf152[i] == 0xCC, "152B drop_claim never overflows past byte 152");
 
     // 3. Old 32.37..33.27 drop_claim caller passing size == 0 (per its "any size field" doc) into 144-byte buffer.
-    alignas(KilnCombatEvent) uint8_t buf144[224];
+    alignas(KilnCombatEvent) uint8_t buf144[232];
     std::memset(buf144, 0xCC, sizeof buf144);
     auto* out144 = reinterpret_cast<KilnCombatEvent*>(buf144);
     out144->size = 0;
@@ -226,14 +226,14 @@ void test_abi_compat_both_ways() {
     for (size_t i = 144; i < sizeof buf144; ++i) check(buf144[i] == 0xCC, "size=0 drop_claim never overflows past byte 144");
 
     // 4. Too-small and huge/uninitialized garbage buffer sizes rejected without writing.
-    alignas(KilnCombatEvent) uint8_t bufSmall[224];
+    alignas(KilnCombatEvent) uint8_t bufSmall[232];
     std::memset(bufSmall, 0xCC, sizeof bufSmall);
     auto* outSmall = reinterpret_cast<KilnCombatEvent*>(bufSmall);
     outSmall->size = 64;
     check(!kc::hitshape::copy_event_out(outSmall, outSmall->size, src), "64B drop_claim rejected");
     check(outSmall->size == 64 && bufSmall[8] == 0xCC, "rejected drop_claim writes nothing");
 
-    alignas(KilnCombatEvent) uint8_t bufGarbage[224];
+    alignas(KilnCombatEvent) uint8_t bufGarbage[232];
     std::memset(bufGarbage, 0xCC, sizeof bufGarbage);
     auto* outGarbage = reinterpret_cast<KilnCombatEvent*>(bufGarbage);
     outGarbage->size = 0xCCCCCCCCu;  // uninitialized MSVC debug stack fill under the old "any size" contract
@@ -243,12 +243,39 @@ void test_abi_compat_both_ways() {
     check(!kc::hitshape::copy_event_out(outGarbage, outGarbage->size, src), ">65536 size rejected");
     check(outGarbage->size == 100000u && bufGarbage[8] == 0xCC, "rejected >65536 size writes nothing");
 
-    // 5. Full (224B) and larger future (300B) buffers get full 224B event and size == 224.
-    KilnCombatEvent out224{};
-    out224.size = 300;
-    check(kc::hitshape::copy_event_out(&out224, out224.size, src), "300B future drop_claim succeeds");
-    check(out224.size == 224 && out224.hit_shape_present == 1 && std::strcmp(out224.hit_shape_name, "never_copied") == 0,
-          "future drop_claim writes 224B and sets size=224");
+    // 5. Full (232B) and larger future (300B) buffers get full 232B event and size == 232.
+    KilnCombatEvent out232{};
+    out232.size = 300;
+    check(kc::hitshape::copy_event_out(&out232, out232.size, src), "300B future drop_claim succeeds");
+    check(out232.size == 232 && out232.hit_shape_present == 1 && std::strcmp(out232.hit_shape_name, "never_copied") == 0,
+          "future drop_claim writes 232B and sets size=232");
+}
+
+// A native plugin built for mod API 0.2.80 or 0.2.81 has the 224-byte event (33.37 to 33.41; it ends with hit_shape_name).
+void test_abi_compat_224_bytes() {
+    constexpr uint32_t kOld = 224;
+    static_assert(offsetof(KilnCombatEvent, stamina) == kOld && offsetof(KilnCombatEvent, hit_shape_name) + 64 == kOld);
+    // as the listener: it steps by events[0].size and changes a field of its own prefix
+    KilnCombatEvent batch[2]{};
+    for (uint32_t i = 0; i < 2; ++i) batch[i].size = sizeof(KilnCombatEvent), batch[i].id = 11 + i, batch[i].stamina = 70 + static_cast<int32_t>(i);
+    std::strcpy(batch[1].hit_shape_name, "head");
+    auto* second = reinterpret_cast<KilnCombatEvent*>(reinterpret_cast<uint8_t*>(batch) + batch[0].size);
+    check(second->id == 12 && std::strcmp(second->hit_shape_name, "head") == 0, "a 224B listener finds the second event");
+    second->amount = 55;
+    check(batch[1].amount == 55 && batch[0].stamina == 70 && batch[1].stamina == 71, "its change lands, the new fields stay");
+    // as the drop_claim caller: its 224 bytes are filled as before, and not one byte after them
+    KilnCombatEvent src{};
+    src.size = sizeof(KilnCombatEvent);
+    src.target = 1005, src.hit_shape_present = 1, src.stamina = 25, src.weapon_category_id = 0x12345678u;
+    std::strcpy(src.hit_shape_name, "head");
+    alignas(KilnCombatEvent) uint8_t buf[sizeof(KilnCombatEvent) + 16];
+    std::memset(buf, 0xCC, sizeof buf);
+    auto* out = reinterpret_cast<KilnCombatEvent*>(buf);
+    out->size = kOld;
+    check(kc::hitshape::copy_event_out(out, out->size, src), "224B drop_claim succeeds");
+    check(out->size == kOld && out->target == 1005 && out->hit_shape_present == 1 && std::strcmp(out->hit_shape_name, "head") == 0,
+          "224B drop_claim has its whole event");
+    for (size_t i = kOld; i < sizeof buf; ++i) check(buf[i] == 0xCC, "224B drop_claim never writes past byte 224");
 }
 
 }  // namespace
@@ -298,6 +325,7 @@ int main() {
     test_active_propagated_lookup();
     test_group_leader_zero_tie();
     test_abi_compat_both_ways();
+    test_abi_compat_224_bytes();
     test_propagated_part_attribution();
     std::printf("hit-shape-damage-test: %d checks passed, 0 failed\n", g_checks);
     return 0;

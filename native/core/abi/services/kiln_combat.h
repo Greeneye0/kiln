@@ -109,6 +109,14 @@ enum {
                                   target = the revived player, attacker = the reviver (0: none, a code revive),
                                   health_after/max, position. Observe only; reported in the Pre after the revive ran.
                                   The dead state clears as well (RESPAWNED for the same player follows or precedes it) */
+    /* --- since 0.2.0-dev.33.42: what a guard did, read from the game's own events after the step (observe only: asking for these
+     * holds no hit and changes nothing) --- */
+    KILN_COMBAT_BLOCKED = 10,  /* a guard took a hit (HitEventFlags.WasBlocked in the game's HitEvent). target = who blocked
+                                  (the root target), part, attacker, source, impact_id, position, attack_category,
+                                  cause (1 = this hit also broke the guard), stamina = what it cost the blocker,
+                                  material_a/b, weapon_category_id. amount 0: a blocked hit takes no health */
+    KILN_COMBAT_PARRIED = 11,  /* a player parried an attack (the game's ParryEvent). target = who parried, attacker = whose
+                                  attack was stopped, stamina = the event's staminaDrain, position = where target is */
 };
 
 /* KilnCombatEvent.cause for KILN_COMBAT_HEAL */
@@ -160,7 +168,7 @@ typedef struct KilnCombatEvent {
     float fall_distance;    /* FALL: metres fallen (DynamicFallDamage.detectedFallDistance) */
     float fall_fraction;    /* FALL: the game's damage as a fraction of max health */
     uint8_t push_back;      /* KNOCKBACK: push-back strength 0..255 (writable) */
-    uint8_t cause;          /* HEAL: KILN_HEAL_* */
+    uint8_t cause;          /* HEAL: KILN_HEAL_*; BLOCKED: 1 when the hit broke the guard */
     uint8_t reserved2[2];
     uint32_t program_id;    /* HURT/HEAL/DAMAGED: hit program hash when kiln.combat.damage observes applyDamage, else 0 */
     /* since 0.2.0-dev.33.28: HURT/HEAL/DAMAGED: the hit's two keen::MaterialFeedbackId, which the game picks the hit's sound
@@ -175,6 +183,9 @@ typedef struct KilnCombatEvent {
     uint8_t hit_shape_present;
     uint8_t reserved4[3];
     char hit_shape_name[64];
+    /* since 0.2.0-dev.33.42: BLOCKED and PARRIED (0 for the other kinds) */
+    int32_t stamina;             /* BLOCKED: the stamina the hit took from the blocker; PARRIED: ParryEvent.staminaDrain */
+    uint32_t weapon_category_id; /* BLOCKED: the hit's whole keen::WeaponCategoryId (weapon_category is its low byte) */
 } KilnCombatEvent;
 
 /* Called on the tick thread in Pre, once per step, with the events gathered since the last call (count may be 0; the
@@ -210,7 +221,9 @@ typedef struct KilnCombatStatus {
     uint8_t regen;             /* 1: natural regeneration is intercepted */
     uint8_t attr_heals;        /* 1: changeAttributeValue health gains are seen */
     uint8_t revives;           /* 1: REVIVED events are read on this build (since 0.2.0-dev.33.23) */
-    uint8_t reserved3[4];
+    uint8_t blocks;            /* 1: BLOCKED events are read on this build (since 0.2.0-dev.33.42) */
+    uint8_t parries;           /* 1: PARRIED events are read on this build (since 0.2.0-dev.33.42) */
+    uint8_t reserved3[2];
     uint64_t falls_seen, falls_canceled, falls_modified;
     uint64_t regen_seen, regen_canceled;
     uint64_t attr_heals_seen, attr_heals_corrected;
@@ -521,11 +534,12 @@ typedef struct KilnCombatApi {
 #ifdef __cplusplus
 }
 #include <cstddef>
-static_assert(sizeof(KilnCombatEvent) == 224 && offsetof(KilnCombatEvent, program_id) == 140 &&
+static_assert(sizeof(KilnCombatEvent) == 232 && offsetof(KilnCombatEvent, program_id) == 140 &&
                   offsetof(KilnCombatEvent, material_a) == 144 && offsetof(KilnCombatEvent, material_b) == 148 &&
                   offsetof(KilnCombatEvent, hit_shape_damage_factor) == 152 &&
                   offsetof(KilnCombatEvent, hit_shape_present) == 156 &&
-                  offsetof(KilnCombatEvent, hit_shape_name) == 160,
+                  offsetof(KilnCombatEvent, hit_shape_name) == 160 && offsetof(KilnCombatEvent, stamina) == 224 &&
+                  offsetof(KilnCombatEvent, weapon_category_id) == 228,
               "KilnCombatEvent layout (managed mirror: Kiln.Combat/Native.cs Event)");
 static_assert(sizeof(KilnMaxHealth) == 32 && offsetof(KilnMaxHealth, refusal) == 4 && offsetof(KilnMaxHealth, current) == 8 &&
                   offsetof(KilnMaxHealth, max) == 12 && offsetof(KilnMaxHealth, natural) == 16 && offsetof(KilnMaxHealth, bonus) == 20 &&

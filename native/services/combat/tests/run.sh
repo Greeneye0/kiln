@@ -142,12 +142,20 @@ from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()
 a = s.index("// The events-in queue of a program")
-b = s.index("}  // namespace kc", s.index("bool walk_revived_queue(", a))
+b = s.index("}  // namespace kc", s.index("bool walk_parry_queue(", a))
 Path(sys.argv[2]).write_text("namespace kc {\n" + s[a:b] + "}  // namespace kc\n")
 PYCODE
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
     -I"$here/../../../core/abi" -I"$out" "$here/revive_queue_test.cpp" -o "$out/revive-queue-test"
 "$out/revive-queue-test"
+# blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent walks out of the same cut, and their events
+sed -n '/^\/\/ The hits a guard took and the parries/,/^\/\/ ====/{ /^\/\/ ====/!p; }' "$here/../combat.cpp" > "$out/guard_callbacks.h"
+sed -n '/^constexpr KilnStr kGuardHit/,/^std::atomic<bool> g_guard_registered/{ /g_guard_service/!p; }; /^void guard_reader_status(/,/^}/p; /^void KILN_CALL register_blocks_and_parries(/,/^}/p' "$here/../combat.cpp" > "$out/guard_registration.h"
+sed -n '/^        blocked.swap(g_blocked);/,/^        parried.swap(g_parried);/p' "$here/../combat.cpp" > "$out/guard_swap.h"
+sed -n '/^        g_blocked.clear();/,/^        g_parried.clear();/p' "$here/../combat.cpp" > "$out/guard_reset.h"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= '-D__try=try' '-D__except(...)=catch (...)' \
+    -I"$here/../../../core/abi" -I"$out" "$here/guard_queue_test.cpp" -o "$out/guard-queue-test"
+"$out/guard-queue-test"
 # kiln.combat.speed (Kiln's action speed, since 0.2.0-dev.31.30): rate table, routes, clock / graph / bow hooks over fakes;
 # since 0.2.0-dev.32.9 the weapon classes, with the real keen::ItemRegistryResource when KILN_ITEMREG_RESOURCE names its
 # bytes or the game folder is given as above (listed by type; the GUID is not baked into the test)

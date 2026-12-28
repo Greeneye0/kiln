@@ -367,10 +367,111 @@
       ],
       "evidence": [
         "native/services/combat/combat.cpp#register_revives",
-        "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportRevives"
+        "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportEventReaders"
       ],
       "confidence": "checked",
       "note": "kiln.combat's program kiln_combat_revives reads the game's RevivedPlayerEvent queue (events in, the combat.deaths queue layout; the record's size and ids from kiln.types); reads only. Off: no PlayerRevivedEvent or PlayerGaveUpEvent (PlayerDownedEvent stays). Kiln.Combat tells a revive (REVIVED; KilnRevive when Kiln.Abilities started it), a give-up (kiln.gameplay's TeleportEvent of the downed player) and a heal (neither within 12 calls) apart; heals and give-ups also need kiln.gameplay's teleport events and are not posted without them (the row stays on: revives are still read)"
+    },
+    "kiln.internal.combat.guard_readers": {
+      "kind": "service",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.combat",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.world"
+        ]
+      },
+      "evidence": [
+        "native/services/combat/guard_readers_internal.h#KilnGuardReadersApi",
+        "native/services/world/programs.cpp#on_world"
+      ],
+      "confidence": "checked",
+      "note": "Private callback for kiln.world to admit one shared guard program after the other server programs, before the first world closes registration."
+    },
+    "combat.blocks": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Combat",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "combat.deaths"
+        ],
+        "capabilities": [
+          "kiln.combat",
+          "kiln.world",
+          "kiln.internal.combat.guard_readers"
+        ],
+        "layouts": [
+          "keen::ecs::HitEvent@size",
+          "keen::ecs::BaseHitEvent.flags",
+          "keen::ecs::BaseHitEvent.targetId",
+          "keen::ecs::BaseHitEvent.rootSourceId",
+          "keen::ecs::BaseHitEvent.materialA",
+          "keen::ecs::BaseHitEvent.materialB",
+          "keen::ecs::BaseHitEvent.position",
+          "keen::ecs::HitEvent.rootTargetId",
+          "keen::ecs::HitEvent.sourceId",
+          "keen::ecs::HitEvent.staminaChange",
+          "keen::ecs::HitEvent.impactId",
+          "keen::ecs::HitEvent.weaponCategory",
+          "keen::ecs::HitEvent.attackCategory"
+        ]
+      },
+      "api": [
+        "HitBlockedEvent",
+        "CombatStatus.Blocks"
+      ],
+      "evidence": [
+        "native/services/combat/combat.cpp#prepare_guard_readers",
+        "native/services/combat/combat.cpp#register_blocks_and_parries",
+        "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportEventReaders"
+      ],
+      "confidence": "checked",
+      "note": "kiln.combat's program kiln_combat_blocks reads the game's HitEvent queue (events in, the combat.deaths queue layout; the record's size and fields and the WasBlocked and WasBlockBroken bits from kiln.types); reads only, holds no hit. Off: no HitBlockedEvent"
+    },
+    "combat.parries": {
+      "kind": "managed-row",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "Kiln.Combat",
+      "class": 1,
+      "inputs": {
+        "features": [
+          "combat.deaths"
+        ],
+        "capabilities": [
+          "kiln.combat",
+          "kiln.world",
+          "kiln.internal.combat.guard_readers"
+        ],
+        "layouts": [
+          "keen::ecs::ParryEvent@size",
+          "keen::ecs::ParryEvent.attackerEntityId",
+          "keen::ecs::ParryEvent.blockerEntityId",
+          "keen::ecs::ParryEvent.staminaDrain"
+        ]
+      },
+      "api": [
+        "AttackParriedEvent",
+        "CombatStatus.Parries"
+      ],
+      "evidence": [
+        "native/services/combat/combat.cpp#prepare_guard_readers",
+        "native/services/combat/combat.cpp#register_blocks_and_parries",
+        "managed/services/Kiln.Combat/CombatCapabilities.cs#CombatCaps.ReportEventReaders"
+      ],
+      "confidence": "checked",
+      "note": "kiln.combat reads the game's ParryEvent queue with kiln_combat_blocks (kiln_combat_parries if only parries are available) (events in, the combat.deaths queue layout; the record's size and fields from kiln.types); reads only. Off: no AttackParriedEvent"
     },
     "combat.falls": {
       "kind": "sigdb-feature",

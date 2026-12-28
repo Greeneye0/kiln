@@ -12,7 +12,7 @@ internal static unsafe class CombatNative
     public const uint Version = 1;
     public const int Ok = 0, ErrInvalidArgument = 1, ErrNotFound = 2, ErrUnavailable = 3, ErrWrongThread = 4, ErrRevoked = 6;
 
-    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Drops = 6, Knockback = 7, Fall = 8, Revived = 9;
+    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Drops = 6, Knockback = 7, Fall = 8, Revived = 9, Blocked = 10, Parried = 11;
     public const byte HealHit = 0, HealKiln = 1, HealRegeneration = 2, HealAttribute = 3;
     public static uint Mask(uint kind) => 1u << (int)kind;
 
@@ -81,13 +81,19 @@ internal static unsafe class CombatNative
         public float HitShapeDamageFactor;
         public byte HitShapePresent, R4, R5, R6;
         public fixed byte HitShapeName[64];
+        // since Kiln 1.0: BLOCKED and PARRIED
+        public int Stamina;
+        public uint WeaponCategoryId;
     }
 
     public static readonly uint MinEventSize = (uint)Marshal.OffsetOf<Event>(nameof(Event.Direction));
 
+    // the bytes the hit shape fields need: an event that ends there (before Kiln 1.0) still has its shape
+    private static readonly uint HitShapeEnd = (uint)Marshal.OffsetOf<Event>(nameof(Event.Stamina));
+
     internal static string? ReadHitShapeName(in Event e)
     {
-        if (e.Size != 0 && e.Size < (uint)sizeof(Event)) return null;
+        if (e.Size != 0 && e.Size < HitShapeEnd) return null;
         if (e.HitShapePresent == 0) return null;
         ref var r = ref Unsafe.AsRef(in e);
         var span = MemoryMarshal.CreateReadOnlySpan(ref r.HitShapeName[0], 64);
@@ -97,7 +103,7 @@ internal static unsafe class CombatNative
     }
 
     internal static float ReadHitShapeDamageFactor(in Event e) =>
-        (e.Size == 0 || e.Size >= (uint)sizeof(Event)) && e.HitShapePresent != 0 &&
+        (e.Size == 0 || e.Size >= HitShapeEnd) && e.HitShapePresent != 0 &&
         float.IsFinite(e.HitShapeDamageFactor) && e.HitShapeDamageFactor >= 0f
             ? e.HitShapeDamageFactor
             : 1f;
@@ -113,7 +119,7 @@ internal static unsafe class CombatNative
         public uint Invulnerable, Reserved;
         public ulong GameDiedEvents, HitsDeferred, DropsSeen, DropsCanceled, RepeatHits;
         // added later in v1
-        public byte Falls, Regen, AttrHeals, Revives, R1, R2, R3, R4;
+        public byte Falls, Regen, AttrHeals, Revives, Blocks, Parries, R3, R4;
         public ulong FallsSeen, FallsCanceled, FallsModified, RegenSeen, RegenCanceled, AttrHealsSeen, AttrHealsCorrected,
             KnockbacksSeen, KnockbacksModified;
     }

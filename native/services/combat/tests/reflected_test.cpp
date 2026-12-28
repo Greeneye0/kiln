@@ -101,12 +101,21 @@ void build() {
          {{"position", "keen::WorldPosition", 0}, {"orientation", "keen::Quaternion", 24}, {"scale", "keen::float3", 40}}, {}});
     add({"keen::MaterialFeedbackId", 4, KILN_TYPE_STRUCT, "", {}, {}});
     add({"keen::ecs::BaseHitEvent", 0xA0, KILN_TYPE_STRUCT, "",
-         {{"targetTransform", "keen::WorldTransform", 8}, {"materialA", "keen::MaterialFeedbackId", 0x64},
+         {{"targetTransform", "keen::WorldTransform", 8}, {"position", "keen::float3", 0x6C},
+          {"rootSourceId", "keen::ecs::EntityId", 0x90}, {"targetId", "keen::ecs::EntityId", 0x94},
+          {"flags", "keen::uint32", 0x98}, {"materialA", "keen::MaterialFeedbackId", 0x64},
           {"materialB", "keen::MaterialFeedbackId", 0x68}}, {}});
-    add({"keen::ecs::HitEvent", 0xF8, KILN_TYPE_STRUCT, "keen::ecs::BaseHitEvent", {}, {}});
+    add({"keen::uint8", 1, KILN_TYPE_U8, "", {}, {}});
+    add({"keen::ecs::HitEvent", 0xF8, KILN_TYPE_STRUCT, "keen::ecs::BaseHitEvent",
+         {{"rootTargetId", "keen::ecs::EntityId", 0xA0}, {"sourceId", "keen::ecs::EntityId", 0xA4},
+          {"staminaChange", "keen::uint32", 0xC0}, {"impactId", "keen::uint32", 0xD4},
+          {"weaponCategory", "keen::uint32", 0xD8}, {"attackCategory", "keen::uint8", 0xDF}}, {}});
+    add({"keen::ecs::ParryEvent", 24, KILN_TYPE_STRUCT, "",
+         {{"attackerEntityId", "keen::ecs::EntityId", 8}, {"blockerEntityId", "keen::ecs::EntityId", 12},
+          {"staminaDrain", "keen::uint32", 16}}, {}});
     add({"keen::ecs::HitCandidate", 0x150, KILN_TYPE_STRUCT, "keen::ecs::HitEvent", {{"sourceTransform", "keen::WorldTransform", 0x108}}, {}});
     add({"keen::ecs::HitEventFlags", 4, KILN_TYPE_BITMASK32, "", {},
-         {{"WasBlocked", 0}, {"WasParried", 1}, {"WasKillingBlow", 13}, {"WasHealing", 14}, {"ForceInterrupt", 23}}});
+         {{"WasBlocked", 0}, {"WasParried", 1}, {"WasBlockBroken", 2}, {"WasKillingBlow", 13}, {"WasHealing", 14}, {"ForceInterrupt", 23}}});
     add({"keen::ecs::EntityId", 4, KILN_TYPE_STRUCT, "", {}, {}});
     add({"keen::ecs::EntityDiedEvent", 16, KILN_TYPE_STRUCT, "", {{"deadEntityId", "keen::ecs::EntityId", 8}}, {}});
     add({"keen::ecs::RevivedPlayerEvent", 8, KILN_TYPE_STRUCT, "",
@@ -285,6 +294,40 @@ int main() {
         fake::build();
         int64_t drec = -1, dat = -1;
         CHECK(died_layout(fake::api(), kBlock, &drec, &dat, &why) && drec == 0x10 && dat == 8);
+    }
+
+    // HitEvent and ParryEvent for the blocks and parries programs (since Kiln 1.0): every supported build has the offsets of
+    // the fake; one missing or strange field and no block is read (parries, deaths and revives are unaffected, and the other
+    // way round); without WasBlockBroken blocks are still read
+    {
+        constexpr int64_t kBlock = 256 - 8;
+        std::string why;
+        BlockedLayout b;
+        ParryLayout p;
+        fake::build();
+        CHECK(blocked_layout(fake::api(), kBlock, &b, &why));
+        CHECK(b.rec == 248 && b.flags == 152 && b.root_target == 160 && b.target == 148 && b.root_source == 144 && b.source == 164);
+        CHECK(b.stamina == 192 && b.impact == 212 && b.material_a == 100 && b.material_b == 104 && b.weapon == 216 && b.attack == 223);
+        CHECK(b.position == 108 && b.blocked == 0x1 && b.broken == 0x4);
+        CHECK(parry_layout(fake::api(), kBlock, &p, &why) && p.rec == 24 && p.attacker == 8 && p.blocker == 12 && p.stamina == 16);
+        CHECK(!blocked_layout(nullptr, kBlock, &b, &why) && !parry_layout(nullptr, kBlock, &p, &why));
+        CHECK(!blocked_layout(fake::api(), 100, &b, &why) && why.find("queue block") != std::string::npos);
+        CHECK(!parry_layout(fake::api(), 16, &p, &why) && why.find("queue block") != std::string::npos);
+        fake::drop_value("keen::ecs::HitEventFlags", "WasBlockBroken");
+        CHECK(blocked_layout(fake::api(), kBlock, &b, &why) && b.blocked == 0x1 && b.broken == 0);
+        fake::drop_value("keen::ecs::HitEventFlags", "WasBlocked");
+        b = BlockedLayout{};
+        CHECK(!blocked_layout(fake::api(), kBlock, &b, &why) && why.find("WasBlocked") != std::string::npos && b.rec == -1);
+        fake::build();
+        fake::g_types["keen::ecs::HitEvent"].fields[2].type = "keen::uint8";  // staminaChange of another size
+        CHECK(!blocked_layout(fake::api(), kBlock, &b, &why) && why.find("staminaChange") != std::string::npos);
+        CHECK(parry_layout(fake::api(), kBlock, &p, &why));
+        fake::build();
+        fake::g_types["keen::ecs::ParryEvent"].fields[2].offset = 22;  // past the record's end
+        CHECK(!parry_layout(fake::api(), kBlock, &p, &why) && why.find("staminaDrain") != std::string::npos);
+        fake::g_types.erase("keen::ecs::ParryEvent");
+        CHECK(!parry_layout(fake::api(), kBlock, &p, &why) && blocked_layout(fake::api(), kBlock, &b, &why));
+        fake::build();
     }
 
     // check_view (reflected_view.h, since 0.2.0-dev.32.16), as combat.cpp checks Kiln's NetworkHealth view for the

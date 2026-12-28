@@ -1,1 +1,30 @@
 #nullable enable
+Kiln.AttackParriedEvent
+Kiln.AttackParriedEvent.Attacker.get -> Kiln.EntityId
+Kiln.AttackParriedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.AttackParriedEvent.IsPlayer.get -> bool
+Kiln.AttackParriedEvent.Parrier.get -> Kiln.EntityId
+Kiln.AttackParriedEvent.Position.get -> Kiln.WorldPosition
+Kiln.AttackParriedEvent.StaminaDrain.get -> int
+Kiln.AttackParriedEvent.Step.get -> ulong
+Kiln.CombatStatus.Blocks.get -> bool
+Kiln.CombatStatus.Blocks.init -> void
+Kiln.CombatStatus.Parries.get -> bool
+Kiln.CombatStatus.Parries.init -> void
+Kiln.HitBlockedEvent
+Kiln.HitBlockedEvent.AttackCategory.get -> byte
+Kiln.HitBlockedEvent.Attacker.get -> Kiln.EntityId
+Kiln.HitBlockedEvent.Attacks.get -> Kiln.AttackCategories
+Kiln.HitBlockedEvent.Blocker.get -> Kiln.EntityId
+Kiln.HitBlockedEvent.GuardBroken.get -> bool
+Kiln.HitBlockedEvent.GuardMaterial.get -> Kiln.HitMaterial?
+Kiln.HitBlockedEvent.ImpactId.get -> uint
+Kiln.HitBlockedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.HitBlockedEvent.IsPlayer.get -> bool
+Kiln.HitBlockedEvent.OwnerPlayer.get -> Kiln.EntityId
+Kiln.HitBlockedEvent.Position.get -> Kiln.WorldPosition
+Kiln.HitBlockedEvent.Source.get -> Kiln.EntityId
+Kiln.HitBlockedEvent.SourceMaterial.get -> Kiln.HitMaterial?
+Kiln.HitBlockedEvent.StaminaCost.get -> int
+Kiln.HitBlockedEvent.Step.get -> ulong
+Kiln.HitBlockedEvent.WeaponCategory.get -> Kiln.WeaponCategory?

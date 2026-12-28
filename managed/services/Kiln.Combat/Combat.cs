@@ -159,6 +159,12 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
     /// <summary>The game's revives are read on this build: <see cref="PlayerRevivedEvent"/> and
     /// <see cref="PlayerGaveUpEvent"/> are posted (since 0.2.0-dev.33.23).</summary>
     public bool Revives { get; init; }
+    /// <summary>The hits a guard takes are read on this build: <see cref="HitBlockedEvent"/> is posted (capability
+    /// <c>combat.blocks</c>, since 0.2.0-dev.33.42).</summary>
+    public bool Blocks { get; init; }
+    /// <summary>The game's parries are read on this build: <see cref="AttackParriedEvent"/> is posted (capability
+    /// <c>combat.parries</c>, since 0.2.0-dev.33.42).</summary>
+    public bool Parries { get; init; }
     /// <summary>Fall damage events kiln.combat saw (see <see cref="EntityFallEvent"/>).</summary>
     public ulong FallsSeen { get; init; }
     /// <summary>Fall damage events that handlers canceled.</summary>
@@ -186,7 +192,8 @@ public sealed record CombatStatus(bool Health, bool Hits, bool Deaths, bool Hold
 /// Tick thread only. Events: <see cref="EntityHurtEvent"/>, <see cref="EntityHealEvent"/>,
 /// <see cref="EntityDamagedEvent"/>, <see cref="EntityDeathEvent"/>, <see cref="PlayerRespawnEvent"/>,
 /// <see cref="EntityDropsEvent"/>; <see cref="CombatChangedEvent"/> for health set and god mode; a downed player's
-/// <see cref="PlayerDownedEvent"/>, <see cref="PlayerRevivedEvent"/> and <see cref="PlayerGaveUpEvent"/>.
+/// <see cref="PlayerDownedEvent"/>, <see cref="PlayerRevivedEvent"/> and <see cref="PlayerGaveUpEvent"/>; what a guard did:
+/// <see cref="HitBlockedEvent"/> and <see cref="AttackParriedEvent"/>.
 /// </summary>
 [ServerOnly]
 public static unsafe partial class Combat
@@ -257,6 +264,7 @@ public static unsafe partial class Combat
                 s.DropsCanceled, s.RepeatHits)
             {
                 Falls = s.Falls != 0, Regeneration = s.Regen != 0, AttributeHeals = s.AttrHeals != 0, Revives = s.Revives != 0,
+                Blocks = s.Blocks != 0, Parries = s.Parries != 0,
                 FallsSeen = s.FallsSeen,
                 FallsCanceled = s.FallsCanceled, FallsModified = s.FallsModified, RegenSeen = s.RegenSeen,
                 RegenCanceled = s.RegenCanceled, AttributeHealsSeen = s.AttrHealsSeen,
@@ -610,6 +618,9 @@ public static unsafe partial class Combat
         if (Events.HasSubscribers<EntityDropsEvent>()) m |= CombatNative.Mask(CombatNative.Drops);
         if (Events.HasSubscribers<EntityKnockbackEvent>()) m |= CombatNative.Mask(CombatNative.Knockback);
         if (Events.HasSubscribers<EntityFallEvent>()) m |= CombatNative.Mask(CombatNative.Fall);
+        // read from the game's own events after the step: neither holds a hit (since Kiln 1.0)
+        if (Events.HasSubscribers<HitBlockedEvent>()) m |= CombatNative.Mask(CombatNative.Blocked);
+        if (Events.HasSubscribers<AttackParriedEvent>()) m |= CombatNative.Mask(CombatNative.Parried);
         return m;
     }
 
@@ -860,6 +871,12 @@ public static unsafe partial class Combat
                 if (Events.HasSubscribers<PlayerRevivedEvent>()) Events.Post(new PlayerRevivedEvent(e, kind));
                 break;
             }
+            case CombatNative.Blocked when Events.HasSubscribers<HitBlockedEvent>():
+                Events.Post(new HitBlockedEvent(e));
+                break;
+            case CombatNative.Parried when Events.HasSubscribers<AttackParriedEvent>():
+                Events.Post(new AttackParriedEvent(e));
+                break;
             case CombatNative.Drops when Events.HasSubscribers<EntityDropsEvent>():
                 e.Canceled = Events.Post(new EntityDropsEvent(e)).Canceled ? (byte)1 : (byte)0;
                 break;
