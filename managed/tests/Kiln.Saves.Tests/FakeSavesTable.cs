@@ -70,6 +70,8 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     /// <summary>The newest staging the pump handed its writer, and the newest the writer has on disk.</summary>
     public static ulong Issued => (ulong)Interlocked.Read(ref _issued);
     public static ulong Done => (ulong)Interlocked.Read(ref _done);
+    // Finish logs on the same thread just after it reports this ticket, outside the Drain lock.
+    [ThreadStatic] internal static ulong CompletedOnThread;
     public static long ProgressCalls => Interlocked.Read(ref _progressCalls);
 
     /// <param name="barrier">The build has the stage barrier (the world write hook is on): KILN_SAVES_CAN_STAGE_BARRIER.</param>
@@ -311,7 +313,11 @@ internal sealed unsafe class FakeSavesTable : IDisposable
     {
         Interlocked.Increment(ref _progressCalls);
         if (issued != 0) Max(ref _issued, (long)issued);
-        if (done != 0) Max(ref _done, (long)done);
+        if (done != 0)
+        {
+            CompletedOnThread = done;
+            Max(ref _done, (long)done);
+        }
         return SavesNative.Ok;
     }
 

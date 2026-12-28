@@ -78,7 +78,7 @@ public sealed class SaveIoTests : IDisposable
 
     private sealed class Capture : IKilnBackend
     {
-        private readonly List<string> _lines = [];
+        private readonly List<(ulong Ticket, string Text)> _lines = [];
         public string Version => "test";
         public bool IsTickThread => true;
         public bool HasFeature(string name) => false;
@@ -86,12 +86,15 @@ public sealed class SaveIoTests : IDisposable
 
         public void Log(ulong owner, LogLevel level, string text)
         {
-            lock (_lines) _lines.Add(text);
+            lock (_lines) _lines.Add((FakeSavesTable.CompletedOnThread, text));
         }
 
-        public string Single(string start)
+        public string Single(ulong ticket, string start)
         {
-            lock (_lines) return Assert.Single(_lines, l => l.StartsWith(start, StringComparison.Ordinal));
+            bool Matches((ulong Ticket, string Text) line) => line.Ticket == ticket && line.Text.StartsWith(start, StringComparison.Ordinal);
+            // Drain waits for files. The log line can still be on its way.
+            Assert.True(SpinWait.SpinUntil(() => { lock (_lines) return _lines.Any(Matches); }, Long));
+            lock (_lines) return Assert.Single(_lines, Matches).Text;
         }
     }
 
@@ -262,12 +265,29 @@ public sealed class SaveIoTests : IDisposable
     [Fact]
     public void AStagingNothingReplacesIsWrittenAfterItsHoldAndTheNextSaveDoesNotWaitForWhatDidNotCome()
     {
+        // Finish releases Drain before it reports progress and logs. Let another world's final
+        // generation 2 complete its file work before we install the capture, then finish logging.
+        using var ready = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        var earlier = new SaveWriter();
+        var job = new SaveWriter.StageJob
+        {
+            Epoch = 0, Root = Path.Combine(_h.Root, "earlier"), WorldId = "earlier", Gen = 2, Reason = SaveReason.Autosave,
+            Late = false, Snapshot = false, Bundles = [], CreatedUnixMs = 0, Kiln = "test",
+            Finished = _ => { ready.Set(); resume.Wait(Long); },
+        };
+        var thread = new Thread(() => earlier.Stage(job)) { IsBackground = true };
+        thread.Start();
+        Assert.True(ready.Wait(Long));
+        Assert.True(earlier.Drain("earlier", Long));
         using var native = new FakeSavesTable();
         var backend = Backend.Current;
         var log = new Capture();
         try
         {
             Backend.Current = log;
+            resume.Set();
+            Assert.True(thread.Join(Long));
             SaveWriter.HoldLimit = TimeSpan.FromMilliseconds(400);
             FiveBundles(1);
             Save(1, 100);
@@ -279,7 +299,7 @@ public sealed class SaveIoTests : IDisposable
             Dispatch(SavesNative.EvWritten, 202, 2, saveSeq: 200, unix: 1002);
             Written();
             Assert.Contains("written after waiting 400 ms for a later staging of this save that did not come",
-                            log.Single("Kiln.Saves: staged mod data generation 2 "));
+                            log.Single(FakeSavesTable.Issued, "Kiln.Saves: staged mod data generation 2 "));
             SaveWriter.HoldLimit = TimeSpan.FromMinutes(5);            // a staging held now would not be written in time
             Set(0, 8);
             Dispatch(SavesNative.EvSaving, 300, 3);                    // learnt: no snapshot staging came, none is waited for
