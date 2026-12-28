@@ -3,7 +3,7 @@
 //   gcl caps                  what this server can do
 //   gcl blow <amount> <dx> <dz>   one melee blow at the caller from that side; the caller's guard may take it
 //   gcl parry <drain>         puts the game's own ParryEvent into the server's step, as a player's parry does. A bot has no game that parries.
-//   gcl enemy                 a wolf 2.5 m from the caller, sent at them; gcl away takes it away
+//   gcl enemy                 a wolf 2.5 m from the caller; an EMF mod's order sends it at them. gcl away takes it away
 //   gcl combo <name> <blows>  taps the attack button until that many blows began, and tells how far each had played when the next one came
 //   gcl rule <factor|clear>   ComboHandover's default
 // Every HitBlockedEvent and AttackParriedEvent is one line BLOCK or PARRY, whoever's it is: a listener that a reload left behind would write its own.
@@ -93,8 +93,11 @@ public sealed class GuardComboLabMod : Mod
                     _enemy = await Spawn.Entity("Enemy_Wildbeast_Wolf_earlygame", at with { X = at.X + 2.5f, Y = at.Y + 0.3 }, 0f,
                         new SpawnOptions { Tag = Me, Flags = SpawnFlags.Transient | SpawnFlags.NoTrack });
                     await Steps(120);  // it takes no order while it appears
-                    Creatures.Of(_enemy).PreferTarget(player, 60);  // left to itself it may never look at a bot
-                    Tell("ENEMY", new() { ["entity"] = _enemy.Value });
+                    Tell("ENEMY", new()
+                    {
+                        ["entity"] = _enemy.Value, ["faction"] = World.ReadBytes(_enemy, "Faction") is { } f ? Convert.ToHexString(f) : null,
+                        ["players_faction"] = World.ReadBytes(player, "Faction") is { } g ? Convert.ToHexString(g) : null,
+                    });
                     break;
                 case "away":
                     Tell("BEAST", new() { ["entity"] = _enemy.Value, ["did"] = _did.DeepClone(), ["health"] = Combat.TryGetHealth(player, out var h) ? h.Current : null });

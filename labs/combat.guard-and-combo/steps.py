@@ -61,15 +61,18 @@ def guard(lab, who):
 
 
 def creature(lab, who):
-    """A creature strikes at the guard until three of its blows were blocked. One that does nothing, though sent at the bot, makes room for another."""
+    """A creature strikes at the guard until three of its blows were blocked. An EMF mod's order sends it at the bot: left to itself, or
+    sent by PreferTarget, it drops a bot as its target in the next step. One that does nothing makes room for another."""
     since, enemies = lab.mark_here(), []
     for _ in range(CREATURES):
         enemies.append(_told(lab, who, "gcl enemy")["ENEMY"]["entity"])
         lab.ask("block", seconds=45, id=who.bot.id, on=True, target=enemies[-1])
+        lab.do("command", who.name, line=f"lab-orders.go {enemies[-1]} {who.bot.entity} 40")
         came = lab.came("block.done", where=f"bot == {who.bot.id}", within_s=12, since=since)
         if came:
             lab.came("block.done", where=f"bot == {who.bot.id}", count=CREATURE, within_s=20, since=since)
         lab.ask("block", id=who.bot.id, on=False)
+        lab.do("command", who.name, line="lab-orders.cancel")
         _told(lab, who, "gcl away")
         if came:
             break
