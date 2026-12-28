@@ -1329,6 +1329,27 @@ internal static class AppearanceRuntime
         return look;
     }
 
+    /// <summary>The draft without its preset, and without what is that preset's own: a refused face leaves no head behind.</summary>
+    private static LookOverlayValue WithoutPreset(LookOverlayValue draft)
+    {
+        var own = new CharacterLook().WithPreset(new(draft.Preset));
+        var left = draft.Copy();
+        left.Preset = 0;
+        if (left.Hair == own.Hair.Value) left.Hair = 0;
+        if (left.Beard == own.Beard.Value) left.Beard = 0;
+        if (left.HairColor == own.HairColor.Value) left.HairColor = 0;
+        if (left.BeardColor == own.BeardColor.Value) left.BeardColor = 0;
+        if (left.Skin == own.Skin.Value) left.Skin = 0;
+        if (left.EyeBrows == own.EyeBrows.Value) left.EyeBrows = 0;
+        if (left.Eyes == own.Eyes.Value) left.Eyes = 0;
+        foreach (var (key, item) in draft.Parts ?? [])
+            if (LookOverlayValue.TryParsePartKey(key, out var slot) && own.Parts.TryGetValue(slot, out var part) && part.Value == item)
+                left.Parts!.Remove(key);
+        foreach (var (place, value) in draft.Places ?? [])
+            if (own.Places.TryGetValue(new(place), out var part) && part.Part.Value == value.Part) left.Places!.Remove(place);
+        return left;
+    }
+
     /// <summary>A barber draft's look: <paramref name="held"/> (the overlay Kiln holds, over <paramref name="heldGame"/>)
     /// without each field the barber picked anew in the game's bytes (as <see cref="Barber"/>: a new preset also drops the
     /// custom parts), then each field <paramref name="draft"/> sets: even the same preset replaces the held
@@ -1486,8 +1507,7 @@ internal static class AppearanceRuntime
                 {
                     if (Refuses(entity, ModLooks.Preset(draft.Preset)?.Unlock, "a barber draft"))
                     {
-                        draft = draft.Copy();
-                        draft.Preset = 0;
+                        draft = WithoutPreset(draft);
                         draftGame = draftGame with { Preset = before.Preset };
                     }
                 }
