@@ -56,7 +56,23 @@ KilnResult KILN_CALL boot_owner_state(KilnStr mod, KilnBootOwnerStateV1* out) {
     }
     return KILN_OK;
 }
+// kiln.bodies: "mod|what|graph" of every request for more room
+KilnBodiesApi bodies_api{};
+std::vector<std::string> wants;
+int bodies_looked_up = 0;
+KilnResult KILN_CALL body_want(KilnStr mod, KilnStr what, const uint8_t graph[16]) {
+    Guid g;
+    std::memcpy(g.b.data(), graph, 16);
+    wants.push_back(std::string(mod.ptr, mod.len) + "|" + std::string(what.ptr, what.len) + "|" + g.text());
+    return KILN_OK;
+}
 const void* service(KilnStr name, uint32_t) {
+    if (std::string_view(name.ptr, name.len) == KILN_BODIES_SERVICE) {
+        ++bodies_looked_up;
+        bodies_api.header = {sizeof bodies_api, KILN_BODIES_VERSION};
+        bodies_api.want = &body_want;
+        return &bodies_api;
+    }
     const std::string_view n(name.ptr, name.len);
     if (n == "kiln.assets") return &assets;
     if (n == KILN_ASSETS_INTERNAL_SERVICE) return internals.registry_entry ? &internals : nullptr;
@@ -1736,7 +1752,12 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
 
     // A: the state in player-states.json (the path the Python reference checks byte for byte).
     write_mod("b", lunge_file.c_str());
+    wants.clear();
     player_start([] { boot_owner_states.erase("b"); });  // a file-only mod, no boot author
+    say(wants == std::vector<std::string>{"b|1 player state|" + player_graph_guid().text()},
+        "graph fixture: a mod's live state asks for room for bodies on the player graph");
+    wants.clear();
+    bodies_looked_up = 0;
     const Bytes from_file = player_put;
     const std::string file_hash = g_hash;
     say(g_state == KILN_PA_MERGED && player_puts == 1 && !from_file.empty() && lookup("b", "lunge").status == KILN_PA_LIVE,
@@ -1744,6 +1765,7 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     player_start([] { boot_owner_states["b"].second = KILN_BOOT_STATE_EXCLUDED_CALLBACK; });
     say(g_state == KILN_PA_UNTOUCHED && player_puts == 0 && lookup("b", "lunge").status == 99 && !g_watched.contains("b"),
         "graph fixture: even a failure before the first declaration excludes that author's file");
+    say(wants.empty() && bodies_looked_up == 0, "graph fixture: no state in the graph: kiln.bodies is not even looked up");
     static KilnProfileApi profile{};
     static uint32_t mode;
     profile.header = {sizeof profile, KILN_PROFILE_VERSION};
