@@ -168,7 +168,14 @@ def sources_unchanged(files, memo):
         for path in files:
             norm = os.path.normcase(os.path.abspath(path))
             for p, stamp in memo.asked[("cache:stamps", norm)]:
-                if _stamp(p.stat()) != stamp:
+                if os.name == "nt":
+                    # On Windows path stat and fstat can disagree about ctime on the same file.
+                    # Compare with the same handle-based query we used while hashing the source.
+                    with p.open("rb") as f:
+                        current = os.fstat(f.fileno())
+                else:
+                    current = p.stat()
+                if _stamp(current) != stamp:
                     return False
     except (KeyError, OSError):
         return False
