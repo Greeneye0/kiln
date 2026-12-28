@@ -2,12 +2,12 @@ schema   = 1
 version  = "0.2.0-dev.33.41"
 api      = "0.2.81"
 channels = ["dev", "beta"]
-headline = "Gear in chests should keep what mods put on it after a server restart, and modded furniture should work with many more looks."
-summary  = "Kiln, the framework for Enshrouded mods: gear in chests should keep what mods put on it, modded chests, seats and beds should work with many more looks, and there are bug fixes."
+headline = "Gear in chests should keep what mods put on it, mods' items should be on servers and no longer vanish, and modded furniture should work with many more looks."
+summary  = "Kiln, the framework for Enshrouded mods: gear in chests should keep what mods put on it, mods' items should be there on dedicated servers and no longer vanish, modded chests, seats and beds should work with many more looks, and there are bug fixes."
 hold     = ""
 
 [nexus]
-banner = "Kiln 0.2.0-dev.33.41 keeps what mods put on gear in chests, makes modded furniture work with many more looks, and fixes bugs."
+banner = "Kiln 0.2.0-dev.33.41 keeps mods' items and what mods put on gear, makes modded furniture work with many more looks, and fixes bugs."
 files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
 
 [build]
