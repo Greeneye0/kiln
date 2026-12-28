@@ -5,7 +5,7 @@
 // every call (Require), so InstanceData is off, naming items.instances, while kiln.items has no v4 or the feature is off.
 namespace Kiln;
 
-internal sealed class InstanceGame : IInstanceWorld
+internal sealed class InstanceGame(Func<int?>? readLevelCap = null) : IInstanceWorld
 {
     private Action<ItemInstanceRef, InstancePlace, InstancePlace>? _moved;
     private Action<ItemInstanceRef, InstancePlace, ulong>? _gone;
@@ -128,31 +128,28 @@ internal sealed class InstanceGame : IInstanceWorld
         return Math.Clamp(level - u, rg.Min, rg.Max) + u;
     }
 
-    /// <summary>The highest item level in the game's table (server 27410843), for as long as the table cannot be read.</summary>
-    private const int KnownHighestLevel = 55;
+    private int _highestLevel;
+    private long _highestLevelNext;
 
-    private static int _highestLevel;
-    private static long _highestLevelNext;
+    public void ResetLevelCap()
+    {
+        _highestLevel = 0;
+        _highestLevelNext = 0;
+    }
 
-    /// <summary>The balancing table's itemLevelCap: the game's item_level_check sets every new item entity's level down to it. Read
-    /// once, the game has it from its start on; asked at most once a second until then, and not again after an error.</summary>
-    private static int ReadHighestLevel()
+    // The boot table may differ in the next world. Until one valid table answers, keep levels distinct
+    // and try again on a later match. Guessing 55 could put a value on a different item on a modded server.
+    private int ReadHighestLevel()
     {
         if (_highestLevel > 0) return _highestLevel;
         var now = Environment.TickCount64;
-        if (now < _highestLevelNext) return KnownHighestLevel;
+        if (now < _highestLevelNext) return int.MaxValue;
+        var cap = readLevelCap is null ? Items.ReadItemLevelCap() : readLevelCap();
+        if (cap is > 0 and <= Items.MaxGearLevel) return _highestLevel = cap.Value;
+        if (_highestLevelNext == 0)
+            SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: itemLevelCap is {cap?.ToString() ?? "unavailable"}. Item data keeps different levels distinct until the table can be read.");
         _highestLevelNext = now + 1000;
-        try
-        {
-            if (ReflectedResources.All("keen::BalancingTable").FirstOrDefault()?.Get<int>("itemLevelCap") is { } cap and > 0) return _highestLevel = cap;
-        }
-        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or InvalidDataException
-            or FormatException or InvalidCastException or OverflowException or NotSupportedException)
-        {
-            _highestLevelNext = long.MaxValue;
-            SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: the game's highest item level cannot be read ({e.Message}); item data takes it as {KnownHighestLevel}");
-        }
-        return KnownHighestLevel;
+        return int.MaxValue;
     }
 
     /// <summary>The item type's level range from the server world's item list, and whether that list is there: it is empty for

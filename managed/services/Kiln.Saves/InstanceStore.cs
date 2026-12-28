@@ -451,6 +451,7 @@ internal sealed partial class InstanceStore
         _afterPass.Clear();
         _housekeepingEvents = false;
         _cleared++;
+        _world?.ResetLevelCap();
         var hadVisuals = HasAnyVisuals();
         foreach (var l in _live.Values) Unfollow(l);
         foreach (var p in _pending) Unfollow(p.Item);

@@ -285,6 +285,21 @@ public static unsafe partial class Items
         return (uint)(item.Entity.Serial & IdentitySources.MaxStampValue);
     }
 
+    /// <summary>The item level limit applied to newly created entities. A missing or ambiguous table is not
+    /// evidence that two different levels are the same. Item records store one byte.</summary>
+    internal static int? ReadItemLevelCap()
+    {
+        try
+        {
+            return ReflectedResources.All("keen::BalancingTable").SingleOrDefault()?.Get<int>("itemLevelCap");
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or InvalidDataException
+            or FormatException or InvalidCastException or OverflowException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>The level range of an item's type as the game's own item registry has it now (<c>ItemInfo.itemLevelRange</c>,
     /// what the game clamps a level into at a load), read through the item's entity: there from the first step in which the
     /// item can be read, seconds before <see cref="All"/> has the items. Null when it cannot be read (the item is gone, no gear

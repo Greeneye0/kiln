@@ -83,6 +83,9 @@ internal interface IInstanceWorld
     /// <summary>The game's highest item level: a load sets every item down to it.</summary>
     int HighestLevel => int.MaxValue;
 
+    /// <summary>Discard the previous world's balancing table without reading the new one yet.</summary>
+    void ResetLevelCap() { }
+
     /// <summary>The item now; null when it is gone or the ref's stamp is no longer the id's stamp.</summary>
     /// <exception cref="KilnUnavailableException">The reads cannot answer right now (never "gone" for that).</exception>
     InstanceItem? Read(ItemInstanceRef item);

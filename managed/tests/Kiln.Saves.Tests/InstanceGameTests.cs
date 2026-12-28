@@ -124,6 +124,37 @@ public sealed class InstanceGameTests : IDisposable
     }
 
     [Fact]
+    public void NoTableCannotMakeDifferentLevelsEqual()
+    {
+        Assert.False(ReflectedResources.Available);
+        Assert.Equal(int.MaxValue, new InstanceGame().HighestLevel);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(256)]
+    public void OnlyAValidLevelCapIsUsedAndOnlyForOneWorld(int? invalid)
+    {
+        var reads = 0;
+        var table = invalid;
+        var game = new InstanceGame(() => { reads++; return table; });
+        var storage = new StorageInstanceWorld(game, p => p, p => [p], _ => true);
+        Assert.Equal(int.MaxValue, storage.HighestLevel);
+        Assert.Equal(1, reads);
+        storage.ResetLevelCap();
+        table = 60;
+        Assert.Equal(60, storage.HighestLevel);
+        Assert.Equal(60, storage.HighestLevel);
+        Assert.Equal(2, reads);
+        storage.ResetLevelCap();
+        table = 41;
+        Assert.Equal(41, storage.HighestLevel);
+        Assert.Equal(3, reads);
+    }
+
+    [Fact]
     public void APlacedItemKeepsItsHolderAndFlatSlotAsKilnItemsNumbersThem()
     {
         var holder = new EntityId(2042);
