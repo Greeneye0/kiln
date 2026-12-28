@@ -363,6 +363,32 @@ bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>
     return true;
 }
 
+// The models of looks that wear another look's model file in their own way: the cook lists them in assets/cooked/looks.v1.json, as
+// assets.json lists the others, and not in assets.json, which the mod ships and an older Kiln reads too (tools/modelcook/cook/worn.py).
+// Appends its entries to `entries`; "" or why the list is not read. A mod without such looks has no list. Only new resources of the
+// mod's cooked folder are taken: a list can't do what assets.json can. Host-tested (tests/test_own_looks.cpp).
+template <class Exists, class Read, class MadeHere>
+std::string append_own_looks(const fs::path& base, json* entries, Exists&& exists, Read&& read, MadeHere&& made_here) {
+    const fs::path file = base / "cooked" / "looks.v1.json";
+    if (!exists(file)) return {};
+    std::vector<uint8_t> text;
+    std::string why;
+    if (!read(file, &text, &why)) return "cooked/looks.v1.json: " + why;
+    if (!made_here(file, text)) return {};  // said there
+    const json doc = json::parse(text.begin(), text.end(), nullptr, false);
+    if (!doc.is_object() || !doc.contains("entries") || !doc["entries"].is_array()) return "cooked/looks.v1.json is not a list of entries";
+    auto text_of = [](const json& e, const char* key) {
+        const auto it = e.is_object() ? e.find(key) : e.end();
+        return it != e.end() && it->is_string() ? it->template get<std::string>() : std::string();
+    };
+    int other = 0;
+    for (const json& e : doc["entries"]) {
+        if (text_of(e, "kind") == "resource" && text_of(e, "mode") == "new" && text_of(e, "file").rfind("cooked/", 0) == 0) entries->push_back(e);
+        else ++other;
+    }
+    return other ? "cooked/looks.v1.json: " + std::to_string(other) + " entries that name no new cooked resource are left out" : std::string();
+}
+
 // `doc_in`: a manifest that is not the file (a boot generation's document, chapter 08), its files still the mod's own.
 // `errors`: each entry error, "entries[<i>] (<kind> <file>): <what>" (a boot generation's prepare refuses a required mod for
 // the first one), a cooked file this game's cook did not make and that is therefore not loaded included.
@@ -404,6 +430,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     std::string problems, not_here_names, unmade_names;
     size_t at = 0;  // the entry being read: entry errors name it
     std::string at_kind, at_file;
+    bool own_look = false;  // a look's own model (append_own_looks): without it the look shows another's, so it refuses no mod: never in `errors`
     auto entry_label = [&] {
         return "entries[" + std::to_string(at) + "]" + (at_kind.empty() && at_file.empty() ? std::string() : " (" + at_kind + (at_file.empty() ? "" : " " + at_file) + ")");
     };
@@ -423,7 +450,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         int& n = v == CookedVerdict::Refuse ? not_here : unmade;
         std::string& names = v == CookedVerdict::Refuse ? not_here_names : unmade_names;
         if (++n <= 3) names += (names.empty() ? "" : ", ") + name;
-        if (v == CookedVerdict::Refuse && errors)
+        if (v == CookedVerdict::Refuse && errors && !own_look)
             errors->push_back(entry_label() + ": cooked file " + name + " was not cooked by this game's cook, so it is not loaded (cook the mod here)");
         return v == CookedVerdict::LoadUnmade;
     };
@@ -455,14 +482,21 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         ++errs;
         problems += (problems.empty() ? "" : "; ") + m;
         LOGW("assets: %s: %s", mod_dir.c_str(), m.c_str());
-        if (errors) errors->push_back(entry_label() + ": " + m);
+        if (errors && !own_look) errors->push_back(entry_label() + ": " + m);
     };
     if (doc.contains("entries") && !doc["entries"].is_array()) {
         *report = "assets.json: \"entries\" is not an array";
         if (errors) errors->push_back(*report);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    const json entries = doc.value("entries", json::array());
+    json entries = doc.value("entries", json::array());
+    const size_t in_manifest = entries.size();
+    if (g_client && !doc_in) {  // a dedicated server draws nothing
+        own_look = true;
+        auto exists = [&](const fs::path& f) { return fs::exists(f, ec); };
+        if (const std::string bad = append_own_looks(base, &entries, exists, read, made_here); !bad.empty()) fail(bad);
+        own_look = false;
+    }
     // What only a game client uses, by what the entry is (a model and its render data): a dedicated server skips it. The manifest is
     // the same file on a server and in a player's game; a server's cook made no model, and one copied from a PC is not served either.
     std::vector<bool> clients_only;
@@ -491,6 +525,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     for (const json& e : entries) {
         const size_t i = index++;
         at = i;
+        own_look = i >= in_manifest;
         at_kind.clear();
         at_file.clear();
         if (!e.is_object()) {
