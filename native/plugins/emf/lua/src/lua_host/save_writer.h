@@ -82,11 +82,8 @@ public:
         {
             std::lock_guard<std::mutex> l(m_);
             if (!alive_) return false;
-            const auto [it, first] = files_.try_emplace(file);
-            if (first) {
-                it->second.mod = mod;
-                it->second.turn = ++turns_;
-            }
+            const auto [it, first] = files_.try_emplace(file, File{mod, newest});
+            if (first) it->second.turn = ++turns_;
             it->second.text = std::move(newest);  // a file whose write failed keeps the time of its next try
         }
         work_.notify_all();
@@ -246,7 +243,19 @@ private:
     SaveHooks hooks_;
     mutable std::mutex m_;
     std::condition_variable work_, done_;
-    std::map<std::wstring, File> files_;  // what is not on the disk
+    // The game's folder is fixed. The rest (mod id, slot and suffix) is ASCII. Keep the original path for the
+    // write, but a second spelling of it must replace the same entry, including a write that will be retried.
+    struct ByPath {
+        static wchar_t fold(wchar_t c) {
+            if (c == L'/') return L'\\';
+            return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c + L'a' - L'A') : c;
+        }
+        bool operator()(const std::wstring& a, const std::wstring& b) const {
+            return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(),
+                                                [](wchar_t x, wchar_t y) { return fold(x) < fold(y); });
+        }
+    };
+    std::map<std::wstring, File, ByPath> files_;  // what is not on the disk
     std::function<void()> job_;
     uint64_t turns_ = 0;
     uint32_t flushing_ = 0;

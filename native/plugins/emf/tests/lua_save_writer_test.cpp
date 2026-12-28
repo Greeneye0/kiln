@@ -72,6 +72,23 @@ int main() {
     {
         FakeDisk d;
         SaveWriter w;
+        w.start(d.hooks());
+        d.fails = true;
+        w.put("one", L"C:\\Game\\config\\keeper\\000a.txt", "old");
+        check(w.flush(5000) == 1, "the first write failed");
+        std::string text;
+        const auto alias = L"c:/game/config/KEEPER/000A.TXT";
+        check(w.failing(alias) && w.waiting(alias, text) && text == "old", "the same Windows file has one failure and text");
+        w.put("two", alias, "new");
+        check(w.flush(5000) == 1 && d.failed == 1 && w.waiting(L"C:\\Game\\config\\keeper\\000a.txt", text) && text == "new",
+              "another caller using a different spelling replaces the failed text");
+        d.fails = false;
+        check(w.stop(5000) == 0 && d.at(L"C:\\Game\\config\\keeper\\000a.txt") == "new",
+              "an older failed write cannot overtake the replacement on retry");
+    }
+    {
+        FakeDisk d;
+        SaveWriter w;
         check(!w.put("m", L"a", "x") && d.writes() == 0, "without a thread nothing is taken");
         SaveHooks h = d.hooks();
         h.spawn = [](std::function<void()>) -> std::thread { throw std::runtime_error("no thread"); };
