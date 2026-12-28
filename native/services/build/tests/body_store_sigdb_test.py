@@ -24,6 +24,10 @@ sys.path.insert(0, str(ROOT / "tools/sigport"))
 from peimg import Image
 from sides import compose
 from sigdb_check import HOLE, Resolver
+sys.path.insert(0, str(ROOT / "tools/registrygen"))
+from regmap_check import TypeDb
+
+DIR = None
 
 SERVER_FEATURE, CLIENT_FEATURE = "build.body_store_dynamic", "build.body_store_display"
 CREATE = "build/AnimatedBodiesCreate"
@@ -47,6 +51,8 @@ def _record(side, path):
 
 class BodyStoreSigdbTest(unittest.TestCase):
     def test_newest_builds(self):
+        if DIR is None:
+            self.skipTest("pass BINARIES_DIR to check the two executables")
         for (side, build), (create, callers) in KNOWN.items():
             path = DIR / f"{side}-{build}" / ("enshrouded.exe" if side == "client" else "enshrouded_server.exe")
             with self.subTest(exe=str(path)):
@@ -92,6 +98,9 @@ class BodyStoreSigdbTest(unittest.TestCase):
 
         rec = _record(side, path)
         self.assertIsNotNone(rec, f"{tag}: no build record")
+        db = TypeDb([], hashlib.sha256(path.read_bytes()).hexdigest(), side)
+        db.exe_path = str(path)
+        self.assertIn(CREATE, db.hook_names(ROOT), f"{tag}: registry disagrees with sigdb")
         self.assertTrue(rec["features"].get(SERVER_FEATURE), f"{tag}: the record lacks {SERVER_FEATURE}")
         self.assertEqual(int(rec["symbols"][CREATE], 16), create, f"{tag}: the record's {CREATE}")
         print(f"{tag}: create {create:#x}, {len(callers)} caller(s), heaps {', '.join(n.decode() for n in HEAPS[side])}")
@@ -114,7 +123,8 @@ class BodyStoreSigdbTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_dir():
+    if len(sys.argv) > 2 or (len(sys.argv) == 2 and not Path(sys.argv[1]).is_dir()):
         raise SystemExit("usage: body_store_sigdb_test.py BINARIES_DIR")
-    DIR = Path(sys.argv[1])
+    if len(sys.argv) == 2:
+        DIR = Path(sys.argv[1])
     unittest.main(argv=sys.argv[:1])
