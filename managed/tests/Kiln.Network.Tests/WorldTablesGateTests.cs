@@ -100,9 +100,9 @@ public class WorldTablesGateTests
     public void SaysThatTheServerNeedsARestartWhenWhatWaitsExplainsIt()
     {
         // the new one's GUID sorts between the server's, so it also moves brick-a's id: the restart settles both
-        Assert.Equal(Restart + "; your game is fine.",
+        Assert.Equal(Restart + "; restarting your game doesn't help.",
             WorldTablesGate.Describe(Server, "213=041e7974e9d05097,214=05aa,215=0bc0dd6153c25d22", null, null, [New]));
-        Assert.Equal(Restart + "; your game is fine.", WorldTablesGate.Describe([], "213=05aa", new Dictionary<string, string>(), "", [New]));
+        Assert.Equal(Restart + "; restarting your game doesn't help.", WorldTablesGate.Describe([], "213=05aa", new Dictionary<string, string>(), "", [New]));
     }
 
     [Theory]

@@ -320,11 +320,11 @@ internal static unsafe class WorldTablesGate
         {
             // still missing on the client once the server has restarted
             if (!cut) notes.AddRange((waiting ?? []).Where(w => w.Pool == null && !comes.Contains(w)).Select(w => $"you don't have {w.Label}"));
-            // Fine only when everything could be compared: whole lists, and no pool (its content here isn't known before the restart).
+            // The server alone has to act only when everything could be compared: whole lists, and no pool (its content here isn't known before the restart).
             var compared = !cut && comes.All(w => w.Pool == null) && !(clientPools == null ? serverPools is { Count: > 0 } : clientPools.Split(',').Contains(CutPart));
             var things = comes.Any(w => w.Pool == null) ? "new building or terrain materials" : "new building material choices";
             first = $"This server has {things} from {ModNames(comes.Select(w => w.Mod))} that come in when it starts again. The server needs one more restart" +
-                (compared && notes.Count == 0 ? "; your game is fine." : ".");
+                (compared && notes.Count == 0 ? "; restarting your game doesn't help." : ".");
             if (notes.Count == 0) return first;
             first += " Apart from that: ";
         }
