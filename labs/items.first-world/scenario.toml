@@ -1,0 +1,92 @@
+schema  = 1
+id      = "items.first-world"
+about   = "Items a data pack adds through the items registry are in a server's world before its save is read, and copies of them in a chest come back"
+level   = "server"
+touches = ["native/services/content/**", "managed/services/Kiln.Content/**", "managed/services/Kiln.Items/**"]
+limit_s = 900
+
+# A server has one world for each start of the process. Up to 0.2.0-dev.33.40 an added item whose like item has configs (armour, weapons, food,
+# gems) was refused in the first world of a process, so no server ever had one.
+[server]
+new    = true
+mods   = ["wardrobe-pack", "wardrobe-probe"]
+rows   = ["kiln.content", "content.items", "kiln.items", "items.read", "items.transaction", "build.write", "spawn.create", "saves.request"]
+config = { "kiln/data/wardrobe-probe/task.txt" = "place\n" }
+
+# 1: a new world with the pack. One of each into a chest
+[[step]]
+do = "probe"
+mod = "wardrobe-probe"
+within_s = 180
+
+# 2: a plain restart
+[[step]]
+do = "restart"
+config = { "kiln/data/wardrobe-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "wardrobe-probe"
+within_s = 90
+
+# 3: another world, made without the pack. 4: the pack is added to it. 5: a plain restart
+[[step]]
+do = "restart"
+new = true
+without = ["wardrobe-pack"]
+config = { "kiln/data/wardrobe-probe/task.txt" = "place\n" }
+
+[[step]]
+do = "probe"
+mod = "wardrobe-probe"
+within_s = 180
+
+[[step]]
+do = "restart"
+config = { "kiln/data/wardrobe-probe/task.txt" = "give\n" }
+
+[[step]]
+do = "probe"
+mod = "wardrobe-probe"
+within_s = 90
+
+[[step]]
+do = "restart"
+config = { "kiln/data/wardrobe-probe/task.txt" = "look\n" }
+
+[[step]]
+do = "probe"
+mod = "wardrobe-probe"
+within_s = 90
+
+[[fact]]
+id = "a new world has both items before its save is read"
+expect = 'before_the_save(1) == ["chest", "gem"]'
+
+[[fact]]
+id = "so has a world made without the pack, once the pack is there"
+expect = 'before_the_save(4) == ["chest", "gem"]'
+
+[[fact]]
+id = "none is refused in any start"
+expect = 'said("not registered in the server world") == 0'
+
+[[fact]]
+id = "one of each is in the chest, and still there after a restart"
+expect = 'own(1) == ["chest 1", "gem 1"] and own(2) == ["chest 1", "gem 1"]'
+
+[[fact]]
+id = "the same in the world the pack was added to"
+expect = 'own(4) == ["chest 1", "gem 1"] and own(5) == ["chest 1", "gem 1"]'
+
+[[fact]]
+id = "the added chest piece is the gear its like item is"
+expect = "same_gear(1) and same_gear(2) and same_gear(5)"
+
+[[control]]
+id = "the chest and the game's own items in it came back at every start"
+expect = "all_logs()"
+
+[[control]]
+id = "the start without the pack knew neither item"
+expect = "before_the_save(3) == []"

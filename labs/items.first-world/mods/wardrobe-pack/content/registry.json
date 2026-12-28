@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "registry": {
+    "add": [
+      { "registry": "items", "entry": "add", "id": "wardrobe-pack:plain_chest", "like": "game:armor_t4_ranger_adventurer_chest_loot",
+        "name": "Plain Chest", "description": "A chest piece from a data pack." },
+      { "registry": "items", "entry": "add", "id": "wardrobe-pack:poison_gem", "like": "game:t1_gem_gemofbleeding",
+        "name": "Poison Gem", "fields": { "debuff": "game:buff_5f425faf" } }
+    ]
+  }
+}

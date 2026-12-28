@@ -1,0 +1,11 @@
+{
+  "id": "wardrobe-probe",
+  "name": "wardrobe probe (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "WardrobeProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Says which of wardrobe-pack's items the server world has before its save is read, puts one of each into a chest, and says at every start what the chest holds."
+}
