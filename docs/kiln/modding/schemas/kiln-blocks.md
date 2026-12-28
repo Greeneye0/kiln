@@ -1411,6 +1411,7 @@ A chain of 2 to 8 joints the game swings (Kiln.Blocks ModelChainBlock).
 | `rootJoint` | string | yes | The first joint that swings; its parent stays animated. min length 1 |
 | `stiffness` | number |  | Known to work in [1, 1000000]; values outside warn. Default `10000`. |
 | `tipJoint` | string | yes | The last joint, below the root along one branch. min length 1 |
+| `wind` | number |  | How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 0.2.0-dev.33.42 (mod API 0.2.82). Default `0`. min 0 |
 
 ## modelCloth
 
