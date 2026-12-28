@@ -59,6 +59,7 @@ enum: Alpha, Additive
 - `ContactShadows { get; init; } -> bool?` — Default true.
 - `Dissolve { get; init; } -> DissolveBlock?` — The game can fade it in and out with an edge glow, as it does to creatures and placed objects: true, or a...
 - `DoubleSided { get; init; } -> bool?` — Draw both faces, with the normal turned on the back.
+- `Edits { get; init; } -> string?` `0.2.82` — The GUID of a game material to keep, adding only `MaterialBlock.Subsurface`.
 - `Emissive { get; init; } -> EmissiveBlock?` — What glows: a PNG, `#rrggbb`, or an `EmissiveBlock`.
 - `Frost { get; init; } -> bool?` — Takes frost in the cold.
 - `Kind { get; init; } -> MaterialKind?` — What it is, and where every other field starts from.
@@ -73,6 +74,7 @@ enum: Alpha, Additive
 - `Shader { get; init; } -> string?` — Reserved for surface shaders, which aren't built yet.
 - `Shadows { get; init; } -> bool?` — Casts a shadow.
 - `Snow { get; init; } -> bool?` — Takes snow.
+- `Subsurface { get; init; } -> SubsurfaceBlock?` `0.2.82` — Light under the skin on a model.
 - `Tint { get; init; } -> string?` — `#rrggbb`, sRGB: multiplies the albedo.
 - `Translucent { get; init; } -> float?` — 0 to 1: how much light comes through from behind.
 - `UvScale { get; init; } -> MaterialUvScale?` — Repeats of every map: a number, or `(u, v)`.
@@ -202,6 +204,14 @@ enum: Wrap, Mirror, Clamp, ClampToZero
 - `static Ring(float radius) -> SpawnShape` — On a circle in the effect's horizontal plane.
 - `static Shell(float radius) -> SpawnShape` — On a sphere's surface.
 - `static Sphere(float radius, float? inner = null) -> SpawnShape` — Inside a sphere; with `inner`, outside that radius too.
+
+## SubsurfaceBlock `0.2.82` — Light that spreads inside a model's surface.
+- `Color { get; init; } -> string?` — How far red, green and blue travel as fractions of `SubsurfaceBlock.Radius`.
+- `static implicit operator SubsurfaceBlock(bool on) -> SubsurfaceBlock` — True uses the default skin settings.
+- `Mask { get; init; } -> string?` — PNG in your mod, red channel.
+- `Radius { get; init; } -> double?` — Distance in millimetres, 0.5 to 64.
+- `Strength { get; init; } -> double?` — How much of the light spreads, 0 to 1.
+- `Thickness { get; init; } -> string?` — PNG in your mod, red channel.
 
 ## VfxBlock — One effect: particles, a light.
 - `Comment { init; }` — Data files may say it.
