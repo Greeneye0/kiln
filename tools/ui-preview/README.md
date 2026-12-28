@@ -24,7 +24,8 @@ device gets a fresh process, scratch catalog and placeholder art. The check repo
 lead on a two-mod list. It sends Enter or A only after verifying that the Tools rail item has live, visible
 focus and no popup or active control. It then checks focus on the tabs, level filter and log rows with an
 empty log and as entries arrive. When rotation removes the focused row, focus follows the last remaining
-row or returns to the filter if the log is empty or fully filtered. A missing widget service, wrong
+row or returns to the filter if the log is empty or fully filtered. Last, it opens a setting that holds items
+(`[ItemPicker]`), removes them one by one and leaves the page with Back and with Done. A missing widget service, wrong
 controller button state, failed focus check or ImGui assertion fails the run.
 
 How it works:

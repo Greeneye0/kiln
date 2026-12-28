@@ -6095,7 +6095,12 @@
       "default": "기본값 {value}",
       "resetLabel": "{name}을(를) 기본값으로 초기화",
       "removeItem": "{item} 삭제",
-      "addItem": "{type} 추가"
+      "addItem": "{type} 추가",
+      "needs": "{setting}: {value}일 때만",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "changed": "변경됨",
+      "invalid": "잘못된 값"
     },
     "taskProgress": {
       "titleFailed": "{title} 실패",

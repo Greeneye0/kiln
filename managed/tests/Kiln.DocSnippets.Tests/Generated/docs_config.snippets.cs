@@ -33,6 +33,47 @@ public sealed class AltarSettings
 namespace DocSnippets.docs_config_3
 {
 #line 133 "docs/kiln/config.md"
+public sealed class LootSettings
+{
+    [Comment("Never picked up."), ItemPicker]
+    public List<string> Skip { get; set; } = ["Material_T1_Twigs"];
+
+    [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+    public uint Bait { get; set; }                          // 0: none
+}
+#line default
+}
+
+namespace DocSnippets.docs_config_4
+{
+#line 166 "docs/kiln/config.md"
+public enum FountainMotion { Still, Fountain, Cascade }
+
+public sealed class FountainSettings
+{
+    public FountainMotion Motion { get; set; } = FountainMotion.Still;
+
+    [ShowWhen(nameof(Motion), FountainMotion.Fountain, FountainMotion.Cascade)]
+    public float Height { get; set; } = 3;   // Hidden while Motion is Still
+
+    public bool OwnLook { get; set; }
+
+    [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";
+    [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; } = 1;
+}
+
+public sealed class WaterSettings
+{
+    public bool Fountains { get; set; } = true;
+    [ShowWhen(nameof(Fountains))] public FountainSettings Garden { get; set; } = new();   // everything in the section
+    [Collapsed] public FountainSettings Harbour { get; set; } = new();                     // starts closed
+}
+#line default
+}
+
+namespace DocSnippets.docs_config_5
+{
+#line 275 "docs/kiln/config.md"
 public sealed class LookSettings
 {
     [Personal("only changes what you see")] public bool ShowSightRays { get; set; }
@@ -40,38 +81,5 @@ public sealed class LookSettings
 }
 
 [Personal] public sealed class HudSection { public int Scale { get; set; } = 100; }   // every entry in it, no reason given
-#line default
-}
-
-namespace DocSnippets.docs_config_4
-{
-#line 155 "docs/kiln/config.md"
-public enum CameraMotion { Full, Calm, Off }
-
-public sealed class RidingSettings
-{
-    [Personal("how much the riding camera moves", ServerReads = true)]
-    public CameraMotion FlightCamera { get; set; } = CameraMotion.Full;
-}
-
-public sealed class RidingMod : Mod
-{
-    private ModConfig<RidingSettings> _riding = null!;
-
-    public override void OnLoad()
-    {
-        _riding = Config.Register<RidingSettings>(ConfigKind.Common, "riding");
-        Events.On<PlayerSettingChangedEvent>(e =>
-        {
-            if (e.Config == _riding) Apply(e.Player);   // the server's tick thread
-        });
-    }
-
-    private void Apply(EntityId rider)
-    {
-        var motion = _riding.PlayerValue<CameraMotion>(rider, "flightCamera");
-        Log.Info($"{rider} rides with camera motion {motion}");
-    }
-}
 #line default
 }

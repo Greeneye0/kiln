@@ -1312,7 +1312,7 @@ public sealed class ResetAsksTests : IDisposable
 /// <summary>Settings form scroll, selection, and focus restoration across Esc/Insert closes, Mouse4/Mouse5 history,
 /// missing fields, unloaded mods, scale changes, active edits, and profile switches (GitHub kiln#299 and kiln#300).</summary>
 [Collection(UiSerial.Name)]
-public sealed unsafe class SettingsRestoreAndHistoryTests : IDisposable
+public sealed unsafe partial class SettingsRestoreAndHistoryTests : IDisposable
 {
     private const string LongMod = "worst-map-controls";
 

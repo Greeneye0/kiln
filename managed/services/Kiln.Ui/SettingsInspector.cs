@@ -16,7 +16,9 @@ internal static class SettingsFacts
     /// setting's choices are drawn as their tiles instead: <see cref="SettingsInspector"/>).</summary>
     public static IReadOnlyList<(string Key, string Value)> Value(SettingField f, object? shown)
     {
-        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), SettingsText.Value(f, shown)) };
+        // a list setting's chosen items are drawn with their icons instead (SettingsInspector.ChosenItems): here only how many
+        var current = f.Items is { Many: true } spec ? SettingItemLists.ButtonWords(spec, shown) : SettingsText.Value(f, shown);
+        var pairs = new List<(string, string)> { (KilnText.T("settingspage.inspector.current"), current) };
         if (f.Default is not null) pairs.Add((KilnText.T("settingspage.inspector.default"), SettingsText.Value(f, f.Default)));
         switch (f.Kind)
         {
@@ -25,6 +27,7 @@ internal static class SettingsFacts
                 if (f.Step > 0) pairs.Add((KilnText.T("settingspage.inspector.increment"), SettingsText.Number(f, f.Step)));
                 break;
             case SettingControl.Choice when f.Visual != SettingVisual.None:
+            case SettingControl.Items:
                 break;
             case SettingControl.Choice:
             case SettingControl.Toggle:
@@ -177,9 +180,35 @@ internal sealed class SettingsInspector
             ui.PlaceNextWidget(x0, rawY - 14 * s * g, x0 + rawW, rawY + 14 * s * g);
         }
         else ui.PlaceNextWidget(x1 - rawW, rawY - 14 * s * g, x1, rawY + 14 * s * g);
-        ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        // words wider than the whole column (the largest Kiln size and text scale) are smaller, not cut
+        var rawFull = t.TypeOf(GameTextStyle.UiControl).Size;
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiControl, TextFit.SizeFor(rawNeed - 40 * s, rawW - 40 * s, rawFull, 14))))
+            ui.CheckOption(raw + "##raw", ref _raw, new UiWidgetOptions { Compact = true });
+        // a long word in the setting's name (German compounds at 150 % size and 140 % text scale) is smaller so it fits the column
+        var titleType = t.TypeOf(TitleStyle);
+        var titleFull = titleType.Size;
+        var titleSize = titleFull;
+        if (titleFull > 0 && w > 0)
+        {
+            var labelW = ui.MeasureStyledText(f.Label, TitleStyle).Width;
+            if (labelW > w)
+            {
+                var maxWord = f.Label.IndexOf(' ') < 0 && f.Label.IndexOf('\n') < 0 ? labelW : 0f;
+                if (maxWord == 0f)
+                    foreach (var word in f.Label.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries))
+                        maxWord = Math.Max(maxWord, ui.MeasureStyledText(word, TitleStyle).Width);
+                titleSize = TextFit.SizeFor(maxWord, w, titleFull, 18);
+            }
+        }
         var titleLh = SettingsDraw.LineHeight(ui, t, TitleStyle, s);
-        y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
+        if (titleSize < titleFull)
+        {
+            titleLh *= titleSize / titleFull;
+            var titleInk = titleType.Color == UiToken.Ink ? (UiToken?)null : UiToken.Ink;
+            using (ui.TokenOverride(UiKit.Sized(t, TitleStyle, titleSize)))
+                y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, titleInk, x0, top + TitleMiddle * s + below - titleLh / 2, w, s, titleLh);
+        }
+        else y = SettingsDraw.Paragraph(ui, t, f.Label, TitleStyle, UiToken.Ink, x0, top + TitleMiddle * s + below - titleLh / 2, w, s);
         var bodyLh = SettingsDraw.LineHeight(ui, t, AboutStyle, s);
         var textEnd = y;
         if (f.Description is { Length: > 0 } about)
@@ -227,6 +256,7 @@ internal sealed class SettingsInspector
         y = cy + 12 * s;
         foreach (var (k, v) in SettingsFacts.Value(f, shown)) y = Pair(ui, t, k, v, x0, x1, y, s);
         if (f.Kind == SettingControl.Choice && f.Visual != SettingVisual.None) y = VisualChoices(ui, t, f, shown, x0, x1, y, s);
+        if (f is { Kind: SettingControl.Items, Items: { Many: true } spec }) y = ChosenItems(ui, t, spec, shown, x0, x1, y, s);
         cy = y + 34 * s;
         SettingsDraw.Divider(ui, x0, cy, KilnText.T("settingspage.inspector.scope"), s);
         y = cy + 12 * s;
@@ -239,9 +269,11 @@ internal sealed class SettingsInspector
             var bw = ui.MeasureStyledText(KilnText.T("settingspage.marker.restart"), GameTextStyle.UiMark).Width + 36 * s;
             ui.PlaceNextWidget(x0, py, x0 + bw, py + 30 * s);
             ui.StateBadge(KilnText.T("settingspage.marker.restart"), UiTone.Warn);
-            Centred(ui, t, x0 + bw + 14 * s, py + 15 * s, SettingsDraw.Fit(ui, active, GameTextStyle.UiSecondary, w - bw - 14 * s),
-                GameTextStyle.UiSecondary, UiToken.Sub, s);
             y = py + 30 * s;
+            // on its own line under the badge where it does not fit beside it: its end is the value in use
+            if (ui.MeasureStyledText(active, GameTextStyle.UiSecondary).Width <= w - bw - 14 * s)
+                Centred(ui, t, x0 + bw + 14 * s, py + 15 * s, active, GameTextStyle.UiSecondary, UiToken.Sub, s);
+            else y = SettingsDraw.Paragraph(ui, t, active, GameTextStyle.UiSecondary, UiToken.Sub, x0, y + 8 * s, w, s);
         }
         if (f.Error is { } error) y = SettingsDraw.Paragraph(ui, t, error, GameTextStyle.UiSecondary, UiToken.Bad, x0, y + 12 * s, w, s);
         if (f.Kind == SettingControl.Slider && f.Editable && (f.SoftMin || f.SoftMax)) y = Exact(ui, ctx, t, owner, f, shown, apply, typed, x0, w, y);
@@ -315,15 +347,14 @@ internal sealed class SettingsInspector
         {
             var c = f.Choices[i];
             float ty0 = y + (line - tile) / 2 * s, ty1 = ty0 + tile * s, tx1 = x0 + tile * s;
-            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, t[UiToken.Field]);
-            if (c.Swatch is { } colour) ui.DrawRect(UiLayer.Window, x0 + 4 * s, ty0 + 4 * s, tx1 - 4 * s, ty1 - 4 * s, colour);
-            else if (SettingItems.Picture(c.Item) is { } picture)
+            var edge = i == chosen ? t[UiToken.Gold] : c.Rarity ?? t[UiToken.FieldEdge];
+            if (c.Swatch is { } colour)
             {
-                SettingsDraw.MoveTo(ui, x0 + 2 * s, ty0 + 2 * s);
-                ui.Image(picture, (tile - 4) * s, (tile - 4) * s);
+                ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, t[UiToken.Field]);
+                ui.DrawRect(UiLayer.Window, x0 + 4 * s, ty0 + 4 * s, tx1 - 4 * s, ty1 - 4 * s, colour);
+                ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, edge, 0, Math.Max(1, MathF.Round((i == chosen ? 2 : 1) * s)));
             }
-            ui.DrawRect(UiLayer.Window, x0, ty0, tx1, ty1, i == chosen ? t[UiToken.Gold] : c.Rarity ?? t[UiToken.FieldEdge], 0,
-                Math.Max(1, MathF.Round((i == chosen ? 2 : 1) * s)));
+            else SettingsDraw.ItemTile(ui, t, x0, ty0, tile, c.Item, edge, s, i == chosen ? 2 : 1);
             Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, SettingsDraw.Fit(ui, c.Label, GameTextStyle.UiControl, x1 - x0 - (tile + 12) * s),
                 GameTextStyle.UiControl, i == chosen ? UiToken.Ink : UiToken.Sub, s);
             y += line * s;
@@ -332,27 +363,84 @@ internal sealed class SettingsInspector
         return y + 6 * s;
     }
 
-    // a key / value pair over a hairline, 42 units (the value right-aligned, wrapped to 70 % of the width when long); answers
-    // where it ends
+    // A list setting's items, as the visual choices: one line each, its icon and its name (what no item has: its text, muted), the
+    // first ChosenShown and how many more there are. Passive: no focus stops. Answers where it ends.
+    private static float ChosenItems(UiDraw ui, UiTokens t, SettingItemSpec spec, object? shown, float x0, float x1, float y, float s)
+    {
+        var texts = SettingItemLists.Parse(spec, shown);
+        if (texts.Count == 0) return y;
+        const float tile = 26, line = 36;
+        y += 6 * s;
+        // the last line says how many more; one more alone is shown instead of counted
+        var count = texts.Count > ChosenShown + 1 ? ChosenShown : texts.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var id = SettingItemLists.IdOf(texts[i]);
+            SettingsDraw.ItemTile(ui, t, x0, y + (line - tile) / 2 * s, tile, id, t[UiToken.FieldEdge], s);
+            Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, SettingsDraw.Fit(ui, SettingItemLists.NameOf(texts[i]), GameTextStyle.UiControl,
+                x1 - x0 - (tile + 12) * s), GameTextStyle.UiControl, id is null ? UiToken.Muted : UiToken.Ink, s);
+            y += line * s;
+        }
+        if (count < texts.Count)
+        {
+            Centred(ui, t, x0 + (tile + 12) * s, y + line / 2 * s, "+" + (texts.Count - count).ToString(System.Globalization.CultureInfo.CurrentCulture),
+                GameTextStyle.UiControl, UiToken.Sub, s);
+            y += line * s;
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + 5 * s, x1, y + 6 * s, t[UiToken.Rule].WithAlpha(102));
+        return y + 6 * s;
+    }
+
+    // the most items of a list the panel names
+    private const int ChosenShown = 12;
+
+    // a key / value pair over a hairline, at least 42 units (the value right-aligned beside the key when both fit with
+    // kPairGap between them, wrapped beside the key when there is room, else stacked right-aligned under the key so long
+    // translations and large text scales never overlap or clip the key); answers where it ends
     private static float Pair(UiDraw ui, UiTokens t, string key, string value, float x0, float x1, float y, float s)
     {
-        var maxW = (x1 - x0) * 0.7f;
-        var lines = SettingsText.Wrap(value, maxW, l => ui.MeasureStyledText(l, GameTextStyle.UiControl).Width);
-        if (lines.Count <= 1)
-        {
-            ui.PlaceNextWidget(x0, y, x1, y + 42 * s);
-            ui.ValueRow(key, value);
-            return y + 42 * s;
-        }
+        var w = x1 - x0;
+        var gap = 18 * s;  // widgets_state.h kPairGap
         var lh = SettingsDraw.LineHeight(ui, t, GameTextStyle.UiControl, s);
-        var h = Math.Max(42 * s, lines.Count * lh + 16 * s);
-        Centred(ui, t, x0, y + 21 * s, key, GameTextStyle.UiControl, UiToken.Sub, s);
-        for (var i = 0; i < lines.Count; i++)
+        var rowH = Math.Max(42 * s, lh + 12 * s);
+        var keyW = ui.MeasureStyledText(key, GameTextStyle.UiControl).Width;
+        var valW = ui.MeasureStyledText(value, GameTextStyle.UiControl).Width;
+        var sideRoom = w - keyW - gap;
+        var sideMax = Math.Min(w * 0.7f, sideRoom);
+        if (value.IndexOf('\n') < 0 && valW <= sideMax)
         {
-            var lw = ui.MeasureStyledText(lines[i], GameTextStyle.UiControl).Width;
-            Centred(ui, t, x1 - lw, y + 21 * s + i * lh, lines[i], GameTextStyle.UiControl, UiToken.Ink, s);
+            ui.PlaceNextWidget(x0, y, x1, y + rowH);
+            ui.ValueRow(key, value);
+            return y + rowH;
         }
-        ui.DrawRect(UiLayer.Window, x0, y + h - 1, x1, y + h, t[UiToken.Rule].WithAlpha(102));
-        return y + h;
+        var cy = y + rowH * 0.5f;
+        if (sideMax >= w * 0.35f)
+        {
+            var lines = SettingsDraw.Lines(ui, value, GameTextStyle.UiControl, sideMax);
+            if (lines.Count > 0 && ui.MeasureStyledText(lines[0], GameTextStyle.UiControl).Width <= sideMax)
+            {
+                var h = Math.Max(rowH, lines.Count * lh + 16 * s);
+                Centred(ui, t, x0, cy, key, GameTextStyle.UiControl, UiToken.Sub, s);
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    var line = SettingsDraw.Fit(ui, lines[i], GameTextStyle.UiControl, i == 0 ? sideMax : w);
+                    var lw = ui.MeasureStyledText(line, GameTextStyle.UiControl).Width;
+                    Centred(ui, t, Math.Max(i == 0 ? x0 + keyW + gap : x0, x1 - lw), cy + i * lh, line, GameTextStyle.UiControl, UiToken.Ink, s);
+                }
+                ui.DrawRect(UiLayer.Window, x0, y + h - 1, x1, y + h, t[UiToken.Rule].WithAlpha(102));
+                return y + h;
+            }
+        }
+        var stacked = SettingsDraw.Lines(ui, value, GameTextStyle.UiControl, w);
+        var totalH = Math.Max(rowH, (stacked.Count + 1) * lh + 16 * s);
+        Centred(ui, t, x0, cy, SettingsDraw.Fit(ui, key, GameTextStyle.UiControl, w), GameTextStyle.UiControl, UiToken.Sub, s);
+        for (var i = 0; i < stacked.Count; i++)
+        {
+            var line = SettingsDraw.Fit(ui, stacked[i], GameTextStyle.UiControl, w);
+            var lw = ui.MeasureStyledText(line, GameTextStyle.UiControl).Width;
+            Centred(ui, t, Math.Max(x0, x1 - lw), cy + (i + 1) * lh, line, GameTextStyle.UiControl, UiToken.Ink, s);
+        }
+        ui.DrawRect(UiLayer.Window, x0, y + totalH - 1, x1, y + totalH, t[UiToken.Rule].WithAlpha(102));
+        return y + totalH;
     }
 }

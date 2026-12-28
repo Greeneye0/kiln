@@ -44,6 +44,11 @@ public sealed class ModLocale
     private readonly object _lock = new();
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
     private volatile Tables? _tables;
+    private static long _revision;
+
+    /// <summary>Counts every <see cref="Reload"/> of any mod's locale files (any thread): Kiln.Ui's Settings page reads
+    /// open forms and directory rows again at once instead of waiting for its next refresh tick.</summary>
+    internal static long Revision => Interlocked.Read(ref _revision);
 
     internal ModLocale(string modId, string directory, Logger? log, ModFiles? files = null)
     {
@@ -84,6 +89,102 @@ public sealed class ModLocale
     /// <summary>Some file in the game language's lookup order has <paramref name="key"/>.</summary>
     public bool Has(string key) => TryGetRaw(Game.Language, key, out _);
 
+    /// <summary>Keys under this prefix are a mod's settings in the player's language (Kiln.Ui's Settings page,
+    /// docs/kiln/config.md "Settings in the player's language").</summary>
+    internal const string ConfigPrefix = "config.";
+
+    /// <summary>Some file has a <c>config.*.&lt;setting&gt;</c> text, for a setting in every section.</summary>
+    internal bool HasStarTexts => Load().StarTexts;
+
+    /// <summary>Some file has a key under <see cref="ConfigPrefix"/>.</summary>
+    internal bool HasConfigTexts => Load().ConfigTexts;
+
+    /// <summary>The loaded tables token and every <c>config.*</c> key across all locale files (empty when none).</summary>
+    internal (object Token, string[] Keys) ConfigKeysInfo
+    {
+        get
+        {
+            var t = Load();
+            return (t, t.ConfigKeys);
+        }
+    }
+
+    /// <summary>The Settings page: the text of <paramref name="key"/> as <see cref="GetIn"/> gives it, but a text left blank
+    /// counts as missing and a key no file has is false and not logged: the page has words of its own then.
+    /// <paramref name="general"/>: a second key, asked in each language after the first, before the next language is.
+    /// <paramref name="stars"/>: more keys, asked in their order after those two, also before the next language.
+    /// <paramref name="singleLine"/>: line breaks and tabs become single spaces (for labels, options and captions;
+    /// descriptions keep line breaks).</summary>
+    internal bool TryGetIn(string language, string key, string? general, out string text, bool singleLine = false,
+        IReadOnlyList<string>? stars = null)
+    {
+        var t = Load();
+        foreach (var tag in t.Chain(language))
+            if (t.ByLanguage.TryGetValue(tag, out var table) &&
+                (Clean(table, key, singleLine) ?? (general is null ? null : Clean(table, general, singleLine)) ?? Star(table)) is { } clean)
+            {
+                text = clean.IndexOf('{') < 0 && clean.IndexOf('}') < 0 ? clean : Fill(clean, []);
+                return true;
+            }
+        text = "";
+        return false;
+
+        string? Star(Dictionary<string, string> table)
+        {
+            if (stars is null) return null;
+            foreach (var star in stars)
+                if (Clean(table, star, singleLine) is { } found) return found;
+            return null;
+        }
+    }
+
+    private static string? Clean(Dictionary<string, string> table, string key, bool singleLine) =>
+        table.TryGetValue(key, out var raw) ? CleanSettingText(raw, singleLine) : null;
+
+    // A locale file can be a megabyte. Bound the work of filling, measuring and wrapping one setting, including
+    // repeated wildcard texts. Oversize translations fall through to the next language, like a blank translation.
+    internal static string? CleanSettingText(string raw, bool singleLine)
+    {
+        if (raw.Length == 0 || raw.Length > (singleLine ? 1024 : 4096)) return null;
+        static bool Direction(char c) => c is '\u061c' or '\u200e' or '\u200f' or >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069';
+        static bool Separator(char c) => c is '\u0085' or '\u2028' or '\u2029';
+        var dirty = char.IsWhiteSpace(raw[0]) || char.IsWhiteSpace(raw[^1]);
+        if (!dirty)
+            for (var i = 0; i < raw.Length; i++)
+                if (char.IsControl(raw[i]) || Direction(raw[i]) || Separator(raw[i])) { dirty = true; break; }
+        if (!dirty) return raw;
+        var sb = new StringBuilder(raw.Length);
+        var space = false;
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var c = raw[i];
+            if (Direction(c)) continue;
+            if (Separator(c)) c = '\n';
+            if (singleLine)
+            {
+                if (c is '\r' or '\n' or '\t' or ' ')
+                {
+                    if (sb.Length > 0 && !space) { sb.Append(' '); space = true; }
+                }
+                else if (!char.IsControl(c))
+                {
+                    sb.Append(c);
+                    space = false;
+                }
+            }
+            else if (c == '\r')
+            {
+                if (i + 1 < raw.Length && raw[i + 1] == '\n') i++;
+                sb.Append('\n');
+            }
+            else if (c == '\n') sb.Append('\n');
+            else if (c == '\t') sb.Append(' ');
+            else if (!char.IsControl(c)) sb.Append(c);
+        }
+        var s = sb.ToString().Trim();
+        return s.Length > 0 ? s : null;
+    }
+
     /// <summary>The keys the English file has that <paramref name="language"/> has no text for in its own files: its file
     /// and its main variety's ("de-at" and "de"), without English. A language without a file is owed every key; English
     /// is owed none. What a translator still has to do; the lint rule KL212 reports the same.</summary>
@@ -104,6 +205,7 @@ public sealed class ModLocale
         lock (_lock) _reported.Clear();
         _tables = null;
         Load();
+        Interlocked.Increment(ref _revision);
     }
 
     /// <summary>The language tags tried for <paramref name="language"/>, in order: the language itself, its closest
@@ -419,11 +521,16 @@ public sealed class ModLocale
             ByLanguage = byLanguage;
             Languages = byLanguage.Keys.Order(StringComparer.Ordinal).ToArray();
             Keys = byLanguage.Values.SelectMany(t => t.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            ConfigKeys = Keys.Where(k => k.StartsWith(ConfigPrefix, StringComparison.Ordinal)).ToArray();
+            StarTexts = ConfigKeys.Any(k => k.StartsWith(ConfigPrefix + "*.", StringComparison.Ordinal) || k.Contains("/*.", StringComparison.Ordinal));
         }
 
         internal Dictionary<string, Dictionary<string, string>> ByLanguage { get; }
         internal string[] Languages { get; }
         internal string[] Keys { get; }
+        internal string[] ConfigKeys { get; }
+        internal bool ConfigTexts => ConfigKeys.Length > 0;
+        internal bool StarTexts { get; }
 
         internal string[] Chain(string language)
         {

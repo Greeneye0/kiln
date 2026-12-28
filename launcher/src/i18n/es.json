@@ -5951,7 +5951,12 @@
       "default": "Predeterminado: {value}",
       "resetLabel": "Restablecer {name} a su valor predeterminado",
       "removeItem": "Quitar {item}",
-      "addItem": "Añadir {type}"
+      "addItem": "Añadir {type}",
+      "needs": "Solo con {setting}: {value}",
+      "on": "Activado",
+      "off": "Desactivado",
+      "changed": "Cambiado",
+      "invalid": "Valor no válido"
     },
     "taskProgress": {
       "titleFailed": "{title} falló",

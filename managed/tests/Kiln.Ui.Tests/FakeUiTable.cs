@@ -64,7 +64,14 @@ internal static unsafe class FakeUiTable
     public static Action? OnEndChild;
     /// <summary>Optional observer for SetKeyboardFocusHere calls (focus-restore tests).</summary>
     public static Action<int>? OnFocusKeyboardHere;
-    private static bool _lastWasField;
+    /// <summary>Optional observer for Selectable calls: it gets the label and answers whether the row was pressed.</summary>
+    public static Func<string, bool>? OnSelectable;
+    /// <summary>The selectable with this label has the focus.</summary>
+    public static string? FocusedSelectable;
+    /// <summary>Optional observer for Space calls: it gets the size and answers whether the pointer pressed there.</summary>
+    public static Func<float, float, bool>? OnSpace;
+    private static bool _spaceClicked;
+    private static bool _lastWasField, _lastFocused;
 
     public sealed class Backend : IKilnBackend
     {
@@ -119,7 +126,9 @@ internal static unsafe class FakeUiTable
     private static void Void() { }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void FloatFloat(float a, float b) { }
+    private static void Dummy(float a, float b) => _spaceClicked = OnSpace?.Invoke(a, b) == true;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static byte ItemClicked(uint button) => button == 0 && _spaceClicked ? (byte)1 : (byte)0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void SetCursorPos(float x, float y) => OnSetCursorPos?.Invoke(x, y);
@@ -228,6 +237,7 @@ internal static unsafe class FakeUiTable
         var size = it->Size;
         *it = _lastWasField ? Item : default;
         it->Size = size;
+        if (_lastFocused) it->Focused = 1;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -253,7 +263,13 @@ internal static unsafe class FakeUiTable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h) { _lastWasField = false; return 0; }
+    private static byte SelectableEx(NativeStr label, byte selected, uint flags, float w, float h)
+    {
+        _lastWasField = false;
+        var id = label.ToString();
+        _lastFocused = FocusedSelectable is not null && FocusedSelectable == id;
+        return OnSelectable?.Invoke(id) == true ? (byte)1 : (byte)0;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Int(int n) => OnFocusKeyboardHere?.Invoke(n);
@@ -325,7 +341,8 @@ internal static unsafe class FakeUiTable
         t.BeginTable = &BeginTable;
         t.InputText = &InputText;
         t.InputMultiline = &InputMultiline;
-        t.Dummy = &FloatFloat;
+        t.Dummy = &Dummy;
+        ((UiNative.Table2*)Table)->IsItemClicked = &ItemClicked;
         t.PushStyle = &U32;
         t.PopStyle = &Void;
         ref var t3 = ref Table->Base;
@@ -387,6 +404,11 @@ internal static unsafe class FakeUiTable
     public static void Free()
     {
         StatusError = "";
+        OnSelectable = null;
+        OnSpace = null;
+        _spaceClicked = false;
+        FocusedSelectable = null;
+        _lastFocused = false;
         // the tests free the tables they put here right after this: a backend still installed must not hand them out
         Other.Clear();
         var table = Table;

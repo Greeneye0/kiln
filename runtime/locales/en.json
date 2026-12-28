@@ -848,7 +848,8 @@
     "form_none": "No setting here matches \"{term}\". Clear the search to see them all.",
     "marker": {
       "restart": "Needs restart",
-      "modified": "Modified"
+      "modified": "Modified",
+      "error": "Invalid value"
     },
     "empty": {
       "title": "No matching settings",
@@ -860,6 +861,9 @@
     "general": "General",
     "now": "Now",
     "applies_next": "Applies at the next launch",
+    "needs": {
+      "line": "Only with {setting}: {value}"
+    },
     "actions": "{mod} actions",
     "actions_failed": "Something went wrong here. The mod's log says what.",
     "form_failed": "These settings could not be shown: something went wrong in Kiln while drawing them (kiln.log says what). Go back and open them again to try once more; every other mod's settings work as before.",
@@ -878,6 +882,22 @@
       "ask": "Clear remembered window positions for {owner}?",
       "keep": "Keep placement",
       "confirm": "Clear placement"
+    },
+    "items": {
+      "none": "No item",
+      "count": {
+        "one": "{count} item",
+        "other": "{count} items"
+      },
+      "chosen": "Chosen",
+      "chosen_count": "Chosen ({count})",
+      "all": "All items",
+      "add": "Add",
+      "remove": "Remove",
+      "remove_all": "Remove all",
+      "done": "Done",
+      "unknown": "Not in this game",
+      "empty": "Nothing chosen yet. Type to search every item, or pick a category."
     },
     "locked": {
       "server": "Set by the server",

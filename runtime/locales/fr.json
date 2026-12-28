@@ -1052,7 +1052,7 @@
         "help": "Placez des blocs loin d'un Flame Altar. Ce que vous construisez hors des bases reste dans la sauvegarde."
       },
       "no_build_zones": {
-        "label": "Construire dans les zones interdites",
+        "label": "Construire en zone interdite",
         "help": "Construisez près des points d'intérêt, des donjons et des autels, là où le jeu refuse d'habitude."
       },
       "near_enemies": {
@@ -1658,10 +1658,20 @@
     "found": "Réglages : {settings}",
     "form_search": "Chercher dans ces réglages",
     "form_none": "Aucun réglage ici ne correspond à \"{term}\". Effacez la recherche pour tous les voir.",
+    "marker": {
+      "restart": "À relancer",
+      "modified": "Modifié",
+      "error": "Valeur non valide"
+    },
     "empty": {
       "title": "Aucun réglage correspondant",
       "hint": "Essayez un autre nom de mod ou de réglage.",
       "clear": "Effacer la recherche"
+    },
+    "on": "Activé",
+    "off": "Désactivé",
+    "needs": {
+      "line": "Seulement avec {setting} : {value}"
     },
     "reset": {
       "button": "Valeurs par défaut",
@@ -1671,6 +1681,22 @@
       },
       "keep": "Garder les réglages",
       "confirm": "Réinitialiser"
+    },
+    "items": {
+      "none": "Aucun objet",
+      "count": {
+        "one": "{count} objet",
+        "other": "{count} objets"
+      },
+      "chosen": "Choisi",
+      "chosen_count": "Choisis ({count})",
+      "all": "Tous les objets",
+      "add": "Ajouter",
+      "remove": "Retirer",
+      "remove_all": "Tout retirer",
+      "done": "Terminé",
+      "unknown": "Absent de ce jeu",
+      "empty": "Rien de choisi pour l'instant. Tapez pour rechercher parmi tous les objets ou choisissez une catégorie."
     },
     "inspector": {
       "no_match": "Aucun réglage ne correspond à la recherche."

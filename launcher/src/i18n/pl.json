@@ -7523,7 +7523,12 @@
       "removeItem": "Usuń {item}",
       "addItem": "Dodaj {type}",
       "more": "Więcej",
-      "less": "Mniej"
+      "less": "Mniej",
+      "needs": "Tylko gdy {setting}: {value}",
+      "on": "Wł.",
+      "off": "Wył.",
+      "changed": "Zmienione",
+      "invalid": "Nieprawidłowa wartość"
     },
     "taskProgress": {
       "titleFailed": "{title}: nie powiodło się",

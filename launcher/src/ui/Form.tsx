@@ -73,12 +73,15 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
   invalid?: boolean;
 }
 
+/** The number typed into a box (NaN: none). */
+export const typedNumber = (text: string) => (text.trim() === "" ? NaN : Number(text));
+
 /** A number box that commits on blur or Enter; keeps the text while typing. */
 export function NumberInput({ value, onCommit, integer, min, max, above, step, invalid, className, ...rest }: NumberInputProps) {
   const [text, setText] = useState(value === null || value === undefined ? "" : String(value));
   const sent = useRef(value);
   useEffect(() => { setText(value === null || value === undefined ? "" : String(value)); sent.current = value; }, [value]);
-  const parsed = text.trim() === "" ? NaN : Number(text);
+  const parsed = typedNumber(text);
   const bad = Number.isNaN(parsed) || (integer && !Number.isInteger(parsed)) || (min !== undefined && parsed < min) || (max !== undefined && parsed > max) || (above !== undefined && parsed <= above);
   // Enter then blur must not send the same value twice
   const commit = () => { if (!bad && parsed !== value && parsed !== sent.current) { sent.current = parsed; onCommit(parsed); } };

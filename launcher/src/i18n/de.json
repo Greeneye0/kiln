@@ -5951,7 +5951,12 @@
       "default": "Standard {value}",
       "resetLabel": "{name} auf den Standard zurücksetzen",
       "removeItem": "{item} entfernen",
-      "addItem": "{type} hinzufügen"
+      "addItem": "{type} hinzufügen",
+      "needs": "Nur bei {setting}: {value}",
+      "on": "An",
+      "off": "Aus",
+      "changed": "Geändert",
+      "invalid": "Ungültiger Wert"
     },
     "taskProgress": {
       "titleFailed": "{title} fehlgeschlagen",

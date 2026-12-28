@@ -71,6 +71,13 @@ internal static unsafe class ShellScenes
         ["hud-arrange-bar"] = new(1920, 1080, r => HudScenes.Arrange(r, HudScenes.Act.BarDrag)),
         // a mod's Settings form of 13 rows (the row density, 0.2.0-dev.32.3), at 100 % and at the player's Kiln size 150 %
         ["settings-many"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)),
+        // [ShowWhen] and [Collapsed]: a setting that is not used now, five sections with four closed, the focus on a closed one's caption
+        ["settings-needs"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height", search: "Height")),
+        ["settings-hidden-still"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion")),
+        ["settings-hidden-picked"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.glow", picked: true)),
+        ["settings-hidden-search"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.height", search: "Height")),
+        ["settings-sections"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion")),
+        ["settings-section-focus"] = new(1920, 1080, r => PlatesSettings.SectionsScene(r, "garden.motion", "harbour")) { Input = "xbox" },
         ["settings-many-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r)) { UiScale = 1.5f },
         // the smallest canvas (1280 x 720 units) with the Needs restart badge's row in view: the badge beside the name never
         // runs into the slider
@@ -81,6 +88,21 @@ internal static unsafe class ShellScenes
         ["settings-details-large"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f },
         // ... and at the largest Kiln size and text scale (150 % and 140 %): the name and what it does never run into each other
         ["settings-details-max"] = new(1920, 1080, r => PlatesSettings.ManyScene(r, "workshop.topUpExistingStacks")) { UiScale = 1.5f, TextScale = 1.4f },
+        // a mod's settings in the player's language (its locales/de.json, Kiln's menu in German), one setting left untranslated;
+        // and at the largest Kiln size and text scale, where German's long words have the least room
+        ["settings-translated"] = new(1920, 1080, r => PlatesSettings.TranslatedScene(r)),
+        ["settings-translated-max"] = new(1920, 1080, r => PlatesSettings.TranslatedScene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        // settings that hold items ([ItemPicker]): the form's rows, a list's page with what is chosen (one item of a mod that is
+        // not here), a search over every item with a controller, a search in a category (four weapons of one name), a list with
+        // nothing chosen, one item's page (it starts at the item), and the rows and the page at the largest sizes
+        ["settings-items"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r)),
+        ["settings-items-max"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r)) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-items-list"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp")),
+        ["settings-items-list-max"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp")) { UiScale = 1.5f, TextScale = 1.4f },
+        ["settings-items-search"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp", "resin")) { Input = "xbox" },
+        ["settings-items-category"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "neverPickUp", "ancestral", 3)),
+        ["settings-items-empty"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "alwaysSold")),
+        ["settings-items-one"] = new(1920, 1080, r => PlatesSettings.ItemsScene(r, "bait")),
         // the Settings directory with eighteen mods (Kiln's owners on one line, one-line mod rows: HadToRegister 12-01), at 100 %,
         // at the player's Kiln size 150 %, at the largest Kiln size and text scale, and on a controller (the focus on Graphics'
         // tile, moved there from Kiln's with the d-pad)

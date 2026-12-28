@@ -1660,10 +1660,20 @@
     "found": "Einstellungen: {settings}",
     "form_search": "Diese Einstellungen durchsuchen",
     "form_none": "Keine Einstellung hier passt zu \"{term}\". Leere die Suche, um alle zu sehen.",
+    "marker": {
+      "restart": "Neustart nötig",
+      "modified": "Geändert",
+      "error": "Ungültiger Wert"
+    },
     "empty": {
       "title": "Keine passenden Einstellungen",
       "hint": "Versuche einen anderen Mod- oder Einstellungsnamen.",
       "clear": "Suche leeren"
+    },
+    "on": "An",
+    "off": "Aus",
+    "needs": {
+      "line": "Nur bei {setting}: {value}"
     },
     "reset": {
       "button": "Auf Standard zurücksetzen",
@@ -1673,6 +1683,22 @@
       },
       "keep": "Einstellungen behalten",
       "confirm": "Zurücksetzen"
+    },
+    "items": {
+      "none": "Kein Gegenstand",
+      "count": {
+        "one": "{count} Gegenstand",
+        "other": "{count} Gegenstände"
+      },
+      "chosen": "Ausgewählt",
+      "chosen_count": "Ausgewählt ({count})",
+      "all": "Alle Gegenstände",
+      "add": "Hinzufügen",
+      "remove": "Entfernen",
+      "remove_all": "Alle entfernen",
+      "done": "Fertig",
+      "unknown": "Nicht in diesem Spiel",
+      "empty": "Noch nichts ausgewählt. Tippe, um alle Gegenstände zu durchsuchen, oder wähle eine Kategorie."
     },
     "inspector": {
       "no_match": "Keine Einstellung passt zur Suche."

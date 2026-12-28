@@ -87,13 +87,14 @@ internal sealed partial class PageSettings : IKilnPage
     private readonly Dictionary<string, SettingsOwner> _known = new(StringComparer.Ordinal);
     private double _idsAt = double.NegativeInfinity;
     private int _next;
+    private (int Text, long Locales) _ownersWords = (-1, -1);
     // the open form's owner as read last, and what made it (FormOwner)
     private SettingsOwner? _form;
     private IReadOnlyList<SettingField> _formPlan = [];
     private double _formAt;
-    private (long Changes, long Saves) _formSeen = (-1, -1);
+    private (long Changes, long Saves, long Configs, int Text, long Locales) _formSeen = (-1, -1, -1, -1, -1);
     private string _route = "";
-    private string? _inspected, _lastFocus, _lastHover;
+    private string? _inspected, _lastFocus, _lastHover, _lastCaption;
     // transient highlighted choice while browsing an open drop-down or swatch/item tile row (read-only preview state)
     private string? _popupField, _popupChoice;
     private string? _tileField, _tileChoice;
@@ -235,6 +236,8 @@ internal sealed partial class PageSettings : IKilnPage
         _route = "";
         _confirmReset = null;
         _confirmPlacement = null;
+        ForgetItems();
+        ForgetSections();
         _query = "";
         _formTerm = "";
         _carried = null;
@@ -338,6 +341,7 @@ internal sealed partial class PageSettings : IKilnPage
         var hasSaved = _ownerState.TryGetValue(ownerId, out var saved);
         _enteringForm = hasSaved && (saved.Inspected is not null || saved.HasScroll);
         if (!_inspectedExplicit) _inspected = hasSaved ? saved.Inspected : null;
+        _openFor = _inspectedExplicit ? _inspected : null;
         _inspectedExplicit = false;
         if (hasSaved && saved.HasScroll)
             _pendingScroll = new PendingScroll(ownerId, saved.ScrollUnits, saved.Grow, ScrollRestoreFrames, false);
@@ -373,6 +377,8 @@ internal sealed partial class PageSettings : IKilnPage
                 _formTerm = "";  // the form is left: its search is not kept (the saved scroll is of the whole list)
             }
             ForgetTerm();
+            ForgetItems();
+            ReleaseSectionFields();
             _owners = null;
             _form = null;
             _route = ctx.Route;
@@ -429,6 +435,8 @@ internal sealed partial class PageSettings : IKilnPage
             if (OwnerOf(ctx.Route) is { } gone)
             {
                 ForgetOwner(gone);
+                ReleaseSectionFields();
+                _form = null;
                 _pendingScroll = null;
                 _inspected = null;
                 _inspectedExplicit = false;
@@ -453,10 +461,12 @@ internal sealed partial class PageSettings : IKilnPage
     {
         if (OwnerOf(_route) is { } id) SaveInspected(id, _inspected);
         _wasHidden = true;
+        ReleaseSectionFields();
         _pendingScroll = null;
         _enteringForm = false;
         _confirmReset = null;
         _confirmPlacement = null;
+        ForgetItems();
         ClearTransientChoice();
         _form = null;
         _owners = null;
@@ -472,6 +482,11 @@ internal sealed partial class PageSettings : IKilnPage
         {
             _confirmReset = null;      // the safe choice: keep the settings
             _confirmPlacement = null;  // the safe choice: keep the placement
+            return true;
+        }
+        if (_itemsOf is not null && OwnerOf(ctx.Route) is { } form)
+        {
+            CloseItems(form);  // the item page: back to the setting's row
             return true;
         }
         // where the focus is (a field, the inspector's controls) is no level of its own: Back never just moves the focus
@@ -514,6 +529,7 @@ internal sealed partial class PageSettings : IKilnPage
         if (OwnerOf(ctx.Route) == id)
         {
             _formTerm = "";  // as a form opened anew: all of it
+            ForgetItems();
             Retry();  // its form shows (Settings again from the Mods page): one that threw is read again
             return true;
         }
@@ -538,6 +554,13 @@ internal sealed partial class PageSettings : IKilnPage
     // of it (a config's entries and the fields made of them are built anew on each read).
     internal List<SettingsOwner> Owners(double nowMs)
     {
+        var words = (KilnText.Generation, ModLocale.Revision);
+        if (words != _ownersWords)
+        {
+            _ownersWords = words;
+            _known.Clear();
+            _owners = null;
+        }
         if (nowMs - _idsAt > 500 || nowMs < _idsAt)
         {
             _idsAt = nowMs;
@@ -808,11 +831,14 @@ internal sealed partial class PageSettings : IKilnPage
 
     // ---- an owner's form (plates 16, 17) ----
 
+    private (long Changes, long Saves, long Configs, int Text, long Locales) FormStamp() =>
+        (_target.Revision, ConfigScreens.Revision, Config.ChangeRevision, KilnText.Generation, ModLocale.Revision);
+
     /// <summary>The open form's owner: read again <see cref="FormRefreshMs"/> after the last read, and at once after a change made
-    /// through the page or an edit the tick saved or refused (its value, its reason).</summary>
+    /// through the page, an edit the tick saved or refused (its value, its reason), a language switch or a locale reload.</summary>
     internal SettingsOwner FormOwner(ISettingsSource src, double nowMs)
     {
-        var seen = (_target.Revision, ConfigScreens.Revision);
+        var seen = FormStamp();
         if (_form is null || seen != _formSeen || nowMs - _formAt >= FormRefreshMs || nowMs < _formAt)
         {
             _form = src.Owner();
@@ -842,7 +868,9 @@ internal sealed partial class PageSettings : IKilnPage
             try
             {
                 if (inside)
-                    using (ui.Id("kiln.settings.form." + id)) FormPanel(ui, ctx, t, owner, src, p);
+                    using (ui.Id("kiln.settings.form." + id))
+                        if (ItemsField(owner) is { Items: { } items } itemsField) ItemsPanel(ui, ctx, t, owner, itemsField, items, p);
+                        else FormPanel(ui, ctx, t, owner, src, p);
             }
             finally
             {
@@ -852,8 +880,8 @@ internal sealed partial class PageSettings : IKilnPage
         }
         // If a control committed a change this frame (e.g. confirming a dropdown or tile choice), refresh the owner snapshot
         // before drawing the inspector so the preview and Current value reflect the new choice on the same frame without flashing.
-        if ((_target.Revision, ConfigScreens.Revision) != _formSeen) owner = FormOwner(src, ctx.NowMs);
-        var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected);
+        if (FormStamp() != _formSeen) owner = FormOwner(src, ctx.NowMs);
+        var field = owner.Fields.FirstOrDefault(f => f.Key == _inspected) is { } explained ? Dressed(owner, explained, out _) : null;
         var highlighted = field is not null ? HighlightedChoiceFor(field.Key) : null;
         SettingsDraw.MoveTo(ui, c.X + formW + gutter, c.Y);
         _inspector.Draw(ui, ctx, t, owner, field, field is null ? null : _editor.Shown(owner.Id, field), (key, value) =>
@@ -866,7 +894,7 @@ internal sealed partial class PageSettings : IKilnPage
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY, pr = px + p.WindowWidth, pb = py + p.WindowHeight;
-        Header(ui, ctx, t, owner.Name, p);
+        if (Header(ui, ctx, t, owner.Name, p, KilnText.T("settingspage.title_short"))) ctx.PopToRoot();
 
         // the search over this owner's settings (the directory's box, built the same: Ctrl+F and Y / Triangle focus it, Esc clears
         // a term and then leaves the box, the shell's keys wait while it has the keyboard), between the title and the fields
@@ -882,12 +910,13 @@ internal sealed partial class PageSettings : IKilnPage
             inSearch = search.Focused;
         }
         if (SettingsDirectory.Term(_formTerm) is var term && term != _shownTerm) TermChanged(owner.Id, term);
-        // the settings the term leaves; the inspected one stays one of them (the first shown when the filter hides it)
-        var shown = Shown(owner.Fields, term);
-        if (_inspected is null || shown.All(f => f.Key != _inspected)) _inspected = shown.Count > 0 ? shown[0].Key : null;
+        // the settings the term leaves; the inspected one stays one of them (else the one it is under, or the first shown)
+        var shown = Visible(owner, Shown(owner.Fields, term), term, ctx);
+        if (_inspected is null || shown.All(f => f.Key != _inspected))
+            _inspected = (term.Length == 0 ? VisibleController(_inspected) : null) ?? (shown.Count > 0 ? shown[0].Key : null);
         // the box is remembered as the setting explained beside it (as the Mods page's search is as its list): the menu opened
         // again on the box itself would start typing
-        if (inSearch) ctx.Focused(_inspected is { } at ? FieldKey(at) : "back");
+        if (inSearch) ctx.Focused(_inspected is { } at ? FocusKeyOf(owner, shown, at, term.Length > 0) : "back");
 
         // the fields, in a region of their own that scrolls; the bar stays under it, a row taller for each row its buttons
         // (or its question's words) wrap onto on a narrow form
@@ -923,25 +952,29 @@ internal sealed partial class PageSettings : IKilnPage
     }
 
     // A form's head: "‹ Settings" back to the directory (Back does the same), then the owner's name as the title
-    private static void Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p)
+    private static bool Header(UiDraw ui, ShellPageContext ctx, UiTokens t, string name, UiCursor p, string backTo)
     {
         var s = ctx.Scale;
         float px = p.WindowX, py = p.WindowY;
-        var back = "‹  " + KilnText.T("settingspage.title_short");
+        var back = "‹  " + SettingsDraw.Fit(ui, backTo, GameTextStyle.UiControl, p.WindowWidth - 100 * s);
         var (bw, bh) = SettingsDraw.Measure(ui, t, back, GameTextStyle.UiControl);
         if (ctx.WantsFocus("back")) ui.FocusKeyboardHere();
         SettingsDraw.MoveTo(ui, px + 24 * s, py + 39 * s - bh / 2 - 4 * s);
-        if (ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s))
-        {
-            ctx.PopToRoot();
-            UiGameLook.PlaySound(UiSound.Back);
-        }
+        var pressed = ui.Selectable("##kiln.settings.back", false, bw + 16 * s, bh + 8 * s);
+        if (pressed) UiGameLook.PlaySound(UiSound.Back);
         var backItem = ui.LastItem;
         if (backItem.Focused) ctx.Focused("back");
         SettingsDraw.Text(ui, t, px + 32 * s, py + 39 * s - bh / 2, back, GameTextStyle.UiControl, backItem.Hovered ? UiToken.Ink : UiToken.CaptionGold);
-        // plates 16 and 17: the title's middle 91 units under the panel's top
-        var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
-        SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, name, GameTextStyle.UiScreenTitle);
+        // plates 16 and 17: the title's middle 91 units under the panel's top; a name too long for the panel is smaller, then cut
+        var room = p.WindowWidth - 2 * 33 * s;
+        var full = t.TypeOf(GameTextStyle.UiScreenTitle).Size;
+        var size = TextFit.SizeFor(ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Width, room, full, 26);
+        using (ui.TokenOverride(UiKit.Sized(t, GameTextStyle.UiScreenTitle, size)))
+        {
+            var th = ui.MeasureStyledText(name, GameTextStyle.UiScreenTitle).Height;
+            SettingsDraw.Text(ui, t, px + 33 * s, py + 91 * s - th / 2, SettingsDraw.Fit(ui, name, GameTextStyle.UiScreenTitle, room), GameTextStyle.UiScreenTitle);
+        }
+        return pressed;
     }
 
     // An owner's form that threw while it was drawn (a mod's settings of a shape the form mishandles, the player's report of
@@ -980,7 +1013,7 @@ internal sealed partial class PageSettings : IKilnPage
             if (!inside) return;
             var name = _known.TryGetValue(id, out var known) ? known.Name
                 : SettingsOwners.ModName(id.StartsWith("mod:", StringComparison.Ordinal) ? id[4..] : id);
-            Header(ui, ctx, t, name, p);
+            if (Header(ui, ctx, t, name, p, KilnText.T("settingspage.title_short"))) ctx.PopToRoot();
             SettingsDraw.Paragraph(ui, t, KilnText.T("settingspage.form_failed"), GameTextStyle.UiBody, UiToken.Sub, p.WindowX + 33 * s,
                 p.WindowY + 137 * s, p.WindowWidth - 66 * s, s);
         }
@@ -1012,15 +1045,33 @@ internal sealed partial class PageSettings : IKilnPage
         _tileField = _tileChoice = null;
         _frameTileFocus = _frameTileHover = default;
         _frameTileClicked = null;
-        string? section = null;
         var first = true;
-        string? focusedNow = null, hoveredNow = null;
+        string? focusedNow = null, hoveredNow = null, captionNow = null;
         var defaultFocus = ctx.WantsDefaultFocus();
-        var firstEditable = shown.FirstOrDefault(f => f.Editable)?.Key;
         var searching = SettingsDirectory.Term(_formTerm).Length > 0;
         // rows a screen or more away from the region's view are laid out, not drawn (a form of hundreds of settings): the
         // controller's and the keys' focus moves through the rows drawn, which reach a screen past each edge
+        var groups = Groups(owner, shown);
         var wanted = ctx.Nav.FocusWanted;
+        string? redirect = null;
+        if (!searching && ctx.Nav.IsOpen)
+        {
+            redirect = VisibleController(wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal) ? wanted[6..] : _lastFocus);
+            // A file edit can hide the whole section while its caption has keyboard or controller focus.
+            if (wanted is null && _lastCaption is not null && !HasCaption(groups, _lastCaption))
+            {
+                redirect = VisibleController(_lastCaptionField);
+                defaultFocus = redirect is null;
+            }
+            if (redirect is not null)
+            {
+                if (wanted is not null) ctx.WantsFocus(wanted);
+                wanted = null;
+                defaultFocus = false;
+                ctx.Focused(FieldKey(redirect));
+                _inspected = _reveal = redirect;
+            }
+        }
         if (wanted is { Length: > 6 } && wanted.StartsWith("field:", StringComparison.Ordinal))
         {
             var wantedField = wanted[6..];
@@ -1031,6 +1082,30 @@ internal sealed partial class PageSettings : IKilnPage
                 defaultFocus = true;
             }
         }
+        if (wanted is not null && wanted.StartsWith(SectionPrefix, StringComparison.Ordinal) && (searching || !HasCaption(groups, wanted)))
+        {
+            ctx.WantsFocus(wanted);  // a section that is gone, or that a search shows open
+            wanted = null;
+            defaultFocus = true;
+        }
+        if (!searching)
+        {
+            if (wanted is not null && wanted.StartsWith("field:", StringComparison.Ordinal) && OpenSectionOf(owner.Id, groups, shown, wanted[6..]))
+                _inspected = _reveal = wanted[6..];
+            OpenSectionOf(owner.Id, groups, shown, _reveal);
+            if (OpenSectionOf(owner.Id, groups, shown, _openFor)) _reveal = _openFor;
+        }
+        _openFor = null;
+        // the first control: the first setting to change in a section that is open, else the first caption
+        string? firstEditable = null, firstCaption = null;
+        if (defaultFocus)
+            foreach (var group in groups)
+            {
+                if (group.Closes && !searching) firstCaption ??= group.FocusKey;
+                if (IsOpen(owner.Id, group, searching))
+                    for (var i = group.Start; firstEditable is null && i < group.End; i++)
+                        if (shown[i].Editable) firstEditable = shown[i].Key;
+            }
         var g = Grow(t);  // the player's text scale above 1: rows and captions grow with their text
         var pending = _pendingScroll is { } ps && ps.OwnerId == owner.Id ? ps : (PendingScroll?)null;
         float bandY0 = clipY0 - (clipY1 - clipY0), bandY1 = clipY1 + (clipY1 - clipY0);
@@ -1043,45 +1118,84 @@ internal sealed partial class PageSettings : IKilnPage
         }
         var focusRequested = false;
         (float Top, float Height)? revealed = null;
+        float? focusedTop = null;
+        float anchorShift = 0;
         var y = b.ScreenY;
-        foreach (var f in shown)
+        var focusCaption = _focusCaption;
+        _focusCaption = null;
+        var arrowTurned = _arrowTurned;
+        _arrowTurned = false;
+        foreach (var group in groups)
         {
-            if (f.Section is { } sec && sec != section)
+            var isOpen = IsOpen(owner.Id, group, searching);
+            if (group.Caption is { } sec)
             {
                 // plate 16: the first caption's middle 14 units under the region's top, a later one 25 under the row before
-                section = sec;
                 var cy = y + (first ? 14 : 25) * s * g;
-                if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, sec, s);
+                if (group.Closes && !searching)
+                {
+                    var asked = ctx.WantsFocus(group.FocusKey) || group.FocusKey == focusCaption ||
+                        defaultFocus && firstEditable is null && firstCaption == group.FocusKey;
+                    if (asked || group.FocusKey == _lastCaption || cy >= bandY0 && cy <= bandY1)
+                    {
+                        if (CaptionDraw(ui, ctx, t, owner, shown, group, isOpen, x0, x1, cy, asked))
+                        {
+                            captionNow = group.FocusKey;
+                            if (ctx.Nav.IsOpen) _lastCaptionField = shown[group.Start].Key;
+                        }
+                        if (isOpen) isOpen = IsOpen(owner.Id, group, searching);
+                        focusRequested |= asked;
+                    }
+                }
+                else if (cy >= bandY0 && cy <= bandY1) SettingsDraw.Divider(ui, x0, cy, SettingsDraw.Fit(ui, sec, GameTextStyle.UiCaption, x1 - x0), s);
                 y = cy + CaptionToField * s * g;
             }
             first = false;
-            var tiles = SettingTiles.Of(f, tileRow);
-            var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, tiles, x0, x1, s) is { Beside: false };
-            var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
-            var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
-            if (f.Key == _reveal) revealed = (y - b.ScreenY, rowH);
-            var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _inspected || f.Key == _lastFocus ||
-                       defaultFocus && f.Key == firstEditable ||
-                       wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
-                       w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
-            if (!keep)
+            if (!isOpen) continue;
+            for (var index = group.Start; index < group.End; index++)
             {
+                var f = shown[index];
+                var place = index < _places.Count ? _places[index] : default;
+                var inset = _tree.Any ? ArrowColumn + place.Depth * TreeIndent : 0;
+                var nameX = x0 + inset * s;
+                var tiles = SettingTiles.Of(f, tileRow - inset);
+                var second = RowNote(f, _editor.Shown(owner.Id, f), tiles) is not null || RestartBadge(ui, f, tiles, nameX, x1, s) is { Beside: false };
+                var contentH = FieldRowUnits(second, false, tiles?.Height ?? 0, g) * s;
+                var rowH = contentH + (f.Error is not null ? ErrorLine * s * g : 0);
+                if (f.Key == _reveal) revealed = (y - b.ScreenY, rowH);
+                var keep = y + rowH >= bandY0 && y <= bandY1 || f.Key == _inspected || f.Key == _lastFocus ||
+                           defaultFocus && f.Key == firstEditable || f.Key == redirect ||
+                           wanted is { } w && w.Length == f.Key.Length + 6 && w.StartsWith("field:", StringComparison.Ordinal) &&
+                           w.EndsWith(f.Key, StringComparison.Ordinal) || _editor.Holding(owner.Id, f.Key);
+                if (!keep)
+                {
+                    y += rowH;
+                    continue;
+                }
+                if (f.Key == _inspected)
+                {
+                    ui.DrawRect(UiLayer.Window, x0 - pad, y, x1 + pad, y + rowH, t[UiToken.Selected]);
+                    ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
+                }
+                ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
+                var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, place, nameX, y, x1, contentH,
+                    defaultFocus && f.Key == firstEditable || f.Key == redirect);
+                focusRequested |= rowFocusReq;
+                if (rowFocusReq) _askedFocus = f.Key;
+                if (focused || f.Key == redirect)
+                {
+                    focusedNow = f.Key;
+                    focusedTop = y - b.ScreenY;
+                    // Inserting rows before a focused controller moves its content coordinates. Offset just that
+                    // movement, leaving manual scrolling and search/restore requests in control.
+                    if (!searching && !arrowTurned && _fieldMap.ByPath is not null && _lastFocus == f.Key && _focusedTop is { } previous)
+                        anchorShift = focusedTop.Value - previous;
+                }
+                if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
                 y += rowH;
-                continue;
             }
-            if (f.Key == _inspected)
-            {
-                ui.DrawRect(UiLayer.Window, x0 - pad, y, x1 + pad, y + rowH, t[UiToken.Selected]);
-                ui.DrawRect(UiLayer.Window, x0 - pad, y, x0 - pad + 2 * s, y + rowH, t[UiToken.SelectedBar]);
-            }
-            ui.DrawRect(UiLayer.Window, x0, y + rowH - 1, x1, y + rowH, t[UiToken.Rule].WithAlpha(136));
-            var (focused, hovered, rowFocusReq) = FieldRowDraw(ui, ctx, t, owner, f, tiles, x0, y, x1, contentH, defaultFocus && f.Key == firstEditable);
-            focusRequested |= rowFocusReq;
-            if (rowFocusReq) _askedFocus = f.Key;
-            if (focused) focusedNow = f.Key;
-            if (hovered || pointerIn && pointer is { } q && q.Y >= y && q.Y < y + rowH) hoveredNow = f.Key;
-            y += rowH;
         }
+        if (ctx.Nav.IsOpen) _lastCaption = captionNow;
         // the inspector follows the last move: the focus moving to a field, or the pointer coming onto a row; while reopening
         // or settling a restored scroll, keep the remembered selection instead of letting a stationary pointer overwrite it;
         // closing-fade frames never mutate selection or hover/focus tracking
@@ -1137,6 +1251,7 @@ internal sealed partial class PageSettings : IKilnPage
                 }
             }
             _lastFocus = focusedNow;
+            _focusedTop = searching ? null : focusedTop;
             _lastHover = hoveredNow;
             _lastTileFocus = _frameTileFocus;
             _enteringForm = false;
@@ -1177,6 +1292,8 @@ internal sealed partial class PageSettings : IKilnPage
         var maxScrollPx = viewH > 0 ? Math.Max(layoutMax, owner.HasPage ? b.ScrollMaxY : 0f) : Math.Max(0f, b.ScrollMaxY);
         // the match the player went to, in the whole form again: in view, whatever scroll is restored
         _reveal = null;
+        if (pending is null && revealed is null && Math.Abs(anchorShift) >= 0.5f)
+            pending = new PendingScroll(owner.Id, (b.ScrollY + anchorShift) / scale, g, 2, false);
         if (revealed is { } row && viewH > 0)
         {
             var from = pending is { } p0 ? RestoreScrollPixels(p0.ScrollUnits, p0.Grow, scale, g, maxScrollPx) : b.ScrollY;
@@ -1281,15 +1398,16 @@ internal sealed partial class PageSettings : IKilnPage
     // One field's row, `h` pixels tall over its error's line: its name (with its Needs restart badge beside it, and under it in
     // smaller type its note: why it is locked, when a change applies, the chosen tile's name; the badge first on that line when
     // the row is too narrow for it beside the name), its picker on the right (its tiles as Body laid them out, null for
-    // another picker), a refusal under the row. Answers whether its picker has the focus and whether the pointer is on it.
+    // another picker), a refusal under the row. x0: where its name begins; its arrow is before that (ArrowDraw). Answers whether
+    // its picker has the focus and whether the pointer is on it.
     private (bool Focused, bool Hovered, bool FocusRequested) FieldRowDraw(UiDraw ui, ShellPageContext ctx, UiTokens t, SettingsOwner owner, SettingField f,
-        SettingTileLayout? tiles, float x0, float y, float x1, float h, bool defaultFocus)
+        SettingTileLayout? tiles, RowPlace place, float x0, float y, float x1, float h, bool defaultFocus)
     {
         var s = ctx.Scale;
         var shown = _editor.Shown(owner.Id, f);
         var note = RowNote(f, shown, tiles);
         var g = Grow(t);
-        var cw = ControlWidth(ui, f, tiles, x1 - x0, s);
+        var cw = ControlWidth(ui, f, tiles, x1 - x0, s, shown);
         var labelH = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Height;
         var badge = RestartBadge(ui, f, tiles, x0, x1, s);
         var below = badge is { Beside: false };
@@ -1302,7 +1420,8 @@ internal sealed partial class PageSettings : IKilnPage
         var secondY = ly + labelH + 2 * s * g;
         var room = x1 - x0 - cw - 24 * s;
         var label = SettingsDraw.Fit(ui, f.Label, GameTextStyle.UiBody, badge is { Beside: true } b ? room - b.Width - 12 * s : room);
-        SettingsDraw.Text(ui, t, x0, ly, label, GameTextStyle.UiBody);
+        SettingsDraw.Text(ui, t, x0, ly, label, GameTextStyle.UiBody, f.Unused ? UiToken.Muted : null);
+        ArrowDraw(ui, ctx, t, owner, f, place, x0, ly + labelH / 2, y, h);
         var noteX = x0;
         if (badge is { } badgeAt)
         {
@@ -1318,15 +1437,17 @@ internal sealed partial class PageSettings : IKilnPage
             ui.PlaceNextWidget(bx, by, bx + badgeAt.Width, by + bh);
             ui.StateBadge(badgeAt.Text, UiTone.Warn, new UiWidgetOptions { Compact = true });
         }
-        if (note is not null)
+        var noteRoom = room - (noteX - x0);
+        if (note is not null && noteRoom > 12 * s)
             SettingsDraw.Text(ui, t, noteX, MathF.Round(secondY + (secondH - noteH) / 2),
-                SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, Math.Max(0, room - (noteX - x0))), GameTextStyle.UiSecondary, UiToken.Sub);
+                SettingsDraw.Fit(ui, note, GameTextStyle.UiSecondary, noteRoom), GameTextStyle.UiSecondary, UiToken.Sub);
         if (f.Error is { } err)
             SettingsDraw.Text(ui, t, x0, y + h - 4 * s, SettingsDraw.Fit(ui, err, GameTextStyle.UiSecondary, x1 - x0), GameTextStyle.UiSecondary, UiToken.Bad);
 
         var key = FieldKey(f.Key);
         var focusHere = false;
-        var focusRequested = ctx.WantsFocus(key) || defaultFocus;
+        var focusRequested = ctx.WantsFocus(key) || defaultFocus || _itemsLeft == f.Key;
+        if (_itemsLeft == f.Key) _itemsLeft = null;  // its item page closed
         if (focusRequested)
         {
             if (tiles is null || !f.Editable) ui.FocusKeyboardHere();
@@ -1346,11 +1467,13 @@ internal sealed partial class PageSettings : IKilnPage
             // a locked value: read, never changed here; still focusable so the inspector can say why. The value and its
             // inspect mark, an outlined diamond (the mock's "6 ◇", settings.js readvalue), over one underline
             var text = SettingsText.Value(f, shown);
-            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             float mark = LockMark * s, cy = y + h / 2;
+            var maxW = Math.Max(0, (f.Kind == SettingControl.Items ? (x1 - x0) * 0.5f : cw) - mark - LockMarkGap * s);
+            if (maxW > 0) text = SettingsDraw.Fit(ui, text, GameTextStyle.UiControl, maxW);
+            var (tw, th) = ui.MeasureStyledText(text, GameTextStyle.UiControl);
             var tx = x1 - mark - LockMarkGap * s - tw;
             SettingsDraw.MoveTo(ui, tx - 6 * s, y + (h - th) / 2 - 6 * s);
-            ui.Selectable(id, false, x1 - tx + 12 * s, th + 12 * s);
+            ui.Selectable(id, false, x1 - tx + 6 * s, th + 12 * s);  // ends at x1: a wider one, focused, moved the whole panel sideways
             var it = ui.LastItem;
             SettingsDraw.Text(ui, t, tx, y + (h - th) / 2, text, GameTextStyle.UiControl, UiToken.Sub);
             // inside it, what is behind: the form's book panel (its gradient, top to bottom of the work area), the row's highlight
@@ -1397,6 +1520,10 @@ internal sealed partial class PageSettings : IKilnPage
                 }
                 break;
             }
+            case SettingControl.Items when f.Items is not null:
+                ItemsButton(ui, t, f, shown, cx0, cy0, cx1, cy1, s);
+                st = ui.LastWidget;
+                break;
             default:
             {
                 var text = shown as string ?? "";
@@ -1493,7 +1620,7 @@ internal sealed partial class PageSettings : IKilnPage
     /// <summary>A picker's width in pixels in a row <paramref name="rowPx"/> pixels wide (style.css .toggle, .ranger, .select, a
     /// text field): its <paramref name="tiles"/>' block (the row's layout, <see cref="SettingTiles.Of"/>; null for another
     /// picker), else a drop-down as wide as its longest choice needs (at least the plate's 170 units), at most 45 % of the row.</summary>
-    internal static float ControlWidth(UiDraw ui, SettingField f, SettingTileLayout? tiles, float rowPx, float s)
+    internal static float ControlWidth(UiDraw ui, SettingField f, SettingTileLayout? tiles, float rowPx, float s, object? shown = null)
     {
         if (tiles is { } layout) return layout.Width * s;
         switch (f.Kind)
@@ -1509,6 +1636,18 @@ internal sealed partial class PageSettings : IKilnPage
             // the slider and its - / + buttons' 56 units; in a narrow row (the smallest canvas) the buttons take their room
             // from the track instead, so the name keeps the room it had: at most half the row, never under the slider alone
             case SettingControl.Slider: return Math.Max(218 * s, Math.Min((218 + SliderNudgeUnits) * s, rowPx * 0.5f));
+            case SettingControl.Items:
+            {
+                if (!f.Editable)
+                {
+                    var textW = ui.MeasureStyledText(SettingsText.Value(f, shown ?? f.Value), GameTextStyle.UiControl).Width;
+                    return Math.Min(rowPx * 0.5f, textW + (LockMark + LockMarkGap) * s);
+                }
+                // the icons take what the setting's name (and the gap after it) leaves, the button at most half the row
+                var name = ui.MeasureStyledText(f.Label, GameTextStyle.UiBody).Width + 24 * s;
+                var button = ItemsButtonWidth(ui, f, shown ?? f.Value, rowPx * 0.5f, s);
+                return button + ItemsIcons(f, shown ?? f.Value, rowPx - name - button, s) * (ItemIconSize + ItemIconGap) * s;
+            }
             case SettingControl.Choice:
             {
                 var widest = 0f;
@@ -1871,6 +2010,20 @@ internal static class SettingsDraw
         return ui.BeginChild(id, Math.Max(1, c.AvailWidth), Math.Max(1, c.AvailHeight), UiChildFlags.NavFlattened, flags);
     }
 
+    /// <summary>An item's icon in a small sunken box at a point in screen pixels, <paramref name="size"/> units wide and high:
+    /// passive (no focus stop); null: the empty box (a text no item has).</summary>
+    public static void ItemTile(UiDraw ui, UiTokens t, float x, float y, float size, ItemId? item, Color edge, float s, float line = 1)
+    {
+        float x1 = x + size * s, y1 = y + size * s;
+        ui.DrawRect(UiLayer.Window, x, y, x1, y1, t[UiToken.Field]);
+        if (item is { } id && SettingItems.Picture(id) is { } picture)
+        {
+            MoveTo(ui, x + 2 * s, y + 2 * s);
+            ui.Image(picture, (size - 4) * s, (size - 4) * s);
+        }
+        ui.DrawRect(UiLayer.Window, x, y, x1, y1, edge, 0, Math.Max(1, MathF.Round(line * s)));
+    }
+
     /// <summary>Puts the cursor at a point in screen pixels (Dear ImGui's cursor is window-local and moves with the window's
     /// scroll).</summary>
     public static void MoveTo(UiDraw ui, float x, float y)
@@ -1883,25 +2036,38 @@ internal static class SettingsDraw
     public static string Fit(UiDraw ui, string text, GameTextStyle style, float width)
     {
         if (width <= 0 || ui.MeasureStyledText(text, style).Width <= width) return text;
-        int lo = 0, hi = text.Length;
-        while (lo < hi)
-        {
-            var mid = (lo + hi + 1) / 2;
-            if (ui.MeasureStyledText(text[..mid] + "…", style).Width <= width) lo = mid;
-            else hi = mid - 1;
-        }
-        return text[..lo].TrimEnd() + "…";
+        return Cut(ui, text, style, width);  // (apart: the measuring closure is made only for a text that is cut)
     }
+
+    private static string Cut(UiDraw ui, string text, GameTextStyle style, float width) =>
+        TextFit.Ellipsize(text, width, t => ui.MeasureStyledText(t, style).Width);
+
+    private static readonly Dictionary<(string Text, GameTextStyle Style, int Width, int Whole), IReadOnlyList<string>> Wraps = [];
+
+    /// <summary><paramref name="text"/> in lines no wider than <paramref name="width"/> pixels, made once per text, style, width
+    /// and the text's whole measured width (another font, size or text scale: made again; the game's faces arrive a few frames
+    /// after the first one).</summary>
+    public static IReadOnlyList<string> Lines(UiDraw ui, string text, GameTextStyle style, float width)
+    {
+        var key = (text, style, (int)width, (int)MathF.Round(ui.MeasureStyledText(text, style).Width * 4));
+        if (Wraps.TryGetValue(key, out var hit)) return hit;
+        if (Wraps.Count >= 256) Wraps.Clear();  // bounded: typed values and other widths leave the old ones here
+        return Wraps[key] = Broken(ui, text, style, width);
+    }
+
+    private static IReadOnlyList<string> Broken(UiDraw ui, string text, GameTextStyle style, float width) =>
+        SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
 
     /// <summary>A wrapped paragraph from (<paramref name="x"/>, <paramref name="y"/>), <paramref name="width"/> pixels wide, one
     /// line under the other at the style's line advance; answers where it ends.</summary>
-    public static float Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken ink, float x, float y, float width, float s)
+    public static float Paragraph(UiDraw ui, UiTokens t, string text, GameTextStyle style, UiToken? ink, float x, float y, float width, float s,
+        float lineHeight = 0)
     {
-        var lines = SettingsText.Wrap(text, width, l => ui.MeasureStyledText(l, style).Width);
-        var lh = LineHeight(ui, t, style, s);
+        var lines = Lines(ui, text, style, width);
+        var lh = lineHeight > 0 ? lineHeight : LineHeight(ui, t, style, s);
         foreach (var line in lines)
         {
-            Text(ui, t, x, y, line, style, ink);
+            Text(ui, t, x, y, Fit(ui, line, style, width), style, ink);
             y += lh;
         }
         return y;
@@ -1920,11 +2086,27 @@ internal static class SettingsDraw
     private const float DividerTop = 16, CaptionLine = 16 * 1.2f;
 
     /// <summary>A group caption with the diamond-tipped rule from <paramref name="x"/> to the region's right edge, its middle at
-    /// <paramref name="centreY"/> (kiln.ui.widgets' divider lays out at the cursor: it is put there).</summary>
-    public static void Divider(UiDraw ui, float x, float centreY, string caption, float s)
+    /// <paramref name="centreY"/> (kiln.ui.widgets' divider lays out at the cursor: it is put there).
+    /// <paramref name="mark"/>: words in muted type at the rule's right end.</summary>
+    public static void Divider(UiDraw ui, float x, float centreY, string caption, float s, string? mark = null)
     {
         MoveTo(ui, x, centreY - (DividerTop + CaptionLine / 2) * s);
-        ui.SectionDivider(caption);
+        ui.SectionDivider(caption, mark);
+    }
+
+    /// <summary>A small filled arrow round a point: down for something open, right for something closed.</summary>
+    public static void Arrow(UiDraw ui, float cx, float cy, float size, bool open, Color ink)
+    {
+        var half = MathF.Max(2, MathF.Round(size / 2));
+        cx = MathF.Round(cx);
+        cy = MathF.Round(cy);
+        var from = MathF.Round(half / 2);
+        for (var i = 0; i < half; i++)
+        {
+            float along = i - from, side = half - i;
+            if (open) ui.DrawRect(UiLayer.Window, cx - side, cy + along, cx + side, cy + along + 1, ink);
+            else ui.DrawRect(UiLayer.Window, cx + along, cy - side, cx + along + 1, cy + side, ink);
+        }
     }
 
     /// <summary>A choice field's words for the drop-down (kept while the choices stay the same).</summary>

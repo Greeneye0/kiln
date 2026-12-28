@@ -853,7 +853,8 @@
     "form_none": "Żadne ustawienie tutaj nie pasuje do \"{term}\". Wyczyść wyszukiwanie, aby zobaczyć wszystkie.",
     "marker": {
       "restart": "Wymaga restartu",
-      "modified": "Zmienione"
+      "modified": "Zmienione",
+      "error": "Nieprawidłowa wartość"
     },
     "empty": {
       "title": "Brak pasujących ustawień",
@@ -865,6 +866,9 @@
     "general": "Ogólne",
     "now": "Teraz",
     "applies_next": "Zadziała przy następnym uruchomieniu",
+    "needs": {
+      "line": "Tylko gdy {setting}: {value}"
+    },
     "actions": "Akcje: {mod}",
     "actions_failed": "Coś tu poszło nie tak. Log moda mówi, co.",
     "form_failed": "Nie udało się pokazać tych ustawień: coś poszło nie tak w Kiln podczas ich rysowania (kiln.log mówi, co). Wróć i otwórz je ponownie, aby spróbować jeszcze raz; ustawienia wszystkich innych modów działają jak wcześniej.",
@@ -879,6 +883,24 @@
       },
       "keep": "Zostaw ustawienia",
       "confirm": "Przywróć"
+    },
+    "items": {
+      "none": "Brak przedmiotu",
+      "count": {
+        "one": "{count} przedmiot",
+        "few": "{count} przedmioty",
+        "many": "{count} przedmiotów",
+        "other": "{count} przedmiotu"
+      },
+      "chosen": "Wybrano",
+      "chosen_count": "Wybrane ({count})",
+      "all": "Wszystkie przedmioty",
+      "add": "Dodaj",
+      "remove": "Usuń",
+      "remove_all": "Usuń wszystkie",
+      "done": "Gotowe",
+      "unknown": "Nie ma w tej grze",
+      "empty": "Nic jeszcze nie wybrano. Zacznij pisać, aby przeszukać wszystkie przedmioty, albo wybierz kategorię."
     },
     "locked": {
       "server": "Zablokowane przez serwer",
@@ -915,7 +937,7 @@
       "soft_both": "(można wpisać inne wartości)",
       "exact": "Dokładna wartość",
       "exact_refused": "To ustawienie nie przyjmuje takiej wartości.",
-      "raw": "# Pokaż surowe ID"
+      "raw": "# Surowe ID"
     },
     "kiln": {
       "name": "Kiln",

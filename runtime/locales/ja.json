@@ -995,7 +995,7 @@
     "off": "クリエイティブモードはオフです",
     "turn_off": "オフにする",
     "turn_on": "オンにする",
-    "admin_turns_on": "（管理者がオンにします: /creative on <you>）",
+    "admin_turns_on": "（管理者がオンにします: /creative on <自分の名前>）",
     "refused": "拒否されました: {reason}",
     "needs_creative": "クリエイティブモードが必要です。",
     "paused": "ゲームは一時停止中です: 再開したときに反映されます。",
@@ -1642,10 +1642,20 @@
     "found": "設定: {settings}",
     "form_search": "この設定内を検索",
     "form_none": "「{term}」に一致する設定はここにはありません。検索を消すとすべて表示されます。",
+    "marker": {
+      "restart": "要再起動",
+      "modified": "変更済み",
+      "error": "無効な値"
+    },
     "empty": {
       "title": "一致する設定がありません",
       "hint": "別の Mod 名か設定名で試してください。",
       "clear": "検索を消す"
+    },
+    "on": "オン",
+    "off": "オフ",
+    "needs": {
+      "line": "{setting}：{value} のみ"
     },
     "reset": {
       "button": "既定値に戻す",
@@ -1654,6 +1664,21 @@
       },
       "keep": "設定を残す",
       "confirm": "戻す"
+    },
+    "items": {
+      "none": "アイテムなし",
+      "count": {
+        "other": "{count} 個のアイテム"
+      },
+      "chosen": "選択中",
+      "chosen_count": "選択中（{count}）",
+      "all": "すべてのアイテム",
+      "add": "追加",
+      "remove": "外す",
+      "remove_all": "すべて外す",
+      "done": "完了",
+      "unknown": "このゲームにありません",
+      "empty": "まだ何も選択されていません。文字を入力してすべてのアイテムから検索するか、カテゴリーを選んでください。"
     },
     "inspector": {
       "no_match": "検索に一致する設定がありません。"

@@ -12,7 +12,8 @@
 //  - SettingsEditor / SettingsHistory: live apply (no Apply button), one Undo step per gesture (a slider drag, typing a text),
 //    per-owner Undo of the last change, Reset to defaults as one step that keeps locked values;
 //  - ConfigFields: a mod's typed configs (Kiln.Api's registry, ConfigScreens' model) as fields, and a field's value back;
-//  - SettingsText: the words (Humanize), number and range texts, and line wrapping for the inspector.
+//  - SettingsText: the words (Humanize), number and range texts, and line wrapping for the inspector; a mod's own words for
+//    its settings, in the player's language, come first (SettingsWords.cs).
 // Render thread for the editor (the page's); the rest is pure.
 using System.Globalization;
 using System.Text;
@@ -30,6 +31,8 @@ internal enum SettingControl
     Choice = 2,
     /// <summary>A text field (a name, a duration, a list).</summary>
     Text = 3,
+    /// <summary>One of the game's items or a list of them ([ItemPicker]): their icons and a button that opens the item page.</summary>
+    Items = 4,
 }
 
 /// <summary>Who may change a setting (the inspector's "Changed by").</summary>
@@ -75,7 +78,7 @@ internal readonly record struct SettingChoice(string Value, string Label)
 }
 
 /// <summary>One setting as the form shows it. Values are bool (Toggle), double (Slider), string (Choice: a choice's
-/// <see cref="SettingChoice.Value"/>; Text).</summary>
+/// <see cref="SettingChoice.Value"/>; Text; Items: the entry's text, <see cref="SettingItemLists"/>).</summary>
 internal sealed record SettingField
 {
     /// <summary>Unique within its owner ("menus-client/modEntries", "look.size").</summary>
@@ -92,6 +95,19 @@ internal sealed record SettingField
 
     /// <summary>The caption of the group it starts or belongs to; null: the owner's first, uncaptioned group.</summary>
     public string? Section { get; init; }
+
+    /// <summary>The section's own name, the same in every language ("lights-client/fountain"); null: its caption is.</summary>
+    public string? SectionId { get; init; }
+
+    /// <summary>The section is closed until the player opens it ([Collapsed]).</summary>
+    public bool SectionStartsClosed { get; init; }
+
+    /// <summary>The config that answers whether the setting is used now ([ShowWhen]), and its path there; null: always used.</summary>
+    public (ConfigFile File, string Path)? Needs { get; init; }
+
+    /// <summary>It is not used now: <see cref="Locked"/> says what it needs. The page's own (PageSettings.Dressed), never an
+    /// owner's.</summary>
+    public bool Unused { get; init; }
 
     public SettingControl Kind { get; init; }
 
@@ -129,6 +145,9 @@ internal sealed record SettingField
     /// <summary>A choice drawn as swatches or item slots instead of the drop-down (every choice has the visual); None: the
     /// drop-down. Too many choices for two lines of tiles are the drop-down still (<see cref="SettingTiles.Of"/>).</summary>
     public SettingVisual Visual { get; init; }
+
+    /// <summary>What an item setting (<see cref="SettingControl.Items"/>) holds; null: another kind.</summary>
+    public SettingItemSpec? Items { get; init; }
 
     /// <summary>Why it cannot be changed here now (shown under its name); null: it can.</summary>
     public string? Locked { get; init; }
@@ -385,15 +404,20 @@ internal sealed class SettingsHistory
     /// <summary>The owner has a step to take back.</summary>
     public bool CanUndo(string owner) => _steps.TryGetValue(owner, out var l) && l.Count > 0;
 
+    /// <summary>The owner's last step is a single-field change of <paramref name="key"/> (for sub-pages editing one setting).</summary>
+    public bool CanUndoKey(string owner, string key) =>
+        _steps.TryGetValue(owner, out var l) && l.Count > 0 &&
+        l[^1] is { Reset: false, Edits.Count: 1 } top && string.Equals(top.Edits[0].Key, key, StringComparison.Ordinal);
+
     /// <summary>Steps kept for the owner.</summary>
     public int Count(string owner) => _steps.TryGetValue(owner, out var l) ? l.Count : 0;
 
-    /// <summary>A change of one field from <paramref name="before"/>. A change of the same field within <see cref="MergeMs"/> of
-    /// the last one joins that step (its first value is what Undo restores).</summary>
-    public void Record(string owner, string key, object? before, double nowMs)
+    /// <summary>A change of one field from <paramref name="before"/>. When <paramref name="merge"/> is true, a change of the
+    /// same field within <see cref="MergeMs"/> of the last one joins that step (its first value is what Undo restores).</summary>
+    public void Record(string owner, string key, object? before, double nowMs, bool merge = true)
     {
         var l = List(owner);
-        if (l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
+        if (merge && l.Count > 0 && l[^1] is { Reset: false, Edits.Count: 1 } top && top.Edits[0].Key == key && nowMs - top.At <= MergeMs)
         {
             top.At = nowMs;
             return;
@@ -449,7 +473,7 @@ internal sealed class SettingsEditor
 
     /// <summary>The value to show for a field: the held one while its gesture runs.</summary>
     public object? Shown(string owner, SettingField f) =>
-        _held is { } h && h.Owner == owner && h.Key == f.Key ? h.Value : f.Value;
+        _held is { } h && h.Owner == owner && h.Key == f.Key && (f.Editable || f.Unused) ? h.Value : f.Value;
 
     /// <summary>A gesture of this field is held.</summary>
     public bool Holding(string owner, string key) => _held is { } h && h.Owner == owner && h.Key == key;
@@ -457,9 +481,12 @@ internal sealed class SettingsEditor
     /// <summary>Any gesture is held.</summary>
     public bool HoldingAny => _held is not null;
 
+    // A new held value, a commit and a cancellation each invalidate the form's condition results.
+    internal object? Gesture => _held;
+
     /// <summary>A widget gave <paramref name="f"/> <paramref name="value"/>. <paramref name="inGesture"/>: a drag or typing is
     /// running (held until <see cref="End"/>). A locked field takes nothing.</summary>
-    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs)
+    public void Change(ISettingsTarget target, string owner, SettingField f, object value, bool inGesture, double nowMs, bool merge = true)
     {
         if (!f.Editable) return;
         if (_held is { } other && (other.Owner != owner || other.Key != f.Key)) Flush(target, nowMs);
@@ -471,7 +498,7 @@ internal sealed class SettingsEditor
             return;
         }
         _held = null;
-        Commit(target, owner, f.Key, before, value, nowMs);
+        Commit(target, owner, f.Key, before, value, nowMs, merge);
     }
 
     /// <summary>The gesture of the field ended (the drag let go, Enter in a text): its value applies, one Undo step.</summary>
@@ -530,11 +557,11 @@ internal sealed class SettingsEditor
         History.Reset();
     }
 
-    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs)
+    private void Commit(ISettingsTarget target, string owner, string key, object? before, object value, double nowMs, bool merge = true)
     {
         if (SettingValues.Same(before, value)) return;
         target.Set(owner, key, value);
-        History.Record(owner, key, before, nowMs);
+        History.Record(owner, key, before, nowMs, merge);
     }
 }
 
@@ -648,8 +675,31 @@ internal static class SettingsText
         SettingControl.Toggle => v is true ? KilnText.T("settingspage.on") : KilnText.T("settingspage.off"),
         SettingControl.Slider => v is double d ? Number(f, d) : "",
         SettingControl.Choice => f.ChoiceIndex(v) is var i and >= 0 ? f.Choices[i].Label : Humanize(v as string),
+        SettingControl.Items when f.Items is { } spec => SettingItemLists.Words(spec, v),
         _ => v as string ?? "",
     };
+
+    /// <summary>What a setting that is not used now needs: "Only with Motion: Fountain / Cascade", in the form's words.
+    /// <paramref name="by"/>: the setting it depends on; null: the form does not show it (its key in words).</summary>
+    public static string Needs(SettingField? by, ConfigCondition needs)
+    {
+        var value = string.Join(" / ", needs.Values.Select(v => NeededValue(by, v)).Distinct(StringComparer.Ordinal));
+        return KilnText.T("settingspage.needs.line", ("setting", by?.Label ?? Humanize(needs.Path)), ("value", value));
+    }
+
+    private static string NeededValue(SettingField? by, object value)
+    {
+        object shown = value switch
+        {
+            bool or string => value,
+            Enum => value.ToString() ?? "",
+            TimeSpan t => ConfigScreens.FormatDuration(t),
+            _ when by is { Kind: SettingControl.Slider } => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "",
+        };
+        var words = by is not null ? Value(by, shown) : shown is bool on ? KilnText.T(on ? "settingspage.on" : "settingspage.off") : (string)shown;
+        return words.Length > 0 ? words : "\"\"";
+    }
 
     /// <summary>"40–240 m": the range with the unit once; a soft end says that values past it are allowed.</summary>
     public static string Range(SettingField f)
@@ -679,7 +729,8 @@ internal static class SettingsText
     }
 
     /// <summary><paramref name="text"/> in lines no wider than <paramref name="width"/> (as <paramref name="measure"/> says),
-    /// broken at spaces; a word wider than a line has a line of its own; line breaks in the text are kept.</summary>
+    /// broken at spaces (Japanese and Chinese at <see cref="LineBreaks"/>); a word wider than a line has a line of its own; line
+    /// breaks in the text are kept.</summary>
     public static IReadOnlyList<string> Wrap(string? text, float width, Func<string, float> measure)
     {
         var lines = new List<string>();
@@ -687,16 +738,22 @@ internal static class SettingsText
         foreach (var para in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
         {
             var line = "";
-            foreach (var word in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var tryLine = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && measure(tryLine) > width)
+            foreach (var each in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                for (string? rest = each; rest is not null;)
                 {
+                    var word = rest;
+                    rest = LineBreaks.Flow(lines, ref line, ref word, width, measure);
+                    var tryLine = line.Length == 0 ? word : line + " " + word;
+                    if (line.Length > 0 && measure(tryLine) > width)
+                    {
+                        lines.Add(line);
+                        line = word;
+                    }
+                    else line = tryLine;
+                    if (rest is null) continue;
                     lines.Add(line);
-                    line = word;
+                    line = "";
                 }
-                else line = tryLine;
-            }
             lines.Add(line);
         }
         return lines;
@@ -734,6 +791,7 @@ internal static class ConfigFields
     /// "Map"), else the file's caption when there are several files or <paramref name="captionFiles"/> (<see cref="FileCaption"/>).</summary>
     public static List<SettingField> Of(IReadOnlyList<ConfigFile> files, string? skip = null, bool captionFiles = false)
     {
+        SettingsWords.CheckUnused(files);
         var fields = new List<SettingField>();
         foreach (var f in files)
         {
@@ -741,12 +799,17 @@ internal static class ConfigFields
             try { entries = f.Entries; }
             catch (Exception) { continue; }
             var readOnly = ConfigScreens.ReadOnly(f);
-            var caption = files.Count > 1 || captionFiles ? FileCaption(f) : null;
+            var words = SettingsWords.Of(f);
+            var caption = files.Count > 1 || captionFiles ? words.File() ?? FileCaption(f) : null;
+            (string? Path, bool Closed) section = (null, false);
             foreach (var e in entries)
             {
                 var key = Key(f, e);
                 if (key == skip) continue;
-                fields.Add(Field(f, e, readOnly, caption));
+                var dot = e.Path.LastIndexOf('.');
+                if (dot > 0 && (section.Path is not { } p || p.Length != dot || !e.Path.StartsWith(p, StringComparison.Ordinal)))
+                    section = (e.Path[..dot], f.StartsClosed(e.Path[..dot]));
+                fields.Add(Field(f, e, readOnly, caption, words) with { SectionStartsClosed = dot > 0 && section.Closed });
             }
         }
         // an entry outside every section, among sectioned ones, would read as part of the section drawn before it
@@ -756,29 +819,36 @@ internal static class ConfigFields
         return fields;
     }
 
-    /// <summary>One entry as a field.</summary>
-    public static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption)
+    /// <summary>One entry as a field, in its config's words (<see cref="SettingsWords.Of"/>).</summary>
+    public static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption) =>
+        Field(f, e, readOnly, fileCaption, SettingsWords.Of(f));
+
+    private static SettingField Field(ConfigFile f, ConfigEntry e, string? readOnly, string? fileCaption, SettingsWords words)
     {
         var dot = e.Path.LastIndexOf('.');
-        var section = dot > 0 ? SettingsText.SectionWords(e.Path[..dot]) : fileCaption;
+        var section = dot > 0 ? words.Section(e.Path[..dot]) : fileCaption;
         var kind = KindOf(e);
-        var label = SettingsText.Humanize(e.Path);
+        var label = words.Label(e.Path);
         var locked = e.FromServer ? KilnText.T("settingspage.locked.server") : readOnly is null ? null : KilnText.T("settingspage.locked.server_config");
         var who = e.FromServer || readOnly is not null ? SettingWho.Server : f.Kind == ConfigKind.Server ? SettingWho.Host : SettingWho.Player;
         var step = kind == SettingControl.Slider ? e.Step ?? (e.Type == "int" ? 1 : 0) : 0;
         var digits = e.Type == "int" ? 0 : step > 0 ? SettingsText.DigitsOf(step) : Span(e) >= 100 ? 0 : Span(e) >= 10 ? 1 : 2;
         var shown = locked is null ? ConfigScreens.Shown(f, e) : ConfigScreens.Display(e, e.Value);
+        // the log names the setting by its key in words, in any language: it is for the mod's author
+        Func<string> where = () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{SettingsText.Humanize(e.Path)}' ({f.Id} {e.Path})";
+        Action<string>? warn = f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null;
         var (visual, choices) = kind == SettingControl.Choice
-            ? SettingVisuals.Of(e, () => $"{f.Owner?.Info.Name ?? f.ModId} ({f.ModId}): setting '{label}' ({f.Id} {e.Path})",
-                f.Owner is { } mod ? text => mod.Log.Write(LogLevel.Warn, text) : null)
+            ? SettingVisuals.Of(e, where, warn, words.HasTexts ? option => words.Option(e.Path, option) : null)
             : (SettingVisual.None, Array.Empty<SettingChoice>());
         return new SettingField
         {
             Key = Key(f, e),
             Label = label,
-            Description = e.Comment,
+            Description = words.Description(e),
             Note = ConfigScreens.ServerReads(e),
             Section = section,
+            SectionId = f.Id + "/" + (dot > 0 ? e.Path[..dot] : ""),
+            Needs = e.ShowWhen.Count > 0 ? (f, e.Path) : null,
             Kind = kind,
             Value = ToSetting(e, kind, shown),
             Default = e.Default is null ? null : ToSetting(e, kind, ConfigScreens.Display(e, e.Default)),
@@ -792,6 +862,7 @@ internal static class ConfigFields
             Digits = digits,
             Choices = choices,
             Visual = visual,
+            Items = kind == SettingControl.Items ? SettingItemLists.Of(e, where, warn) : null,
             Unit = kind == SettingControl.Slider ? SettingsText.UnitSuffix(e.Unit) : "",
 #pragma warning disable KILNX033
             Preview = e.Preview,
@@ -800,7 +871,7 @@ internal static class ConfigFields
             Locked = locked,
             Who = who,
             Error = ConfigScreens.ErrorOf(f, e.Path) is { } refused ? SettingsText.Reason(refused, f.Id, e.Path, label) : null,
-            Hint = e.Type switch
+            Hint = kind == SettingControl.Items ? null : e.Type switch
             {
                 "duration" => KilnText.T("config.hint.duration"),
                 var t when t.StartsWith("list", StringComparison.Ordinal) => KilnText.T("config.hint.list"),
@@ -813,8 +884,8 @@ internal static class ConfigFields
     private static double Span(ConfigEntry e) => (e.Max ?? 0) - (e.Min ?? 0);
 
     /// <summary>The picker for an entry (ConfigScreens' rules): bool a toggle; a number with a range a slider (a whole
-    /// number over at most 100 000); an enum a choice; anything else a text.</summary>
-    public static SettingControl KindOf(ConfigEntry e) => e.Type switch
+    /// number over at most 100 000); an enum a choice; an [ItemPicker] entry its items; anything else a text.</summary>
+    public static SettingControl KindOf(ConfigEntry e) => e.ItemCategories is not null ? SettingControl.Items : e.Type switch
     {
         "bool" => SettingControl.Toggle,
         "int" when e.Min is { } lo && e.Max is { } hi && hi - lo <= 100_000 => SettingControl.Slider,

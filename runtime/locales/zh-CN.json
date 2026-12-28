@@ -995,7 +995,7 @@
     "off": "创造模式已关闭",
     "turn_off": "关闭",
     "turn_on": "开启",
-    "admin_turns_on": "（管理员可用 /creative on <you> 为你开启）",
+    "admin_turns_on": "（管理员可用 /creative on <你的名字> 为你开启）",
     "refused": "已拒绝：{reason}",
     "needs_creative": "需要开启创造模式。",
     "paused": "游戏已暂停，恢复游戏后生效。",
@@ -1642,10 +1642,20 @@
     "found": "设置：{settings}",
     "form_search": "搜索这些设置",
     "form_none": "这里没有与“{term}”匹配的设置。清除搜索即可查看全部。",
+    "marker": {
+      "restart": "需重启",
+      "modified": "已修改",
+      "error": "无效的值"
+    },
     "empty": {
       "title": "没有匹配的设置",
       "hint": "试试其他模组名或设置名。",
       "clear": "清除搜索"
+    },
+    "on": "开",
+    "off": "关",
+    "needs": {
+      "line": "仅限{setting}：{value}"
     },
     "reset": {
       "button": "恢复默认",
@@ -1654,6 +1664,21 @@
       },
       "keep": "保留设置",
       "confirm": "恢复"
+    },
+    "items": {
+      "none": "无物品",
+      "count": {
+        "other": "{count} 件物品"
+      },
+      "chosen": "已选",
+      "chosen_count": "已选（{count}）",
+      "all": "全部物品",
+      "add": "添加",
+      "remove": "移除",
+      "remove_all": "全部移除",
+      "done": "完成",
+      "unknown": "此游戏中没有",
+      "empty": "尚未选择任何物品。输入文字可搜索全部物品，也可以选择一个类别。"
     },
     "inspector": {
       "no_match": "没有与搜索匹配的设置。"

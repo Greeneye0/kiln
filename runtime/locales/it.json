@@ -829,7 +829,8 @@
     "form_none": "Nessuna impostazione qui corrisponde a \"{term}\". Cancella la ricerca per vederle tutte.",
     "marker": {
       "restart": "Richiede riavvio",
-      "modified": "Modificato"
+      "modified": "Modificato",
+      "error": "Valore non valido"
     },
     "empty": {
       "title": "Nessuna impostazione corrispondente",
@@ -841,6 +842,9 @@
     "general": "Generali",
     "now": "Ora",
     "applies_next": "Vale dal prossimo avvio",
+    "needs": {
+      "line": "Solo con {setting}: {value}"
+    },
     "actions": "Azioni di {mod}",
     "actions_failed": "Qui qualcosa è andato storto. Il log della mod dice cosa.",
     "form_failed": "Non è stato possibile mostrare queste impostazioni: qualcosa è andato storto in Kiln mentre le disegnava (kiln.log dice cosa). Torna indietro e riaprile per riprovare; le impostazioni di tutte le altre mod funzionano come prima.",
@@ -853,6 +857,22 @@
       },
       "keep": "Tieni le impostazioni",
       "confirm": "Ripristina"
+    },
+    "items": {
+      "none": "Nessun oggetto",
+      "count": {
+        "one": "{count} oggetto",
+        "other": "{count} oggetti"
+      },
+      "chosen": "Scelto",
+      "chosen_count": "Scelti ({count})",
+      "all": "Tutti gli oggetti",
+      "add": "Aggiungi",
+      "remove": "Rimuovi",
+      "remove_all": "Rimuovi tutto",
+      "done": "Fatto",
+      "unknown": "Non in questo gioco",
+      "empty": "Ancora nessuna scelta. Scrivi per cercare tra tutti gli oggetti o scegli una categoria."
     },
     "locked": {
       "server": "Bloccata dal server",
@@ -889,7 +909,7 @@
       "soft_both": "(si possono scrivere altri valori)",
       "exact": "Valore esatto",
       "exact_refused": "Non è un valore accettato da questa impostazione.",
-      "raw": "# Mostra l'ID grezzo"
+      "raw": "# ID grezzo"
     },
     "kiln": {
       "name": "Kiln",

@@ -95,6 +95,12 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// it joins, whose mods read it (<see cref="ConfigFile.PlayerValue"/>). Since 0.2.0-dev.33.28.</summary>
     public bool ServerReads { get; init; }
 
+    /// <summary>What the entry needs to be used (<see cref="ShowWhenAttribute"/>): the conditions of the sections around it, the
+    /// outermost first, then its own; all of them have to hold. Empty when there is none, or it was not valid. Kiln's settings
+    /// form hides the entry (or greys it out) while one does not hold; <see cref="ConfigFile.IsUsed"/> answers for a page
+    /// of your own. Display only. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    public IReadOnlyList<ConfigCondition> ShowWhen { get; init; } = [];
+
     /// <summary>The slider step of the entry's <see cref="RangeAttribute"/> (<c>[Range(min, max, step)]</c>): editors
     /// move a slider from <see cref="Min"/> in steps of this size. Null when there is none or it does not suit the
     /// entry (not a positive finite number, larger than <c>Max - Min</c>, too small to change a value of the range,
@@ -129,6 +135,13 @@ public sealed record ConfigEntry(string Path, string Type, string? Comment, obje
     /// option without one. Whether Kiln knows the item is decided where it is drawn: Kiln's settings form draws the entry
     /// as item slots only when none is null and every item is known.</summary>
     internal IReadOnlyList<string?> OptionItems { get; init; } = [];
+
+    /// <summary>The entry has <see cref="ItemPickerAttribute"/> and is of a type that can hold items: the categories it offers
+    /// (trimmed, as the mod wrote them; empty: every item). Null: no item picker.</summary>
+    internal IReadOnlyList<string>? ItemCategories { get; init; }
+
+    /// <summary>With <see cref="ItemCategories"/>: the entry holds item ids as numbers, not texts.</summary>
+    internal bool ItemIds { get; init; }
 
     /// <summary>The setting's optional local PNG or sprite-sheet preview (<see cref="PreviewImageAttribute"/>); null when
     /// none is declared or the attribute is invalid. Display only; never written to the config file or schema snapshot.</summary>
@@ -204,6 +217,8 @@ public abstract partial class ConfigFile
             if (n.IsSection) Collect(n.Children, [.. chain, n]);
             else
             {
+                if (n.Condition is not null || Array.Exists(chain, s => s.Condition is not null))
+                    n.Conditions = Array.AsReadOnly(Conditions(n, chain).ToArray());
                 _values.Add((n, chain));
                 _byPath[n.Path] = (n, chain);
             }
@@ -294,6 +309,61 @@ public abstract partial class ConfigFile
     public IReadOnlyList<ConfigEntry> Entries =>
         _values.Select(v => Entry(v.Node, v.Chain)).ToArray();
 
+    /// <summary>Whether the entry at <paramref name="path"/> is used now (<see cref="ShowWhenAttribute"/>): every condition in its
+    /// <see cref="ConfigEntry.ShowWhen"/> holds, and so do those of the settings they name. Always true for an entry without
+    /// one. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+    /// <param name="path">The entry's key path.</param>
+    /// <param name="valueOf">The value a setting has, by its key path, for a page that shows values not saved yet; null: the
+    /// running values.</param>
+    /// <exception cref="KeyNotFoundException">unknown path</exception>
+    public bool IsUsed(string path, Func<string, object?>? valueOf = null)
+    {
+        return Unmet(Find(path).Node, valueOf ?? Get) is null;
+    }
+
+    /// <summary>The first condition that does not hold for the entry (its own and its sections', then those of the settings they
+    /// name), and whether the entry is left out rather than greyed out for it; null: it is used. (Kiln.Ui)</summary>
+    internal (ConfigCondition Needs, bool Hidden)? UnmetCondition(string path, Func<string, object?> valueOf) =>
+        _byPath.TryGetValue(path, out var e) ? Unmet(e.Node, valueOf) : null;
+
+    // A condition names a sibling. Its enclosing sections have already been checked, so follow only the sibling's
+    // own condition. Recursing into each sibling's sections would multiply the work with every level of nesting.
+    private (ConfigCondition Needs, bool Hidden)? Unmet(ConfigNode node, Func<string, object?> valueOf)
+    {
+        ConfigCondition? first = null;
+        for (var i = 0; i < node.Conditions.Count; i++)
+        {
+            var condition = node.Conditions[i];
+            var next = condition;
+            ConfigCondition? unmet = null;
+            // ResolveConditions removes cycles. Bound the walk also for ambiguous dotted [ConfigKey] paths.
+            for (var left = _values.Count; unmet is null && left > 0; left--)
+            {
+                if (!next.Holds(valueOf(next.Path))) unmet = next;
+                else if (_byPath.TryGetValue(next.Path, out var other) && other.Node.Condition is { } sibling) next = sibling;
+                else break;
+            }
+            if (unmet is null) continue;
+            first ??= unmet;
+            if (!condition.Greyed) return (first, true);
+        }
+        return first is null ? null : (first, false);
+    }
+
+    /// <summary>The entry's own [ShowWhen], without those of the sections around it; null: none. (Kiln.Ui)</summary>
+    internal ConfigCondition? OwnCondition(string path) => _byPath.TryGetValue(path, out var e) ? e.Node.Condition : null;
+
+    private static IEnumerable<ConfigCondition> Conditions(ConfigNode node, ConfigNode[] chain)
+    {
+        foreach (var s in chain)
+            if (s.Condition is { } c) yield return c;
+        if (node.Condition is { } own) yield return own;
+    }
+
+    /// <summary>The section at <paramref name="path"/> starts closed (<see cref="CollapsedAttribute"/>). (Kiln.Ui)</summary>
+    internal bool StartsClosed(string path) =>
+        Sections(_nodes).Any(s => s.Collapsed && string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Key paths waiting for a restart (file value differs from the running value).</summary>
     public IReadOnlyList<string> PendingRestart => Entries.Where(e => e.PendingRestart).Select(e => e.Path).ToArray();
 
@@ -337,6 +407,33 @@ public abstract partial class ConfigFile
         if (Game.InBoot) throw new InvalidOperationException(Game.NotInBoot("ConfigFile.Set"));
         Game.AssertTickThread();
         return TrySetCore(path, value, strict: true, out error);
+    }
+
+    // A menu edit can reach the tick before the watcher has seen a save from the launcher or a text editor.
+    // TrySet writes the whole config. Take the other values from disk first, even for an edit with the same
+    // length and timestamp. A broken or locked file must survive for its writer to finish or repair.
+    internal bool TrySetFromMenu(string path, object value, out string error)
+    {
+        Game.AssertTickThread();
+        if (FilePath.Length > 0)
+        {
+            var stamp = ReadStamp();
+            string? text = null;
+            try { text = File.ReadAllText(FilePath); }
+            catch (FileNotFoundException) { }      // TrySet can still create a missing file
+            catch (DirectoryNotFoundException) { }
+            if (text is not null && (text != _lastText || LastError is not null))
+            {
+                _readStamp = stamp;
+                Apply(text, initial: false, write: false);
+                if (LastError is { } problem)
+                {
+                    error = $"{Id}: cannot save '{path}': {problem}";
+                    return false;
+                }
+            }
+        }
+        return TrySet(path, value, out error);
     }
 
     // strict (TrySet): a write that fails takes the change back and answers false. Not strict (Set): the change stays
@@ -443,6 +540,7 @@ public abstract partial class ConfigFile
             if (e.FromServer) o["fromServer"] = true;
             if (e.Personal is { } personal) o["personal"] = personal;
             if (e.ServerReads) o["serverReads"] = true;
+            if (ConditionJson(node) is { } needs) o["showWhen"] = needs;
             if (e.Min is { } min) o["min"] = min;
             if (e.Max is { } max) o["max"] = max;
             if (e.Step is { } step) o["step"] = step;
@@ -491,6 +589,7 @@ public abstract partial class ConfigFile
             };
             if (node.Personal is { } personal) o["personal"] = personal;
             if (node.ServerReads) o["serverReads"] = true;
+            if (ConditionJson(node) is { } needs) o["showWhen"] = needs;
             if (node.Min is { } min) o["min"] = min;
             if (node.Max is { } max) o["max"] = max;
             if (node.Step is { } step) o["step"] = step;
@@ -590,10 +689,25 @@ public abstract partial class ConfigFile
 
     // ---------------------------------------------------------------------------------------- internals ----------
 
-    private static JsonObject SectionJson(ConfigNode s)
+    private JsonObject SectionJson(ConfigNode s)
     {
         var o = new JsonObject { ["path"] = s.Path, ["comment"] = s.Comment, ["synced"] = s.Synced };
         if (s.Personal is { } personal) o["personal"] = personal;
+        if (s.Collapsed) o["collapsed"] = true;
+        if (ConditionJson(s) is { } needs) o["showWhen"] = needs;
+        return o;
+    }
+
+    // [ShowWhen] of an entry or a section, its own only (a reader adds the sections'); the values as they stand in the file
+    private JsonObject? ConditionJson(ConfigNode node)
+    {
+        if (node.Condition is not { } c || !_byPath.TryGetValue(c.Path, out var other)) return null;
+        var o = new JsonObject
+        {
+            ["path"] = c.Path,
+            ["values"] = new JsonArray([.. c.Values.Select(v => ConfigSchema.ToJson(other.Node, v))]),
+        };
+        if (c.Greyed) o["greyed"] = true;
         return o;
     }
 
@@ -610,11 +724,12 @@ public abstract partial class ConfigFile
         return new ConfigEntry(node.Path, node.TypeName, node.Comment, node.Default, running, file, node.Min, node.Max,
             node.Options, node.RequiresRestart, node.Synced)
         {
+            ShowWhen = node.Conditions,
             FromServer = IsFromServer(node.Path), Personal = node.Personal, ServerReads = node.ServerReads, Step = node.Step, SoftMin = node.SoftMin, SoftMax = node.SoftMax,
 #pragma warning disable KILNX033 // the display tags of mod API 0.2.35 and setting previews
             Unit = node.Unit, Preview = node.Preview, OptionPreviews = node.OptionPreviews,
 #pragma warning restore KILNX033
-            OptionColors = node.OptionColors, OptionItems = node.OptionItems,
+            OptionColors = node.OptionColors, OptionItems = node.OptionItems, ItemCategories = node.ItemCategories, ItemIds = node.ItemIds,
         };
     }
 
@@ -1175,6 +1290,7 @@ public abstract partial class ConfigFile
             if (RestoreLocal(path, initial)) changed.Add(path);
             else if (_byPath.TryGetValue(path, out var e) && e.Node.RequiresRestart) pending.Add(path);
         _serverPaths = [.. _server.Keys];
+        Config.BumpChangeRevision();
         if (changed.Count > 0 || pending.Count > 0 || errors.Count > 0)
             Log(errors.Count > 0 ? LogLevel.Warn : LogLevel.Info,
                 $"config {Id}: server values {(changed.Count == 0 ? "(no change)" : string.Join(", ", changed.Select(p => $"{p} = {FormatPath(p)}")))}" +
@@ -1197,6 +1313,7 @@ public abstract partial class ConfigFile
                      !ConfigSchema.ValueEquals(e.Node.Get(Holder(e.Chain)), _file.GetValueOrDefault(path))) pending.Add(path);
         _server.Clear();
         _serverPaths = [];
+        Config.BumpChangeRevision();
         if (changed.Count > 0 || pending.Count > 0)
             Log(LogLevel.Info, $"config {Id}: local values back ({string.Join(", ", changed.Concat(pending.Select(p => p + " (after a restart)")))})");
         Raise(changed, pending, ConfigChangeSource.Server);
@@ -1244,7 +1361,7 @@ public abstract partial class ConfigFile
     /// <summary>A reading that only compares values (Kiln.Host's restart check of a boot mod's config): logs nothing.</summary>
     internal bool Quiet;
 
-    // what is wrong with the entries' display tags ([Swatch], [ItemIcon], a [Range] unit): logged once, when the config joins
+    // what is wrong with the entries' display tags ([Swatch], [ItemIcon], [ItemPicker], [ShowWhen], a [Range] unit): logged once, when the config joins
     // the registry (Register, RegisterWorld), not for the throwaway reads of Kiln.Host and OnBoot
     private readonly List<string> _tagWarnings = [];
     private bool _tagsReported;
@@ -1384,6 +1501,7 @@ public static partial class Config
         {
             Backend.Current.Log(0, LogLevel.Error, $"config {id}: server values could not be applied: {e.Message}");
         }
+        BumpChangeRevision();
         RegistryChanged?.Invoke();
         return file;
     }
@@ -1540,8 +1658,16 @@ public static partial class Config
     /// <summary>A config was registered or unregistered (any thread).</summary>
     internal static event Action? RegistryChanged;
 
+    private static long _changeRevision;
+
+    /// <summary>Counts every change of any registered config (file edit, API set, server sync/lock, world switch): any thread.</summary>
+    internal static long ChangeRevision => Interlocked.Read(ref _changeRevision);
+
+    internal static void BumpChangeRevision() => Interlocked.Increment(ref _changeRevision);
+
     internal static void NotifyChanged(ConfigFile file)
     {
+        BumpChangeRevision();
         try { AnyChanged?.Invoke(file); }
         catch (Exception e) { Backend.Current.Log(0, LogLevel.Error, $"config: change hook threw: {e}"); }
     }
@@ -1553,6 +1679,7 @@ public static partial class Config
             Files.Remove(file);
             Due.Remove(file);
         }
+        BumpChangeRevision();
         RegistryChanged?.Invoke();
     }
 

@@ -44,6 +44,7 @@
     <InternalsVisibleTo Include="Kiln.Build" />
     <!-- CreativeCatalog hides new inert base-game entries only for base-game item ids (ItemCatalog.Ships), never mods' items -->
     <InternalsVisibleTo Include="Kiln.Rules" />
+    <InternalsVisibleTo Include="Kiln.Ui.Preview" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <!-- player storage's client copy (since 0.2.0-dev.30.7): the channel kiln:storage, the players in game, a hosting game's
          own player (PlayerStorageMirror.cs) -->

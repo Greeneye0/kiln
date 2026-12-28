@@ -29,6 +29,7 @@
 #include "game_art.h"
 #include "gpu_frames.h"
 #include "imgui.h"
+#include "model_colors.h"
 #include "placeholders.h"
 #include "render_texture.h"
 #include "scene_surface.h"
@@ -71,6 +72,7 @@ const KilnUiChromeApi* chrome_table() __attribute__((weak));
 // ---- the parts of kiln.ui the theme's files call that live in ui.cpp, vk.cpp and outline.cpp in the game ----
 namespace kui {
 std::atomic<bool> g_overlay_failed{false};
+uint64_t vk_presents() { return 0; }  // the offline renderer never presents a Vulkan frame
 void vk_extent(uint32_t* w, uint32_t* h) {
     const ImVec2 s = ImGui::GetCurrentContext() ? ImGui::GetIO().DisplaySize : ImVec2(0, 0);
     *w = static_cast<uint32_t>(s.x);
@@ -143,6 +145,14 @@ KilnResult KILN_CALL clear(KilnOwner, KilnEntity) { return KILN_OK; }
 KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
 KilnResult KILN_CALL status(KilnRenderGlowStatus*) { return KILN_ERR_UNAVAILABLE; }
 }  // namespace mglow
+// model_colors.cpp (kiln.render's colours and glow of one entity's model, 0.2.0-dev.33.28; game hooks, left out here): render.cpp's table
+// names its members, and its owner cleanup calls clear_owner.
+namespace mcolor {
+KilnResult KILN_CALL set(KilnOwner, const KilnRenderModelColors*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult KILN_CALL clear(KilnOwner, KilnEntity, uint32_t) { return KILN_OK; }
+KilnResult KILN_CALL clear_owner(KilnOwner) { return KILN_OK; }
+KilnResult KILN_CALL status(KilnRenderModelColorsStatus*) { return KILN_ERR_UNAVAILABLE; }
+}  // namespace mcolor
 // gpu_frames.cpp (kiln.render v8; game GPU frame clock, left out here): render.cpp's table names its member.
 namespace gpu_frames {
 KilnResult KILN_CALL query(KilnRenderGpuFrames*) { return KILN_ERR_UNAVAILABLE; }
@@ -172,7 +182,7 @@ namespace {
 struct PadKey {
     uint16_t mask;
     ImGuiKey key;
-    ImGuiKey keyboard = ImGuiKey_None;  // navigation checks may inject only these directions and confirm
+    ImGuiKey keyboard = ImGuiKey_None;  // navigation checks may inject only these directions, confirm and back
 };
 constexpr PadKey kPadKeys[] = {
     {kui::device::kUp, ImGuiKey_GamepadDpadUp, ImGuiKey_UpArrow},
@@ -180,8 +190,8 @@ constexpr PadKey kPadKeys[] = {
     {kui::device::kLeft, ImGuiKey_GamepadDpadLeft, ImGuiKey_LeftArrow},
     {kui::device::kRight, ImGuiKey_GamepadDpadRight, ImGuiKey_RightArrow},
     {kui::device::kA, ImGuiKey_GamepadFaceDown, ImGuiKey_Enter},
-    {kui::device::kB, ImGuiKey_GamepadFaceRight}, {kui::device::kX, ImGuiKey_GamepadFaceLeft},
-    {kui::device::kY, ImGuiKey_GamepadFaceUp}, {kui::device::kStart, ImGuiKey_GamepadStart},
+    {kui::device::kB, ImGuiKey_GamepadFaceRight, ImGuiKey_Escape},
+    {kui::device::kX, ImGuiKey_GamepadFaceLeft}, {kui::device::kY, ImGuiKey_GamepadFaceUp}, {kui::device::kStart, ImGuiKey_GamepadStart},
     {kui::device::kBack, ImGuiKey_GamepadBack}, {kui::device::kL3, ImGuiKey_GamepadL3},
     {kui::device::kR3, ImGuiKey_GamepadR3}, {kui::device::kLB, ImGuiKey_GamepadL1},
     {kui::device::kRB, ImGuiKey_GamepadR1},

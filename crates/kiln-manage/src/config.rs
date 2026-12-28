@@ -74,6 +74,31 @@ pub enum ValueFormat {
     Ini,
 }
 
+/// `[ShowWhen]` (mod API 0.2.82): the entry or section is used only while the entry at `path` has one of `values`; a form
+/// hides it otherwise, or keeps it greyed out (`greyed`). Display only: it is no rule for what a value may be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotCondition {
+    pub path: String,
+    #[serde(default)]
+    pub values: Vec<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub greyed: bool,
+}
+
+// Optional editor hints can gain new shapes without changing the values format. Consume the entire hint before
+// trying to decode it so an unfamiliar shape never discards the schema (including its validation and defaults).
+fn form_hint<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned + Default>(d: D) -> std::result::Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+fn condition_hint<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<SnapshotCondition>, D::Error> {
+    let condition: Option<SnapshotCondition> = form_hint(d)?;
+    Ok(condition.filter(|c| {
+        !c.path.is_empty() && !c.values.is_empty() && c.values.iter().all(|v| v.is_boolean() || v.is_number() || v.is_string())
+    }))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotSection {
@@ -86,6 +111,12 @@ pub struct SnapshotSection {
     /// choice; "" = marked without a reason, None = no hint. A hint only: it never stops a server lock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personal: Option<String>,
+    /// `[Collapsed]` (mod API 0.2.82): the section starts closed in a form.
+    #[serde(default, deserialize_with = "form_hint", skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// `[ShowWhen]` on the section: it counts for every entry in it.
+    #[serde(default, deserialize_with = "condition_hint", skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<SnapshotCondition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,6 +138,9 @@ pub struct SnapshotEntry {
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// `[Range(min, max, step)]`: a slider's step (editor metadata only).
+    #[serde(default, deserialize_with = "form_hint", skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
     /// `[Range(..., SoftMin = true)]` (mod API 0.2.26): `min` is where a slider starts, not a limit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub soft_min: bool,
@@ -122,6 +156,9 @@ pub struct SnapshotEntry {
     /// server it joins, whose mods read it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub server_reads: bool,
+    /// `[ShowWhen]` on the entry itself; the ones on the sections around it count too.
+    #[serde(default, deserialize_with = "condition_hint", skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<SnapshotCondition>,
 }
 
 impl SnapshotEntry {

@@ -65,6 +65,10 @@ internal sealed class ConfigNode
     /// <summary>Per option of <see cref="Options"/>: its [ItemIcon] item text (null: none or not valid); empty when no option
     /// has one.</summary>
     public string?[] OptionItems { get; init; } = [];
+    /// <summary>[ItemPicker] on an entry that can hold items: its categories (empty: every item); else null.</summary>
+    public string[]? ItemCategories { get; init; }
+    /// <summary>The entry (or its list) holds uint values: item ids as numbers.</summary>
+    public bool ItemIds => (Kind == ConfigValueKind.List ? ElementType : ClrType) == typeof(uint);
 #pragma warning disable KILNX033 // setting preview metadata (KILNX033)
     /// <summary>[PreviewImage] on this entry, when valid (<see cref="ConfigSchema.PreviewOf"/>); else null.</summary>
     public ConfigPreview? Preview { get; init; }
@@ -72,6 +76,14 @@ internal sealed class ConfigNode
     /// option has one.</summary>
     public ConfigPreview?[] OptionPreviews { get; init; } = [];
 #pragma warning restore KILNX033
+    /// <summary>The member's C# name ([ShowWhen] names it).</summary>
+    public string Member { get; init; } = "";
+    /// <summary>[ShowWhen] on this entry or section, when valid (<see cref="ConfigSchema.ResolveConditions"/>); else null.</summary>
+    public ConfigCondition? Condition { get; set; }
+    /// <summary>The entry's conditions including its sections, in display order. Shared by successive reads.</summary>
+    public IReadOnlyList<ConfigCondition> Conditions { get; set; } = [];
+    /// <summary>A section that starts closed: [Collapsed] on it, its class or a section around it.</summary>
+    public bool Collapsed { get; init; }
     public List<ConfigNode> Children { get; } = new();
     public required Func<object, object?> Get { get; init; }
     public required Action<object, object?> Set { get; init; }
@@ -119,9 +131,9 @@ internal static class ConfigSchema
         Build(type, defaults, null, prefix, synced, depth);
 
     /// <summary><see cref="Build(Type, object, string, bool, int)"/>, with what is wrong with the entries' display tags
-    /// ([Swatch], [ItemIcon], a [Range] unit) added to <paramref name="tagWarnings"/> (the tags are dropped, never thrown).</summary>
+    /// ([Swatch], [ItemIcon], [ItemPicker], a [Range] unit) added to <paramref name="tagWarnings"/> (the tags are dropped, never thrown).</summary>
     public static List<ConfigNode> Build(Type type, object defaults, List<string>? tagWarnings, string prefix = "", bool synced = false, int depth = 0,
-        string? personal = null, bool serverReads = false)
+        string? personal = null, bool serverReads = false, bool collapsed = false)
     {
         if (depth > 8) throw new ArgumentException($"config sections nested deeper than 8 levels at '{prefix}'");
         if (depth == 0 && type.GetCustomAttribute<PersonalAttribute>() is { } whole)
@@ -136,6 +148,7 @@ internal static class ConfigSchema
             .Concat(type.GetFields(BindingFlags.Instance | BindingFlags.Public)
                 .Where(f => !f.IsInitOnly && !f.IsLiteral).OrderBy(f => f.MetadataToken));
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<(ConfigNode Node, ShowWhenAttribute Tag)>? conditions = null;
         foreach (var m in members)
         {
             if (m.GetCustomAttribute<ConfigIgnoreAttribute>() is not null) continue;
@@ -155,6 +168,7 @@ internal static class ConfigSchema
             var isRead = mark?.ServerReads ?? serverReads;
             if (kind == ConfigValueKind.Section)
             {
+                _ = ItemCategoriesOf(m, memberType, false, path, tagWarnings);
                 comment ??= memberType.GetCustomAttribute<CommentAttribute>()?.Text;
                 isSynced |= memberType.GetCustomAttribute<SyncedAttribute>() is not null;
                 mark ??= memberType.GetCustomAttribute<PersonalAttribute>();
@@ -166,15 +180,19 @@ internal static class ConfigSchema
                     section = Activator.CreateInstance(memberType)!;
                     set(defaults, section);
                 }
+                var isCollapsed = collapsed || m.IsDefined(typeof(CollapsedAttribute)) || memberType.IsDefined(typeof(CollapsedAttribute));
                 var node = new ConfigNode
                 {
                     Key = key, Path = path, ClrType = memberType, Kind = kind, Comment = comment, Earlier = earlier, Synced = isSynced,
-                    Personal = isPersonal, ServerReads = isRead, Get = get, Set = set,
+                    Personal = isPersonal, ServerReads = isRead, Get = get, Set = set, Member = m.Name, Collapsed = isCollapsed,
                 };
-                node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1, isPersonal, isRead));
+                node.Children.AddRange(Build(memberType, section, tagWarnings, path, isSynced, depth + 1, isPersonal, isRead, isCollapsed));
+                if (ShowWhenOf(m, path, tagWarnings) is { } sectionTag) (conditions ??= []).Add((node, sectionTag));
                 nodes.Add(node);
                 continue;
             }
+            if (m.IsDefined(typeof(CollapsedAttribute)))
+                tagWarnings?.Add($"entry '{path}': [Collapsed] only applies to a section; it is ignored");
             var (min, max) = RangeOf(m.GetCustomAttributes());
             if ((min is not null || max is not null) && kind is not (ConfigValueKind.Int or ConfigValueKind.Float or ConfigValueKind.Duration) &&
                 !(kind == ConfigValueKind.List && elementKind is ConfigValueKind.Int or ConfigValueKind.Float))
@@ -195,6 +213,7 @@ internal static class ConfigSchema
                 EarlierDefaults = [.. m.GetCustomAttributes<EarlierDefaultAttribute>().Select(a => ((object?)a.Value, a.Comment))],
                 Min = min, Max = max, Options = options, Synced = isSynced, Personal = isPersonal, ServerReads = isRead,
                 OptionColors = colors, OptionItems = items,
+                ItemCategories = ItemCategoriesOf(m, kind == ConfigValueKind.List ? elementType! : memberType, min is not null || max is not null, path, tagWarnings),
 #pragma warning disable KILNX033
                 Preview = preview, OptionPreviews = optionPreviews,
 #pragma warning restore KILNX033
@@ -202,12 +221,151 @@ internal static class ConfigSchema
                 Step = SliderStep(KindName(kind), min, max, StepOf(m.GetCustomAttributes())),
                 SoftMin = softMin && min is not null, SoftMax = softMax && max is not null,
                 RequiresRestart = m.GetCustomAttribute<RequiresRestartAttribute>() is not null,
-                Get = get, Set = set,
+                Get = get, Set = set, Member = m.Name,
             };
             value.Default = Copy(value, get(defaults));
+            if (ShowWhenOf(m, path, tagWarnings) is { } tag) (conditions ??= []).Add((value, tag));
             nodes.Add(value);
         }
+        if (conditions is not null) ResolveConditions(type, nodes, conditions, tagWarnings);
         return nodes;
+    }
+
+    private static ShowWhenAttribute? ShowWhenOf(MemberInfo member, string path, List<string>? warnings)
+    {
+        try
+        {
+            return member.GetCustomAttribute<ShowWhenAttribute>();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warnings?.Add($"entry '{path}': [ShowWhen] could not be read ({e.GetType().Name}: {Short(e.Message)}); it is ignored");
+            return null;
+        }
+    }
+
+    /// <summary>The [ShowWhen] tags of one class's entries and sections as conditions: the named member's path and the values as
+    /// that entry holds them. One that is wrong is left out (its entry shows as without it) with one warning, never thrown.</summary>
+    private static void ResolveConditions(Type type, List<ConfigNode> nodes, List<(ConfigNode Node, ShowWhenAttribute Tag)> tags, List<string>? warnings)
+    {
+        foreach (var (node, tag) in tags)
+        {
+            void Wrong(string why) => warnings?.Add($"entry '{node.Path}': [ShowWhen(\"{Short(tag.Setting ?? "")}\")] {why}; it is ignored");
+            var other = nodes.Find(n => n.Member == tag.Setting);
+            if (other is null)
+            {
+                Wrong($"names no setting of {type.Name} (use nameof)");
+                continue;
+            }
+            if (ReferenceEquals(other, node))
+            {
+                Wrong("names the setting itself");
+                continue;
+            }
+            if (other.Kind is ConfigValueKind.Section or ConfigValueKind.List)
+            {
+                Wrong($"names a {KindName(other.Kind)}, and it needs a bool, an enum, a number or a text");
+                continue;
+            }
+            if (tag.MissingValues)
+            {
+                Wrong("has a null value");
+                continue;
+            }
+            IReadOnlyList<object> given = tag.Values.Count > 0 ? tag.Values : [true];
+            var values = new List<object>(given.Count);
+            foreach (var input in given)
+            {
+                if (ConditionValue(other, input, out var v))
+                {
+                    values.Add(v!);
+                    continue;
+                }
+                var text = input is null ? "null" : Short(Convert.ToString(input, CultureInfo.InvariantCulture) ?? "");
+                Wrong($"needs the value {text}, which '{other.Path}' ({KindName(other.Kind)}) cannot have");
+                break;
+            }
+            if (values.Count == given.Count) node.Condition = new ConfigCondition(other.Path, values.AsReadOnly(), tag.Greyed);
+        }
+        // a circle: every condition in it goes. An entry has one condition and it names an entry of the same class, so walking on
+        // from an entry either ends or comes back to one already seen.
+        foreach (var (start, _) in tags)
+        {
+            var walk = new List<ConfigNode>();
+            var at = start;
+            while (at is { Condition: { } c } && !walk.Contains(at))
+            {
+                walk.Add(at);
+                at = nodes.Find(n => n.Path == c.Path);
+            }
+            if (at is not { Condition: not null }) continue;
+            var circle = walk[walk.IndexOf(at)..];
+            foreach (var n in circle) n.Condition = null;
+            warnings?.Add($"entries {string.Join(", ", circle.Select(n => $"'{n.Path}'"))}: their [ShowWhen]s need each other in a circle; they are ignored");
+        }
+    }
+
+    // a [ShowWhen] value as the entry holds it: of the entry's own kind only (the text "true" is not a bool)
+    private static bool ConditionValue(ConfigNode other, object? given, out object? value)
+    {
+        value = null;
+        var fits = other.Kind switch
+        {
+            ConfigValueKind.Bool => given is bool,
+            // Only named choices can make a round trip through the file, including for [Flags].
+            ConfigValueKind.Enum => given is string || given?.GetType() == other.ClrType && Enum.IsDefined(other.ClrType, given),
+            ConfigValueKind.Int => given is sbyte or byte or short or ushort or int or uint or long or ulong,
+            ConfigValueKind.Float => given is sbyte or byte or short or ushort or int or uint or long or ulong or float or double,
+            _ => given is string,  // a text, a duration
+        };
+        if (!fits) return false;
+        try
+        {
+            return FromObject(other, given, out value, out _) && value is not null;
+        }
+        catch (Exception e) when (e is ArgumentException or OverflowException or FormatException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether a condition's value <paramref name="need"/> (of its entry's type) is <paramref name="value"/>, which is
+    /// of that type too or as a form holds it (<see cref="ConfigCondition.Holds"/>).</summary>
+    internal static bool SameValue(object need, object? value)
+    {
+        if (value is null) return false;
+        if (Equals(need, value)) return true;
+        switch (need)
+        {
+            case bool or string:
+                return false;
+            case Enum e:
+                // Enum.TryParse also accepts numbers and comma-separated combinations, even on non-flags enums.
+                // The editor and ParseText accept one option name, including an alias with the same value.
+                if (value is not string name) return false;
+                var choice = name.AsSpan().Trim();
+                return !choice.IsEmpty && choice[0] is not ('+' or '-') && !char.IsAsciiDigit(choice[0]) && !choice.Contains(',')
+                    && Enum.TryParse(e.GetType(), choice, ignoreCase: true, out var option) && Equals(option, need);
+            case TimeSpan t:
+                return value is string text && Durations.TryParse(text, out var duration) && duration == t;
+        }
+        if (value is not (sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal or string)) return false;
+        // Compare at the precision of the declared type. A relative tolerance can make adjacent integers equal.
+        if (need is float f)
+            return value is string fs ? float.TryParse(fs, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && parsed == f
+                : Convert.ToSingle(value, CultureInfo.InvariantCulture) == f;
+        if (need is double d)
+            return value is string ds ? double.TryParse(ds, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && number == d
+                : Convert.ToDouble(value, CultureInfo.InvariantCulture) == d;
+        try
+        {
+            var v = value is string s ? decimal.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture) : Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+            return v == Convert.ToDecimal(need, CultureInfo.InvariantCulture);
+        }
+        catch (Exception x) when (x is FormatException or OverflowException or InvalidCastException)
+        {
+            return false;
+        }
     }
 
     /// <summary>[Range] from Kiln, or any attribute named RangeAttribute with Minimum/Maximum (DataAnnotations).</summary>
@@ -329,6 +487,28 @@ internal static class ConfigSchema
         if (items is not null && noItem is { Count: > 0 })
             warnings?.Add($"entry '{path}': option{(noItem.Count > 1 ? "s" : "")} {string.Join(", ", noItem)} {(noItem.Count > 1 ? "have" : "has")} no [ItemIcon]; the setting shows a list instead of item slots");
         return (colors ?? [], items ?? []);
+    }
+
+    /// <summary>The categories of an entry's [ItemPicker] (trimmed, blank ones left out; empty: every item), or null when it has
+    /// none, or one that does not suit it (<paramref name="holds"/>, the entry's or its list's type, is neither string nor uint,
+    /// or it has a [Range]) or cannot be read; both add to <paramref name="warnings"/>, never thrown.</summary>
+    internal static string[]? ItemCategoriesOf(MemberInfo member, Type holds, bool ranged, string path, List<string>? warnings)
+    {
+        ItemPickerAttribute? tag;
+        try
+        {
+            tag = member.GetCustomAttribute<ItemPickerAttribute>();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            warnings?.Add($"entry '{path}': [ItemPicker] could not be read ({e.GetType().Name}: {Short(e.Message)}); it is ignored");
+            return null;
+        }
+        if (tag is null) return null;
+        if (holds == typeof(string) || holds == typeof(uint) && !ranged)
+            return [.. tag.Categories.Select(c => c?.Trim() ?? "").Where(c => c.Length > 0)];
+        warnings?.Add($"entry '{path}': [ItemPicker] needs a string or uint entry without a [Range], or a list of them; it is ignored");
+        return null;
     }
 
     /// <summary>The longest <see cref="PreviewImageAttribute.Path"/> kept.</summary>

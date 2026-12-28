@@ -813,22 +813,32 @@ internal sealed partial class PageMods : IKilnPage
         foreach (var para in text.Split('\n'))
         {
             var line = "";
-            foreach (var word in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var each in para.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
-                var next = line.Length == 0 ? word : line + " " + word;
-                // (a pixel of slack: the browser that drew the plates fits a line its own width)
-                if (Measure(ui, next, style, size).W <= width + MathF.Max(1, U(1.5f)) || width <= 0)
+                for (string? rest = each; rest is not null;)
                 {
-                    line = next;
-                    continue;
-                }
-                if (line.Length > 0) lines.Add(line);
-                line = word;
-                while (line.Length > 1 && Measure(ui, line, style, size).W > width)
-                {
-                    var cut = FitCount(ui, line, style, size, width);
-                    lines.Add(line[..cut]);
-                    line = line[cut..];
+                    if (rest.Length < each.Length)  // what followed a piece wider than the line
+                    {
+                        lines.Add(line);
+                        line = "";
+                    }
+                    var word = rest;
+                    rest = LineBreaks.Flow(lines, ref line, ref word, width, t => Measure(ui, t, style, size).W);  // Japanese and Chinese
+                    var next = line.Length == 0 ? word : line + " " + word;
+                    // (a pixel of slack: the browser that drew the plates fits a line its own width)
+                    if (Measure(ui, next, style, size).W <= width + MathF.Max(1, U(1.5f)) || width <= 0)
+                    {
+                        line = next;
+                        continue;
+                    }
+                    if (line.Length > 0) lines.Add(line);
+                    line = word;
+                    while (line.Length > 1 && Measure(ui, line, style, size).W > width)
+                    {
+                        var cut = FitCount(ui, line, style, size, width);
+                        lines.Add(line[..cut]);
+                        line = line[cut..];
+                    }
                 }
             }
             lines.Add(line);

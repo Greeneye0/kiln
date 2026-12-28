@@ -995,7 +995,7 @@
     "off": "크리에이티브 모드 꺼짐",
     "turn_off": "끄기",
     "turn_on": "켜기",
-    "admin_turns_on": "(관리자가 켭니다: /creative on <you>)",
+    "admin_turns_on": "(관리자가 켭니다: /creative on <내 이름>)",
     "refused": "거부됨: {reason}",
     "needs_creative": "크리에이티브 모드가 필요합니다.",
     "paused": "게임이 일시 정지되었습니다. 재개하면 적용됩니다.",
@@ -1642,10 +1642,20 @@
     "found": "설정: {settings}",
     "form_search": "이 설정에서 검색",
     "form_none": "여기에는 \"{term}\"와 일치하는 설정이 없습니다. 검색을 지우면 모두 표시됩니다.",
+    "marker": {
+      "restart": "재시작 필요",
+      "modified": "변경됨",
+      "error": "잘못된 값"
+    },
     "empty": {
       "title": "일치하는 설정 없음",
       "hint": "다른 모드 이름이나 설정 이름을 입력해 보세요.",
       "clear": "검색 지우기"
+    },
+    "on": "켜짐",
+    "off": "꺼짐",
+    "needs": {
+      "line": "{setting}: {value}일 때만"
     },
     "reset": {
       "button": "기본값으로 재설정",
@@ -1654,6 +1664,21 @@
       },
       "keep": "설정 유지",
       "confirm": "재설정"
+    },
+    "items": {
+      "none": "아이템 없음",
+      "count": {
+        "other": "아이템 {count}개"
+      },
+      "chosen": "선택됨",
+      "chosen_count": "선택됨({count})",
+      "all": "모든 아이템",
+      "add": "추가",
+      "remove": "제거",
+      "remove_all": "모두 제거",
+      "done": "완료",
+      "unknown": "이 게임에 없음",
+      "empty": "아직 선택한 아이템이 없습니다. 입력해서 모든 아이템을 검색하거나 분류를 고르세요."
     },
     "inspector": {
       "no_match": "검색과 일치하는 설정이 없습니다."

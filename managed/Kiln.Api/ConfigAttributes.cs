@@ -129,6 +129,92 @@ public sealed class ItemIconAttribute(string item) : Attribute
     public string Item { get; } = item;
 }
 
+/// <summary>The entry holds one of the game's items, or a list of them, and Kiln's settings form picks it from the game's
+/// items instead of having the player type a name: the setting shows the chosen items' icons, and a press opens a page with
+/// what is chosen, a search over every item and the item categories. For a <c>string</c> or <c>uint</c> entry (one item) or a
+/// list or array of them (any number). A text holds the item's debug name (<c>"Material_T1_Resin"</c>; an item a mod adds: its
+/// id, <c>"0x5b9329b8"</c>), a number its id (<c>ItemId.Value</c>). An empty text or 0 is no item, and the player can go back to
+/// it when that is the entry's default. Texts no item has stay in a list until the player removes them. Display only: the
+/// file, its comments and the schema snapshot are the same as without it, and it checks no value your mod reads. On an entry
+/// of another type, or a <c>uint</c> with a <see cref="RangeAttribute"/>, it is ignored (a warning in the mod's log names the
+/// entry). Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+/// <example><code>
+/// [Comment("Never picked up."), ItemPicker]
+/// public List&lt;string&gt; Skip { get; set; } = ["Material_T1_Twigs"];
+///
+/// [Comment("The bait the trap uses."), ItemPicker("Materials", "Consumables")]
+/// public uint Bait { get; set; }                     // 0: none
+/// </code></example>
+/// <param name="categories">The item categories the picker offers, by <c>Kiln.ItemCategory</c>'s names in any case
+/// (<c>"Materials"</c>); none: every item. A name Kiln does not know is ignored (a warning in the log names the entry).</param>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class ItemPickerAttribute(params string[] categories) : Attribute
+{
+    /// <summary>The item categories the picker offers, as given; empty: every item.</summary>
+    public IReadOnlyList<string> Categories { get; } = categories is { Length: > 0 } ? [.. categories] : [];
+}
+
+/// <summary>The setting appears while another setting of the same class has a certain value. Otherwise the form hides it.
+/// <see cref="Greyed"/> keeps the row visible with a short hint ("Only with Motion: Fountain / Cascade").
+/// On a member that is a section it counts for every setting in the section. It follows the
+/// value the player sees, so it changes while they move the other setting; and it chains: a setting that needs one that is
+/// itself not used is not used either. The launcher's and Kilnwarden's forms do the same.
+/// <para>Display only: the file, its comments, the saved value, what your mod reads, the sync and the checks are the same as
+/// without it, so your mod still decides what it does with the value. Something wrong (no such member, a list or a section, a
+/// value the other setting cannot have, settings that need each other in a circle) is one warning in the mod's log, and the
+/// setting shows as it would without it. A class used for several sections works in each of them. Since 0.2.0-dev.33.42 (mod API 0.2.82).</para></summary>
+/// <example><code>
+/// [ShowWhen(nameof(Motion), Motion.Fountain, Motion.Cascade)] public float Height { get; set; } = 3;
+/// [ShowWhen(nameof(OwnLook))] public string Look { get; set; } = "";        // while OwnLook is on
+/// [ShowWhen(nameof(OwnLook), Greyed = true)] public int Seed { get; set; }    // greyed while OwnLook is off
+/// </code></example>
+/// <param name="setting">The other setting: a member of the same class, by its C# name (<c>nameof</c>). A bool, an enum, a
+/// number, a text or a duration.</param>
+/// <param name="values">The values it needs, any one of them; none: <c>true</c>. A duration is written as text
+/// (<c>"5m"</c>).</param>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+public sealed class ShowWhenAttribute(string setting, params object[] values) : Attribute
+{
+    // An explicit null as the last argument can bind to the whole params array. It is not an omitted value.
+    internal bool MissingValues { get; } = values is null;
+
+    /// <summary>The other setting's C# name, as given.</summary>
+    public string Setting { get; } = setting;
+
+    /// <summary>The values the other setting needs, any one of them, as given; empty: <c>true</c>.</summary>
+    public IReadOnlyList<object> Values { get; } = values is { Length: > 0 } ? [.. values] : [];
+
+    /// <summary>Keep an unused row visible and grey it out. Default false. A matching search, an error or a pending restart
+    /// also shows a hidden row greyed out.</summary>
+    public bool Greyed { get; set; }
+}
+
+/// <summary>The settings of this section start closed in Kiln's settings form: only the section's caption shows until the
+/// player opens it. On a section member or the section's class; it counts for the sections inside it too. What the player
+/// opened and closed stays that way until the game closes. A closed section says when it holds changed settings, a refused
+/// value or a change that needs a restart, and a search opens the sections it finds something in. A form with a single section shows
+/// it open. The launcher's and Kilnwarden's forms do the same. Display only. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
+/// <example><c>[Collapsed] public FountainSettings Fountain { get; set; } = new();</c></example>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Class)]
+public sealed class CollapsedAttribute : Attribute;
+
+/// <summary>What a setting needs to be used (<see cref="ShowWhenAttribute"/>): another setting of the same config and the values
+/// it may have. <see cref="ConfigEntry.ShowWhen"/> lists an entry's; <see cref="ConfigFile.IsUsed"/> answers for all of them.</summary>
+/// <param name="Path">The other setting's key path in the config ("fountain.motion").</param>
+/// <param name="Values">The values it needs, any one of them, of the type its <see cref="ConfigEntry.Value"/> has.</param>
+/// <param name="Greyed">Keep the setting visible and grey it out while it is unused. False hides it.</param>
+public sealed record ConfigCondition(string Path, IReadOnlyList<object> Values, bool Greyed)
+{
+    /// <summary>Whether <paramref name="value"/> is one of <see cref="Values"/>. It may be of the entry's own type or as a form
+    /// holds it: an enum's option by name (any case), a number of another type or as text, a duration as text.</summary>
+    public bool Holds(object? value)
+    {
+        for (var i = 0; i < Values.Count; i++)
+            if (ConfigSchema.SameValue(Values[i], value)) return true;
+        return false;
+    }
+}
+
 /// <summary>Kiln's Settings inspector shows a local PNG image (or an animated frame from a PNG sprite sheet) under this
 /// setting's description in Setting details. Place on a config property or field for the setting's own preview, or on an
 /// enum option for a per-choice preview (an option without one inherits the setting's preview when present). Display only:

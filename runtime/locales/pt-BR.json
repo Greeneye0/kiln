@@ -1658,10 +1658,20 @@
     "found": "Ajustes: {settings}",
     "form_search": "Buscar nestes ajustes",
     "form_none": "Nenhum ajuste aqui corresponde a \"{term}\". Limpe a busca para ver todos.",
+    "marker": {
+      "restart": "Requer reinício",
+      "modified": "Alterada",
+      "error": "Valor inválido"
+    },
     "empty": {
       "title": "Nenhum ajuste correspondente",
       "hint": "Tente outro nome de mod ou de ajuste.",
       "clear": "Limpar busca"
+    },
+    "on": "Ativado",
+    "off": "Desativado",
+    "needs": {
+      "line": "Só com {setting}: {value}"
     },
     "reset": {
       "button": "Restaurar padrões",
@@ -1671,6 +1681,22 @@
       },
       "keep": "Manter ajustes",
       "confirm": "Restaurar"
+    },
+    "items": {
+      "none": "Nenhum item",
+      "count": {
+        "one": "{count} item",
+        "other": "{count} itens"
+      },
+      "chosen": "Escolhido",
+      "chosen_count": "Escolhidos ({count})",
+      "all": "Todos os itens",
+      "add": "Adicionar",
+      "remove": "Remover",
+      "remove_all": "Remover tudo",
+      "done": "Pronto",
+      "unknown": "Não existe neste jogo",
+      "empty": "Nada escolhido ainda. Digite para buscar em todos os itens ou escolha uma categoria."
     },
     "inspector": {
       "no_match": "Nenhum ajuste corresponde à busca."
