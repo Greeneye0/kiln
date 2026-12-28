@@ -44,6 +44,8 @@ constexpr uint32_t kSlots = kpl::kSlots;
 // kiln-game-value: not a game value: room for a copy of the update's options; updates with other records before the figure
 // counts as gone (the records are filled a step before they are drawn)
 constexpr uint32_t kMaxOptions = 0x1000, kMaxMisses = 3;
+// kiln-game-value: not a game value: updates of any preview without one of the figure's before another takes its place
+constexpr uint64_t kQuiet = 8;
 constexpr uint32_t kMaxSetup = 64;
 
 const KilnApi* g_api = nullptr;
@@ -84,8 +86,10 @@ struct Shown {
     const uint8_t* preview = nullptr;
     const void* scene = nullptr;
     uint32_t misses = 0;
+    uint64_t seen = 0;  // the update it was last seen in
 };
 std::mutex g_shown_mu;
+uint64_t g_updates = 0;  // of the game's previews, while the link is in
 Shown g_shown;
 
 std::mutex g_arm_mu;
@@ -277,6 +281,7 @@ void on_update(Update& ev) {
     (void)read(reinterpret_cast<uintptr_t>(preview) + g_at.scene, &scene);
     std::lock_guard shown(g_shown_mu);
     const bool mine = g_shown.preview == preview;
+    ++g_updates;
     if (!valid || !g_on.load(std::memory_order_acquire)) {  // the game empties the preview, or nothing is worn any more
         if (mine) take_off(scene);
         else if (!g_shown.preview && valid) {
@@ -303,11 +308,14 @@ void on_update(Update& ev) {
         return;
     }
     if (!mine) {
+        // Two characters can look alike in the list of characters: the figure stays where it is while that one is updated.
+        if (g_shown.preview && g_updates - g_shown.seen < kQuiet) return;
         if (g_shown.preview) take_off(g_shown.scene);
-        g_shown = {preview, scene, 0};
+        g_shown = {preview, scene, 0, 0};
         masks = {};
     }
     g_shown.misses = 0;
+    g_shown.seen = g_updates;
     d.preview = preview;
     if (!(masks.hides | masks.fits)) return;
     put(d.options + g_at.hide, d.hide | masks.hides);

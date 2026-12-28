@@ -488,7 +488,13 @@ void parts_in_mods_places() {
     p.update(kGame, false);  // the game empties the preview
     CHECK(!g_stage.scene && g_stage.drops == 2);
     p.update();
-    other.fill(kOwn, setup), other.update();  // the page is built anew
+    for (int i = 0; i < 20; ++i) {  // two that look alike: the figure doesn't jump between them
+        p.fill(kOwn, setup), other.fill(kOwn, setup);
+        p.update(), other.update();
+        CHECK(g_stage.scene == &p.scene && other.drawn_hide == 0);
+    }
+    CHECK(g_stage.drops == 2);
+    for (int i = 0; i < 9; ++i) other.update();  // the page is built anew, without a word about the old one
     CHECK(g_stage.scene == &other.scene && g_stage.drops == 3);
     g_lists.clear();
     kpp::parts_sync();
