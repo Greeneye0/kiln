@@ -2088,8 +2088,14 @@ pub fn needs_cook(last: Option<&CookedMod>, identity: &str, game_build: &str, ki
 
 /// A cook that left a block out ([`CookOptions::leave_out`], the tools' assets/cooked/left-out.json) is made again by another
 /// Kiln, whose tools may manage what these did not: nothing else of such a mod would change, and its record says it cooked.
-fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str) -> Option<CookReason> {
-    last.filter(|l| l.kiln.as_deref() != Some(tools) && folder.join("assets/cooked/left-out.json").is_file()).map(|_| CookReason::LastFailed)
+fn left_out_by_another_kiln(last: Option<&CookedMod>, folder: &Path, tools: &str, server: bool) -> Option<CookReason> {
+    let by = last?.kiln.as_deref();
+    if by == Some(tools) || !folder.join("assets/cooked/left-out.json").is_file() { return None; }
+    // The host and the launcher may be on different releases. Only the newer one gets to
+    // retry a skipped block, or they would replace one another's cook on every server start.
+    if server && let (Some(by), Some(now)) = (by.and_then(SemVersion::try_parse), SemVersion::try_parse(tools))
+        && by.compare(&now).is_ge() { return None; }
+    Some(CookReason::LastFailed)
 }
 
 /// The first Kiln whose cook writes rows for a model's shapes into its cloth (tools/modelcook/cook/fabric.py `mesh_resource`).
@@ -2514,7 +2520,7 @@ pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::Prof
             _ => true,
         };
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
-            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()))
+            .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version(), install.kind == crate::game::GameKind::Server))
             .or_else(|| cloth_without_shape_rows(last.as_ref(), &folder, crate::version()));
         jobs.push(CookJob { id, name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
@@ -3313,12 +3319,15 @@ mod tests {
     fn a_cook_that_left_a_block_out_is_made_again_by_another_kiln() {
         let d = crate::library::TempDir::new(&std::env::temp_dir(), "cook-left-out").unwrap();
         let made = CookedMod { kiln: Some("0.2.0-dev.33.31".into()), ..last("kdh1:a", "steam:1", true) };
-        let again = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools);
+        let again = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools, false);
         assert_eq!(again("0.2.0-dev.33.32"), None, "a cook that left nothing out stays");
         std::fs::create_dir_all(d.path().join("assets/cooked")).unwrap();
         std::fs::write(d.path().join("assets/cooked/left-out.json"), b"{}").unwrap();
         assert_eq!(again("0.2.0-dev.33.31"), None);
         assert_eq!(again("0.2.0-dev.33.32"), Some(CookReason::LastFailed));
+        let server = |tools: &str| left_out_by_another_kiln(Some(&made), d.path(), tools, true);
+        assert_eq!(server("0.2.0-dev.33.30"), None);
+        assert_eq!(server("0.2.0-dev.33.32"), Some(CookReason::LastFailed));
     }
 
     /// A player's cook asks its tools to go on without a block that fails; an author's does not, whatever it was started with.
