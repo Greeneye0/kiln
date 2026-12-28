@@ -1661,6 +1661,8 @@
     "form_search": "Buscar en estos ajustes",
     "form_none": "Ningún ajuste de aquí coincide con \"{term}\". Borra la búsqueda para verlos todos.",
     "marker": {
+      "restart": "Por reiniciar",
+      "modified": "Modificado",
       "error": "Valor no válido"
     },
     "empty": {
@@ -1668,6 +1670,8 @@
       "hint": "Prueba con otro nombre de mod o de ajuste.",
       "clear": "Borrar búsqueda"
     },
+    "on": "Activado",
+    "off": "Desactivado",
     "needs": {
       "line": "Solo con {setting}: {value}"
     },

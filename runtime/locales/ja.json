@@ -1643,6 +1643,8 @@
     "form_search": "この設定内を検索",
     "form_none": "「{term}」に一致する設定はここにはありません。検索を消すとすべて表示されます。",
     "marker": {
+      "restart": "要再起動",
+      "modified": "変更済み",
       "error": "無効な値"
     },
     "empty": {
@@ -1650,6 +1652,8 @@
       "hint": "別の Mod 名か設定名で試してください。",
       "clear": "検索を消す"
     },
+    "on": "オン",
+    "off": "オフ",
     "needs": {
       "line": "{setting}：{value} のみ"
     },

@@ -1661,6 +1661,8 @@
     "form_search": "Diese Einstellungen durchsuchen",
     "form_none": "Keine Einstellung hier passt zu \"{term}\". Leere die Suche, um alle zu sehen.",
     "marker": {
+      "restart": "Neustart nötig",
+      "modified": "Geändert",
       "error": "Ungültiger Wert"
     },
     "empty": {
@@ -1668,6 +1670,8 @@
       "hint": "Versuche einen anderen Mod- oder Einstellungsnamen.",
       "clear": "Suche leeren"
     },
+    "on": "An",
+    "off": "Aus",
     "needs": {
       "line": "Nur bei {setting}: {value}"
     },

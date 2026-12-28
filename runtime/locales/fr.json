@@ -1659,6 +1659,8 @@
     "form_search": "Chercher dans ces réglages",
     "form_none": "Aucun réglage ici ne correspond à \"{term}\". Effacez la recherche pour tous les voir.",
     "marker": {
+      "restart": "À relancer",
+      "modified": "Modifié",
       "error": "Valeur non valide"
     },
     "empty": {
@@ -1666,6 +1668,8 @@
       "hint": "Essayez un autre nom de mod ou de réglage.",
       "clear": "Effacer la recherche"
     },
+    "on": "Activé",
+    "off": "Désactivé",
     "needs": {
       "line": "Seulement avec {setting} : {value}"
     },
