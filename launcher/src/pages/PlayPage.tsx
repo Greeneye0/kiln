@@ -515,40 +515,44 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                 {/* (33.12 owner review) the build's features: one row here, its list in a popover, never a strip above */}
                 {showBuildFeatures && <BuildFeatures key={game.id} view={buildView} compact />}
 
-                <div className="k-d6-stat">
-                  <i className={`k-d6-dot ${healthDotTone}`} aria-hidden />
-                  <span className="k-d6-stat-label">{t("newLook.modHealth")}</span>
-                  <span className="k-d6-stat-val k-d6-stat-health">
-                    <button
-                      type="button"
-                      className={"k-d6-stat-inline k-d6-stat-clip" + (healthDotTone === "err" ? " err" : "")}
-                      title={healthTitle}
-                      aria-label={healthTitle}
-                      // (kiln#344) its issues open Logs on them (Mod Health's view); without any, what Kiln Doctor found
-                      // at its last scan opens Doctor (33.12)
-                      onClick={() => nav(issues.length ? "/logs?show=health" : doctorFindings ? "/doctor" : warnings.length ? "/mods/order" : "/conflicts")}
-                    >
-                      {issues.length ? t("newLook.issuesCount", { count: issues.length })
-                        : warnings.length ? t("newLook.warningsCount", { count: warnings.length })
-                        : t("newLook.noIssues")}
-                    </button>
-                    <span className="k-d6-stat-sep" aria-hidden>·</span>
-                    <button
-                      type="button"
-                      className={"k-d6-stat-inline" + (updateCount > 0 ? " hot" : "")}
-                      data-testid="play-updates-stat"
-                      disabled={checkingUpdates}
-                      title={updateCount > 0 ? undefined : t("mods.list.checkUpdatesHint")}
-                      onClick={() => {
-                        // with updates offered: the list shows only those (its "Updates · N" filter); else a check
-                        if (updateCount > 0) { nav("/?show=updates", { replace: true }); return; }
-                        setCheckingUpdates(true);
-                        void checkNow(qc).finally(() => setCheckingUpdates(false));
-                      }}
-                    >
-                      {checkingUpdates ? t("mods.list.checking") : t("newLook.updatesCount", { count: updateCount })}
-                    </button>
-                  </span>
+                {/* Mod Health and the memory amount share one row: a row more would take the room of the box above the arch */}
+                <div className="k-d6-stat k-d6-stat-pair">
+                  <div className="k-d6-stat-main">
+                    <i className={`k-d6-dot ${healthDotTone}`} aria-hidden />
+                    <span className="k-d6-stat-label">{t("newLook.modHealth")}</span>
+                    <span className="k-d6-stat-val k-d6-stat-health">
+                      <button
+                        type="button"
+                        className={"k-d6-stat-inline k-d6-stat-clip" + (healthDotTone === "err" ? " err" : "")}
+                        title={healthTitle}
+                        aria-label={healthTitle}
+                        // (kiln#344) its issues open Logs on them (Mod Health's view); without any, what Kiln Doctor found
+                        // at its last scan opens Doctor (33.12)
+                        onClick={() => nav(issues.length ? "/logs?show=health" : doctorFindings ? "/doctor" : warnings.length ? "/mods/order" : "/conflicts")}
+                      >
+                        {issues.length ? t("newLook.issuesCount", { count: issues.length })
+                          : warnings.length ? t("newLook.warningsCount", { count: warnings.length })
+                          : t("newLook.noIssues")}
+                      </button>
+                      <span className="k-d6-stat-sep" aria-hidden>·</span>
+                      <button
+                        type="button"
+                        className={"k-d6-stat-inline" + (updateCount > 0 ? " hot" : "")}
+                        data-testid="play-updates-stat"
+                        disabled={checkingUpdates}
+                        title={updateCount > 0 ? undefined : t("mods.list.checkUpdatesHint")}
+                        onClick={() => {
+                          // with updates offered: the list shows only those (its "Updates · N" filter); else a check
+                          if (updateCount > 0) { nav("/?show=updates", { replace: true }); return; }
+                          setCheckingUpdates(true);
+                          void checkNow(qc).finally(() => setCheckingUpdates(false));
+                        }}
+                      >
+                        {checkingUpdates ? t("mods.list.checking") : t("newLook.updatesCount", { count: updateCount })}
+                      </button>
+                    </span>
+                  </div>
+                  {rt?.installed && <PlayMemoryStat gameId={game.id} profileId={mods.profileId ?? null} variant="d6" />}
                 </div>
 
                 {crucible ? (
@@ -560,8 +564,6 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
                     <span className="k-d6-stat-val k-d6-stat-gold">{t("common.open")} <ArrowRight size={14} aria-hidden /></span>
                   </button>
                 )}
-
-                {rt?.installed && <PlayMemoryStat gameId={game.id} profileId={mods.profileId ?? null} variant="d6" />}
               </div>}
             </section>
 

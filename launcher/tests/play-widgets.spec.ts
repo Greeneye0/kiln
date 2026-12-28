@@ -267,6 +267,42 @@ test("short and narrow windows: compact or out of the way, never over the arch",
   }
 });
 
+// The memory amount once had a row of its own among the stats: the card grew by it, and at these two sizes (the usual
+// one and the launcher's own first window) no room was left above the arch.
+test("the box has its place beside the memory amount, at 1440x900 and in the launcher's first window", async ({ page }) => {
+  for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(size);
+    await open(page);
+    await setFeed(page, { latest });
+    const memory = page.getByTestId("play-memory-stat");
+    await expect(memory).toBeVisible();
+    await expect(memory.getByText(/^~\d+(\.\d)? [GM]B$/)).toBeVisible();
+    // the narrower card leaves the word to the title and the icon
+    await expect(memory.getByText("Memory", { exact: true })).toBeVisible({ visible: size.width === 1440 });
+    await expect(memory).toHaveAttribute("title", /^Memory: about /);
+    await expect(widgets(page)).toBeVisible();
+    await expect(widgets(page)).toHaveAttribute("data-size", /full|compact/);
+    await expectAboveArch(page);
+    // in Mod Health's row, at least as high as a row's target, in readable letters, and nothing cut
+    const at = await memory.evaluate((el) => {
+      const row = el.closest(".k-d6-stat")!;
+      const main = row.querySelector(".k-d6-stat-main")!.getBoundingClientRect();
+      const own = el.getBoundingClientRect();
+      return {
+        sameLine: own.left >= main.right - 1 && own.top <= main.top && own.bottom >= main.bottom,
+        inRow: own.right <= row.getBoundingClientRect().right + 1,
+        height: own.height, font: parseFloat(getComputedStyle(el).fontSize),
+        cut: [...row.querySelectorAll(".k-d6-stat-label, .k-d6-stat-clip, .k-d6-stat-health")].some((e) => e.scrollWidth > e.clientWidth + 1),
+      };
+    });
+    expect(at).toMatchObject({ sameLine: true, inRow: true, cut: false });
+    expect(at.height).toBeGreaterThanOrEqual(32);
+    expect(at.font).toBeGreaterThanOrEqual(14);
+  }
+  await page.getByTestId("play-memory-stat").click();
+  await expect(page.getByTestId("memory-dialog")).toBeVisible();
+});
+
 test("a game picker that turns up over the arch (a second install added from Play) is never covered", async ({ page }) => {
   await open(page);
   await setFeed(page, { latest });

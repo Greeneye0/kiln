@@ -1170,6 +1170,42 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
+/* Mod Health and the memory amount in one row, so the stats stay as high as before the amount came and the box above
+   the arch keeps its room. In a narrower card (the launcher's first window) the amount stands with its icon alone, its
+   title says the word. Where the two still don't fit side by side the amount goes to a line of its own; nothing is
+   cut. */
+.k-d6-stat-pair {
+  flex-wrap: wrap;
+  gap: 0;
+}
+.k-d6-stat-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.k-d6-stat-mem {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 5px;
+  /* as high as the row: over its padding */
+  min-height: 32px;
+  margin: -3px 0 -3px auto;
+  padding-left: 10px;
+  flex: none;
+  cursor: pointer;
+  white-space: nowrap;
+  font: 460 14.5px/1.2 var(--k-font-ui);
+  color: var(--k-text-2);
+  transition: color 0.14s ease;
+}
+.k-d6-stat-mem:hover { color: var(--k-text-0); }
+.k-d6-stat-mem:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: -1px; }
+
 .k-d6-dot {
   display: block;
   width: 8px;
@@ -1264,8 +1300,13 @@
   opacity: 0.5;
   margin: 0 2px;
 }
+@container command (max-width: 440px) {
+  .k-d6-stat-mem-word { display: none; }
+}
 @container command (max-width: 360px) {
   .k-d6-stat, .k-d6-stat-btn { font-size: 14px; gap: 6px; }
+  .k-d6-stat-pair { gap: 0; }
+  .k-d6-stat-main { gap: 6px; }
   .k-d6-stat-val, .k-d6-profile-seg { font-size: 13px; }
   .k-d6-profile-seg { padding: 0 3px; }
   .k-d6-dot { margin-inline: 6px; }
