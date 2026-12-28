@@ -1638,6 +1638,50 @@
       "forms": [
         "item:"
       ],
+      "pointer": "/armor/*/set/cloak/female",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armor/*/set/cloak/icon",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armor/*/set/cloak/model",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armor/*/set/cloak/variants/*",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
       "pointer": "/armor/*/set/feet/female",
       "schema": "kiln-blocks.schema.json",
       "section": "items"
@@ -1848,6 +1892,50 @@
         "item:"
       ],
       "pointer": "/armorSets/*/chest/variants/*",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armorSets/*/cloak/female",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armorSets/*/cloak/icon",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armorSets/*/cloak/model",
+      "schema": "kiln-blocks.schema.json",
+      "section": "items"
+    },
+    {
+      "files": [
+        "**/blocks/*.json"
+      ],
+      "forms": [
+        "item:"
+      ],
+      "pointer": "/armorSets/*/cloak/variants/*",
       "schema": "kiln-blocks.schema.json",
       "section": "items"
     },
