@@ -73,13 +73,32 @@ public sealed class WornVfxTests
         return mod;
     }
 
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(1u)]
+    [InlineData(8u)]
+    [InlineData(16u)]
+    [InlineData(27u)]
+    public void A_joined_client_tries_every_loaded_player_once_and_its_own_first(uint local)
+    {
+        var others = Enumerable.Range(1, 16).Select(id => new ClientPlayer(new EntityId((uint)id), "", true, null)).ToArray();
+        var ids = WornViewer.JoinedPlayers(new EntityId(local), others, stackalloc EntityId[17]).ToArray();
+        Assert.Equal(local > 16 ? 17 : 16, ids.Length);
+        if (local != 0) Assert.Equal(new EntityId(local), ids[0]);
+        for (uint id = 1; id <= 16; id++) Assert.Single(ids, who => who.Value == id);
+
+        ClientPlayer[] far = [new(new EntityId(92), "", false, null), new(new EntityId(85), "", true, null)];
+        Assert.Equal(new EntityId(85), WornViewer.JoinedPlayers(new EntityId(local), far, stackalloc EntityId[3])[^1]);
+        Assert.DoesNotContain(new EntityId(92), WornViewer.JoinedPlayers(new EntityId(local), far, stackalloc EntityId[3]).ToArray());
+    }
+
     [Fact]
     public void Sixteen_wearers_share_one_watch_and_steady_effects_do_not_allocate_or_double()
     {
         using var viewer = new Viewer();
         var mod = Mod();
         var players = Enumerable.Range(1, 16).Select(id => new EntityId((uint)id)).ToArray();
-        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        foreach (var place in Enum.GetValues<CosmeticSlot>().Where(p => p != CosmeticSlot.Glider))   // a glider's effect is on its wing (GliderWingTests)
         {
             var item = viewer.Commit(mod, $"piece{(int)place}", Piece(place, "glow"));
             foreach (var wearer in players)
@@ -187,7 +206,7 @@ public sealed class WornVfxTests
     {
         using var viewer = new Viewer();
         var mod = Mod();
-        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        foreach (var place in Enum.GetValues<CosmeticSlot>().Where(p => p != CosmeticSlot.Glider))   // a glider's effect is on its wing (GliderWingTests)
             viewer.Visible[(Other, place)] = viewer.Commit(mod, $"gear_{(int)place}", Piece(place, "glow"));
         Assert.Equal(1, viewer.Watches);
         viewer.Tick!(1);

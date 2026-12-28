@@ -170,6 +170,18 @@ class Compiled(Both, M.Base):
         self.assertTrue(server.pop("skipped"))
         self.assertEqual(json.dumps(server), json.dumps({k: client[k] for k in server}))
 
+    def test_blocked_launch_and_invalid_payload(self):
+        from cook import native
+        with python_only():
+            expected = self.cook(jobs=1)
+        with mock.patch.dict(os.environ, KILN_COOK_MODELS=sys.executable):
+            for failure in (mock.patch("subprocess.Popen", side_effect=PermissionError("blocked")),
+                            mock.patch.object(native, "_exchange", side_effect=lambda exe, jobs, play: [b"nonsense"] * len(jobs))):
+                with failure, mock.patch.object(native.pool, "_say") as say:
+                    self.assertEqual(self.cook(jobs=1), expected)
+                    say.assert_called_once()
+                    self.assertIn("falling back to Python", say.call_args.args[0])
+
     def test_unavailable_helper(self):
         with mock.patch.dict(os.environ, KILN_COOK_MODELS=""):
             expected = self.cook(jobs=1)

@@ -153,6 +153,20 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         EndWorld();
     }
 
+    // The client roster has at most 16 entries. Keep the local player first even if the roster is not ready.
+    internal static ReadOnlySpan<EntityId> JoinedPlayers(EntityId local, IReadOnlyList<ClientPlayer> others, Span<EntityId> ids)
+    {
+        int count = 0;
+        if (!local.IsNone) ids[count++] = local;
+        for (var i = 0; i < others.Count; i++)
+        {
+            var player = others[i];
+            if (player.IsLoaded && !player.Entity.IsNone && !ids[..count].Contains(player.Entity))
+                ids[count++] = player.Entity;
+        }
+        return ids[..count];
+    }
+
     public void Read(ulong owner, ulong step, Dictionary<(EntityId, CosmeticSlot), uint> visible)
     {
         if (!GameTypes.Available || !PlayerStates.Available || (_layout ??= Layout.Equipment()) is not { } layout) return;
@@ -183,10 +197,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         }
         else
         {
-            Visit(local);
-            if (Client.TryGetOtherPlayers(out var others))
-                for (var i = 0; i < others.Count; i++)
-                    if (others[i].IsLoaded) Visit(others[i].Entity);
+            Client.TryGetOtherPlayers(out var others);
+            foreach (var who in JoinedPlayers(local, others, stackalloc EntityId[others.Count + 1])) Visit(who);
         }
         foreach (var id in _bodies.Keys)
             if (!_seen.Contains(id))
