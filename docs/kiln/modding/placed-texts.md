@@ -222,7 +222,8 @@ A market of 300 signs in view, counted in Kiln's own test (no graphics card, so 
 | all with the same text | 3 (near, middle, far) | 1 | 2.8 MB |
 | all different, the player turned away for a while | 6 | 1 | 2.8 MB |
 
-Standing still, nothing is made or sent to the card again. One more small image (128 x 72) reads the light for all of them.
+In the dark each sign that can be read at night has a second picture, so 300 different ones have 600, still inside Kiln's own share of
+the images (24 at most). `NightBrightness = 0` saves them. Standing still, nothing is made or sent to the card again. One more small image (128 x 72) reads the light for all of them.
 
 `PlacedTexts.Drawn` gives the numbers for the player's PC now.
 

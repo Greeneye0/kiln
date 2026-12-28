@@ -400,7 +400,8 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         Look(board, 40);
         output.WriteLine($"300 different signs at night: {board.Stats}");
         Assert.Equal((300, 600), (board.Stats.Drawn, board.Stats.Pictures));
-        Assert.Equal(300, _stage.Surfaces.Count(s => s.Live && s.Quad.Under && s.Quad.Opacity == 1));
+        // by day and at night a text fades over the last fifth of SeenFrom
+        Assert.Equal(300, _stage.Surfaces.Count(s => s.Live && s.Quad.Under && s.Quad.Opacity >= Math.Min(1, (1 - Math.Sqrt(s.Quad.Center.X * s.Quad.Center.X + s.Quad.Center.Z * s.Quad.Center.Z) / 24) / 0.2) - 0.05));
         Assert.True(board.Stats.Sheets < TextBoard.MostSheets);
     }
 
