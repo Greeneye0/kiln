@@ -75,7 +75,7 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         public Vector3 LocalScale;
     }
 
-    /// <summary>KilnBoneLayerApi v1 (72 B; <see cref="OldBytes"/> before 1.0's silhouette and the preview).</summary>
+    /// <summary>KilnBoneLayerApi v1 (72 B; <see cref="OldBytes"/> before the silhouette and the preview).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -86,7 +86,7 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         public delegate* unmanaged[Cdecl]<uint, uint, DrawnRow*, int> Drawn;
         public delegate* unmanaged[Cdecl]<ulong, uint, SizeRow*, uint, uint, int> Proportions;
         public delegate* unmanaged[Cdecl]<void*, int> Status;
-        public void* Silhouette;  // 1.0's row: empty here
+        public void* Silhouette;  // read by native kiln.ui
         public delegate* unmanaged[Cdecl]<ulong, float, SizeRow*, uint, uint, int> Preview;
     }
 

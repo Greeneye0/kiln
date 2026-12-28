@@ -450,8 +450,6 @@ internal static unsafe partial class VisualsRuntime
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"player model sync unavailable ({ex.Message})"); }
                 try { OpenModelColorsChannel(); }
                 catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"model colour sync unavailable ({ex.Message})"); }
-                try { CharacterEditorOpenNet.OpenChannel(); }
-                catch (InvalidOperationException ex) { _host.Log(LogLevel.Warn, $"barber drafts on a joined server unavailable ({ex.Message})"); }
                 BodyShapeSync.EnsureStarted();   // kiln:bodies (char-1b-body): opened before anyone joins, as kiln:visuals
                 BodyPartSync.EnsureStarted();    // kiln:body-parts (33.34), the same
                 CreatureModelSync.EnsureStarted();  // kiln:models (33.28), the same
@@ -543,7 +541,6 @@ internal static unsafe partial class VisualsRuntime
         HeldTints.Stop();
         SeenGearWatch.Reset();
         ResetModelColors();
-        CharacterEditorOpenNet.Reset();
     }
 
     // ---- EffectiveChanged subscription ----
@@ -1657,7 +1654,6 @@ internal static unsafe partial class VisualsRuntime
         PlayerModels.StopServer();
         HeldTints.Stop();
         OnModelColorsServerStopping();
-        CharacterEditorOpenNet.OnServerStopping();
         // A host can join a remote world next, with no more server ticks to retire its physics rows.
         AppearanceRuntime.Pump(0);
     }
@@ -1679,8 +1675,8 @@ internal static unsafe partial class VisualsRuntime
 
     internal static void OnClientDisconnected()
     {
-        CharacterEditorOpening.OnClientDisconnected();
         CharacterEditorDraftNet.OnClientDisconnected();
+        CharacterEditorOpening.OnClientDisconnected();
         lock (StateLock) ResetAttachmentClientLocked();
         ClearClientSyncedOverrides();
         ClearAllClientLocalPreviews();

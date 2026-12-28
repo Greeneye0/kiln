@@ -38,7 +38,7 @@ g++ "${flags[@]}" -isystem "$here/../../../third_party" "$here/tile_picture_test
 # Character editor C11 ABI & host core tests (ASan/UBSan + TSan).
 gcc -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/character_editor_abi_test.c" -o "$out/char_editor_abi"
 "$out/char_editor_abi"
-g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -I"$here/../../../core/abi" "$here/character_editor_open_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_open"
+g++ "${flags[@]}" -isystem "$here/../../../core/tests/stubs" -isystem "$here/../../../third_party" -I"$here/../../../core/abi" "$here/character_editor_open_test.cpp" "$here/../character_editor_core.cpp" "$here/../tile_picture.cpp" -o "$out/char_editor_open"
 "$out/char_editor_open"
 "$out/char_editor_open" shutdown
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core"

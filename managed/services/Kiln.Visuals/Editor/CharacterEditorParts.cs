@@ -147,7 +147,8 @@ internal static class CharacterEditorParts
         for (var k = 0; layer is not null && k < VisualsNative.BodyPartSlotCount; k++)
             if (layer.TryGetPart(VisualsNative.ExtraBodyPartSlots[k], out var item)) items[(uint)VisualSlot.BodyHead + (uint)k] = item;
 
-        var rows = (own.Draw?.Parts ?? []).Where(_ => kept).ToDictionary(r => r.Place);
+        // What a mod's model holds in its hand is no part of the look.
+        var rows = (own.Draw?.Parts ?? []).Where(r => kept || r.Rigid is not null).ToDictionary(r => r.Place);
         var drawn = AppearanceRuntime.PlacedDrawOf(layer);   // a mod's hairstyle or beard in the layer hides its regions too
         foreach (var row in drawn?.Parts ?? []) rows[row.Place] = row;
         // Regions code hides stay; those of a part go with it.

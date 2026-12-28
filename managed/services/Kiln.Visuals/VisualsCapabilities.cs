@@ -59,7 +59,7 @@ internal static unsafe class VisualsCaps
             ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors, LineWind,
                 CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
-                CreatureModels.Capability, BodyPlaces, BodyRegions,
+                CreatureModels.Capability, PropModels.Capability, BodyPlaces, BodyRegions,
                 CharacterEditor.PreviewPartsCapability);
         }
         else if (VisualsNative.T2 == null)

@@ -10,6 +10,7 @@ namespace VisualsTests;
 public sealed class CharacterEditorDraftNetTests : IDisposable
 {
     private static readonly EntityId P = new(10), Other = new(11);
+    private static readonly CharacterKey OtherKey = new(8, Guid.Parse("22222222-2222-3333-4444-555555555555"));
     private static readonly CharacterKey Key = new(7, Guid.Parse("11111111-2222-3333-4444-555555555555"));
     private const uint Locked = 0x7e5e7901, ModFeet = 0x51a0c0de;
 
@@ -1015,5 +1016,46 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
             Shape = LookShapeValue.From(Tall) }, _looks.GameLook(P.Value)));
         AppearanceRuntime.Pump(1);
         Assert.Equal(worn with { Shape = Tall }, Appearance.Of(P));
+    }
+
+    // ---- what is saved ----
+
+    // As LiveAppearanceHost stores a look. No word is new: 0.2.0-dev.33.41 and 1.0 read what a draft saved, and the other way round.
+    private static string Saved(LookOverlayValue look) =>
+        System.Text.Json.JsonSerializer.Serialize(look, new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
+
+    [Fact]
+    public void A_draft_saves_the_same_words_as_a_look_set_by_code_and_a_reset_leaves_none()
+    {
+        OpenBarber();
+        var want = Drafted(CharacterEditor.CurrentLook!).WithPart(BodyPartSlot.Head, LookItemRef.None);
+        CharacterEditor.SetDraft(want);
+        Close();
+        Submit(_drafts[0]);
+        GameHalf();
+        AppearanceRuntime.Pump(1);
+        var saved = Saved(_looks.Store[Key]);
+        const string older = "{\"Body\":null,\"Preset\":0,\"Voice\":0,\"Hair\":HAIR,\"Beard\":0,\"HairColor\":0,\"BeardColor\":0,\"Skin\":SKIN," +
+            "\"EyeBrows\":0,\"Eyes\":0,\"Shape\":SHAPE,\"Parts\":{\"Head\":0}}";
+        Assert.Equal(older.Replace("HAIR", $"{ModLooksTests.Braid}").Replace("SKIN", $"{ModLooksTests.Ember}")
+            .Replace("SHAPE", System.Text.Json.JsonSerializer.Serialize(LookShapeValue.From(Tall))), saved);
+
+        Spawn(Other, OtherKey);
+        AppearanceRuntime.Pump(1);
+        Assert.True(Appearance.Set(Other, want));
+        Assert.Equal(saved, Saved(_looks.Store[OtherKey]));
+        var read = System.Text.Json.JsonSerializer.Deserialize<LookOverlayValue>(saved)!;
+        Assert.Equal(want, read.Over(_looks.GameLook(P.Value)));
+
+        _now += 5_000;
+        _editor.OwnShape = Tall;
+        OpenBarber();
+        CharacterEditor.SetDraft(_original with { Shape = BodyShape.Normal });
+        Close();
+        Submit(_drafts[1]);
+        GameHalf();
+        AppearanceRuntime.Pump(1);
+        Assert.Equal(BodyShape.Normal, Appearance.Of(P)!.Shape);
+        Assert.DoesNotContain("Shape", _looks.Store.TryGetValue(Key, out var left) ? Saved(left) : "", StringComparison.Ordinal);
     }
 }

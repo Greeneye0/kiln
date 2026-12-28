@@ -1201,6 +1201,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         if (p.failed) return false;
         Live game;
         game.in_world = false;
+        game.scene = f.scene;
         game.renderer = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(f.scene) + g_cst.renderer));
         if (!game.renderer) return false;
         game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
@@ -1288,6 +1289,7 @@ bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
         Preview& p = g_preview;
         Live game;
         game.in_world = false;
+        game.scene = scene;
         game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
         game.models = game.renderer ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models)) : nullptr;
         // A temporary loss of the scene is not proof the manager is gone. Retain both sets of
