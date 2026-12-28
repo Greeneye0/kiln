@@ -661,12 +661,11 @@ public sealed class CharacterEditorPresetsTests : IDisposable
 
     // ---- pictures ----
 
-    private string Png(int width, int height, Rgba color)
+    // Native reads the picture (characters/tests/tile_picture_test.cpp); here only which file goes where.
+    private string Picture(params byte[] content)
     {
-        var image = new DataImage(width, height);
-        image.Fill(color);
         var file = Path.Combine(Path.GetTempPath(), $"kiln-tile-{Guid.NewGuid():N}.png");
-        File.WriteAllBytes(file, image.EncodePng());
+        File.WriteAllBytes(file, content);
         _files.Add(file);
         return file;
     }
@@ -674,21 +673,22 @@ public sealed class CharacterEditorPresetsTests : IDisposable
     [Fact]
     public void A_presets_picture_is_on_its_tile_once_a_page_is_open_and_goes_with_it()
     {
-        var file = Png(60, 60, new(200, 100, 50, 255));
+        var file = Picture(0x89, 1);
         Give(Fox, preview: file);
         Give(Cat, preview: file + ".missing");
+        Give(Owl, preview: Picture(1, 2, 3));   // no PNG
         Frame();
         Assert.Empty(_host.Images);
         Creator();
         Frame();
         var ((_, key), image) = Assert.Single(_host.Images);
         Assert.Equal((CharacterEditorPresets.PictureWidth, CharacterEditorPresets.PictureHeight), (image.W, image.H));
-        Assert.Equal([200, 100, 50, 255], image.Rgba[..4]);
-        Assert.Equal([key, 0ul], _host.Tiles.Select(t => t.Image));
-        Assert.Single(_host.Logs, l => l.Contains("can't be shown", StringComparison.Ordinal));
+        Assert.Equal([0x89, 1], image.Rgba);
+        Assert.Equal([key, 0ul, 0ul], _host.Tiles.Select(t => t.Image));
+        Assert.Equal(2, _host.Logs.Count(l => l.Contains("can't be shown", StringComparison.Ordinal)));
 
         ModLooks.Forget("faces");   // a reload with another picture
-        Give(Fox, preview: Png(60, 90, new(1, 2, 3, 255)));
+        Give(Fox, preview: Picture(0x89, 2));
         Frame();
         Frame();
         Assert.Equal(Assert.Single(_host.Images).Key.ImageKey, _host.Tiles[0].Image);
@@ -698,32 +698,5 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         ModLooks.Forget("faces");
         Frame();
         Assert.Empty(_host.Images);
-    }
-
-    [Theory]
-    [InlineData(300, 100)]
-    [InlineData(100, 300)]
-    [InlineData(512, 768)]
-    [InlineData(1, 1)]
-    public void Another_shape_is_cut_around_its_middle(int width, int height)
-    {
-        var image = new DataImage(width, height);
-        image.Fill(new(255, 0, 0, 255));
-        double w = Math.Min(width, height * 2 / 3.0), h = w * 1.5;
-        for (var y = 0; y < height; y++)
-            for (var x = 0; x < width; x++)
-                if (Math.Abs(x + 0.5 - width / 2.0) <= w / 2 && Math.Abs(y + 0.5 - height / 2.0) <= h / 2) image.SetPixel(x, y, 0, 255, 0, 255);
-        var cut = CharacterEditorPresets.Fit(image.Pixels, width, height);
-        Assert.Equal(256 * 384 * 4, cut.Length);
-        for (var y = 8; y < 376; y += 23)
-            for (var x = 8; x < 248; x += 16)
-                Assert.Equal([0, 255, 0, 255], cut.AsSpan((y * 256 + x) * 4, 4).ToArray());
-    }
-
-    [Fact]
-    public void A_see_through_picture_becomes_opaque()
-    {
-        var cut = CharacterEditorPresets.Fit(new byte[2 * 3 * 4], 2, 3);
-        Assert.Equal([0x18, 0x18, 0x18, 255], cut[..4]);
     }
 }

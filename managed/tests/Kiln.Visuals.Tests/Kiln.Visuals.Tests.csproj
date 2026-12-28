@@ -17,7 +17,6 @@
   <ItemGroup>
     <ProjectReference Include="../../services/Kiln.Visuals/Kiln.Visuals.csproj" />
     <ProjectReference Include="../../services/Kiln.Network/Kiln.Network.csproj" />
-    <ProjectReference Include="../../services/Kiln.Eml/Kiln.Eml.csproj" />
     <ProjectReference Include="../../services/Kiln.Client/Kiln.Client.csproj" />
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.World/Kiln.World.csproj" />

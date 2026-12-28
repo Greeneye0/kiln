@@ -56,6 +56,8 @@ internal interface ICharacterEditorHost
     int ClearPreview(ulong owner, uint layer);
     int SetDraft(ReadOnlySpan<byte> setup44);
     int SupplyImage(ulong owner, ulong imageKey, int width, int height, ReadOnlySpan<byte> rgba8);
+    /// <summary>The same from a PNG file's bytes: native reads it and cuts it to that shape. Not on the UI thread.</summary>
+    int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height);
     int ReleaseImage(ulong owner, ulong imageKey);
     int PollEvents(Span<CharacterEditorNative.EventStruct> buffer, out int count);
     int Open(ulong owner, out ulong id);
@@ -70,7 +72,7 @@ internal interface ICharacterEditorHost
 internal static unsafe class CharacterEditorRuntime
 {
     private const int Ok = 0;
-    private const int ErrInvalidArgument = 1;
+    internal const int ErrInvalidArgument = 1;
     private const int ErrUnavailable = 3;
     private const int ErrRevoked = 6;
     private const int MaxEventsPerPump = 64;
@@ -387,6 +389,13 @@ internal static unsafe class CharacterEditorRuntime
             if (t == null || t->SetDraft == null) return ErrUnavailable;
             fixed (byte* p = setup44)
                 return t->SetDraft(p);
+        }
+
+        public int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null) return ErrUnavailable;
+            fixed (byte* p = png) return t->SupplyPng(owner, imageKey, p, (ulong)png.Length, (uint)width, (uint)height);
         }
 
         public int SupplyImage(ulong owner, ulong imageKey, int width, int height, ReadOnlySpan<byte> rgba8)

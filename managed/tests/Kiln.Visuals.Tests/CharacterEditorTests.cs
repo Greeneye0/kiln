@@ -191,6 +191,14 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return 0;
         }
 
+        public int SupplyPng(ulong owner, ulong imageKey, ReadOnlySpan<byte> png, int width, int height)
+        {
+            if (png.IsEmpty || png[0] != 0x89) return CharacterEditorRuntime.ErrInvalidArgument;
+            ImageUploadCount++;
+            Images[(owner, imageKey)] = (width, height, png.ToArray());
+            return 0;
+        }
+
         public int ReleaseImage(ulong owner, ulong imageKey)
         {
             ImageReleaseCount++;

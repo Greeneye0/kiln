@@ -15,6 +15,7 @@
 //     has no place to say why one is locked.
 // A preset asks for nothing: no list, no question, nothing sent.
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 
 namespace Kiln;
 
@@ -236,7 +237,7 @@ internal static class CharacterEditorPresets
 
     private static ulong ImageOf(ModPreset p) => p.Preview is { } file && Pictures.TryGetValue(file, out var read) ? read.Key : 0;
 
-    // Read off the UI thread, once a page is open. Until then, and for a file that can't be read, the base's picture shows.
+    // Read off the UI thread, once a page is open: nothing at the game's start. The pixels are native's work. Until then, and for a file that can't be read, the base's picture shows.
     private static void ReadPictures(ICharacterEditorHost host, in Seen now, ModPreset[] asking)
     {
         if (_any ? now.Mode == CharacterEditorMode.None || _readFor == now.Version : Pictures.Count == 0) return;
@@ -262,11 +263,16 @@ internal static class CharacterEditorPresets
                 try
                 {
                     var info = new FileInfo(file);
-                    var image = Load(info);
-                    if (!there.Contains(image.ContentKey) &&
-                        host.SupplyImage(owner, image.ContentKey, image.Width, image.Height, image.Rgba8.Span) != 0) continue;
-                    there.Add(image.ContentKey);
-                    read[file] = new(info.Length, info.LastWriteTimeUtc, image.ContentKey);
+                    var (png, key) = Load(info);
+                    if (!there.Contains(key))
+                    {
+                        var rc = host.SupplyPng(owner, key, png, PictureWidth, PictureHeight);
+                        if (rc == CharacterEditorRuntime.ErrInvalidArgument)
+                            throw new InvalidDataException($"not a PNG of at most {MostPictureEdge}x{MostPictureEdge}");
+                        if (rc != 0) continue;
+                    }
+                    there.Add(key);
+                    read[file] = new(info.Length, info.LastWriteTimeUtc, key);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
                 {
@@ -287,53 +293,12 @@ internal static class CharacterEditorPresets
         });
     }
 
-    private static EditorImage Load(FileInfo file)
+    // The file's bytes and a key that says which they are.
+    private static (byte[] Png, ulong Key) Load(FileInfo file)
     {
         if (file.Length > MostPictureBytes) throw new InvalidDataException("the file is over 16 MB");
         var png = File.ReadAllBytes(file.FullName);
-        // the size first: a small file can claim a huge picture
-        if (png.Length < 24 || BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16)) > MostPictureEdge ||
-            BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20)) > MostPictureEdge)
-            throw new InvalidDataException($"not a PNG of at most {MostPictureEdge}x{MostPictureEdge}");
-        var image = DataImage.DecodePng(png);
-        return EditorImage.FromRgba(PictureWidth, PictureHeight, Fit(image.Pixels, image.Width, image.Height));
-    }
-
-    /// <summary>The picture's middle in the tile's shape (2:3), at the size a tile is drawn from, opaque.</summary>
-    internal static byte[] Fit(ReadOnlySpan<byte> rgba, int width, int height)
-    {
-        const byte ground = 0x18;  // behind a picture with see-through parts: the page's dark
-        double w = Math.Min(width, height * (double)PictureWidth / PictureHeight), h = w * PictureHeight / PictureWidth;
-        double left = (width - w) / 2, top = (height - h) / 2, sx = w / PictureWidth, sy = h / PictureHeight;
-        var to = new byte[PictureWidth * PictureHeight * 4];
-        for (var y = 0; y < PictureHeight; y++)
-        {
-            var (y0, y1) = Span(top + y * sy, sy, height);
-            for (var x = 0; x < PictureWidth; x++)
-            {
-                var (x0, x1) = Span(left + x * sx, sx, width);
-                long r = 0, g = 0, b = 0, n = 0;
-                for (var v = y0; v < y1; v++)
-                    for (var u = x0; u < x1; u++)
-                    {
-                        var p = rgba.Slice((v * width + u) * 4, 4);
-                        int a = p[3], rest = (255 - a) * ground;
-                        r += p[0] * a + rest;
-                        g += p[1] * a + rest;
-                        b += p[2] * a + rest;
-                        n += 255;
-                    }
-                var at = (y * PictureWidth + x) * 4;
-                (to[at], to[at + 1], to[at + 2], to[at + 3]) = ((byte)((r + n / 2) / n), (byte)((g + n / 2) / n), (byte)((b + n / 2) / n), 255);
-            }
-        }
-        return to;
-
-        static (int, int) Span(double from, double size, int all)
-        {
-            var a = Math.Clamp((int)from, 0, all - 1);
-            return (a, Math.Clamp((int)Math.Round(from + size), a + 1, all));
-        }
+        return (png, Math.Max(1, BinaryPrimitives.ReadUInt64LittleEndian(SHA256.HashData(png))));
     }
 
     // ---- a joined server's word (client) ----

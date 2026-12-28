@@ -15,7 +15,7 @@ barber near. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-10)); on a joined server the same channel says which it has |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (1.0) adds `open`, `cancel_open`, `set_presets`, `mark_preset` and `draft_preset` |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (1.0) adds `open`, `cancel_open`, `set_presets`, `mark_preset`, `draft_preset` and `supply_png` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -379,8 +379,8 @@ game's part where a model is missing.
 **Locked tiles.** A preset whose [`unlock`](appearance.md#mod-looks) says no is drawn with the game's lock and can't be picked. The page has no room for a reason.
 
 - In the creator there is no character to ask about yet: every rule but `always` locks the tile.
-- At the barber the server's rule decides, in a hosted world and on a joined server. It is asked when the screen opens and every ten seconds
-  after that, so a fresh unlock can take that long to show. The server asks again when the choice arrives.
+- At the barber the server's rule decides, in a hosted world and on a joined server. It is asked again every ten
+  seconds, so a fresh unlock can take that long to show. The server asks again when the choice arrives.
 - An allowed preset brings the styles and colours it names, also those with `"unlock": "mods"`. Picked alone they stay locked.
 
 `CharacterEditor.PresetTiles` lists the presets that have a tile now, and `CharacterPresetInfo.InCreator` says whether a preset asks for

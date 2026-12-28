@@ -289,7 +289,11 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* set_presets)(KilnOwner owner, const KilnCharEditorPresetTile* tiles, uint32_t count);
     KilnResult(KILN_CALL* mark_preset)(uint64_t key, uint64_t pick, uint32_t flags);
     KilnResult(KILN_CALL* draft_preset)(const uint8_t* setup44, uint64_t pick);
-} KilnCharacterEditorApi; /* 128 bytes (v1: 88) */
+    /* supply_png: supply_image from a PNG's bytes, cut to width : height around its middle, scaled to that size and made
+     * opaque. Works in the call: use a worker. KILN_ERR_INVALID_ARGUMENT: no PNG that can be read, one over 16 MB or over
+     * 1024 pixels on a side, or such a size asked for. KILN_ERR_BUFFER_TOO_SMALL: no room, as supply_image. */
+    KilnResult(KILN_CALL* supply_png)(KilnOwner owner, uint64_t key, const void* png, uint64_t len, uint32_t width, uint32_t height);
+} KilnCharacterEditorApi; /* 136 bytes (v1: 88) */
 
 #ifdef __cplusplus
 }
@@ -301,7 +305,7 @@ static_assert(sizeof(KilnCharEditorTab) == 72, "KilnCharEditorTab layout");
 static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
-static_assert(sizeof(KilnCharacterEditorApi) == 128, "KilnCharacterEditorApi v2 layout");
+static_assert(sizeof(KilnCharacterEditorApi) == 136, "KilnCharacterEditorApi v2 layout");
 #else
 _Static_assert(sizeof(KilnCharEditorStatus) == 184, "KilnCharEditorStatus layout");
 _Static_assert(sizeof(KilnCharEditorState) == 232, "KilnCharEditorState layout");
@@ -311,7 +315,7 @@ _Static_assert(sizeof(KilnCharEditorTab) == 72, "KilnCharEditorTab layout");
 _Static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 _Static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 _Static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
-_Static_assert(sizeof(KilnCharacterEditorApi) == 128, "KilnCharacterEditorApi v2 layout");
+_Static_assert(sizeof(KilnCharacterEditorApi) == 136, "KilnCharacterEditorApi v2 layout");
 #endif
 
 #endif /* KILN_CHARACTER_EDITOR_H */

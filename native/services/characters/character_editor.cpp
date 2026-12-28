@@ -14,6 +14,7 @@
 #include <deque>
 #include <initializer_list>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "../owner_retire.h"
 #include "character_editor.h"
 #include "character_editor_core.h"
+#include "tile_picture.h"
 #include "game_functions/characters.g.h"
 #include "game_functions/preview.g.h"
 #include "game_functions/save.g.h"
@@ -1320,6 +1322,16 @@ KilnResult KILN_CALL api_supply_image(KilnOwner owner, uint64_t key, uint32_t wi
     return rc;
 }
 
+KilnResult KILN_CALL api_supply_png(KilnOwner owner, uint64_t key, const void* png, uint64_t len, uint32_t width, uint32_t height) {
+    std::vector<uint8_t> pixels;
+    try {
+        if (!tile_picture(png, static_cast<size_t>(len), width, height, pixels)) return KILN_ERR_INVALID_ARGUMENT;
+    } catch (const std::bad_alloc&) {
+        return KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    return api_supply_image(owner, key, width, height, pixels.data(), 0);
+}
+
 KilnResult KILN_CALL api_release_image(KilnOwner owner, uint64_t key) {
     uint64_t pool_key = 0;
     const KilnResult rc = g_core.release_image(owner, key, &pool_key);
@@ -1364,6 +1376,7 @@ const KilnCharacterEditorApi kTable = {
     &api_set_presets,
     &api_mark_preset,
     &api_draft_preset,
+    &api_supply_png,
 };
 
 // ---- Sigdb resolution & hook installation ----

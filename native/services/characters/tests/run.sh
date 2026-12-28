@@ -33,6 +33,8 @@ ASAN_OPTIONS=detect_leaks=0 "$out/transport"
 # Mods' presets as tiles of the creator's first tab: no number of a mod's in the page or in what it sends.
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/preset_tiles_test.cpp" -o "$out/preset_tiles"
 "$out/preset_tiles"
+g++ "${flags[@]}" -isystem "$here/../../../third_party" "$here/tile_picture_test.cpp" "$here/../tile_picture.cpp" -o "$out/tile_picture"
+"$out/tile_picture"
 # Character editor C11 ABI & host core tests (ASan/UBSan + TSan).
 gcc -std=c11 -Wall -Wextra -Werror -I"$here/../../../core/abi" "$here/character_editor_abi_test.c" -o "$out/char_editor_abi"
 "$out/char_editor_abi"

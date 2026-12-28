@@ -230,6 +230,7 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<ulong, PresetTileStruct*, uint, int> SetPresets;
         public delegate* unmanaged[Cdecl]<ulong, ulong, uint, int> MarkPreset;
         public delegate* unmanaged[Cdecl]<byte*, ulong, int> DraftPreset;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, byte*, ulong, uint, uint, int> SupplyPng;
     }
 
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
