@@ -467,7 +467,7 @@ const char* resolve() {
         return static_cast<uint32_t>(v);
     };
     // Offsets out of one-byte operands, which count down from 0x100.
-    const auto near = [&](const char* name) {
+    const auto one_byte = [&](const char* name) {
         const uint32_t v = cst(name);
         if (v > 0xff) ok = false;
         return static_cast<int32_t>(static_cast<int8_t>(static_cast<uint8_t>(v)));
@@ -495,11 +495,11 @@ const char* resolve() {
     l.stride = cst("preview/prefix.stride");
     l.slots = cst("preview/selection.count");
     const int32_t base = number("preview/prefix.base");
-    l.guid = sum(base, near("preview/prefix.guid_disp"));
-    l.color[0] = sum(base, near("preview/prefix.color0_disp"));
-    l.color[1] = sum(base, near("preview/prefix.color1_disp"));
+    l.guid = sum(base, one_byte("preview/prefix.guid_disp"));
+    l.color[0] = sum(base, one_byte("preview/prefix.color0_disp"));
+    l.color[1] = sum(base, one_byte("preview/prefix.color1_disp"));
     l.color[2] = static_cast<uint32_t>(base);
-    l.colored = sum(base, near("preview/prefix.flag_disp"));
+    l.colored = sum(base, one_byte("preview/prefix.flag_disp"));
     At a;
     const KilnTypesApi* t = kiln::game_enum::types(g_api);
     uint64_t offset = 0;
@@ -522,8 +522,8 @@ const char* resolve() {
     a.beard_color = sum(number("preview/update.beard_color"), -options);
     a.turn = sum(number("preview/update.turn"), -options);
     const int32_t cursor = number("preview/figure.slots");
-    a.handles = sum(cursor, near("preview/figure.slot_handle"));
-    a.models = sum(cursor, near("preview/figure.slot_guid"));
+    a.handles = sum(cursor, one_byte("preview/figure.slot_handle"));
+    a.models = sum(cursor, one_byte("preview/figure.slot_guid"));
     a.stride = cst("preview/figure.slot_stride");
     a.pose = cst("preview/figure.pose");
     a.scene = cst("preview/figure.scene");
