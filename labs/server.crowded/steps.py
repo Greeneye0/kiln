@@ -66,10 +66,10 @@ def places(record, start):
         j.fact("the log has no line about program slots", None)
         return j
     taken, most, kiln, mods = map(int, m.groups()[:4])
-    j.fact(f"{taken} of {most} places taken: {kiln} by Kiln, {mods} by mods; {most - taken} left", taken <= most - 1)
+    j.fact(f"{taken} of {most} places taken: {kiln} by Kiln, {mods} by mods; {most - taken} left", taken <= most - 8)  # Kiln keeps the last eight for itself
     j.same("mods' programs", mods, len(CROWD))
     j.fact(f"the program of blocks and parries is there: {m[5][:1500]}", "kiln_combat_blocks" in m[5])
-    refused = [x for x in record.log(start).splitlines() if re.search(r"program .* refused|holds \d+ programs at most|no program slot", x)]
+    refused = [x for x in record.log(start).splitlines() if re.search(r"programs? .*refused|holds \d+ programs at most|no program slot", x)]
     j.fact(f"refused: {refused[:4]}", not refused)
     return j
 
@@ -87,7 +87,7 @@ def crowd_runs(record, start):
 def quiet(record, start):
     """Whether nothing in the log warns about a mod of the crowd or about settings."""
     j = seen.Facts()
-    lines = [x for x in record.log(start).splitlines() if re.search(r"\b(WARN|ERROR|warn|error)\b", x) and ("crowd-settings" in x or "config" in x.lower())]
+    lines = [x for x in record.log(start).splitlines() if re.match(r"\[[WEF] ", x) and ("crowd-settings" in x or "config" in x.lower())]
     j.fact(f"warnings: {lines[:4]}", not lines)
     return j
 
