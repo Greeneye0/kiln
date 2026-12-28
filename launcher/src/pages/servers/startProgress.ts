@@ -3,23 +3,24 @@
 // tests (unit/server-start.test.ts) read it without a page.
 //
 // The backend names the stage (Task.stage, kiln_manage::server::run): "stopping" (a restart's stop), then "preparing"
-// (the folder, Kiln's setup), "wine" (only where a Wine runs the server), "process" (spawned, no log yet), "world" (the
+// (the folder, Kiln's setup), "cooking" (only when due), "wine" (only where a Wine runs the server), "process" (spawned, no log yet), "world" (the
 // process writes its log), "running". A backend without stage names: read from the step's lines ("... stopped" ends a
 // restart's stop, "creating the Wine prefix", "started ... (wine pid N)", then the game's lines).
 import type { Task } from "../../api/commands";
 import type { Flow, FlowStep } from "./serverActions";
 
-export const START_STAGES = ["preparing", "wine", "process", "world", "running"] as const;
+export const START_STAGES = ["preparing", "cooking", "wine", "process", "world", "running"] as const;
 export type StartStage = (typeof START_STAGES)[number];
 /** A stage of the track: a restart's track begins with its stop. */
 export type TrackStage = "stopping" | StartStage;
 
 /** The stages a start goes through: no Wine for a Windows server (or a Steam install the launcher starts on Windows);
  *  a remote server's `kilnctl start` over SSH says only "preparing" and "running". A restart stops first. */
-export function startTrack(o: { runner?: string | null; remote?: boolean; onWindows?: boolean; restart?: boolean }): TrackStage[] {
+export function startTrack(o: { runner?: string | null; remote?: boolean; onWindows?: boolean; restart?: boolean; cooking?: boolean }): TrackStage[] {
   const stages: StartStage[] = o.remote ? ["preparing", "running"]
     : o.runner === "windows" || (o.runner === "steam" && o.onWindows) ? ["preparing", "process", "world", "running"]
-    : [...START_STAGES];
+    : ["preparing", "wine", "process", "world", "running"];
+  if (!o.remote && o.cooking) stages.splice(1, 0, "cooking");
   return o.restart ? ["stopping", ...stages] : stages;
 }
 
@@ -56,10 +57,13 @@ function onTrack(id: TrackStage, track: TrackStage[]): TrackStage {
  * process spawn to the world, run::await_start), `uptimeS` the process's.
  */
 export function startView(flow: Flow | undefined, task: Pick<Task, "stage"> | undefined, now: number,
-  o: { track: TrackStage[]; lastStartS?: number | null; uptimeS?: number | null }): StartView {
+  o: { track: TrackStage[]; lastStartS?: number | null; uptimeS?: number | null; cookSince?: number }): StartView {
   const { track } = o;
   const last = o.lastStartS ?? null;
   const step = startStep(flow);
+  if (o.cookSince != null && track.includes("cooking") && (!task?.stage || ["preparing", "cooking"].includes(task.stage))) {
+    return { stage: "cooking", since: o.cookSince, left: null, over: false };
+  }
   let stage: TrackStage;
   let since: number;
   if (!flow || !step) {
@@ -72,8 +76,10 @@ export function startView(flow: Flow | undefined, task: Pick<Task, "stage"> | un
     const current = (task?.stage ?? named[named.length - 1]?.id) as TrackStage | undefined;
     if (current && (current === "stopping" || (START_STAGES as readonly string[]).includes(current))) {
       stage = onTrack(current, track);
-      const begun = named.find((s) => s.id !== "stopping");
-      since = current === "stopping" ? stepAt : begun ? t0 + begun.at : stepAt;
+      // The world estimate only resumes after the cook, including on a restart that took minutes to prepare.
+      const cook = named.findIndex((s) => s.id === "cooking");
+      const begun = current === "cooking" ? named[cook] : named.slice(cook + 1).find((s) => s.id !== "stopping");
+      since = current === "stopping" ? stepAt : begun ? t0 + begun.at : cook >= 0 || current === "cooking" ? now : stepAt;
     } else {
       // no stage names: the lines say it
       const lines = step.lines;
@@ -96,7 +102,7 @@ export function startView(flow: Flow | undefined, task: Pick<Task, "stage"> | un
       }
     }
   }
-  if (stage === "stopping" || last == null) return { stage, since, left: null, over: false };
+  if (stage === "stopping" || stage === "cooking" || last == null) return { stage, since, left: null, over: false };
   const took = Math.max(0, now - since) / 1000;
   return took >= last ? { stage, since, left: null, over: true } : { stage, since, left: Math.max(1, Math.ceil(last - took)), over: false };
 }

@@ -16,7 +16,7 @@ import type { Task } from "../../api/commands";
 import { Banner, Button, KeyValue, Sparkline, StepPip, Toggle, fmtAgo, toast, useTasks } from "../../ui";
 import { useTicks } from "../ticks";
 import { ServerConsole } from "./ServerConsole";
-import { elapsed, useServerFlow, useServerFlows, type Flow } from "./serverActions";
+import { cancelStep, elapsed, useServerFlow, useServerFlows, type Flow } from "./serverActions";
 import { startStep, startTrack, startView } from "./startProgress";
 import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerStatus, type ServerModX } from "./serverApi";
 import { ServerFolder } from "./ServerFolder";
@@ -30,6 +30,7 @@ import { webPanelMod } from "./webPanelMod";
 const WIN = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 export default function ServerOverviewPage() {
+  const t = useT();
   const { id = "" } = useParams();
   const st = useServerStatus(id);
   const srv = useServer(id);
@@ -46,10 +47,18 @@ export default function ServerOverviewPage() {
   const report = featureRead(st);
   // A first read that fails has no status yet: the page's head only says "Reading", so the panel says why. It stays while
   // the next poll reads again (React Query drops the error then).
-  const panel = local && (status || report.error != null || st.errorUpdateCount > 0) && hasKiln(s, status)
+  const features = local && (status || report.error != null || st.errorUpdateCount > 0) && hasKiln(s, status)
     ? <BuildFeatures view={report.data
       ? serverPartialMode(report.data, { startedAfter, onWindows: WIN, awaitingRun: !!startFlow })
       : { ...partialMode(null, null), readError: report.error }} /> : null;
+  const warnings = status?.cook?.warnings;
+  const panel = <>
+    {!!warnings?.length && <Banner tone="warn" title={t("servers.overview.cookWarning")}>
+      {warnings.map((w, i) => <div key={i}><b>{w.name}</b> — {w.reason}</div>)}
+      {t("servers.overview.cookAdvice")}
+    </Banner>}
+    {features}
+  </>;
   return startFlow || status?.state === "starting" ? <Starting id={id} flow={startFlow} panel={panel} /> : <Steady id={id} panel={panel} />;
 }
 
@@ -72,10 +81,13 @@ function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; pan
   const task = useTasks((s) => (step?.taskId ? s.tasks[step.taskId] : undefined)) as Task | undefined;
   const s = srv.data;
   const remote = s?.runner === "remote" || s?.kind === "remote";
-  const track = startTrack({ runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
+  const cook = st.data?.cook;
+  const cookSince = cook?.active.length ? Math.min(...cook.active.map((a) => a.sinceMs)) : undefined;
+  const cooking = cookSince != null || task?.stage === "cooking" || step?.stages?.some((s) => s.id === "cooking");
+  const track = startTrack({ cooking, runner: s?.runner ?? "kilnctl", remote, onWindows: WIN, restart: flow?.kind === "restart" });
   const last = st.data?.lastStartS ?? null;
   // started outside the launcher (kilnctl, another launcher): only "loading the world" is known
-  const v = startView(flow, task, now, { track, lastStartS: last, uptimeS: st.data?.uptimeS });
+  const v = startView(flow, task, now, { track, cookSince, lastStartS: last, uptimeS: st.data?.uptimeS });
   const at = track.indexOf(v.stage);
   const stopping = v.stage === "stopping";
   const took = now - v.since;
@@ -108,13 +120,21 @@ function Starting({ id, flow, panel }: { id: string; flow: Flow | undefined; pan
           <span className="k-sclock" aria-hidden>{elapsed(took)}</span>
           <span className="k-sclock-lab">
             <b>{stopping ? t("servers.overview.stoppingFirst") : t("servers.overview.elapsed")}</b>
-            <span>{stopping ? t("servers.overview.stoppingHint")
+            <span>{v.stage === "cooking" ? hint("cooking") : stopping ? t("servers.overview.stoppingHint")
               : v.over && last != null ? t("servers.overview.longer", { last: elapsed(last * 1000) })
               : v.left != null && last != null ? t("servers.overview.left", { left: elapsed(v.left * 1000), last: elapsed(last * 1000) })
               : t("servers.overview.noLast")}</span>
           </span>
         </div>
-        {newest && <div className="k-slastline" title={newest}><span>{newest}</span></div>}
+        {v.stage === "cooking" && <>
+          {!!cook?.active.length && <div className="k-scooks">{cook.active.map((a) => <div className="k-slastline" key={a.number}>
+            <span>{t("servers.overview.cookingMod", { name: a.name, number: a.number, total: cook.total, time: elapsed(Math.max(0, now - a.sinceMs)) })}</span>
+          </div>)}</div>}
+          {step?.taskId && <Button size="s" variant="ghost" onClick={() => cancelStep(id).catch((e) => toast.error(e))}>
+            {t("servers.activity.cancel")}
+          </Button>}
+        </>}
+        {newest && !(v.stage === "cooking" && cook?.active.length) && <div className="k-slastline" title={newest}><span>{newest}</span></div>}
         <ServerConsole serverId={id} />
       </div>
       <aside className="k-sov-aside" aria-label={t("servers.overview.whileStarts")}>
