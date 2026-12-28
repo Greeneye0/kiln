@@ -1950,7 +1950,7 @@
             "preview/setup.beard",
             "preview/presets.list"
           ],
-          "at": "native/services/visuals/preview_parts_core.h#wear"
+          "at": "native/services/visuals/preview_parts.cpp#on_prefix"
         },
         {
           "what": "the hide and fit masks in a copy of the preview's options, for the parts in mods' places; their instances in the preview's own scene",
