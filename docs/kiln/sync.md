@@ -137,8 +137,7 @@ does not stop a lock.
   only to a server whose WELCOME has the handshake property `kiln.content.held-answer`, which a client's HELLO has
   too): refused there when its own buff room is already known (a game that joined before) and too small, with the
   numbers; otherwise let in, and the ack of its apply once its world runs decides (a failure then refuses it with the
-  reason). What needs no registries is answered at once too, to any Kiln server: `acceptContent` off, kiln.content not
-  available. Each connection answers its state again (a rejoin with the same content, or a join after one that ended
+  reason). What needs no registries is answered at once too, to any Kiln server: kiln.content not available. Each connection answers its state again (a rejoin with the same content, or a join after one that ended
   before its world ran). A client whose handshake does not have that property (an older Kiln) is not held for this
   check: it can only answer once its world runs. A held client that does not answer within 25 s is refused with "Your
   game did not answer this server's content and added-buff check in time". 0.2.0-dev.29 to 0.2.0-dev.29.22 servers (and
@@ -150,6 +149,23 @@ does not stop a lock.
   programs on the server world's thread only, and a joined client runs none): 0.2.0-dev.29 to .22 refused such a
   player with "kiln.abilities did not register the programs (4)". A 0.2.0-dev.30 server takes an older client's ack
   whose only error is that one as applied (its apply was otherwise whole), so older clients can play there.
+- **Added buffs with the content sync switched off** (since 0.2.0-dev.33.43; host-tested, not yet seen in a real game). A game
+  that doesn't take the server's content (`sendContent` off on the server, `acceptContent` off in the game, or a document
+  over either side's `maxContentKiB`) joins when its own mods have every added buff of the server's loaded mods. Up to
+  0.2.0-dev.33.42 a server with added buffs refused every such player, also one with the same mods.
+  - The game defers its answer while it loads, then tells the server which added buffs it has from its own mods (message 6 on
+    `kiln:content`, only to a server whose WELCOME has the handshake property `kiln.content.own-buffs`) and that it doesn't
+    use the state. It waits up to 10 s for a buff of its own that isn't registered yet.
+  - Buffs are compared by GUID, not by their values: with the sync on, a clone the game's own mod defines stays as that mod
+    made it too. More buffs in the game do no harm. Placeholders of a removed mod's buffs do nothing, so a game that
+    lacks one joins, and the server's log says so.
+  - A game that lacks one is refused. Both sides get one sentence with the switch, whose it is and what to do: "This server does
+    not send its mods' content (sendContent is off in the server's kiln/config/sync.json), and your game lacks 2 of the server's
+    added buffs (…): install the server's mods, or ask its owner to turn sendContent on."
+  - An older game can't say what it has. It is refused as before, unless the server only holds placeholders; the sentence then asks
+    for a Kiln update. An older server refuses a new game as before.
+  - Nothing else the switches hold back refuses a player: entities of a template the game lacks aren't created there
+    ([network.md](network.md), "A Kiln client that lacks a template"), and an item it lacks shows as "Missing mod item".
 - **The parts of a sequence.** Before 0.2.0-dev.33.42, a change to the first part of a move could also change
   later parts or stop a player joining when those parts lacked an event. Updating either end should keep the
   server's changes on the intended parts. Update both ends if the player's own mods change other events that
@@ -295,9 +311,9 @@ Now:
 ## `kiln/config/sync.json` (Kiln's own config "sync", both sides)
 | Key | Default | |
 |---|---|---|
-| `sendContent` | true | server: send content states |
+| `sendContent` | true | server: send content states. Off: with mods that add buffs, only players whose own mods have the same added buffs can join |
 | `sendConfigs` | true | server: send config states |
-| `acceptContent` | true | client: apply a server's content |
+| `acceptContent` | true | client: apply a server's content. Off: a server whose mods add buffs lets this game in only when its own mods have the same added buffs |
 | `acceptConfigs` | true | client: use a server's `[Synced]` values and its locked settings |
 | `matchServer` | true | client: also put back local-only changes while connected |
 | `maxContentKiB` | 8192 | largest content document either side handles (16..65536) |
@@ -337,7 +353,8 @@ Channels `kiln:content` v1, `kiln:config` v1 and `kiln:personal` v1, opened by K
 | Channel / id | Direction | Payload |
 |---|---|---|
 | content 0 PART | server → client | u16 format (1), u32 state id, u64 generation, u32 raw length, u32 fields, u16 part, u16 parts (0 = not synced: data is the reason), u8 codec (1 = raw deflate), bytes data |
-| content 1 ACK | client → server | u32 state id, u8 result (0 applied, 1 failed, 2 hosting, 3 refused), varint applied, reset, errors, ms, str detail |
+| content 1 ACK | client → server | u32 state id, u8 result (0 applied, 1 failed, 2 hosting, 3 refused, 4 deferred), varint applied, reset, errors, ms, str detail |
+| content 6 OWN BUFFS | client → server | u32 state id, u8 why (0 = the server does not send it, 1 = `acceptContent` off, 2 = over this game's `maxContentKiB`), varint count (at most 4096), that many 16-byte GUIDs (since 0.2.0-dev.33.43) |
 | config 0 STATE | server → client | u16 format (1), u32 state id, configs `[str id, str mod, u8 kind, str values JSON]` (at most 512) |
 | config 1 ACK | client → server | u32 state id (the LOCKS state's when one is in use), varint applied, varint refused, str detail |
 | config 2 LOCKS | server → client | u16 format (1), u32 lock state id, u16 part (from 0), u16 parts (0 = nothing locked: use STATE), configs `[str id, str mod, u8 kind, str values JSON]` (at most 512 per part; each part under the channel's message limit) |
