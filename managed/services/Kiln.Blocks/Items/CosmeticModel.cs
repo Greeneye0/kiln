@@ -24,6 +24,10 @@ public enum CosmeticSlot
     /// Kiln adds it for every player as soon as a mod has such a piece (<c>Visuals.AddGliderSlot</c>). It is no glider: the real
     /// glider slot refuses it, and without a worn glider nobody glides. Since 1.0.</summary>
     Glider,
+    /// <summary>A cloak that is only looked at, on the back beside the chest piece. The game has no slot for one, so Kiln adds it
+    /// for every player as soon as a mod has a cloak (<c>Visuals.AddCloakSlot</c>). A cloak with stats is an
+    /// <see cref="ArmorBlock"/> for <see cref="ArmorSlot.Cloak"/>: both go in the same slot. Since 1.0.</summary>
+    Cloak,
 }
 
 /// <summary>A body part or a worn piece a look hides while it is worn. Hidden, it is not drawn; hair and beards also have cuts for a hat or a hood: <see cref="Fit"/>.</summary>

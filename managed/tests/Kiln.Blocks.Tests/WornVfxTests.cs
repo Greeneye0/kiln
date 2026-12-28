@@ -165,12 +165,12 @@ public sealed class WornVfxTests
         Assert.Equal(1, viewer.Watches);
         viewer.Tick!(1);
         viewer.Tick(2);
-        Assert.Equal([Slot.Head, Slot.Chest, Slot.HandL, Slot.HandR, Slot.KneeL, Slot.KneeR, Slot.FootL, Slot.FootR],
+        Assert.Equal([Slot.Head, Slot.Chest, Slot.HandL, Slot.HandR, Slot.KneeL, Slot.KneeR, Slot.FootL, Slot.FootR, Slot.Chest],
             viewer.Plays.Select(p => p.Slot));
         Assert.All(viewer.Plays, p => Assert.Equal(Other, p.Who));
         viewer.Visible.Clear();
         viewer.Tick(3);
-        Assert.Equal(8, viewer.Stops.Distinct().Count());
+        Assert.Equal(9, viewer.Stops.Distinct().Count());
     }
 
     [Fact]

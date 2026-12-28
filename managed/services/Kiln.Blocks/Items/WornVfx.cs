@@ -16,7 +16,7 @@ internal sealed record WornEffect(VfxTarget Target, Slot[] Slots, VfxParams? Par
         Slot[] slots = place switch
         {
             CosmeticSlot.Head => [Slot.Head],
-            CosmeticSlot.UpperBody => [Slot.Chest],
+            CosmeticSlot.UpperBody or CosmeticSlot.Cloak => [Slot.Chest],
             CosmeticSlot.Arms => [Slot.HandL, Slot.HandR],
             CosmeticSlot.LowerBody => [Slot.KneeL, Slot.KneeR],
             CosmeticSlot.Feet => [Slot.FootL, Slot.FootR],

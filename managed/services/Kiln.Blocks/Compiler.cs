@@ -242,7 +242,11 @@ internal static partial class Compiler
         if (block is ITweakable { Tweak.Count: > 0 } tweak)
         {
             var section = block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items";
-            low.Tweak(label, section, handle.GameName, tweak.Tweak, block is CosmeticBlock { Slot: CosmeticSlot.Glider } ? ctx : null);
+            low.Tweak(label, section, handle.GameName, tweak.Tweak, block switch
+            {
+                CosmeticBlock { Slot: CosmeticSlot.Glider } => (ctx, "a cosmetic glider"),
+                _ => low.CloakItem ? (ctx, "a cloak") : null,
+            });
         }
         if (ctx.Tolerated.Count > 0)
         {
@@ -1055,6 +1059,9 @@ internal sealed class Lowered(ModBlocks mod)
 
     public JsonObject Json { get; } = new();
 
+    /// <summary>The block makes a cloak: an item without one of the game's equipment types.</summary>
+    public bool CloakItem { get; set; }
+
     /// <summary>The block's fields that loaded in 0.2.0-dev.30.6 and still load with a warning (<see cref="BlockContext.Tolerated"/>).</summary>
     public List<(string Field, string Problem)> Tolerated { get; } = new();
 
@@ -1159,7 +1166,7 @@ internal sealed class Lowered(ModBlocks mod)
     }
 
     /// <summary>What the author set below the block: applied with the block's other rules, after them.</summary>
-    public void Tweak(string block, string section, string entry, FieldValues values, BlockContext? cosmeticGlider = null)
+    public void Tweak(string block, string section, string entry, FieldValues values, (BlockContext Ctx, string What)? noSlot = null)
     {
         try { values.Require(section, "tweak"); }
         catch (ArgumentException e) { throw new BlockError(block, "tweak", e.Message); }
@@ -1167,11 +1174,11 @@ internal sealed class Lowered(ModBlocks mod)
         foreach (var (path, value) in values.Json)
         {
             // This runs after the starter's equipment type was cleared. Restoring it would give the
-            // cosmetic the starter's real flight stats. Other tweaks, including the wing, still apply.
-            if (cosmeticGlider != null && (path.Equals("equipment.slot", StringComparison.OrdinalIgnoreCase) ||
+            // cosmetic glider the starter's real flight stats, and a cloak would go on as a ring. Other tweaks still apply.
+            if (noSlot is { } own && (path.Equals("equipment.slot", StringComparison.OrdinalIgnoreCase) ||
                                           path.Equals("equipment", StringComparison.OrdinalIgnoreCase)))
             {
-                cosmeticGlider.Warn("tweak." + path, "a cosmetic glider cannot be equipped in the game's own slot. Kiln ignores this field.");
+                own.Ctx.Warn("tweak." + path, $"{own.What} cannot be equipped in the game's own slot. Kiln ignores this field.");
                 continue;
             }
             rules[path] = value.DeepClone();

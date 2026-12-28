@@ -610,3 +610,7 @@ static Kiln.ContainerUpgrade.operator ==(Kiln.ContainerUpgrade? left, Kiln.Conta
 Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
 Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
 Kiln.WornLook.Animated.init -> void
+Kiln.CosmeticSlot.Cloak = 6 -> Kiln.CosmeticSlot
+Kiln.ArmorSet.Cloak.get -> Kiln.ArmorLook?
+Kiln.ArmorSet.Cloak.init -> void
+static readonly Kiln.ArmorSlot.Cloak -> Kiln.ArmorSlot!

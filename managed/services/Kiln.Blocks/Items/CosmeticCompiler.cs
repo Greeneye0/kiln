@@ -14,8 +14,8 @@ internal static partial class Compiler
     {
         (CosmeticSlot.Head, true) => "Vanity_TX_Hunter_Helmet",
         (CosmeticSlot.Head, false) => "Vanity_T1_Dress_Helmet",
-        (CosmeticSlot.UpperBody, true) => "Vanity_T7_NPC_Adventurer_Chest",
-        (CosmeticSlot.UpperBody, false) => "Vanity_T6_BeachAttire_Chest",
+        (CosmeticSlot.UpperBody or CosmeticSlot.Cloak, true) => "Vanity_T7_NPC_Adventurer_Chest",
+        (CosmeticSlot.UpperBody or CosmeticSlot.Cloak, false) => "Vanity_T6_BeachAttire_Chest",
         (CosmeticSlot.Arms, true) => "Vanity_TX_noble_Gloves",
         (CosmeticSlot.Arms, false) => "Vanity_T1_Dress_Gloves",
         (CosmeticSlot.LowerBody, true) => "Vanity_TX_Hunter_Legs",
@@ -362,10 +362,12 @@ internal static partial class Compiler
         var d = new Draft(ctx, low, key, name, CosmeticStarter(c.Slot, c.Dyes)) { Glides = glider };
         d.Rows = new JsonArray();   // a piece has no stats, so its tooltip has no rows
         var wing = glider ? ApplyGliderLook(d, c) : null;
-        if (!glider) ApplyWorn(d, ctx.Part(c.Look, "look"), WornOwner(ctx, c.Look), c.Slot, "look");
+        var cloak = c.Slot == CosmeticSlot.Cloak ? ApplyCloak(d, ctx.Part(c.Look, "look"), WornOwner(ctx, c.Look), "look", tinted: false) : null;
+        if (!glider && cloak == null) ApplyWorn(d, ctx.Part(c.Look, "look"), WornOwner(ctx, c.Look), c.Slot, "look");
         ApplyLoot(d, c.Loot);
         low.Json["cosmetic"] = new JsonObject { ["slot"] = c.Slot.ToString(), ["dyes"] = c.Dyes };
         d.Commit(c.Name, c.Description);
+        if (cloak != null) CommitCloak(d, cloak, name, c.Name);
         if (c.Recipe != null) DefineRecipe(ctx, low, key, d.Game, c.Recipe);
         return new BlockHandle<CosmeticBlock>(ctx.Mod.Id, name, d.Guid, d.Game, c) { Wing = wing };
     }

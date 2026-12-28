@@ -635,11 +635,28 @@ internal static partial class Compiler
         Bonuses(d, stats.Bonus, "stats.bonus", bonusRows, modBonus);
         foreach (var row in bonusRows) rows.Add(row);
         d.Rows = rows;
-        PerkSlots(d, a.Perks, stats.Rarity, 5, null, "perks", "stats.rarity");
-        ArmorLooks(d, a, slot);
+        PlacedLook? cloak = null;
+        if (slot.Key == ArmorSlot.Cloak.Key)
+        {
+            CloakPerks(d, a.Perks, stats.Rarity);
+            var (look, owner, path) = CloakLook(ctx, a, slot, out var visual);
+            ApplyVisual(d, visual, a.Visual != null ? "visual" : "slot.visual", armor: true);
+            cloak = ApplyCloak(d, look, owner, path, tinted: visual != null && ctx.Part(visual, "visual").Tint != null);
+        }
+        else
+        {
+            PerkSlots(d, a.Perks, stats.Rarity, 5, null, "perks", "stats.rarity");
+            ArmorLooks(d, a, slot);
+        }
         ApplyLoot(d, a.Loot);
         d.Commit(a.Name, a.Description, a.Source);
-        Hosted(ctx, low, key, d.Guid, d.Game, ItemParts.HitSpec.Empty, ItemParts.HitSpec.Empty, ctx.HitsSpec(a.OnHitTaken, "onHitTaken"));
+        var taken = ctx.HitsSpec(a.OnHitTaken, "onHitTaken");
+        if (cloak != null)
+        {
+            CommitCloak(d, cloak, name, a.Name);
+            CloakProgram(ctx, low, key, d.Guid, d.Game, stats, modBonus, taken);
+        }
+        else Hosted(ctx, low, key, d.Guid, d.Game, ItemParts.HitSpec.Empty, ItemParts.HitSpec.Empty, taken);
         ModBonuses(ctx, low, d.Guid, modBonus);
         if (a.Recipe != null) DefineRecipe(ctx, low, key, d.Game, a.Recipe);
         return new BlockHandle<ArmorBlock>(ctx.Mod.Id, name, d.Guid, d.Game, a);
@@ -649,7 +666,7 @@ internal static partial class Compiler
     {
         if (set == null) return null;
         var s = ctx.Part(set, "set");
-        return slot.Key switch { "head" => s.Head, "chest" => s.Chest, "arms" => s.Arms, "legs" => s.Legs, "feet" => s.Feet, _ => null };
+        return slot.Key switch { "head" => s.Head, "chest" => s.Chest, "arms" => s.Arms, "legs" => s.Legs, "feet" => s.Feet, "cloak" => s.Cloak, _ => null };
     }
 
     // ---- items --------------------------------------------------------------------------------------------------

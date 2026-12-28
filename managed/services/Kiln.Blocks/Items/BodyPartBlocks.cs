@@ -393,24 +393,51 @@ internal static partial class Compiler
         var key = bp.Was ?? name;
         var d = new Draft(ctx, low, key, name, BodyPartStarter(BodyPartSlot.Chest));
         d.Rows = new JsonArray();
-        var look = ctx.Part(bp.Look, "look");
-        var owner = WornOwner(ctx, bp.Look);
+        var shown = ApplyPlacedLook(d, ctx.Part(bp.Look, "look"), WornOwner(ctx, bp.Look), "look");
+        var placed = new JsonObject { ["place"] = place };
+        if (bp.HiddenWith is { } with) placed["hiddenWith"] = Names(with.Select(HideName));
+        if (bp.HiddenBy is { } by) placed["hiddenBy"] = Names(by.Select(HideName));
+        if (bp.HiddenFor is { } fitsHiding) placed["hiddenFor"] = Names(FitNames(fitsHiding));
+        if (bp.HideInFirstPerson) placed["hideInFirstPerson"] = true;
+        if (bp.Gradient != PartGradient.None) placed["gradient"] = bp.Gradient.ToString().ToLowerInvariant();
+        low.Json["placedPart"] = placed;
+        d.Commit(bp.Name, bp.Description);
+        var flags = (bp.HideInFirstPerson ? 1u : 0u) | (bp.Gradient == PartGradient.Hair ? 2u : bp.Gradient == PartGradient.Beard ? 4u : 0u);
+        var part = shown.In(ctx.Mod.Id, name, BlockIds.Fnv(d.Guid), place, bp.Name, Bits(bp.HiddenWith), Bits(bp.HiddenBy), bp.HiddenFor ?? Fit.None, flags);
+        low.AfterCommit(() => BodyPlaceCatalog.Register(part));
+        return new BlockHandle<BodyPartBlock>(ctx.Mod.Id, name, d.Guid, d.Game, bp);
+    }
+
+    private static uint Bits(IReadOnlyList<BodyPart>? list) => list?.Aggregate(0u, (m, p) => m | 1u << (int)p) ?? 0u;
+
+    /// <summary>What Kiln draws of a look in a place on the body: the models by fit, and what the look hides and raises.</summary>
+    private sealed record PlacedLook(List<PlacedModelDef> Models, string[] Regions, uint Hides, Fit Fits)
+    {
+        public ModPlacedPart In(string mod, string name, uint item, string place, string displayName, uint hiddenWith, uint hiddenBy, Fit hiddenFor, uint flags) =>
+            new(mod, name, item, place, displayName,
+                new PlacedPartDef(item, BodyPlaceCatalog.NumberOf(place), hiddenWith, hiddenBy, (uint)hiddenFor, flags, Hides, (uint)Fits, Models, []), Regions);
+    }
+
+    /// <summary>A look worn in a place, on its item: a body part's (<see cref="DefinePlacedPart"/>) and a cloak's (CloakCompiler.cs).</summary>
+    private static PlacedLook ApplyPlacedLook(Draft d, WornLook look, string owner, string path)
+    {
+        var (ctx, low) = (d.Ctx, d.Low);
         CheckWorn(ctx, look);
-        var regions = RegionsOf(ctx, look, owner, "look");
+        var regions = RegionsOf(ctx, look, owner, path);
         var bones = BoneSetOf(ctx, owner, look).Number;
 
         var worn = new JsonObject();
         var plain = Guid.Empty;   // empty: the models of the item the look is like
         if (look.Like is { } like)
         {
-            var n = ctx.ItemName(like, "look.like");
+            var n = ctx.ItemName(like, $"{path}.like");
             d.Model = "item:" + n;
             d.Icon = "item:" + n;
             worn["like"] = n;
         }
         if (look.Model is { } model)
         {
-            var m = WornModel(ctx, low, look, owner, model, "look.model", null, true);
+            var m = WornModel(ctx, low, look, owner, model, $"{path}.model", null, true);
             worn["model"] = m;
             if (m.StartsWith("item:", StringComparison.Ordinal))
             {
@@ -429,17 +456,17 @@ internal static partial class Compiler
         for (var i = 0; i < (look.Lods?.Count ?? 0); i++)
         {
             if (!IsGltf(look.Lods![i]))
-                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
+                throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\": a .glb or .gltf file in the mod's folder");
             var dir = BlocksBridge.ModDirectory(owner);
             if (dir.Length > 0 && !File.Exists(Path.Combine(dir, look.Lods[i])))
-                throw new BlockError(ctx.Block, $"look.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
+                throw new BlockError(ctx.Block, $"{path}.lods[{i}]", $"\"{look.Lods[i]}\" is not in the mod's folder. {BlockFiles.NotPacked}");
         }
         var files = new Dictionary<Fit, string>();
-        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, "look.female", null, false);
+        if (look.Female is { } female) files[Fit.Female] = WornModel(ctx, low, look, owner, female, $"{path}.female", null, false);
         foreach (var (fit, file) in look.Variants)
         {
-            var p = $"look.variants[{FitConverter.Text(fit)}]";
-            if (fit == Fit.None) throw new BlockError(ctx.Block, "look.variants", "a variant says which fit it is for: the plain case is model");
+            var p = $"{path}.variants[{FitConverter.Text(fit)}]";
+            if (fit == Fit.None) throw new BlockError(ctx.Block, $"{path}.variants", "a variant says which fit it is for: the plain case is model");
             if (files.ContainsKey(fit)) throw new BlockError(ctx.Block, p, "says the same as female");
             files[fit] = WornModel(ctx, low, look, owner, file, p, null, false);
         }
@@ -447,13 +474,13 @@ internal static partial class Compiler
         if (files.Count > 0)
         {
             if (plain == Guid.Empty)
-                throw new BlockError(ctx.Block, "look.model", "models for other fits need a model of the mod's own to be the plain case");
+                throw new BlockError(ctx.Block, $"{path}.model", "models for other fits need a model of the mod's own to be the plain case");
             var rows = new JsonArray();
             d.VisualModels = [];
             foreach (var (fit, file) in files.OrderBy(f => (uint)f.Key))
             {
                 if (!Guid.TryParse(file, out var variant))
-                    throw new BlockError(ctx.Block, fit == Fit.Female && look.Female != null ? "look.female" : $"look.variants[{FitConverter.Text(fit)}]",
+                    throw new BlockError(ctx.Block, fit == Fit.Female && look.Female != null ? $"{path}.female" : $"{path}.variants[{FitConverter.Text(fit)}]",
                         $"\"{file}\": on a part in a place another fit's model is a file of the mod's own, or a model's GUID");
                 d.VisualModels.Add(((uint)fit, file));
                 models.Add(new((uint)fit, variant, bones));
@@ -478,27 +505,11 @@ internal static partial class Compiler
         if (look.Icon is { } icon)
         {
             worn["icon"] = icon;
-            SetIcon(d, icon, "look.icon", owner);
+            SetIcon(d, icon, $"{path}.icon", owner);
         }
         WriteWornBones(worn, look, owner);
         if (regions.Length > 0) worn["hidesRegions"] = Names(regions);
         low.Json["worn"] = worn;
-        var placed = new JsonObject { ["place"] = place };
-        if (bp.HiddenWith is { } with) placed["hiddenWith"] = Names(with.Select(HideName));
-        if (bp.HiddenBy is { } by) placed["hiddenBy"] = Names(by.Select(HideName));
-        if (bp.HiddenFor is { } fitsHiding) placed["hiddenFor"] = Names(FitNames(fitsHiding));
-        if (bp.HideInFirstPerson) placed["hideInFirstPerson"] = true;
-        if (bp.Gradient != PartGradient.None) placed["gradient"] = bp.Gradient.ToString().ToLowerInvariant();
-        low.Json["placedPart"] = placed;
-        d.Commit(bp.Name, bp.Description);
-        var item = BlockIds.Fnv(d.Guid);
-        var flags = (bp.HideInFirstPerson ? 1u : 0u) | (bp.Gradient == PartGradient.Hair ? 2u : bp.Gradient == PartGradient.Beard ? 4u : 0u);
-        var def = new PlacedPartDef(item, BodyPlaceCatalog.NumberOf(place), Bits(bp.HiddenWith), Bits(bp.HiddenBy),
-            (uint)(bp.HiddenFor ?? Fit.None), flags, Bits(hides), (uint)(look.Fits ?? Fit.None), models, []);
-        var part = new ModPlacedPart(ctx.Mod.Id, name, item, place, bp.Name, def, regions);
-        low.AfterCommit(() => BodyPlaceCatalog.Register(part));
-        return new BlockHandle<BodyPartBlock>(ctx.Mod.Id, name, d.Guid, d.Game, bp);
-
-        static uint Bits(IReadOnlyList<BodyPart>? list) => list?.Aggregate(0u, (m, p) => m | 1u << (int)p) ?? 0u;
+        return new(models, regions, Bits(hides), look.Fits ?? Fit.None);
     }
 }
