@@ -247,7 +247,7 @@ public sealed class NamedFilesPackingTests : IDisposable
         Write("blocks/m.json", """{ "format": 1, "characterPresets": { "fox": { "name": "Fox", "preview": "pictures/fox.png" } }, "materials": { "fur": { "kind": "metal", "albedo": "pictures/gone.png" } } }""");
         Write("pictures/fox.png", "png");
         Write("spare/unused.png", "png");
-        var bake = Path.Combine(_root, "managed/Kiln.Sdk/bake/Kiln.Sdk.Bake.csproj");
+        var bake = Path.Combine(_root, "managed", "Kiln.Sdk", "bake", "Kiln.Sdk.Bake.csproj");
         Directory.CreateDirectory(Path.GetDirectoryName(bake)!);
         File.WriteAllText(bake, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
         var (seen, program) = (Path.Combine(_root, "seen.txt"), Path.Combine(_root, OperatingSystem.IsWindows() ? "list.cmd" : "list.sh"));
