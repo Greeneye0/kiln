@@ -344,6 +344,15 @@ void put_back() {
     check(r.errors.empty() && r.warnings.empty(), "putting the first part back:" + text(r.errors) + text(r.warnings));
     check(untouched("Dodge"), "the first part is the game's again");
     check(value("Dodge_End", "length") == 300, "the second part, which the document does not name, keeps its value: " + std::to_string(value("Dodge_End", "length")));
+    off(SYNC);
+    check(first_is_there("Dodge") && value("Dodge_End", "length") == 300, "leaving restores both of this game's parts");
+    for (const auto length : {175, 175, 195}) {  // join again, reconnect, then reload with a different value
+        const auto applied = apply(SYNC, gjson{{"sequences", {{TWO, {{"length", length}}}, {TWO + "#1", {{"length", 200}}}}}}, "server sync");
+        check(applied.errors.empty() && value("Dodge", "length") == static_cast<uint32_t>(length) && value("Dodge_End", "length") == 200,
+              "the replacement state wins on each part");
+        off(SYNC);
+        check(first_is_there("Dodge") && value("Dodge_End", "length") == 300, "taking the replacement off restores both parts");
+    }
     clean();
 }
 
@@ -428,6 +437,9 @@ void what_an_older_game_reports() {
                 check(r.errors.empty() && r.applied == changes.size(), name + ": one write per field:" + text(r.errors));
                 check(value(name, "length") == 250 && (changes.size() == 1 || first_is_there(name)), name + ": first part applied");
                 for (size_t i = 1; i < count; ++i) check(untouched(guid + "#" + std::to_string(i)), name + ": later part stayed original");
+                gjson again = gjson::object();
+                gd_export(again, KILN_CONTENT_EXPORT_GAMEDATA);
+                check(again == state, name + ": applying the two selectors preserves the exported state");
                 off(who);
             }
             clean();
