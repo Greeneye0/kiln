@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Lab probe for creatures.circle-and-orders.
 //   col place                    the caller is put on open ground
-//   col dragon <air|ground>      a Young Dragon, 25 m up or on the ground, 20 m from the caller
+//   col dragon <air|ground>      a Young Dragon, 20 m from the caller and 25 m up; or one that the game's own event then set down
 //   col circle <left|right> <s>  it circles the caller's place, 30 m wide, 25 m up, without attacks; every place it had goes into the answer
 //   col around <player's name>   it circles that player; col follow <s> tells how close the centre keeps to them
 //   col perch                    it flies to a place 6 m above the ground and stays
@@ -22,8 +22,8 @@ public sealed class CircleOrdersLabMod : Mod
     private static readonly WorldPosition Plateau = new(3024.25, 903.0, 1548.25);
     private static readonly SpawnOptions Options = new() { Tag = Me, Flags = SpawnFlags.Transient | SpawnFlags.NoTrack };
 
-    private EntityId _dragon, _wolf, _door, _around;
-    private CircleState? _own;  // the circle the dragon came with
+    private EntityId _dragon, _wolf, _door, _around, _land;
+    private CircleState? _own;  // the circle the dragon had when its first order came
 
     private readonly System.Collections.Concurrent.ConcurrentQueue<(long Time, uint Attacker, uint Target)> _attacks = new();
 
@@ -34,6 +34,13 @@ public sealed class CircleOrdersLabMod : Mod
         {
             foreach (var e in ctx.ReadEvents("EnemyAttackStartedEvent"))
                 _attacks.Enqueue((BitConverter.ToInt64(e), BitConverter.ToUInt32(e[8..]), BitConverter.ToUInt32(e[12..])));
+        });
+        EcsPrograms.Bind("land", ctx =>
+        {
+            if (_land.IsNone || GameTypes.Find("StopFlyingEvent") is not { } type || type.Field("targetId")?.Offset is not { } at) return;
+            var data = new byte[type.Size];
+            BitConverter.TryWriteBytes(data.AsSpan(at, 4), _land.Value);
+            if (ctx.EmitEvent("StopFlyingEvent", data)) _land = default;
         });
         Commands.Register("col", OnCommand, usage: "<place|dragon|circle|around|follow|perch|stop|away|door|watch>", description: "Circle and orders lab");
     }
@@ -55,7 +62,7 @@ public sealed class CircleOrdersLabMod : Mod
                 case "dragon": await MakeDragon(player, args[1] == "air"); break;
                 case "circle": await Circle(player, args[1] == "left" ? CircleDirection.Left : CircleDirection.Right, Num(args[2])); break;
                 case "around":
-                    _around = Players.All.FirstOrDefault(p => p.InGame && p.Name == args[1])?.Entity ?? throw new InvalidOperationException($"no player {args[1]}");
+                    _around = Players.All.FirstOrDefault(p => p.InGame && p.Name.EndsWith(args[1], StringComparison.Ordinal))?.Entity ?? throw new InvalidOperationException($"no player {args[1]}");
                     Order("AROUND", CircleOrder.Of(_around) with { Radius = Radius, Height = Height, HoldFire = true });
                     break;
                 case "follow": await Follow(Num(args[1])); break;
@@ -123,9 +130,14 @@ public sealed class CircleOrdersLabMod : Mod
         var at = Here(player);
         var place = new WorldPosition(at.X + 20, (Ground(at.X + 20, at.Y, at.Z) ?? at.Y) + (air ? Height : 0.5), at.Z);
         _dragon = await Spawn.Entity(Dragon, place, 0f, Options);
-        await Steps(90);
-        _own = Creatures.Of(_dragon).Circling;
-        Tell("DRAGON", new() { ["entity"] = _dragon.Value, ["own"] = Say(_own), ["above"] = Above() });
+        for (var i = 0; i < 900 && Creatures.Of(_dragon).State.ToString() == "Spawning"; i++) await Context.Scheduler.NextTick();
+        await Steps(10);
+        for (var i = 0; !air && i < 20 && Creatures.Of(_dragon).Circling is { Flying: true }; i++)
+        {
+            _land = _dragon;
+            await Steps(30);
+        }
+        Tell("DRAGON", new() { ["entity"] = _dragon.Value, ["now"] = Say(Creatures.Of(_dragon).Circling), ["above"] = Above() });
     }
 
     private static JsonObject? Say(CircleState? c) => c is null ? null : new()
@@ -151,6 +163,7 @@ public sealed class CircleOrdersLabMod : Mod
     private async Task Circle(EntityId player, CircleDirection way, double seconds)
     {
         var center = Here(player);
+        _own ??= Creatures.Of(_dragon).Circling;
         Order("ORDER", CircleOrder.Of(center) with { Radius = Radius, Height = Height, Direction = way, HoldFire = true });
         double turned = 0, far = 0;
         double? angle = null, taken = null;
@@ -223,6 +236,7 @@ public sealed class CircleOrdersLabMod : Mod
     private async Task Stop(double seconds)
     {
         var was = Creatures.Of(_dragon).StopCircling();
+        var atOnce = Creatures.Of(_dragon).Circling;  // before the game's own mind runs again
         await Steps(2);
         var after = Creatures.Of(_dragon).Circling;
         var began = DateTime.UtcNow;
@@ -234,7 +248,7 @@ public sealed class CircleOrdersLabMod : Mod
         }
         Tell("STOP", new()
         {
-            ["had_one"] = was, ["own"] = Say(_own), ["after"] = Say(after), ["landed_after_s"] = landed is { } t ? Round(t) : null, ["last"] = Say(Creatures.Of(_dragon).Circling), ["above"] = Above(),
+            ["had_one"] = was, ["own"] = Say(_own), ["at_once"] = Say(atOnce), ["after"] = Say(after), ["landed_after_s"] = landed is { } t ? Round(t) : null, ["last"] = Say(Creatures.Of(_dragon).Circling), ["above"] = Above(),
         });
     }
 
@@ -280,7 +294,8 @@ public sealed class CircleOrdersLabMod : Mod
         var swings = new JsonArray();
         var atDoor = new JsonArray();
         string last = "";
-        var seen = new HashSet<long>();
+        var actions = new JsonArray();
+        (uint, long, int)? action = Abilities.SequenceOf(_wolf);
         _attacks.Clear();
         var second = -1;
         while (true)
@@ -295,11 +310,16 @@ public sealed class CircleOrdersLabMod : Mod
             if (now != last && changes.Count < 200) changes.Add(new JsonArray(Round(t), now));
             last = now;
             while (_attacks.TryDequeue(out var a))
-                if (a.Attacker == _wolf.Value && seen.Add(a.Time)) swings.Add(new JsonArray(Round(t), a.Target == _door.Value));
+                if (a.Attacker == _wolf.Value && swings.Count < 200) swings.Add(new JsonArray(Round(t), a.Target == _door.Value, a.Time));
+            if (Abilities.SequenceOf(_wolf) is { } doing && doing != action)
+            {
+                if (doing.Sequence != 0 && actions.Count < 200) actions.Add(new JsonArray(Round(t), Content.Sequences.Get($"0x{doing.Sequence:x8}")?.Name ?? $"0x{doing.Sequence:x8}"));
+                action = doing;
+            }
             if ((int)t == second) continue;
             second = (int)t;
             atDoor.Add(Round(Flat(Here(_wolf), Here(_door))));
         }
-        Tell("WATCH", new() { ["swings"] = swings, ["changes"] = changes, ["metres_each_second"] = atDoor, ["last"] = last });
+        Tell("WATCH", new() { ["swings"] = swings, ["actions"] = actions, ["changes"] = changes, ["metres_each_second"] = atDoor, ["last"] = last });
     }
 }

@@ -23,13 +23,15 @@ public sealed class CrowdedServerLabMod : Mod
 
     private void Tell(string kind, JsonObject what) => Log.Info($"{Me}: {kind} {what.ToJsonString()}");
 
-    private void OnCommand(CommandContext ctx)
+    private void OnCommand(CommandContext ctx) => _ = Run([.. ctx.Args], ctx.Source.Player);
+
+    private async Task Run(string[] args, EntityId player)
     {
         try
         {
-            if (ctx.Args.FirstOrDefault() == "room") Room();
-            else if (ctx.Args.FirstOrDefault() == "look") Look(ctx.Source.Player);
-            else throw new ArgumentException($"unknown: {string.Join(' ', ctx.Args)}");
+            if (args.FirstOrDefault() == "room") Room();
+            else if (args.FirstOrDefault() == "look") await Look(player);
+            else throw new ArgumentException($"unknown: {string.Join(' ', args)}");
             Log.Info($"{Me}: DONE");
         }
         catch (Exception e)
@@ -46,9 +48,11 @@ public sealed class CrowdedServerLabMod : Mod
 
     private static JsonObject Say(CapacityInfo c) => new() { ["text"] = c.ToString() };
 
-    private void Look(EntityId player)
+    private async Task Look(EntityId player)
     {
         if (player.IsNone) throw new InvalidOperationException("no player asked");
+        // a bot has no game that offers its character, so the server takes its own copy 15 s after the player came
+        for (var i = 0; i < 1800 && Appearance.Of(player) is null; i++) await Context.Scheduler.NextTick();
         var look = Appearance.Of(player);
         var at = World.Position(player);
         var legs = look?.Shape.Proportions?.Legs;

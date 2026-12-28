@@ -45,13 +45,14 @@ def door(lab, who, cancel):
     made = _col(lab, who, "door").get("DOOR")
     since = lab.mark_here()
     lab.do("command", who.name, line=f"col watch {ORDER_S + 13}")
-    told = [_order(lab, who, f"go {made['wolf']} {made['door']} {ORDER_S}")]
+    _order(lab, who, f"go {made['wolf']} {made['door']} {ORDER_S}")
     if cancel:
         lab.pause(5, "the order is to be taken back in its middle")
-        told.append(_order(lab, who, "cancel"))
+        _order(lab, who, "cancel")
     lab.probe(MOD, 60, since=since)
     text = lab.record.log(lab.record.start)[since[1]:]
     watch = [v for k, v in seen.records(text, MOD) if k == "WATCH"]
+    told = [x.split("lab-orders: ", 1)[1] for x in text.splitlines() if "[emf:lab-orders] lab-orders: " in x]
     return dict(made=made, told=told, watch=watch[-1] if watch else None, ends=5 if cancel else ORDER_S)
 
 
@@ -98,12 +99,13 @@ def let_go(record, got):
     """Whether nothing of the order is left when it ended: the circle is the dragon's own again."""
     j = seen.Facts()
     s = _get(got, "stop")
-    if not s or not s["own"] or not s["after"]:
+    if not s or not s["own"] or not s["at_once"] or not s["after"]:
         j.fact(f"not seen: {got}", None)
         return j
     j.same("there was an order", s["had_one"], True)
     j.same("phase, mine, held", (s["after"]["phase"], s["after"]["mine"], s["after"]["held"]), ("None", False, False))
-    j.same("radius, height, direction", [s["after"][k] for k in ("radius", "height", "direction")], [s["own"][k] for k in ("radius", "height", "direction")])
+    # read before the game's own mind runs again: a fight sets a circle of its own at once
+    j.same("radius, height, direction", [s["at_once"][k] for k in ("radius", "height", "direction")], [s["own"][k] for k in ("radius", "height", "direction")])
     return j
 
 
@@ -114,7 +116,7 @@ def took_off(record, got):
     if not g or not c:
         j.fact(f"not seen: {got}", None)
         return j
-    j.fact(f"it stood on the ground: {g['own']}, {g['above']} m up", True if g["own"] and not g["own"]["flying"] else None)
+    j.fact(f"it stood on the ground: {g['now']}, {g['above']} m up", True if g["now"] and not g["now"]["flying"] else None)
     j.fact(f"circling after {c['began_after_s']} s; {c['last']}, {c['above']} m up", c["began_after_s"] is not None and bool(c["last"]["flying"]))
     return j
 
@@ -136,7 +138,7 @@ def followed(record, got):
 
 def _at_door(got):
     w = _get(got, "watch")
-    return [t for t, at in w["swings"] if at] if w else None
+    return [x[0] for x in w["swings"] if x[1]] if w else None
 
 
 def attacks(record, got):
@@ -173,6 +175,6 @@ def set_up(record, *all_of):
     """Whether wolf and door were there, the door closed and the order taken."""
     j = seen.Facts()
     for got in all_of:
-        m, told = _get(got, "made"), str(_get(got, "told"))
+        m, told = _get(got, "made"), " ".join(_get(got, "told") or [])
         j.fact(f"{m}, {told[:200]}", True if m and 4 <= m["apart"] <= 9 and "taken" in told else None)
     return j

@@ -4,6 +4,10 @@
     "attacks": {
       "flags": ["system", "hostOnly"],
       "eventsIn": ["EnemyAttackStartedEvent"]
+    },
+    "land": {
+      "flags": ["system", "hostOnly"],
+      "eventsOut": ["StopFlyingEvent"]
     }
   }
 }
