@@ -103,6 +103,12 @@
     "native/core/src/api.cpp#kZoneBoxService": [
       "// kiln-gameplay's exact"
     ],
+    "native/services/assets/store.cpp#op_resource_put": [
+      "KilnResult op_resource_put"
+    ],
+    "native/services/line_wind_format.h#count": [
+      "inline size_t count("
+    ],
     "native/services/visuals/attachment_visibility.h#VisibilityPlan::apply": [
       "if (snapshot() == rows"
     ],
@@ -329,6 +335,18 @@
     ],
     "native/services/visuals/figure_lines_core.h#left_out": [
       "std::optional<LeftOut> left_out("
+    ],
+    "native/services/visuals/line_wind.cpp#on_update": [
+      "void on_update(gf::visuals"
+    ],
+    "native/services/visuals/line_wind.cpp#put_in": [
+      "const char* put_in()"
+    ],
+    "native/services/visuals/line_wind.cpp#wind_ready": [
+      "void wind_ready(const"
+    ],
+    "native/services/visuals/line_wind_core.h#blow": [
+      "template <class Queued"
     ],
     "native/services/visuals/model_ref.cpp#kTable": [
       "const KilnModelRefApi"

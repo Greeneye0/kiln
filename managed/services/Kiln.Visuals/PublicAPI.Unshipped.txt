@@ -1,1 +1,19 @@
 #nullable enable
+[KILNX037]Kiln.BoneSetInfo.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.SwingingLine!>!
+Kiln.SwingingLine
+Kiln.SwingingLine.<Clone>$() -> Kiln.SwingingLine!
+Kiln.SwingingLine.Deconstruct(out string! RootBone, out string! TipBone, out double Wind) -> void
+Kiln.SwingingLine.Equals(Kiln.SwingingLine? other) -> bool
+Kiln.SwingingLine.RootBone.get -> string!
+Kiln.SwingingLine.RootBone.init -> void
+Kiln.SwingingLine.SwingingLine(string! RootBone, string! TipBone, double Wind) -> void
+Kiln.SwingingLine.TipBone.get -> string!
+Kiln.SwingingLine.TipBone.init -> void
+Kiln.SwingingLine.Wind.get -> double
+Kiln.SwingingLine.Wind.init -> void
+const Kiln.Visuals.LineWindCapability = "visuals.line_wind" -> string!
+override Kiln.SwingingLine.Equals(object? obj) -> bool
+override Kiln.SwingingLine.GetHashCode() -> int
+override Kiln.SwingingLine.ToString() -> string!
+static Kiln.SwingingLine.operator !=(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool
+static Kiln.SwingingLine.operator ==(Kiln.SwingingLine? left, Kiln.SwingingLine? right) -> bool
