@@ -110,6 +110,23 @@ void set_plant(void* scene, Id id, uint32_t at, uint8_t on) {
     if (std::exchange(shorten_bits, false)) garden->chunks.set(0x558, uint64_t(1));
 }
 void run() {
+    // Exercise both directions of heap repair, dense swaps, and the last representable slot.
+    auto all = std::make_unique<Objects>();
+    for (unsigned i = 0; i != capacity; ++i) all->add({(1u << 24) | i, 0, {}}, (i * 17) % capacity);
+    for (unsigned i = 0; i < capacity; i += 3) {
+        auto& entry = all->shown[i];
+        entry.distance = capacity - entry.distance;
+        all->repair(all->rank[i], i);
+    }
+    for (unsigned i = 0; i < 1000; ++i) all->erase((i * 37) % all->shown.size());
+    double prev = capacity;
+    while (!all->shown.empty()) {
+        const auto i = all->order[0];
+        CHECK(all->rank[i] == 0 && all->has(all->shown[i].twin.source) && all->shown[i].distance <= prev);
+        prev = all->shown[i].distance;
+        all->erase(i);
+    }
+    all.reset();
     Models a, b;
     own = &b;
     Garden x(a, 63), y(b, 1);
@@ -230,6 +247,27 @@ void run() {
     b.scene.set(0x1b0, uintptr_t(b.row));
     CHECK(sync.finish(g_mem, b.scene.at()) && sync.finish(g_mem, b.scene.at()) && created == removed);
     CHECK(!sync.update(g_mem, clock_us, 3104, a.scene.at(), a.scene.at(), shot, opt));
+    // Lowering the limit keeps the nearest object. Crossing the admission radius alone keeps it too.
+    a.live = 0;
+    a.add(4, table.at(), 1);
+    a.row[4].colour[0] = 72;
+    a.row[4].flag = 1;
+    a.add(5, chair.at(), 2);
+    opt.objects = 2;
+    draw(5000);
+    opt.objects = 1;
+    sync.objects->cursor = 0;  // the nearest record is first, and must survive this trim
+    const unsigned kept_count = created;
+    draw(5001);
+    CHECK(created == kept_count && std::popcount(b.live) == 1 && sync.objects->has(4));
+    a.live &= ~(uint64_t(1) << 5);
+    a.row[4].transform.point[0] = fixed(161);
+    draw(5002);
+    CHECK(sync.objects->has(4) && created == kept_count);
+    a.row[4].transform.point[0] = fixed(181);
+    draw(5003);
+    CHECK(!b.live);
+    a.row[4].transform.point[0] = fixed(1);
     // A call replacing the table must not be followed by writes through the old address.
     replace_on_create = uintptr_t(a.row);
     const unsigned marks = dirty, switches = flags;

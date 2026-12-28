@@ -203,7 +203,47 @@ struct Objects {
     Queue queue;
     std::vector<Object> shown;
     // Sparse membership. An index is meaningful only if its dense entry points back at it.
-    std::array<uint32_t, capacity> where{};
+    static_assert(capacity - 1 <= UINT16_MAX);
+    std::array<uint16_t, capacity> where{};
+    // Refresh in dense order. Keep a separate max heap so an insertion or lower limit can evict
+    // the farthest in O(log N) without changing the refresh order. Only the live prefix is initialized.
+    std::unique_ptr<uint16_t[]> order{new uint16_t[capacity]}, rank{new uint16_t[capacity]};
+    void place(uint32_t at, uint32_t i) {
+        order[at] = uint16_t(i);
+        rank[i] = uint16_t(at);
+    }
+    void repair(uint32_t at, uint32_t i) {
+        const auto d = shown[i].distance;
+        while (at && shown[order[(at - 1) / 2]].distance < d) {
+            const auto parent = (at - 1) / 2;
+            place(at, order[parent]);
+            at = parent;
+        }
+        for (uint32_t child = 2 * at + 1; child < shown.size(); child = 2 * at + 1) {
+            if (child + 1 < shown.size() && shown[order[child + 1]].distance > shown[order[child]].distance) ++child;
+            if (shown[order[child]].distance <= d) break;
+            place(at, order[child]);
+            at = child;
+        }
+        place(at, i);
+    }
+    void add(const Twin& t, double d) {
+        const auto i = uint16_t(shown.size());
+        where[Table::index(t.source)] = i;
+        shown.push_back({t, d});
+        repair(i, i);
+    }
+    void erase(uint32_t i) {
+        const auto last = uint32_t(shown.size() - 1);
+        const auto hole = rank[i];
+        if (i != last) {
+            shown[i] = shown.back();
+            where[Table::index(shown[i].twin.source)] = uint16_t(i);
+            place(rank[last], i);
+        }
+        shown.pop_back();
+        if (hole != last) repair(hole, order[last]);
+    }
     uint32_t cursor = 0;
     Objects() { queue.candidates.reserve(capacity); shown.reserve(capacity); }
     bool has(Id id) const {
@@ -299,9 +339,7 @@ struct Step {
     }
     void erase(Objects& o, uint32_t i, Count& c) {
         drop(o.shown[i].twin.own);
-        o.shown[i] = o.shown.back();
-        o.where[Table::index(o.shown[i].twin.source)] = i;
-        o.shown.pop_back();
+        o.erase(i);
         ++c.removed;
     }
     void objects(Objects& o, Limit limit, Count& c) {
@@ -309,6 +347,7 @@ struct Step {
         auto& live = o.shown;
         const auto max = std::min(opt.objects, capacity);
         const auto radius = squared(opt.object_range);
+        const auto keep = squared(double(opt.object_range) + 20);
         if (opt.omit & KILN_RENDER_VIEW_NO_OBJECTS) {
             c.reasons = KILN_RENDER_VIEW_DISABLED;
             q.reset();
@@ -327,10 +366,27 @@ struct Step {
             if (refresh.spent()) { c.waiting += n; c.reasons |= KILN_RENDER_VIEW_BUDGET; break; }
             if (o.cursor >= live.size()) o.cursor = 0;
             auto& e = live[o.cursor];
-            if (live.size() > max || !object(e.twin.source, a, guid, radius, e.distance, c) ||
+            if (!object(e.twin.source, a, guid, keep, d, c) ||
                 guid != e.twin.guid || !follow(e.twin, a)) erase(o, o.cursor, c);
-            else ++o.cursor;
+            else {
+                if (e.distance != d) {
+                    e.distance = d;
+                    o.repair(o.rank[o.cursor], o.cursor);
+                }
+                ++o.cursor;
+            }
             if (!safe) return;
+        }
+        while (live.size() > max && !limit.spent()) {
+            erase(o, o.order[0], c);
+            if (!safe) return;
+            omit(c, KILN_RENDER_VIEW_FULL);
+        }
+        if (live.size() > max) {
+            c.shown = uint32_t(live.size());
+            c.waiting += c.shown - max;
+            c.reasons |= KILN_RENDER_VIEW_BUDGET | KILN_RENDER_VIEW_FULL;
+            return;
         }
         // Walk active bits only. Continue an interrupted walk, then consume its nearest candidates.
         while (!q.ready && q.cursor < from.size && !limit.spent()) {
@@ -365,14 +421,13 @@ struct Step {
             const Id id = q.pop();
             if (o.has(id) || !object(id, a, guid, radius, d, c)) continue;
             if (live.size() >= max) {
-                const auto last = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.distance < y.distance; });
-                if (last == live.end() || last->distance <= d) {
+                if (live.empty() || live[o.order[0]].distance <= d) {
                     omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.candidates.size() + 1));
                     q.reset();
                     q.ready = true;
                     break;
                 }
-                erase(o, uint32_t(last - live.begin()), c);
+                erase(o, o.order[0], c);
             }
             if (!safe) return;
             if (!from.live(m, id)) continue;
@@ -386,8 +441,7 @@ struct Step {
                 fail(c, KILN_RENDER_VIEW_INVALID);
                 continue;
             }
-            o.where[Table::index(id)] = uint32_t(live.size());
-            live.push_back({t, d});
+            o.add(t, d);
         }
         c.shown = uint32_t(live.size());
         q.report(c);
