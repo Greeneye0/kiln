@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2783,
-    "constants": 3020,
-    "features": 583
+    "symbols": 2795,
+    "constants": 3027,
+    "features": 584
   },
   "features": {
     "abilities.attributes": true,
@@ -649,6 +649,7 @@
     "visuals.creature_model_loading": true,
     "visuals.creature_model_static": true,
     "visuals.equipment": true,
+    "visuals.figure_lines": true,
     "visuals.glider": true,
     "visuals.hair_colors": true,
     "visuals.own_bones": true,
@@ -1321,10 +1322,18 @@
     "models/Chain2DirectStep": "0x1215fc0",
     "models/Chain2Init": "0xe92b0",
     "models/Chain2Step": "0x1213830",
+    "models/ChainAirGuard": "0x1215ef6",
+    "models/ChainCollidersGuard": "0x1215dbe",
+    "models/ChainGravityGuard": "0x1215ea6",
+    "models/ChainMoveGuard": "0x1216477",
+    "models/ChainPlaceGuard": "0x12163d7",
+    "models/ChainReadGuard": "0x1214f6c",
+    "models/ChainRemoveGuard": "0x1212c77",
     "models/ClothColliders": "0xe9bf0",
     "models/ClothFactory": "0x120d330",
     "models/ClothInstance": "0xe87e0",
     "models/ClothStep": "0x12101e0",
+    "models/FigureLineBlocks": "0x244453",
     "models/RenderSimulation": "0xef800",
     "net/ClientGameplayReady": "0x874330",
     "net/ClientMachineRead": "0x87ba04",
@@ -3598,6 +3607,13 @@
     "models/chain2.directMaxStepNs": "0x1f78a40",
     "models/cloth.maxColliderParticles": "0x20",
     "models/cloth.maxStepNs": "0x5f5e100",
+    "models/inst.line_count": "0xd8",
+    "models/inst.line_record_bytes": "0x90",
+    "models/inst.lines": "0xd0",
+    "models/pool.free": "0x28",
+    "models/pool.room": "0x30",
+    "models/render.line_pool": "0x9e0",
+    "models/render.line_queue": "0x9e8",
     "net/after_sync.gs_register": "0xf",
     "net/channel": "0xc",
     "net/channel.mode": "0x3",
@@ -8238,6 +8254,37 @@
         "ui.tooltip.perks": "static",
         "ui.tooltip.stats": "static",
         "ui.tooltip.values": "static"
+      }
+    },
+    "figure-lines": {
+      "level": "static",
+      "date": "2026-12-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@models/Chain2CpuAdd.full": "static",
+        "@models/Chain2Init.next": "static",
+        "@models/Chain2Init.records": "static",
+        "@models/Chain2Init.scene": "static",
+        "models/ChainAirGuard": "static",
+        "models/ChainCollidersGuard": "static",
+        "models/ChainGravityGuard": "static",
+        "models/ChainMoveGuard": "static",
+        "models/ChainPlaceGuard": "static",
+        "models/ChainReadGuard": "static",
+        "models/ChainRemoveGuard": "static",
+        "models/FigureLineBlocks": "static"
+      },
+      "constants": {
+        "models/inst.line_count": "static",
+        "models/inst.line_record_bytes": "static",
+        "models/inst.lines": "static",
+        "models/pool.free": "static",
+        "models/pool.room": "static",
+        "models/render.line_pool": "static",
+        "models/render.line_queue": "static"
+      },
+      "features": {
+        "visuals.figure_lines": "static"
       }
     },
     "fog-live": {
