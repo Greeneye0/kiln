@@ -331,7 +331,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         typeof(ContentSync).GetField(field, BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, value);
 
     /// <summary>The server's content state with the placeholders of the removed mod's two buffs, sent as ContentSync sends it.</summary>
-    private uint SendPlaceholderState(NetPeer p)
+    private uint SendPlaceholderState(NetPeer p, Action<JsonObject>? more = null)
     {
         var doc = new JsonObject
         {
@@ -344,6 +344,7 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
                     new JsonObject { ["guid"] = Hunt.ToString(), ["name"] = "essai.essai-traque", ["placeholder"] = new JsonObject { ["mod"] = "essai" } }),
             },
         };
+        more?.Invoke(doc);
         // The loop shares a fake registry between the two roles. Only the server is ready during its export.
         Assert.Same(p, NetEngine.ServerPeers().Single(x => x.Id == Peer));
         _registryExport = doc.ToJsonString();
@@ -848,6 +849,62 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
         ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 2, 0, 2, 3, "kiln.abilities did not register the programs (4); definition essai.essai-rage: refused"));
         _loop.Pump();
         Assert.Equal("kiln.abilities did not register the programs (4); definition essai.essai-rage: refused", RejectTo(Peer));
+    }
+
+    // A change to the first part of a sequence whose second part has none of six of its events, as kiln.content exports it: a Kiln before
+    // 0.2.0-dev.33.42 takes its key for both parts
+    private const string Combo = "8ed80490-d28b-4118-935a-dedd55d2dd4a";
+    private static string ComboError(int i) => $"sequences Move#1: events: no ApplyImpulseEvent #{i} (0 of that type)";
+    private static void ChangeCombo(JsonObject doc)
+    {
+        var values = new JsonObject { ["@name"] = "Move" };
+        var parts = new JsonObject();
+        for (var i = 0; i < 10; i++)
+        {
+            values[$"events.ApplyImpulseEvent#{i}.impulse"] = i;
+            parts[$"events.ApplyImpulseEvent#{i}.impulse"] = new JsonArray(ComboError(i));
+        }
+        doc["sequences"] = new JsonObject { [Combo] = values };
+        doc["@parts"] = new JsonObject { [Combo] = parts };
+    }
+
+    [Theory]
+    [InlineData("1", "")]
+    [InlineData("0", "")]
+    [InlineData("0", "kiln.abilities did not register the programs (4); ")]  // before 0.2.0-dev.30 both can be in one answer
+    public void An_older_game_that_reports_a_sequences_known_errors_and_no_other_is_let_in(string heldAnswer, string first)
+    {
+        HostAccess.Current = null;
+        Network.SetHandshakeProperty(HeldAnswer, () => heldAnswer);
+        HostAccess.Current = Mod;
+        var p = Join();
+        NetAdmission.Step(DateTime.UtcNow);
+        var id = SendPlaceholderState(p, ChangeCombo);
+        var own = first.Length > 0 ? 1u : 0;
+        var shown = first + string.Join("; ", Enumerable.Range(0, 4 - (int)own).Select(ComboError));
+
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 40, 0, 8 + own, 3, shown));  // ten errors: a report has eight at most
+        _loop.Pump();
+        Assert.Null(RejectTo(Peer));
+        Assert.Equal(id, ContentSync.AckedStateOf(p));
+        Assert.True(Logged($"its older Kiln reports only the {8 + own} known error(s) of a change to one part of a sequence: taken as applied"));
+
+        // the same four shown, one more behind them: something else failed too
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 40, 0, 9 + own, 3, shown));
+        _loop.Pump();
+        Assert.Equal(shown, RejectTo(Peer));
+    }
+
+    [Fact]
+    public void An_older_game_that_reports_another_error_among_a_sequences_known_ones_is_refused()
+    {
+        var p = Join();
+        NetAdmission.Step(DateTime.UtcNow);
+        var id = SendPlaceholderState(p, ChangeCombo);
+        var shown = $"{ComboError(0)}; items 0x00000111: no field \"x\"; {ComboError(1)}; {ComboError(2)}";
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 1, 40, 0, 8, 3, shown));
+        _loop.Pump();
+        Assert.Equal(shown, RejectTo(Peer));
     }
 
     [Fact]
