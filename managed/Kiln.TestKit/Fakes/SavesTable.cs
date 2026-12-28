@@ -13,7 +13,7 @@ internal static unsafe class SavesAbi
 {
     public const uint Version = 1;
     public const uint ReasonUnknown = 0, ReasonAutosave = 1, ReasonShutdown = 2, ReasonPlayerLeft = 3, ReasonRequest = 4, ReasonBackup = 5;
-    public const uint EvSaving = 1, EvWritten = 2, EvFailed = 3, EvLoaded = 4, EvSnapshot = 5;
+    public const uint EvSaving = 1, EvWritten = 2, EvFailed = 3, EvLoaded = 4, EvSnapshot = 5, EvStopped = 7;
     public const uint FlagSync = 1, FlagHasGuid = 2, FlagNewWorld = 4, FlagTimeout = 8;
     public const uint StateNone = 0, StateLoading = 1, StateRunning = 2, StateSaving = 3;
     public const uint CanRequest = 1, CanWrite = 2, CanLoad = 4, CanReason = 8, ClientHosted = 16, CanSnapshotStage = 32;
@@ -216,6 +216,7 @@ internal sealed unsafe class WorldFake
     private readonly KilnHarness _harness;
     private readonly List<SavesAbi.Event> _queue = [];
     private bool _loaded, _killed, _queuedSincePump;
+    private bool _stopped;
     private uint? _pending;
     private long _pendingSinceMs, _lastRequestMs;
     private (ulong Seq, uint Reason, uint Revision, long AcceptedMs)? _writing;
@@ -351,6 +352,16 @@ internal sealed unsafe class WorldFake
 
     // ---- the game's side (tick thread) ----
 
+    internal void StopSaving(DateTimeOffset since)
+    {
+        lock (_lock)
+        {
+            if (_killed || _stopped) return;
+            _stopped = true;
+            Queue(new SavesAbi.Event { Kind = SavesAbi.EvStopped, Result = 1, UnixMs = since.ToUnixTimeMilliseconds() });
+        }
+    }
+
     /// <summary>The start of a step, before Kiln's service tick (the native Pre): a written save is reported, the world
     /// loads, the autosave timer runs, a pending request is accepted (the pump runs inside it).</summary>
     public void BeforeStep(ulong step, bool serverRunning)
@@ -451,6 +462,13 @@ internal sealed unsafe class WorldFake
     {
         if (_writing is not { } w) return;
         _writing = null;
+        if (_stopped)
+        {
+            _failed++;
+            Queue(new SavesAbi.Event { Kind = SavesAbi.EvFailed, Reason = w.Reason, Step = step, Revision = w.Revision,
+                DurationMs = _harness.VirtualMs - w.AcceptedMs, SaveSeq = w.Seq, Result = 0x27 });
+            return;
+        }
         var unix = (uint)Math.Max(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Unix + 1L);
         Revision = w.Revision;
         Unix = unix;
@@ -470,7 +488,7 @@ internal sealed unsafe class WorldFake
         e.Size = (uint)sizeof(SavesAbi.Event);
         e.Seq = (ulong)Interlocked.Increment(ref _seq);
         e.Flags |= SavesAbi.FlagHasGuid;
-        e.UnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (e.Kind != SavesAbi.EvStopped) e.UnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var bytes = Id.ToByteArray();
         for (var i = 0; i < 16; i++) e.Guid[i] = bytes[i];
         _queue.Add(e);
