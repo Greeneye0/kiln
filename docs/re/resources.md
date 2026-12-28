@@ -14,7 +14,7 @@ Ghidra over scratch copies of both exes, the clean-room KFC4 reader `tools/kfc`,
 
 ## Short answers
 - **Two stores.** A *resource* is a reflected struct the game keeps resident (every byte of `*.kfc_resources` is
-  decompressed into a ~400-450 MB read-only private region at start; EMF §1.1). A *content blob* is raw bytes
+  decompressed into one private region at start, read-only from then on; EMF §1.1; its size is fixed: section 9). A *content blob* is raw bytes
   (texture pixels, meshes, loca tables) streamed on demand from `enshrouded_NNN.dat` by an async IO queue. Resources
   reference blobs through `keen::ResourceContentReference{ContentHash hash, …}`.
 - **Resources are keyed by a 32-byte ResourceId** `{GUID[16], u32 typeHash, u32 part, u64 reserved=0}`; the engine
@@ -211,11 +211,11 @@ own UI uploads the same textures into its own cache (above); Kiln does not touch
 `assets/ResourceInit`, `ResourceByKey`, `ResourceData`, `ResourceKeyOf`, `ResourcesByType`, `ContentSubmit`,
 `KfcContentMap` (captured from ContentSubmit's rel32), `AsyncIoCreate`; probes `@assets/ResourceService.slots` (the slot
 table), `@assets/ResourceService.wrappers` (the two call wrappers), `@assets/ResourceInit.io` (the AsyncIoCreate call
-site). Client overlay adds `assets/UiTexturePopulate` + `@assets/UiTexturePopulate.fields` + `@assets/UiTextureAlloc.fields`.
+site), `@assets/ResourceInit.settings`, `.area` and `.unchecked_sum` (section 9). Client overlay adds `assets/UiTexturePopulate` + `@assets/UiTexturePopulate.fields` + `@assets/UiTextureAlloc.fields`.
 Constants: `svc.by_type` 0x7d0, `svc.by_key` 0x7d8, `svc.key_of` 0x7e0, `svc.data` 0x7e8, `svc.submit` 0x808,
-`svc.reader` 8 (ContentSubmit's reader slot); client
+`svc.reader` 8 (ContentSubmit's reader slot), `init.area` 8 and `init.kfc` 0x20 (ResourceInit's settings); client
 `uitex.populated` 0x36c0, `uitex.resources` 0x18, `uitex.map` 0x3548, `uitex.free_count` 0x3510. Features:
-`assets.resources`, `assets.content`, `assets.ui_icons`. All resolve on server 1285601 and client 26404966 with
+`assets.resources`, `assets.content`, `assets.resource_room`, `assets.ui_icons`. All resolve on server 1285601 and client 26404966 with
 `tools/sigport/sigdb_check.py` (multi-anchor: the slot functions are witnessed by both their own prologues and the
 creator's rel32 table; the slot offsets by the creator and the wrappers).
 
@@ -234,3 +234,57 @@ creator's rel32 table; the slot offsets by the creator and the wrappers).
   change an item's icon, override its UiTextureResource (or that resource's blob) — the same path as the Powder Ball
   retexture, which did change the icon in the hotbar, backpack and crafting menu.
 - BC6H (HDR) and BC2 are not encoded (no mod use yet); other formats fall back to `KILN_ERR_INVALID_ARGUMENT`.
+
+## 9. The room for the unpacked resources
+Client Steam 27410447 and dedicated server 27410843; RVAs are the client's [server's].
+
+**The game never checks whether its resource data fits.** It reserves and commits one area of 0x1EA00000 bytes (490 MiB,
+513,802,240) and unpacks the whole of `*.kfc_resources` into it **[dis]**:
+
+- Client: the application's settings carry the number (0x84f0a0 writes it at settings + 0x88); 0x90ffa0 allocates
+  "GF_Resource" at the fixed address 0x20000000000, or anywhere when that is taken. The neighbours are 1 TB away (GF_Main
+  0x10000000000, GF_App 0x30000000000). Server: 0x53f172 passes the number to 0x5ac000 (`VirtualAlloc` anywhere). The number
+  occurs once in each exe, and only ResourceInit gets the area.
+- ResourceInit (0x10a7a40 [0x832ee0]) takes `(S*, settings*)`: settings + 0x08 is the area `{address, size}`
+  (`assets/init.area`), settings + 0x20 the path of the .kfc `{text, length}` (`assets/init.kfc`) **[cap]**. It opens the
+  .kfc, copies the area to S + 0x18 / S + 0x20, and fills the table at S + 0x30 with one `{base, raw size}` per resource stream
+  by adding up the raw sizes. **That sum is compared with nothing** (`@assets/ResourceInit.unchecked_sum` is this loop; a
+  build that adds a check turns `assets.resource_room` off).
+- The unpacking (0x128ef20) checks each chunk against the raw size of its own stream (error 0x11), not against the area.
+  Data past the area's end is written behind it, where nothing is reserved, and the process ends.
+- Afterwards 0xf7c800 makes S's area read-only; the teardown (0x10ab490) makes it writable again, and the owner releases it
+  by its address with size 0 (0xf6c490), so a larger area at the same address is released whole.
+
+**The sums in the .kfc (KFC4).** A table is `{i32 offset from the field itself, u32 count}`. 0x30: the resource streams, 20
+bytes each `{raw size, packed size, resource count, first chunk, chunk count}` (one stream in every file seen). 0x88: the
+chunks, 20 bytes each `{file offset, stored size, packed size, offset in the stream, unpacked size}`, zstd, stored in 4 KiB
+steps. The need is the largest `streams before + offset + unpacked size`.
+
+| .kfc | unpacks to | free in 513,802,240 |
+|---|---|---|
+| client, svn 1326332 (Steam 27410447) | 486,877,496 | 26,924,744 (5.2 %) |
+| client, svn 1317040 | 486,875,160 | 26,927,080 |
+| dedicated server, svn 1326332 (27410843) and 1321983 | 352,625,770 | 161,176,470 (31 %) |
+| dedicated server, svn 1287369 | 349,036,026 | 164,766,214 |
+
+So on a client about 27 MB are left for everything data mods add to the .kfc. Resources Kiln serves from memory don't count:
+they never go into this area.
+
+**[rt]** A dedicated server 27410843 on Windows, its .kfc made larger with chunks no resource uses:
+
+| unpacks to | the game alone | with Kiln's larger area |
+|---|---|---|
+| 352,625,770 (untouched) | ready in 17.7 s | ready in 17.7 s, capacity 513'802'240 |
+| 513,802,240 (exactly full) | ready in 13.6 s | ready in 13.8 s, capacity 513'802'240 |
+| 587,202,560 | ends after 3.8 s with exit code 0x29, no error line of the game's own | ready in 13.8 s, capacity 603'979'776 |
+
+The last line of game.log is then the start of the thread "KfcResourceContent"; the line `Loaded … -> … bytes (capacity: …)`
+is missing. A healthy start has it, so a player's game.log shows how close it was.
+
+**What Kiln does** (`resource_room.h`, `hooks.cpp` `make_resource_room`): right before ResourceInit runs, when every loader
+that rewrites the files at the start is done, it reads the sums from the .kfc the settings name. When the data fits, nothing
+changes. When it doesn't, the untouched area is released and allocated again at the same address with the need + 16 MiB, in
+whole MiB, and the settings get the new size. When the addresses behind the area are taken, the new area goes elsewhere and
+the old one gives its memory back but keeps its addresses, which the game releases at its end. No game code is patched: the
+number is a sign-extended 32-bit immediate on the client, and it is read before the files are final. A file Kiln can't
+read, or no memory for more, leaves the game's own area and one warning in kiln.log. Not yet seen on a real client.
