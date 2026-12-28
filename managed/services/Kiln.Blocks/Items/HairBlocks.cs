@@ -129,7 +129,7 @@ internal static partial class Compiler
         d.Rows = new JsonArray();
         var look = ctx.Part(part, "look");
         var owner = WornOwner(ctx, part);
-        CheckWorn(ctx, look);
+        CheckPartLook(ctx, look);
         if (look.Attach != null) throw new BlockError(ctx.Block, "look.attach", "hair and beards are skinned on the player's skeleton: weight the mesh to the head joint instead");
         if (look.Fits is { } raises && raises != Fit.None) throw new BlockError(ctx.Block, "look.fits", "hair and beards raise no flags: hats and hoods raise them for hair");
         var regions = RegionsOf(ctx, look, owner, "look");

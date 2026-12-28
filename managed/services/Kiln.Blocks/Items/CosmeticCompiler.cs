@@ -73,6 +73,12 @@ internal static partial class Compiler
         }
     }
 
+    private static void CheckPartLook(BlockContext ctx, WornLook look)
+    {
+        CheckWornModel(ctx, look);
+        if (look.Vfx != null) ctx.Warn("look.vfx", "an effect on a worn look shows only on armor or vanity pieces");
+    }
+
     private static void CheckWornModel(BlockContext ctx, WornLook l)
     {
         if (l.Like == null && l.Model == null) throw new BlockError(ctx.Block, "model", "a look says what it is: a model, or an item it looks like");
