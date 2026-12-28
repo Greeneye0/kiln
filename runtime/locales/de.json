@@ -757,6 +757,11 @@
     "listening": "Warte auf Eingabe…",
     "pause_menu": "Pausenmenü",
     "keyboard_only": "Nur Tastatur",
+    "window": {
+      "name": "ShroudForge-Fenster öffnen",
+      "note": "In ShroudForge festgelegt",
+      "info": "Diese Taste wird in ShroudForges eigenem Fenster unter „Compatibility, Hotkeys“ festgelegt. Kiln liest sie beim Spielstart. Die Taste einer Mod, die dieselbe nutzt, kannst du hier ändern."
+    },
     "foot": {
       "idle": "Wähle eine Belegung, um sie zu ändern."
     },
@@ -944,6 +949,10 @@
     "server_notice": "Servermeldung",
     "render_off_errors": "{mod}: ein Render-Handler wurde abgeschaltet (Fehler)",
     "render_off_slow": "{mod}: ein Render-Handler wurde abgeschaltet (zu langsam)"
+  },
+  "sharedkey": {
+    "notice": "{key} öffnet ShroudForge und löst außerdem aus: {actions}. Um das zu ändern, wähle im Kiln-Menü unter „Tasten“ eine andere Taste.",
+    "action": "{action} ({owner})"
   },
   "modstart": {
     "title": {
@@ -1667,6 +1676,12 @@
     },
     "inspector": {
       "no_match": "Keine Einstellung passt zur Suche."
+    },
+    "graphics": {
+      "lighting": "Beleuchtung",
+      "subsurface": "Licht unter der Haut",
+      "subsurface_about": "Haut und andere weiche Materialien bekommen weichere Übergänge zwischen Licht und Schatten, und durch dünne Stellen wie Ohren scheint Licht hindurch. Nur für Mods, die das nutzen. Gilt ab dem nächsten Start.",
+      "subsurface_override": "KILN_SUBSURFACE={value} hat Vorrang vor dieser Einstellung."
     }
   }
 }

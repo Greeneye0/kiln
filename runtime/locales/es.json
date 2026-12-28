@@ -757,6 +757,11 @@
     "listening": "Esperando…",
     "pause_menu": "Menú de pausa",
     "keyboard_only": "Solo teclado",
+    "window": {
+      "name": "Abrir la ventana de ShroudForge",
+      "note": "Se configura en ShroudForge",
+      "info": "Esta tecla se configura en la propia ventana de ShroudForge, en Compatibility, Hotkeys. Kiln la lee al iniciar el juego. Aquí puedes cambiar la tecla de un mod que la comparta."
+    },
     "foot": {
       "idle": "Selecciona una asignación para cambiarla."
     },
@@ -944,6 +949,10 @@
     "server_notice": "Aviso del servidor",
     "render_off_errors": "{mod}: se desactivó un manejador de renderizado (errores)",
     "render_off_slow": "{mod}: se desactivó un manejador de renderizado (demasiado lento)"
+  },
+  "sharedkey": {
+    "notice": "{key} abre ShroudForge y además activa: {actions}. Para cambiarlo, elige otra tecla en el menú de Kiln, en Teclas.",
+    "action": "{action} ({owner})"
   },
   "modstart": {
     "title": {
@@ -1667,6 +1676,12 @@
     },
     "inspector": {
       "no_match": "Ningún ajuste coincide con la búsqueda."
+    },
+    "graphics": {
+      "lighting": "Iluminación",
+      "subsurface": "Luz bajo la piel",
+      "subsurface_about": "La piel y otros materiales blandos tienen transiciones más suaves entre luz y sombra, y la luz atraviesa las partes finas, como las orejas. Solo para los mods que usan este efecto. Se aplica en el próximo inicio.",
+      "subsurface_override": "KILN_SUBSURFACE={value} tiene prioridad sobre este ajuste."
     }
   }
 }

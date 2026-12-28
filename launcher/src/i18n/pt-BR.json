@@ -4305,7 +4305,8 @@
         "dlssBalancedScale": "Escala de renderização DLSS, Equilibrado",
         "dlssPerformanceScale": "Escala de renderização DLSS, Desempenho",
         "dlssUltraPerformanceScale": "Escala de renderização DLSS, Ultra Desempenho",
-        "readout": "Painel de desempenho"
+        "readout": "Painel de desempenho",
+        "subsurface": "Luz sob a pele"
       },
       "upscaler": {
         "title": "Por trás do FSR 3 do jogo",

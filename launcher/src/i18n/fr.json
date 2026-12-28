@@ -4831,7 +4831,8 @@
         "dlssBalancedScale": "Échelle de rendu DLSS, Équilibré",
         "dlssPerformanceScale": "Échelle de rendu DLSS, Performance",
         "dlssUltraPerformanceScale": "Échelle de rendu DLSS, Ultra Performance",
-        "readout": "Indicateur"
+        "readout": "Indicateur",
+        "subsurface": "Lumière sous la peau"
       },
       "upscaler": {
         "title": "Derrière le FSR 3 du jeu",

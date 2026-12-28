@@ -745,6 +745,11 @@
     "listening": "入力待ち…",
     "pause_menu": "ポーズメニュー",
     "keyboard_only": "キーボードのみ",
+    "window": {
+      "name": "ShroudForge のウィンドウを開く",
+      "note": "ShroudForge で設定",
+      "info": "このキーは ShroudForge 自体のウィンドウの「Compatibility, Hotkeys」で設定します。Kiln はゲームの起動時にこれを読み込みます。同じキーを使うモッドのキーは、ここで変更できます。"
+    },
     "foot": {
       "idle": "変更する割り当てを選んでください。"
     },
@@ -931,6 +936,10 @@
     "server_notice": "サーバーからのお知らせ",
     "render_off_errors": "{mod}: 描画ハンドラーをオフにしました（エラー）",
     "render_off_slow": "{mod}: 描画ハンドラーをオフにしました（遅すぎるため）"
+  },
+  "sharedkey": {
+    "notice": "{key} で ShroudForge が開き、次の操作も実行されます: {actions}。変更するには、Kiln メニューの「キー」で別のキーを選んでください。",
+    "action": "{action}（{owner}）"
   },
   "modstart": {
     "title": {
@@ -1648,6 +1657,12 @@
     },
     "inspector": {
       "no_match": "検索に一致する設定がありません。"
+    },
+    "graphics": {
+      "lighting": "ライティング",
+      "subsurface": "肌に透ける光",
+      "subsurface_about": "肌などのやわらかい素材で光と影の境目がなめらかになり、耳のような薄い部分は光が透けます。この効果を使うモッドだけが対象です。次回の起動から適用されます。",
+      "subsurface_override": "KILN_SUBSURFACE={value} がこの設定より優先されます。"
     }
   }
 }

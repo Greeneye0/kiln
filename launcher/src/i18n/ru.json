@@ -4471,7 +4471,8 @@
         "dlssBalancedScale": "Масштаб рендера DLSS, «Баланс»",
         "dlssPerformanceScale": "Масштаб рендера DLSS, «Производительность»",
         "dlssUltraPerformanceScale": "Масштаб рендера DLSS, «Ультрапроизводительность»",
-        "readout": "Показатели"
+        "readout": "Показатели",
+        "subsurface": "Свет под кожей"
       },
       "upscaler": {
         "title": "Вместо FSR 3 игры",
