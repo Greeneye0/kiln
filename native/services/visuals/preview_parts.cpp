@@ -111,6 +111,7 @@ struct Call {
 thread_local Call t_call;
 struct Drawing {
     const uint8_t* preview = nullptr;
+    uint32_t hide = 0, blend = 0;  // as the game asked for them
     alignas(16) uint8_t options[kMaxOptions];
 };
 thread_local Drawing t_draw;
@@ -301,6 +302,8 @@ void on_update(Update& ev) {
         return;
     }
     if (!copy(options, d.options, g_at.valid + 1)) return;
+    d.hide = u32(d.options + g_at.hide);
+    d.blend = u32(d.options + g_at.blend);
     kpl::PreviewMasks masks;
     bool same = false;
     {
@@ -321,8 +324,8 @@ void on_update(Update& ev) {
     g_shown.misses = 0;
     d.preview = preview;
     if (!(masks.hides | masks.fits)) return;
-    put(d.options + g_at.hide, u32(d.options + g_at.hide) | masks.hides);
-    put(d.options + g_at.blend, u32(d.options + g_at.blend) | masks.fits);
+    put(d.options + g_at.hide, d.hide | masks.hides);
+    put(d.options + g_at.blend, d.blend | masks.fits);
     ev.options = d.options;
 }
 
@@ -335,14 +338,11 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
     std::lock_guard shown(g_shown_mu);
     if (g_shown.preview != preview) return;
     kpl::PreviewFigure f;
-    bool same = g_shown.misses == 0;
-    kpl::PreviewMasks before;
     {
         std::lock_guard lock(g_mu);
         f.list = g_figure.list;
         f.worn_hide = g_filled.worn_hide;
         f.items = g_filled.items;
-        before = g_masks;
     }
     const void* gradients = nullptr;
     if (!read(at + g_at.scene, &f.scene) || !read(at + g_at.pose, &f.pose) || !read(at + g_at.gradients, &gradients)) return;
@@ -350,9 +350,8 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         if (!read(at + g_at.handles + size_t{s} * g_at.stride, &f.handles[s]) ||
             !read(at + g_at.models + size_t{s} * g_at.stride, &f.models[s]))
             return;
-    // The slots the parts themselves hide are not worn over them.
-    f.hide = same ? u32(d.options + g_at.hide) & ~(before.hides & ~f.worn_hide) : kpl::kAllHidden;
-    f.blend = u32(d.options + g_at.blend);
+    f.hide = g_shown.misses ? kpl::kAllHidden : d.hide;
+    f.blend = d.blend;
     for (uint32_t s = 0; s < kBodySlots; ++s) {
         const uint8_t* r = d.options + size_t{s} * g_l.stride;
         if (!r[g_l.colored]) continue;
