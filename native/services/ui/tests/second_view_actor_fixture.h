@@ -311,10 +311,10 @@ void actors() {
     // Posing one group consumes the slice. Rotate without dropping or partly updating its neighbour.
     opt.omit = 0;
     opt.actors = 2;
-    src.add(0, skeleton.at(), 0, 1, body.at(), 5, 9);
+    src.add(0, skeleton.at(), 0, 1, body.at(), 5, 3);  // equal distance, lower handle comes first
     draw();
     draw();
-    CHECK(sync.cost.actors.shown == 2);
+    CHECK(sync.cost.actors.shown == 2 && b.row[0].group == dst.entries.get<Id>(0) * 65536u);
     const auto allocated = made, freed = destroyed;
     src.joints.set(0, 311u);
     src.joints.set(8 * 48, 411u);
@@ -329,6 +329,24 @@ void actors() {
     draw();
     CHECK(sync.cost.actors.shown == 1 && sync.cost.actors.reasons & KILN_RENDER_VIEW_CLOTH);
     pose_cost = 0;
+    clear();
+
+    // A persistent last-minute mismatch cannot cancel landscape drawings indefinitely.
+    opt.actors = 1;
+    for (unsigned i = 0; i < 3; ++i) {
+        draw();
+        auto original = src.pose(0);
+        auto moved = original;
+        ++moved.allocation;
+        src.put(0, moved);
+        CHECK(!current());
+        src.put(0, original);
+    }
+    draw();
+    CHECK(!b.live && current() && (sync.cost.actors.reasons & KILN_RENDER_VIEW_POSE));
+    now += 1001;
+    draw();
+    CHECK(b.live && current());
     clear();
 }
 }  // namespace furniture

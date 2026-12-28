@@ -101,6 +101,8 @@ struct Sync {
     const KilnApi* services = nullptr;
     KilnOwner owner = 0;
     Local local;
+    unsigned cancelled = 0;
+    uint64_t retry_actors = 0;
     void prepare(const KilnApi& api, KilnOwner who) {
         services = &api;
         owner = who;
@@ -132,7 +134,17 @@ struct Sync {
             c.reasons = KILN_RENDER_VIEW_INVALID;
             return actors->live.empty();
         }
-        if (disabled || !tables || !from.load(s.m, s.from.scene)) {
+        if (!disabled && tables && (cancelled >= 3 || now < retry_actors)) {
+            // Draw the landscape on this step. Retry from an empty actor set after half a second.
+            if (cancelled >= 3) {
+                retry_actors = now + 500;
+                cancelled = 0;
+                c.failed = 1;
+                actors->clear(s, to, c);
+            }
+            c.reasons = KILN_RENDER_VIEW_POSE;
+            c.waiting = 1;
+        } else if (disabled || !tables || !from.load(s.m, s.from.scene)) {
             actors->clear(s, to, c);
             c.reasons = disabled ? KILN_RENDER_VIEW_DISABLED : KILN_RENDER_VIEW_INVALID;
         } else if (!from.away(to)) {
@@ -204,6 +216,12 @@ struct Sync {
     bool current(Mem& m, Clock clock, Address player, Address owned) {
         if (!actors || actors->live.empty()) return true;
         Limit limit{clock, clock.now()};
+        const bool ok = verified(m, player, owned);
+        cost.actors.ms += limit.elapsed();
+        cancelled = ok ? 0 : cancelled + 1;
+        return ok;
+    }
+    bool verified(Mem& m, Address player, Address owned) const {
         Groups from, to;
         Step s{m, calls, {}, {}, {}, {}};
         if (scene != owned || !s.from.load(m, player) || !s.to.load(m, owned) || !same_store(s.to) || !s.from.away(s.to) ||
@@ -223,7 +241,6 @@ struct Sync {
             }
             if (at) return false;
         }
-        cost.actors.ms += limit.elapsed();
         return true;
     }
     bool finish(Mem& m, Address owned) {
