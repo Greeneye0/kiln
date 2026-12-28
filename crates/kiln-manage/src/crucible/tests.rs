@@ -505,8 +505,8 @@ fn a_share_is_canceled_while_the_service_checks_a_file() {
     let started = Instant::now();
     let (got, asked, _) = finish_after("cancel", &[(409, "incomplete"); 9], true, (Duration::from_secs(60), Duration::from_secs(600)), Some(CHECKING));
     let e = got.unwrap_err();
-    assert_eq!((e.code, e.message.as_str(), asked), (ErrorCode::Canceled, "canceled: share again", 0));
-    // and while it waits to ask again
+    assert_eq!((e.code, e.message.as_str(), asked), (ErrorCode::Canceled, "canceled: share again", 1), "asked once, then not waited a minute for");
+    // and in the middle of a wait
     struct Later(Instant);
     impl Progress for Later {
         fn report(&mut self, _: Option<f32>, _: &str) {}
@@ -561,7 +561,9 @@ fn a_pack_over_the_services_size_is_said_before_anything_is_sent() {
     };
     anonymous_size(&index(&[256 << 20, 256 << 20]), false).unwrap();
     for sizes in [&[(256 << 20) + 1][..], &[200 << 20; 3][..]] {
-        assert_eq!(limit(anonymous_size(&index(sizes), false).unwrap_err()).1, "signIn");
+        let e = anonymous_size(&index(sizes), false).unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["fileLimitBytes"], 256 << 20);
+        assert_eq!(limit(e).1, "signIn");
         assert_eq!(limit(anonymous_size(&index(sizes), true).unwrap_err()).1, "link");
     }
 }

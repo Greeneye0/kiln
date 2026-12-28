@@ -353,8 +353,8 @@ pub const CHECKING: &str = "Crucible is checking the file";
 /// A pack, or a file of one, is over what Crucible takes. Nothing was sent. `why`: signIn (an account may send more),
 /// link (made without an account, which keeps its limits), pack, file.
 fn over_limit(why: &str, bytes: u64, limit: u64) -> Error {
-    let (file, pack) = crate::mod_size::SITE_ANONYMOUS;
-    let (file, pack) = (file >> 20, pack >> 20);
+    let anonymous = crate::mod_size::SITE_ANONYMOUS;
+    let (file, pack) = (anonymous.0 >> 20, anonymous.1 >> 20);
     let (size, most) = (crate::util::human_size(bytes), crate::util::human_size(limit));
     let message = match why {
         "signIn" => format!("Without signing in, Crucible takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in with Discord to share it, or save it as a file."),
@@ -362,7 +362,11 @@ fn over_limit(why: &str, bytes: u64, limit: u64) -> Error {
         "file" => format!("One file in this pack is {size}. Crucible takes files up to {most}. Save the pack as a file and send it yourself, or share a smaller one."),
         _ => format!("This pack is {size}. Crucible takes packs up to {most}. Save it as a file and send it yourself, or share a smaller one."),
     };
-    err(ErrorCode::Refused, message).with_detail(serde_json::json!({ "shareLimit": why, "bytes": bytes, "limitBytes": limit }))
+    let mut detail = serde_json::json!({ "shareLimit": why, "bytes": bytes, "limitBytes": limit });
+    if matches!(why, "signIn" | "link") {
+        detail["fileLimitBytes"] = anonymous.0.into();
+    }
+    err(ErrorCode::Refused, message).with_detail(detail)
 }
 
 /// Whether an error is [`over_limit`]'s.
