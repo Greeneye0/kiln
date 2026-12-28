@@ -18,6 +18,10 @@ internal sealed class RenderTextureFakeState
         public bool Mipmaps, ReadBack;
     }
 
+    /// <summary>A picture of the world a test finished for the meshes that show the texture.</summary>
+    public sealed record WorldPicture(ulong Frame, uint Width, uint Height, System.Numerics.Matrix4x4? View,
+        System.Numerics.Matrix4x4? Projection);
+
     public sealed class Tex
     {
         public ulong Handle, Owner, Frame;
@@ -25,13 +29,14 @@ internal sealed class RenderTextureFakeState
         public RenderNative.CameraPhoto? CameraPhoto;
         public string Detail = "";
         public Picture? Waiting, Shown;
+        public WorldPicture? World;
         public bool Replaced, Forgotten;
         public bool Live => State is RenderTextureFake.WaitingState or RenderTextureFake.Ready;
     }
 
     public readonly object Lock = new();
     public readonly List<Tex> All = [];
-    public ulong NextHandle = 1, Frames;
+    public ulong NextHandle = 1, Frames, Pictures;  // Pictures: the number of the last finished picture of the world
     public uint RefuseNext;
     public ViewRoom Room = new();
 }
@@ -70,6 +75,7 @@ internal static unsafe class RenderTextureFake
         "waits until the next step and is then what the texture shows; ReadPixels gives it back when it was set with readBack, " +
         "KilnHarness.RenderTextures.Pixels always. RefuseNext refuses the next picture (GpuMemory, MemoryLimit), EndWorld and " +
         "EndDevice end the textures. CaptureAtRevision records the lease and revision and answers NoWorldSource. ViewRoom is what the test sets. " +
+        "FinishWorldPicture finishes a picture of the world without pixels for the meshes that show a texture. " +
         "Offline: captures (there is no picture of the game: Unreadable, NoWorldSource; " +
         "ui.render_texture is off), drawing, scene surfaces.");
 
@@ -107,6 +113,7 @@ internal static unsafe class RenderTextureFake
     {
         (t.State, t.Reason, t.Detail) = (Ended, reason, detail);
         t.Waiting = t.Shown = null;
+        t.World = null;
     }
 
     private static RenderTextureFakeState? State =>
@@ -410,7 +417,7 @@ internal static unsafe class RenderTextureFake
         return FakeTables.Ok;
     }
 
-    private static void Text(byte* to, int size, string text)
+    public static void Text(byte* to, int size, string text)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         for (var i = 0; i < bytes.Length && i < size - 1; i++) to[i] = bytes[i];

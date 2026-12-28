@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT
+// The depth of a kept game picture (scene_picture.h; render_texture.cpp record_kept_locked): the scene depth one
+// upscaler pass reads (R32, SHADER_READ_ONLY_OPTIMAL as declared), cut to the same window and size as the colour beside
+// it (scene_capture.comp). The nearest texel, never a mix of two depths. The value stays the game's own: reverse Z of
+// the camera kept with the picture. Compiled by gen_scene.sh into scene_spv.h.
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(set = 0, binding = 0) uniform sampler2D src;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    vec4 window;  // the source window in the depth texture's 0..1 (u0, v0, u1, v1)
+    uvec2 size;   // the used part of the destination
+    uvec2 pad;
+} p;
+void main() {
+    uvec2 id = gl_GlobalInvocationID.xy;
+    if (id.x >= p.size.x || id.y >= p.size.y) return;
+    ivec2 extent = textureSize(src, 0);
+    vec2 uv = mix(p.window.xy, p.window.zw, (vec2(id) + 0.5) / vec2(p.size));
+    ivec2 at = clamp(ivec2(floor(uv * vec2(extent))), ivec2(0), extent - 1);
+    imageStore(dst, ivec2(id), vec4(texelFetch(src, at, 0).r, 0.0, 0.0, 0.0));
+}

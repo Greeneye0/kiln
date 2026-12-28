@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "A game picture kept for the game's own passes (1.0; native/services/ui/scene_picture.cpp, faces_depth.cpp and native_images.cpp, docs/re/client-upscale.md): the picture of the world a render texture captures, also in an image of the game's own graph, so a mesh can show it. The image is made with preview/ImageAllocate and the stock target description. Kiln's compute copy writes it at the command the world capture already has (client.d/scene-capture.json). render.scene_picture adds one site: PassRecord's FSR 3 branch declares the image its own compute pass writes, DeclareUse(pass context, &handle, kind upscale/client.fsr.output_kind, &use upscale/client.fsr.output_use), after its inputs. Kiln declares the kept image with that kind and use, so the game's tracker moves it to GENERAL before Kiln's command and back to a sampled layout before the next pass that reads it. Read on client 27410447: kind 1 is VK_IMAGE_LAYOUT_GENERAL, use bit 29 a compute shader's write.",
+  "symbols": {
+    "upscale/client.FsrOutputUseCall": {
+      "comment": "the FSR 3 branch's DeclareUse of the image it writes: r8b = the kind, [rbp+0x168] = the use (a u64, imm32); its target is DeclareUse on every measured build (native/services/ui/tests/scene_picture_sigdb_test.py) and is not a vote here, so a change to this site can only hold render.scene_picture",
+      "find": [
+        {
+          "scope": {
+            "symbol": "upscale/client.PassRecord",
+            "size": 2048
+          },
+          "pattern": "48 8D 55 90 0F 10 4C 24 20 C6 44 24 38 07 41 B0 {upscale/client.fsr.output_kind:d8} 0F 10 44 24 30 49 8B CC 48 C7 85 68 01 00 00 {upscale/client.fsr.output_use:d32} 0F 29 4D 10",
+          "offset": 0
+        }
+      ]
+    }
+  },
+  "constants": {
+    "upscale/client.fsr.output_kind": {
+      "min_votes": 1
+    },
+    "upscale/client.fsr.output_use": {
+      "min_votes": 1
+    },
+    "render/scene_image.format_depth": {
+      "value": 100,
+      "comment": "VK_FORMAT_R32_SFLOAT in the image description's format byte (the game's own format table maps it 1:1, as ui/image.format_rgba8); the kept depth holds the scene depth's own value"
+    },
+    "render/scene_image.usage": {
+      "value": 68,
+      "comment": "the description's usage byte 0x44: sampled (0x04) + storage (0x40), the two bits of ui/image.usage_tile (0x46) without the transfer Kiln's compute copy does not need"
+    }
+  },
+  "features": {
+    "render.scene_picture": {
+      "requires": [
+        "render.capture_world",
+        "ui.native_images"
+      ],
+      "symbols": [
+        "upscale/client.FsrOutputUseCall"
+      ],
+      "constants": [
+        "upscale/client.fsr.output_kind",
+        "upscale/client.fsr.output_use",
+        "render/scene_image.format_depth",
+        "render/scene_image.usage"
+      ]
+    }
+  }
+}

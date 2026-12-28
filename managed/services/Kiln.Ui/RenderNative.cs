@@ -696,6 +696,71 @@ internal static unsafe class RenderNative
         public delegate* unmanaged[Cdecl]<ulong, OutlineCopyState*, int> GetCopy;
     }
 
+    // ---- a picture of the world on a mesh, and what a frame costs (1.0) ----
+    /// <summary>KilnRenderMeshTexture (304 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MeshTexture
+    {
+        public uint Size, State;
+        public ulong Texture, Frame;
+        public uint Session, Width, Height;
+        public float Exposure;
+        public uint HasCamera, Reserved;
+        public System.Numerics.Matrix4x4 View, Projection;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>KilnRenderWork (200 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Work
+    {
+        public uint Size, State;
+        public ulong Frame;
+        public long GpuNs, PicturesNs, CopiesNs, MeshesNs, ViewsNs;
+        public ulong ViewFrame;
+        public long ViewGpuNs;
+        public fixed byte Detail[128];
+    }
+
+    /// <summary>1.0: the three functions after view_room.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TablePictures
+    {
+        public TableViewRoom Base;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, ulong, MeshTexture*, int> MeshTexture;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, MeshTexture*, int> MeshTextureRead;
+        public delegate* unmanaged[Cdecl]<ulong, Work*, int> WorkRead;
+    }
+
+    /// <summary>The 1.0 picture and cost functions, or null without their complete tail (an older kiln-core).</summary>
+    public static TablePictures* Pictures
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TablePictures)) return null;
+            var p = (TablePictures*)t;
+            return p->MeshTexture != null && p->MeshTextureRead != null && p->WorkRead != null ? p : null;
+        }
+    }
+
+    /// <summary>The 1.0 picture and cost functions are here (<see cref="Pictures"/> is not null).</summary>
+    public static bool HasPictures => Pictures != null;
+
+    /// <summary>work_read: the newest finished frame, and one second view's share (<paramref name="view"/> 0: none). The
+    /// result is kiln.render's; <paramref name="detail"/> says what is missing, never null.</summary>
+    public static int ReadWork(ulong view, ref Work work, out string detail)
+    {
+        detail = "";
+        var t = Pictures;
+        if (t == null) return -1;
+        Work w = new() { Size = (uint)sizeof(Work) };
+        var rc = t->WorkRead(view, &w);
+        detail = Text(w.Detail, 128);
+        work = w;
+        return rc;
+    }
+
     /// <summary>The 1.0 outline functions, or null without their complete tail (an older kiln-core).</summary>
     public static TableOutlines* Outlines
     {

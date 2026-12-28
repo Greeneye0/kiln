@@ -628,7 +628,7 @@
       "7": { "wrap": "members" },
       "8": { "wrap": "members" },
       "9": { "wrap": "members" },
-      "10": { "wrap": "members" }
+      "10": { "wrap": "members" }, "11": { "wrap": "members" }
     } },
     "docs/kiln/services/render-textures.md": { "cover": "listed", "fences": {
       "2": { "wrap": "members" },
@@ -661,7 +661,8 @@
     "docs/kiln/render.md": { "cover": "listed", "fences": {
       "6": { "wrap": "file" },
       "7": { "wrap": "method", "stubs": ["ItemId chest", "WorldPosition place"] },
-      "8": { "wrap": "file" }
+      "8": { "wrap": "file" },
+      "10": { "wrap": "method" }
     } }
   }
 }

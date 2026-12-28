@@ -13,7 +13,7 @@ layout(location = 0) in vec2 st;
 layout(location = 1) in vec4 colour;
 #ifdef MATERIAL
 layout(location = 2) flat in vec4 args;
-layout(location = 3) flat in vec4 view; // exposure, projection[10], projection[14], reserved
+layout(location = 3) flat in vec4 view; // exposure, projection[10], projection[14], the picture's used size (0: all of it)
 #ifndef GROUND
 layout(constant_id=0) const uint op0=0;
 layout(constant_id=1) const uint op1=0;
@@ -54,6 +54,13 @@ void main() {
     if (!(gl_FragCoord.z >= z)) discard;
 #endif
     ivec2 size = textureSize(picture, 0);
+#ifdef MATERIAL
+    // A picture of the world may fill only the top left part of its image: 1 + (width-1) + (height-1)*4096.
+    if (view.w > 0.0) {
+        int used = int(view.w) - 1;
+        size = min(size, ivec2(used & 4095, used >> 12) + 1);
+    }
+#endif
     if (any(isnan(st)) || any(isinf(st))) discard;
     vec2 p = clamp(st, 0.0, 1.0) * vec2(size) - 0.5;
     ivec2 i = ivec2(floor(p));

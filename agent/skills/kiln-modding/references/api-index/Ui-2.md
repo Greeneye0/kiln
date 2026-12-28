@@ -224,6 +224,22 @@ enum: Multiply, Add, Invert, Grayscale, Mix, Cycle, DepthFade, CancelExposure
 ## MeshStage `1.0.0` — Where an owned model joins the player's frame.
 enum: None, BeforeWater, BeforeEffects, BeforeGlow, BeforeAA, AfterScene, Auto
 
+## MeshTextureReading `1.0.0` — Which picture of the world a mesh shows.
+- `Detail { get; } -> string` — What is missing, in words.
+- `DisplayName { get; } -> string` — A readable name for the state, never null.
+- `Exposure { get; } -> float` — The game's exposure of that frame, or zero when it is not known.
+- `Frame { get; } -> long` — The game's number of the frame the picture was captured in, the count of `Render.GpuFrames`.
+- `Height { get; } -> int` — Pixels down that the picture used, from the image's top edge.
+- `Projection { get; } -> Matrix4x4?` — View to clip matrix the picture was taken with, or null when it is not known.
+- `Session { get; } -> uint` — The client's world number the picture was captured in.
+- `State { get; } -> MeshTextureState` — What the mesh shows.
+- `Texture { get; } -> RenderTexture?` — The texture set with `SceneMesh.SetTexture`, or null for none.
+- `View { get; } -> Matrix4x4?` — World to view matrix the picture was taken with, or null when it is not known.
+- `Width { get; } -> int` — Pixels across that the picture used, from the image's left edge.
+
+## MeshTextureState `1.0.0` — What a mesh shows of the texture set with `SceneMesh.SetTexture`.
+enum: None, Waiting, Shown
+
 ## MeshUvOp `1.0.0` — An operation on the model's UV coordinates before interpolation.
 enum: Offset, Scale, Swap, FlipU, FlipV, QuarterTurn
 

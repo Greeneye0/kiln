@@ -161,6 +161,33 @@ depth the way the FSR 3 branch hands it to its passes:
 Every value is the same on the four builds; `tools/sigport/tests/test_world_faces_depth.py` checks the addresses and that
 the depth use is the call of DeclareUse with the depth's handle.
 
+### Kept pictures of the world (1.0, client 27410447, static, nothing run)
+What `native/services/ui/faces_depth.cpp` and `scene_picture.cpp` rely on (sigdb `client.d/scene-picture.json`, checked by
+`native/services/ui/tests/scene_picture_sigdb_test.py`):
+- `DeclareUse(ctx, &handle16, kind u8, &use u64)`: kind `7` is SHADER_READ_ONLY_OPTIMAL, kind `1` GENERAL. The FSR 3 branch
+  declares the image its compute passes write with kind `1` and use bit 29 (`0x20000000`, a compute shader's write;
+  `0x11c4c5`). Kiln declares its image the same way before its own compute copy, so the game's tracker makes the barrier
+  before the copy and the one before the next pass that samples it.
+- An image of the graph is `preview/ImageAllocate` (`0x1054a10`): createTextureWithMemory (`0x100abe0`) and a handle. Each image
+  has its own memory, so the planner's shared memory of a frame's transient images has no part in it. Usage bits of the
+  description: 1 copy from, 2 copy to, 4 sampled, 8 colour attachment, `0x10` and `0x20` depth, `0x40` storage.
+- PassRecord returns early for state 0 (no upscaler), after Kiln's own link has run: a second view needs no upscaler.
+- The scene draw (`0x12dd40`) writes the view state's matrices as its last act. Read before that they are the frame before's.
+- The game's own scene depth is described at `0x14b8b0` to `0x14b958`: format 126 (D32), usage bits 4 and 2, and the word
+  `0x0104` at description `+0x2d` (sigdb `client.d/view-target.json`).
+
+### The frame's time stamps (client 27410447)
+Sigdb `client.d/frame-stamps.json`; read by `native/services/ui/work_time.cpp`; static, nothing run.
+- One query pool for the device (`device+0xc38`), 512 stamps a frame slot: 256 pairs. A command list's first stamp
+  (`0xfec7b0`) takes the pair `[frame+0x274]` and counts it up, on the thread that records. From 256 on a list gets none and the
+  game logs `out of frame time query pairs`. So the lists a drawing began are the pairs numbered between its start and end.
+- BeginFrame (`0xfed2e0`) takes the pairs of the frame that used the slot last, reads them with `vkGetQueryPoolResults`
+  (`0xff32e0`: pool handle `pool+0x18`, device `backend+0x798`, times the float at `backend+0xd10`), adds them up into
+  `device+0xc30` and clears the stamps through `0x1031590`, which has that one caller.
+- **The game's own sum is wrong above 128 lists.** Its read takes at most 256 values, 128 pairs, but the loop adds up every pair
+  of the frame, so the rest comes from uninitialised memory of its stack. `device+0xc30` feeds dynamic resolution. Kiln reads the
+  stamps itself, before they are cleared, and has no such limit.
+
 ## Latency
 The client has no Reflex or Anti-Lag code and sets no latency markers (see "What the game ships"), so there is
 nothing honest to read. Kiln shows no latency number.

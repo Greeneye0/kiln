@@ -855,6 +855,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `render.meshLayoutCreate` | Mesh Pipeline Layout Create | client | render | internal | call | `-` | `render/MeshLayoutCreate` | - |
 | `render.meshPipelineCreate` | Mesh Pipeline Create | client | render | internal | call | `-` | `render/MeshPipelineCreate` | - |
 | `render.meshObjectRelease` | Mesh Graphics Object Release | client | render | internal | call | `-` | `render/MeshObjectRelease` | - |
+| `render.frameStampsReset` | Frame Stamps Reset | client | render | internal | before | `-` | `render/FrameStampsReset` | - |
 | `render.graphClose` | Render Graph Owner Closing | client | any | internal | before | `-` | `render/GraphClose` | - |
 | `render.meshDepth` | Current Scene Depth | client | render | internal | call | `-` | `render/MeshDepth` | - |
 | `render.markerBegin` | Render Marker Begin | client | render | internal | call | `-` | `render/MarkerBegin` | - |
@@ -10212,6 +10213,16 @@ Drops a pipeline or pipeline layout reference under the graphics lock and clears
 - Symbol: `render/MeshObjectRelease` (client, render, win64)
 - Stability: internal; capability: `-`
 - Parameters: graphics: opaquePtr (rcx), object: opaquePtr (rdx)
+- Returns: `void`
+
+### `render.frameStampsReset`
+
+Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadFrameCost.
+
+- Stable id: `0x003603fe`
+- Symbol: `render/FrameStampsReset` (client, render, win64)
+- Stability: internal; capability: `-`
+- Parameters: device: opaquePtr (rcx), pool: opaquePtr (rdx), first: u32 (r8d), count: u32 (r9d)
 - Returns: `void`
 
 ### `render.graphClose`

@@ -145,6 +145,12 @@ python3 -I "$here/terrain_region_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT
 bash "$here/mesh_recorder_test.sh"
 bash "$here/mesh_draw_test.sh"
 python3 -I "$here/mesh_recording_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
+# pictures of the world kept in the game's graph, a second view's target and the cost of a frame (1.0): the pure parts, then
+# their game sites on the measured client copies (read as files; the shape only without them)
+bash "$here/scene_picture_test.sh"
+bash "$here/view_target_test.sh"
+bash "$here/work_time_test.sh"
+PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/scene_picture_sigdb_test.py"
 # kiln.ui.native_image (native_images_core.h, kiln#184; Kiln-internal): the core under ASan/UBSan and TSan, then its game
 # sites on the measured client copies (read as files, never launched; the shape only without them)
 bash "$here/native_images_test.sh"

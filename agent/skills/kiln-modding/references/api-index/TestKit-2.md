@@ -397,6 +397,7 @@
 - `All { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — Every texture the mods made, oldest first, ended ones too.
 - `EndDevice() -> void` — The game's graphics device goes away: every texture ends now (`RenderTextureReason.DeviceChanged`).
 - `EndWorld() -> void` — The client world ends (the player leaves the game): every texture ends now (`RenderTextureReason.WorldChanged`).
+- `FinishWorldPicture(RenderTexture texture, int width = 0, int height = 0, Matrix4x4? view = null, Matrix4x4? projection = null) -> bool` — The game finishes a picture of the world for the meshes that show `texture` (`SceneMesh.SetTexture`)...
 - `Live { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — The textures that have not ended, oldest first.
 - `Of(RenderTexture texture) -> TestKit.FakeRenderTexture?` — The texture behind `texture`, or null: not this harness's, or disposed.
 - `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...

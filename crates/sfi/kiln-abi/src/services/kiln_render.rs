@@ -16,6 +16,9 @@ pub const KILN_MATERIAL_STOCK: u32 = 0;
 pub const KILN_MESH_DEPTH_OFF: u32 = 0;
 pub const KILN_MESH_DEPTH_TEST: u32 = 1;
 pub const KILN_MESH_DEPTH_WRITE: u32 = 2;
+pub const KILN_MESH_TEXTURE_NONE: u32 = 0;
+pub const KILN_MESH_TEXTURE_SHOWN: u32 = 2;
+pub const KILN_MESH_TEXTURE_WAITING: u32 = 1;
 pub const KILN_PHOTO_BUSY: u32 = 4;
 pub const KILN_PHOTO_CANCELLED: u32 = 7;
 pub const KILN_PHOTO_IDLE: u32 = 0;
@@ -205,6 +208,8 @@ pub const KILN_TEXT_STYLE_UI_SECONDARY: i32 = 38;
 pub const KILN_TEXT_STYLE_UI_SUBSECTION: i32 = 34;
 pub const KILN_TEXT_STYLE_UI_TAB: i32 = 41;
 pub const KILN_TEXT_STYLE_UI_WINDOW_TITLE: i32 = 33;
+pub const KILN_WORK_READY: u32 = 1;
+pub const KILN_WORK_WAITING: u32 = 0;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -719,6 +724,40 @@ pub struct KilnRenderMaterial {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnRenderMeshTexture {
+    pub size: u32,
+    pub state: u32,
+    pub texture: KilnHandle,
+    pub frame: u64,
+    pub session: u32,
+    pub width: u32,
+    pub height: u32,
+    pub exposure: f32,
+    pub has_camera: u32,
+    pub reserved: u32,
+    pub view: [f32; 16],
+    pub projection: [f32; 16],
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnRenderWork {
+    pub size: u32,
+    pub state: u32,
+    pub frame: u64,
+    pub gpu_ns: i64,
+    pub pictures_ns: i64,
+    pub copies_ns: i64,
+    pub meshes_ns: i64,
+    pub views_ns: i64,
+    pub view_frame: u64,
+    pub view_gpu_ns: i64,
+    pub detail: [core::ffi::c_char; 128],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnRenderPhoto {
     pub size: u32,
     pub state: u32,
@@ -918,4 +957,7 @@ pub struct KilnRenderApi {
     pub outline_colors: Option<unsafe extern "C" fn(*mut KilnRenderOutlineColors) -> KilnResult>,
     pub outline_copy: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderOutlineCopy) -> KilnResult>,
     pub view_room: Option<unsafe extern "C" fn(*mut KilnRenderViews) -> KilnResult>,
+    pub mesh_texture: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, KilnHandle, *mut KilnRenderMeshTexture) -> KilnResult>,
+    pub mesh_texture_read: Option<unsafe extern "C" fn(KilnOwner, KilnHandle, *mut KilnRenderMeshTexture) -> KilnResult>,
+    pub work_read: Option<unsafe extern "C" fn(KilnHandle, *mut KilnRenderWork) -> KilnResult>,
 }

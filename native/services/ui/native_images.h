@@ -6,6 +6,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_native_image.h"
+#include "scene_picture_core.h"
 
 namespace kui::native_images {
 // the table ui.cpp registers (any time: before ready its pools hold nothing and supply defers)
@@ -22,6 +23,16 @@ void graph_close(uintptr_t graph);
 void ready(const KilnApi* api, KilnOwner owner);
 // whether the pump has anything to do (character_preview.cpp's RecordFrame entry link: one relaxed load)
 bool busy();
+// The game's images for scene_picture.cpp, on the render thread: a colour (RGBA8) or a depth (R32F) image the game's own
+// graph owns, sampled by its passes and written by Kiln's compute copy. The same sites and guards as the tiles above.
+bool scene_images_ok();
+uintptr_t graph_of(uintptr_t app);  // the graph the application records its frame in; 0: none now
+kpicture::Call scene_image(uint64_t graph, uint32_t width, uint32_t height, bool depth, uint64_t* owner, uint64_t* id);
+// The colour (`depth` false) or the depth a second view is drawn into, made the same way; scene_image_release gives it back.
+bool view_targets_ok();
+kpicture::Call view_target_image(uint64_t graph, uint32_t width, uint32_t height, bool depth, uint64_t* owner, uint64_t* id);
+kpicture::Call scene_image_release(uint64_t graph, uint64_t owner, uint64_t id);
+bool read_word(uintptr_t at, uintptr_t* out);  // one guarded read
 // character_preview.cpp's RecordHook link, on the render thread, for the application whose frame it records
 void frame(uintptr_t app);
 // game.cpp's GameUiFrame hook, on the UI thread, after the game's UI frame: UI ids of images going back are freed

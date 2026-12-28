@@ -43,6 +43,13 @@ bool photo_clock(uintptr_t graph, uintptr_t graphics, uint64_t& value) {
     value = submitted;
     return answers && graph == 12 && graphics == 14;
 }
+uint64_t next = 1, completed = 0;  // the game's own frames, for the kept pictures
+KilnResult KILN_CALL query(KilnRenderGpuFrames* out) {
+    out->available = answers;
+    out->next = next;
+    out->completed = completed;
+    return KILN_OK;
+}
 }
 namespace witness {
 kphoto::Withdraw stop{};
@@ -143,6 +150,7 @@ struct Pool { uint32_t max = 0; std::set<uint64_t> sets; };
 struct Commands {
     std::vector<std::function<void()>> run;
     std::vector<uint64_t> images, buffers, samples;
+    unsigned dispatches{};
 };
 struct Flight { uint64_t fence = 0; Commands work; };
 
@@ -343,7 +351,9 @@ VkResult VKAPI_CALL CreateDescriptorPool(VkDevice, const VkDescriptorPoolCreateI
     return VK_SUCCESS;
 }
 void VKAPI_CALL DestroyDescriptorPool(VkDevice, VkDescriptorPool p, const VkAllocationCallbacks*) { pools.erase(id(p)); }
+int fail_set = 0;
 VkResult VKAPI_CALL AllocateDescriptorSets(VkDevice, const VkDescriptorSetAllocateInfo* ai, VkDescriptorSet* out) {
+    if (fail_set && --fail_set == 0) return VK_ERROR_OUT_OF_POOL_MEMORY;
     Pool& p = pools[id(ai->descriptorPool)];
     if (p.sets.size() >= p.max) return VK_ERROR_OUT_OF_POOL_MEMORY;
     p.sets.insert(++next);
@@ -364,6 +374,7 @@ void VKAPI_CALL CmdBindPipeline(VkCommandBuffer, VkPipelineBindPoint, VkPipeline
 void VKAPI_CALL CmdBindDescriptorSets(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32_t, uint32_t, const VkDescriptorSet* s, uint32_t, const uint32_t*) { bound = id(*s); }
 void VKAPI_CALL CmdPushConstants(VkCommandBuffer, VkPipelineLayout, VkShaderStageFlags, uint32_t, uint32_t, const void*) {}
 void VKAPI_CALL CmdDispatch(VkCommandBuffer cb, uint32_t, uint32_t, uint32_t) {
+    ++of(cb).dispatches;
     const uint64_t image = set_image[bound];
     of(cb).images.push_back(image);
     CHECK(!images[image].sampled);
@@ -509,6 +520,40 @@ bool image_decode_png(const void* png, size_t len, std::vector<uint8_t>* rgba, u
 uint64_t vk_presents() { return host::presents; }
 void vk_add_swapchain_usage(uint32_t) {}
 namespace faces_depth { void want() {} }
+// scene_picture.cpp: its own rules over images the fake driver knows, as the game would make them
+namespace scene_pictures {
+struct GameImages final : kpicture::Engine {
+    std::map<uint64_t, VkImageView> views;  // by the image's number in the game's graph
+    int depths = 0;
+    kpicture::Call allocate(uint64_t graph, uint32_t w, uint32_t h, bool depth, kpicture::Ref* out) override {
+        VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ci.extent = {w, h, 1};
+        ci.format = depth ? VK_FORMAT_R32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+        ci.mipLevels = 1;
+        VkImage image{};
+        gpu::CreateImage({}, &ci, nullptr, &image);
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = image;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        gpu::CreateImageView({}, &vi, nullptr, &views[gpu::id(image)]);
+        *out = {graph, gpu::id(image)};
+        depths += depth;
+        return kpicture::Call::ok;
+    }
+    kpicture::Call release(uint64_t, kpicture::Ref* ref) override {
+        gpu::DestroyImageView({}, views[ref->id], nullptr);
+        views.erase(ref->id);
+        gpu::DestroyImage({}, gpu::handle<VkImage>(ref->id), nullptr);  // checks that no frame in flight uses it
+        return kpicture::Call::ok;
+    }
+};
+GameImages images;
+kpicture::Core core(images);
+void drop(KilnHandle t) { core.drop(t); }
+bool pending(KilnHandle t, uint64_t serial) { return core.pending(t, serial); }
+void executed(uint64_t serial) { core.executed(serial); }
+bool expects(KilnHandle t) { return core.expects(t); }
+}  // namespace scene_pictures
 void KILN_CALL owner_retiring(KilnOwner, void*) {}  // owner_retire.cpp's own observer: it knows nothing of render textures
 namespace vk {
 ExternalTexture register_external_image(VkImage image, const VkImageViewCreateInfo& view, VkFormat format, VkExtent2D extent,
@@ -1729,6 +1774,238 @@ static void threads() {
     o.close();
 }
 
+// Kept game pictures and second views on the executor's side: what faces_depth.cpp hands over is copied into the game's
+// images first, from the same colour, and only what was copied counts as a picture.
+namespace kept {
+namespace sp = kui::scene_pictures;
+namespace gf = kui::gpu_frames;
+constexpr uint64_t kGraph = 0x77;
+// A frame of the game up to its passes: the pump.
+void next_frame() {
+    ++gf::next;
+    sp::core.pump(kGraph, gf::next, gf::completed, 4);
+}
+// One upscaler pass of `view`: its due pictures begun and declared, then Kiln's command run. The number of copies.
+uint32_t pass(Overlay& o, uint64_t view = 0, bool with_pictures = true, uint32_t w = 1280, uint32_t h = 720, bool depth = true,
+              const std::function<void()>& before_command = {}) {
+    auto src = o.world_source();
+    src.second = view, src.render_w = w, src.render_h = h;
+    rt::PictureWrites writes;
+    rt::DuePicture due[kpicture::kWritesAPass];
+    const uint32_t n = with_pictures ? rt::due_pictures(view, due) : 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        kpicture::Description what;
+        what.view = view, what.frame = gf::next, what.width = w, what.height = h, what.depth = depth;
+        kpicture::Write out;
+        if (!sp::core.begin(due[i].texture, kGraph, what, &out)) continue;
+        auto& item = writes.items[writes.count++];
+        item = {out.serial, out.texture, sp::images.views[out.color.id], out.depth ? sp::images.views[out.depth.id] : VkImageView{},
+                out.width, out.height, {0, 0, 1, 1}};
+        if (item.depth) writes.depth = gpu::handle<VkImageView>(0xDEF), writes.depth_w = 1920, writes.depth_h = 1080;
+    }
+    writes.frame = gf::next;
+    if (before_command) before_command();
+    return rt::record_world(reinterpret_cast<VkCommandBuffer>(&o.game), src, writes);
+}
+gpu::Image& image_of(VkImageView view) { return gpu::images.at(gpu::views.at(gpu::id(view)).image); }
+uint32_t first_pixel(uint64_t ref) {
+    const auto found = sp::images.views.find(ref);
+    if (found == sp::images.views.end()) return kNothing;
+    const auto& px = image_of(found->second).levels[0].px;
+    return px.empty() ? kNothing : px[0];
+}
+void game_images_are_general() {  // what the game's barrier before Kiln's command does
+    for (const auto& [ref, view] : sp::images.views) image_of(view).levels[0].layout = VK_IMAGE_LAYOUT_GENERAL;
+}
+}  // namespace kept
+
+static void failed_kept_pair() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle t = make(64, 64);
+    CHECK(rt::feed(kMod, t, 5) == KILN_OK);
+    o.frame();
+    CHECK(sp::core.bind(kMod, t, 64, 64, true));
+    next_frame();
+    next_frame();
+    game_images_are_general();
+    o.game = {};
+    gpu::fail_set = 2;
+    CHECK(pass(o, 5) == 1 && !gpu::fail_set);
+    CHECK(o.game.dispatches == 1);  // only the ordinary copy, never half of a kept pair
+    o.frames(2);
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(!sp::core.counts().made);
+    game_images_are_general();
+    o.game = {};
+    CHECK(pass(o, 5, true, 1280, 720, true, [] { sp::core.invalidate(); }) == 1);
+    CHECK(o.game.dispatches == 1);  // an old command cannot write images after invalidation
+    o.frames(2);
+    gpu::finish();
+    gf::completed = gf::next;
+    CHECK(rt::release(t) == KILN_OK);
+    sp::core.close(kGraph);
+    o.close();
+    g_backend.world = world;
+}
+
+static void kept_pictures() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle t = make(640, 360), plain = make(64, 64);
+    CHECK(ask(t, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT, 16) == KILN_OK);
+    rt::DuePicture due[kpicture::kWritesAPass];
+    CHECK(!rt::due_pictures(0, due));  // its objects come with the next overlay frame
+    o.frame();
+    host::ms += 20;
+    CHECK(rt::due_pictures(0, due) == 1 && due[0].texture == t && due[0].window[2] == 1);
+    // Nobody shows it in the game's frame: the ordinary copy alone, no image of the game's.
+    const size_t before = gpu::objects();
+    next_frame();
+    CHECK(pass(o) == 1 && gpu::objects() == before && sp::core.counts().made == 0);
+    o.frames(2);
+    const auto lease = sp::core.bind(kMod, t, 640, 360, true);
+    next_frame();
+    next_frame();
+    CHECK(sp::images.views.size() == 2 && sp::images.depths == 1);
+    game_images_are_general();
+    host::ms += 20;
+    gpu::world_color = kGreen;
+    CHECK(pass(o) == 2);  // the game's image and the overlay's
+    o.frame();
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    kpicture::Shown shown;
+    CHECK(sp::core.sample(lease, kGraph, gf::next, &shown, nullptr) && shown.picture.depth && shown.picture.frame == gf::next - 1);
+    CHECK(first_pixel(shown.color.id) == kGreen && first_pixel(shown.depth.id) == kGreen);
+    CHECK(info(t).captures >= 1);
+    // The release comes after the pass was recorded and before the command runs: nothing is written, nothing shown.
+    const KilnHandle gone = make(64, 64);
+    CHECK(ask(gone, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT, 16) == KILN_OK);
+    o.frame();
+    const auto short_lease = sp::core.bind(kMod, gone, 64, 64, false);
+    next_frame();
+    game_images_are_general();
+    host::ms += 20;
+    pass(o, 0, true, 1280, 720, true, [&] { rt::release(gone); });
+    CHECK(!sp::core.sample(short_lease, kGraph, gf::next, &shown, nullptr));
+    CHECK(sp::core.counts().entries == 1 && sp::core.counts().dying == 1);
+    o.frame();
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(!sp::core.counts().dying);
+    // Many frames: the descriptor sets go round, their number does not grow with the frames.
+    size_t sets = 0;
+    for (int i = 0; i < 200; ++i) {
+        host::ms += 20;
+        next_frame();
+        CHECK(pass(o) >= 1);
+        o.frame();
+        gf::completed = gf::next - 3;
+        if (i == 20) for (const auto& [h, p] : gpu::pools) sets += p.sets.size();
+    }
+    size_t later = 0;
+    for (const auto& [h, p] : gpu::pools) later += p.sets.size();
+    CHECK(later == sets);
+    // The game lets go of its clock: no copy may reuse a set it cannot date, the overlay's copy goes on.
+    gf::answers = false;
+    host::ms += 20;
+    const auto made = sp::core.counts().made;
+    CHECK(pass(o) == 1);
+    gf::answers = true;
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(sp::core.counts().made <= made);  // begun, never run: no picture
+    o.frames(2);
+    CHECK(rt::release(t) == KILN_OK && !sp::core.leased());
+    // A single capture waits for the pass that fills the game's image as well, at most half a second.
+    CHECK(ask(plain, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    o.frame();
+    const auto one = sp::core.bind(kMod, plain, 64, 64, false);
+    host::ms += 20;
+    CHECK(!pass(o, 0, true));
+    next_frame();
+    game_images_are_general();
+    CHECK(pass(o, 0, true) == 2);
+    o.frame();
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(sp::core.sample(one, kGraph, gf::next, &shown, nullptr) && shown.picture.width == 64);
+    CHECK(ask(plain, KILN_RENDER_CAPTURE_WORLD) == KILN_OK);
+    o.game = {};
+    CHECK(!pass(o, 0, false));
+    host::ms += 501;
+    CHECK(pass(o, 0, false) == 1);  // no such pass came: the overlay's copy alone
+    o.frames(2);
+    // The game closes its graph: its images go, the texture lives on.
+    gpu::finish();
+    sp::core.close(kGraph);
+    CHECK(sp::images.views.empty());
+    CHECK(rt::release(plain) == KILN_OK);
+    sp::core.pump(kGraph, gf::next, gf::next);
+    CHECK(!sp::core.busy());
+    o.close();
+    g_backend.world = world;
+}
+
+static void second_views() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle own = make(64, 64), other = make(64, 64);
+    const auto want = [&](KilnHandle t) { return o.look(t); };
+    CHECK(rt::feed(kOther, other, 5) == KILN_ERR_NOT_FOUND && rt::feed(kMod, other, 0) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && rt::fed(5) && rt::view_wanted(5) && !rt::fed(6));
+    CHECK(!rt::world_wanted());  // the player's own passes hear nothing of it
+    CHECK(ask(own, KILN_RENDER_CAPTURE_WORLD | KILN_RENDER_CAPTURE_REPEAT, 16) == KILN_OK && rt::world_wanted());
+    o.frame();
+    host::ms += 20;
+    o.game = {};
+    // Both views in one frame, in both orders: each texture takes its own view's colour.
+    for (int first = 0; first < 2; ++first) {
+        const auto draw = [&](uint64_t view, uint32_t color) {
+            gpu::world_color = color;
+            CHECK(pass(o, view, false, view ? 320 : 1280, view ? 180 : 720) == 1);
+        };
+        if (first) draw(5, kBlue), draw(0, kRed);
+        else draw(0, kRed), draw(5, kBlue);
+        CHECK(!pass(o, 6, false));
+        o.frames(2);
+        gpu::world_color = kGreen;
+        host::ms += 20;
+    }
+    CHECK(want(other) == kBlue);
+    // The view rests for minutes: its texture keeps the picture, waits for nothing and refuses nothing.
+    host::ms += 120000;
+    o.frames(5);
+    CHECK(want(other) == kBlue && info(other).refusal == KILN_RENDER_TEXTURE_OK && rt::fed(5));
+    // A drawing without a picture says why; the next one is copied.
+    rt::view_no_source(5, "nothing");
+    CHECK(std::strstr(info(other).detail, "second view") && rt::fed(5));
+    gpu::world_color = kRed;
+    CHECK(pass(o, 5, false) == 1);
+    o.frames(2);
+    CHECK(want(other) == kRed);
+    // The newest request wins: a capture, pixels, a stop and the view's own end.
+    CHECK(set(other, 64, 64, kGlass) == KILN_OK && !rt::fed(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && ask(other, KILN_RENDER_CAPTURE_STOP) == KILN_OK && !rt::fed(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && ask(other, KILN_RENDER_CAPTURE_WORLD) == KILN_OK && !rt::fed(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK);
+    rt::unfeed(5);
+    CHECK(!rt::fed(5) && !rt::view_wanted(5));
+    CHECK(rt::feed(kMod, other, 5) == KILN_OK && rt::release(other) == KILN_OK && !rt::fed(5));
+    o.frames(2);
+    o.close();
+    g_backend.world = world;
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     api::start();
@@ -1750,6 +2027,9 @@ int main(int argc, char** argv) {
     RUN(ends_anywhere);
     RUN(owner_unloads_during_a_set);
     RUN(world_captures);
+    RUN(kept_pictures);
+    RUN(failed_kept_pair);
+    RUN(second_views);
     RUN(photos);
     RUN(many_textures);
     RUN(the_warning_names_the_mod);

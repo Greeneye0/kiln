@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "The colour and depth image a second view is drawn into (1.0; native/services/ui/scene_picture.cpp, native_images.cpp, docs/re/client-upscale.md). Both are made with preview/ImageAllocate, each with its own memory, as the game makes its preview's target; the colour is that target's description in ui/image.format_rgba8 and preview/target.usage. render.view_target adds the depth: the game's own scene depth, described where the frame's images are planned. Read on client 27410447 (0x14b8b0): format 126 (D32), usage bits 4 and 2 (a depth attachment a pass can read), and the word at description +0x2d, 0x0104.",
+  "symbols": {
+    "@render/SceneDepthDesc": {
+      "comment": "[rsp+0x30] is the image description: the usage byte +0x16, the format +0x15, the word +0x2d; then the pass that wants a second depth ([r15+0x5a])",
+      "find": [
+        {
+          "pattern": "88 4C 24 46 49 8B D5 C6 44 24 45 {render/view_target.depth_format:d8} 66 C7 44 24 5D {render/view_target.depth_start:d16} 45 38 67"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "render/view_target.depth_format": {
+      "min_votes": 1
+    },
+    "render/view_target.depth_start": {
+      "min_votes": 1
+    },
+    "render/view_target.depth_start_at": {
+      "value": 45,
+      "comment": "the word's place in the description: [rsp+0x5d] less its base [rsp+0x30]"
+    },
+    "render/view_target.depth_usage": {
+      "value": 20,
+      "comment": "the usage byte the loop before the site makes of the two bit numbers 4 and 2 (mov word [rbp-0x60], 0x204; bts ecx, eax): a depth attachment, sampled"
+    }
+  },
+  "features": {
+    "render.view_target": {
+      "requires": [
+        "ui.native_images"
+      ],
+      "symbols": [
+        "@render/SceneDepthDesc"
+      ],
+      "constants": [
+        "preview/target.usage",
+        "render/view_target.depth_format",
+        "render/view_target.depth_start",
+        "render/view_target.depth_start_at",
+        "render/view_target.depth_usage"
+      ]
+    }
+  }
+}

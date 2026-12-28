@@ -249,6 +249,40 @@ rejection. The previous working program stays available. `Move` keeps the
 material. `ClearMaterial` and full model replacement restore the stock program.
 See the [stage interface](../services/scene-textures-and-surfaces.md#mesh-materials-since-10).
 
+### Show the world on your model
+
+`SetTexture` puts a render texture's picture of the world on the model, in place of its own picture. The game draws the
+model with it, so walls, exposure and anti-aliasing work as for any other model. Capture as often as you need:
+
+```csharp
+private RenderTexture? _live;
+
+public string? ShowTheWorld(SceneMesh pane)
+{
+    _live ??= Render.CreateTexture(1024, 512, "Live picture");
+    var queued = _live.CaptureWorldEvery(System.TimeSpan.FromMilliseconds(50));
+    return queued == RenderTextureReason.None ? pane.SetTexture(_live) : queued.DisplayName();
+}
+
+public string WhatItShows(SceneMesh pane)
+{
+    var now = pane.ReadTexture();
+    return now.State == MeshTextureState.Shown ? $"frame {now.Frame}, {now.Width} x {now.Height}" : now.Detail;
+}
+```
+
+- The model shows its own picture until the first picture of the world is finished, and keeps the last one when the
+  captures stop. Give it a colour that looks fine meanwhile.
+- A picture is always a little old: it is the newest finished one, never the current frame's. `ReadTexture` says which
+  frame it is from, how much of the texture it used, and the camera's `View` and `Projection` at that moment.
+- The picture fills the UV range zero to one, also when the game draws at a lower size than your texture.
+- Several models may show one texture. It costs one copy, however many show it.
+- If the texture ends while the model is still alive, the model shows its own picture again. `ReadTexture` returns
+  `Waiting` and gives the reason in `Detail`. Bind a new texture or call `ClearTexture` to remove the binding.
+- `Update`, `Move` and a new material keep the texture. `ClearTexture` goes back to the model's own picture.
+- `Render.MeshTexturesAvailable` says whether this game build can do it. Otherwise `SetTexture` returns the reason.
+- To see what it costs, read [`Render.ReadFrameCost`](../render.md#what-a-frame-costs-since-10).
+
 ## Take a photo without your character (since 1.0)
 
 Ask once from a client mod. The player will see their body and carried equipment
@@ -494,4 +528,5 @@ asking for another view. See [Room for a second view](../render.md#room-for-a-se
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.
 - **Scope.** Use `SceneMesh.SetMaterial` for your own triangles. Overlay surfaces still use Kiln's stock pass.
   A second camera and a picture on a creature's or prop's shared game material remain in the service page's Held table.
-- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame.
+- **No overlay feedback.** A world capture precedes overlay surfaces. It may include models drawn in the game frame: a
+  model that shows the world appears in the next picture with the one before it.

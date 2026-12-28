@@ -120,3 +120,21 @@ public sealed class SeekMod : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_render_10
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 746 "docs/kiln/render.md"
+// once a second or in every frame, while you look at the numbers
+var cost = Render.ReadFrameCost();
+if (cost.Ready)
+    Log.Info($"frame {cost.Frame}: graphics {cost.Graphics?.TotalMilliseconds:F2} ms, Kiln {cost.KilnTotal.TotalMilliseconds:F3} ms");
+else
+    Log.Info(cost.Detail);
+#line default
+        }
+    }
+}

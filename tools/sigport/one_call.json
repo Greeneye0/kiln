@@ -14,6 +14,7 @@
     "players/EquipmentVisibility": "players.equipmentVisibility",
     "players/OutsideZoneTick": "players.outsideZoneTick",
     "render/BrickFocus": "render.brickFocus",
+    "render/FrameStampsReset": "render.frameStampsReset",
     "render/GlowPre": "render.glowPre",
     "render/HideThreshold": "render.hideThreshold",
     "render/PreWater": "render.preWater",

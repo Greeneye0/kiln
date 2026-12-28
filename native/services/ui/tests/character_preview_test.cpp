@@ -34,6 +34,9 @@ static Ledger ledger;
 Ledger& scenes() { return ledger; }
 void renderer_starts(uintptr_t, uint32_t, uint32_t, uint32_t, uint32_t) {}
 }
+bool kui::scene_pictures::busy() { return false; }
+void kui::scene_pictures::frame(uintptr_t) {}
+#include "work_time_stub.h"
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

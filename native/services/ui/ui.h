@@ -706,6 +706,8 @@ void vk_status(KilnUiStatus* out);
 // A window message the display's scale follows (display_scale.h: WM_DPICHANGED, WM_DISPLAYCHANGE, WM_WINDOWPOSCHANGED):
 // noted for the next overlay frame, which works the scale out again. The window procedure's thread (input.cpp).
 void vk_display_message(HWND hwnd, uint32_t msg, uint64_t wparam);
+// A Vulkan function of the game's device, from the driver and not through Kiln's own hooks. Any thread; null: none yet.
+void* vk_device_function(void* device, const char* name);
 uint64_t vk_presents();  // frames the game presented through Kiln's present hook (the overlay crash guard)
 bool vk_drawing();       // a present call is making the overlay's frame right now (vk.cpp draw(), past its checks)
 KilnResult vk_subscribe_pre_overlay(KilnOwner owner, KilnUiPreOverlayFn fn, KilnUiSwapchainGoneFn gone, void* user, KilnHandle* out);

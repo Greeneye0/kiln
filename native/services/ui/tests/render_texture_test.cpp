@@ -495,6 +495,26 @@ static void world_stale_refusal() {
     CHECK(core.world_due() == UINT64_MAX);
 }
 
+static void kept_follow_the_plan() {
+    krtex::Core core;
+    const auto b = world_ok();
+    auto c = once(KILN_RENDER_CAPTURE_WORLD);
+    for (uint64_t i = 0; i < 6; ++i) {
+        const auto t = make(core, 7, 64, 32, b);
+        CHECK(core.capture(t, &c, i, b) == KILN_OK);
+    }
+    const auto due = core.peek_world(7, 0);
+    const auto plan = core.plan_world(7);
+    CHECK(due.size() == plan.size() && plan.size() == 4);
+    for (size_t i = 0; i < plan.size(); ++i) CHECK(due[i].handle == plan[i].handle);
+    krtex::Core big;
+    for (uint64_t i = 0; i < 2; ++i) {
+        const auto t = make(big, 7, 2560, 1800, b);
+        CHECK(big.capture(t, &c, i, b) == KILN_OK);
+    }
+    CHECK(big.peek_world(7, 0).size() == 1 && big.plan_world(7).size() == 1);
+}
+
 static void world_end_in_flight() {
     krtex::Core core;
     const krtex::Backend b = world_ok();
@@ -799,6 +819,7 @@ static void upload_interleavings() {
 }
 
 int main() {
+    kept_follow_the_plan();
     limits_and_refusals();
     capture_requests();
     mip_chain();

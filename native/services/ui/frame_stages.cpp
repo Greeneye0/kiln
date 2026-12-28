@@ -8,9 +8,11 @@
 #include <utility>
 #include "frame_stages.h"
 #include "mesh_draw.h"
+#include "scene_picture.h"
 #include "render_texture.h"
 #include "gpu_frames.h"
 #include "vk_work_gate.h"
+#include "work_time.h"
 #include "game_functions/render.g.h"
 #include "ui.h"
 
@@ -21,6 +23,7 @@ namespace render = gf::render;
 struct Layout {
     int64_t host{}, client{}, world{}, scene{}, state{}, post{}, aa{}, colour{}, output{}, input_colour{};
     int64_t preview{}, preview_scene{};
+    int64_t camera{}, projection{}; // of the call that returned (0: not on this build)
     bool glow{}, final{}, can_preview{};
 };
 bool load_layout(Layout& l) {
@@ -39,6 +42,8 @@ bool load_layout(Layout& l) {
     l.can_preview = field("preview/client.preview", l.preview) && field("preview/instance.scene", l.preview_scene);
     l.final = feature("render.frame_output") && field("stages/view.output", l.output) && l.output != l.colour;
     if (!field("stages/view.aa", l.aa) || !field("upscale/client.in.color", l.input_colour)) l.aa = 0;
+    if (!feature("render.mesh_space") || !field("mesh/state.view", l.camera) || !field("mesh/state.projection", l.projection))
+        l.camera = l.projection = 0;
     return true;
 }
 
@@ -164,6 +169,12 @@ struct Game final : Backend {
 Game game;
 Router router(game);
 
+// The scene draw writes its matrices only when it is done: before that they are the frame before's.
+void pose_pictures(uint64_t view, const Frame& f) {
+    kpicture::Camera c;
+    if (game.layout.camera && get(f.state, game.layout.camera, c.view) && get(f.state, game.layout.projection, c.projection))
+        scene_pictures::pose(view, f.number, c);
+}
 void* view(void* result, void* scene, void* context, void* input, void* target) {
     auto original = next<View>(Place::view);
     Frame f{};
@@ -175,6 +186,7 @@ void* view(void* result, void* scene, void* context, void* input, void* target) 
     if (!scope.saved) router.begin(f);
     else if (scope.saved->kind != Kind::primary) f.kind = scope.saved->kind;
     void* answer = original(result, scene, context, input, target);
+    if (scene_pictures::unposed() && f.kind == Kind::primary) pose_pictures(0, f);
     if (f.epoch) router.finish(f, answer == result ? answer : nullptr);
     return answer;
 }
@@ -256,6 +268,19 @@ bool photo_complete(Frame& f, void* result) {
     return result && router.live(f, KILN_RENDER_AFTER_SCENE) && game.complete(f, result);
 }
 
+bool secondary_colour(const Frame& f, const void* state, const void* input, Image& colour) {
+    if (f.kind != Kind::secondary || !f.view || !f.state || !f.graph || !g_api) return false;
+    std::call_once(game.init, [&] { game.checked = load_layout(game.layout); });
+    const auto& l = game.layout;
+    Image own{}, read{};
+    if (!game.checked || !l.aa || uintptr_t(state) != f.state + l.aa || !get(f.state, l.colour, own) ||
+        !get(uintptr_t(input), l.input_colour, read) || own != read || own.graph != f.graph || !own.id) return false;
+    colour = own;
+    Predicate p{};
+    if (!l.final || !get(f.state, l.aa, p) || !p.output()) return true;
+    return get(f.state, l.output, colour) && colour.graph == f.graph && colour.id && colour != own;
+}
+
 void ready(bool cleanup) { accepting.store(cleanup, std::memory_order_release); }
 KilnResult KILN_CALL watch(KilnOwner owner, uint32_t mask, KilnHandle* out) {
     if (out) *out = 0;
@@ -266,6 +291,7 @@ KilnResult KILN_CALL read(KilnOwner owner, KilnHandle handle, KilnRenderStages* 
 void retire(KilnOwner owner) {
     if (owner) {
         mesh::retire(owner);
+        scene_pictures::retire(owner);
         router.retire(owner);
     }
 }
@@ -273,11 +299,15 @@ void invalidate(uint32_t reason) {
     rtex::stop_photo();
     router.invalidate(reason);
     mesh::invalidate(reason);
+    scene_pictures::invalidate();
+    work_time::invalidate();
 }
 void shutdown() {
     accepting.store(false, std::memory_order_release);
     rtex::stop_photo();
     mesh::shutdown();
+    scene_pictures::shutdown();
+    work_time::shutdown();
     router.retire(0);
 }
 } // namespace kui::stages

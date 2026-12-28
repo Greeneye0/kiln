@@ -28,6 +28,17 @@ alignas(8) uint8_t bytes[512];
 Block chunk;
 int calls{}, links{}, watches{}, pools{}, draws{}, ended{}, released{}, checks{}, messages{}, borrows{};
 uint64_t picture_serial{};
+struct GameImages final : kpicture::Engine {
+    uint64_t next{50};
+    int made{};
+    kpicture::Call allocate(uint64_t g,uint32_t,uint32_t,bool,kpicture::Ref* out) override {
+        ++made; *out={g,++next}; return kpicture::Call::ok;
+    }
+    kpicture::Call release(uint64_t,kpicture::Ref*) override { --made; return kpicture::Call::ok; }
+} game_images;
+kpicture::Core scenes(game_images);
+uint64_t described{};   // the picture the last descriptor names
+bool refuse_scene{}, end_during_bind{}, texture_ended{};
 KilnGameFuncFn closing{};
 void* cookie{};
 bool loaded{}, deny{}, feedback{}, no_memory{};
@@ -105,6 +116,7 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
         assert(set[0]==3 && set[1]==100 && set[2] && (set[3]==1 || set[3]==2));
         const auto* binding = reinterpret_cast<const Word*>(set[2]);
         assert(binding[0]==3 && binding[1]==graph.ptr() && binding[2]>2 && binding[3]==7);
+        described=binding[2];
         if (set[3]==2) assert(binding[5]==3 && binding[6]==graph.ptr() &&
                              binding[7]==4+depth_slot && binding[8]==7);
         ret=104; break;
@@ -128,6 +140,122 @@ KilnResult dispatch(KilnOwner owner,uint32_t id,KilnCallFrame* f) {
     }
     gf::detail::write_ret(f,ret);
     return KILN_OK;
+}
+// A picture of the world on a model: until one is finished the model's own, then the newest finished one with the size
+// it used, in every pass of the mesh. `step` starts a frame, `close` ends the game's graph.
+template<class Step,class Close>
+void scene_texture(kui::stages::Frame& f,kui::stages::Stage& s,KilnRenderMesh d,KilnRenderMeshState& status,Step step,Close close) {
+    using kui::stages::Place;
+    constexpr KilnHandle texture_id=900;
+    const auto before=s;
+    camera.put(160,depth_slot);
+    KilnHandle mesh{},next{};
+    d.move=d.cut=0; d.stage=KILN_RENDER_BEFORE_AA; d.depth=KILN_MESH_DEPTH_WRITE; d.motion=1;
+    assert(submit(11,0,&d,&mesh)==KILN_OK);
+    KilnRenderMeshTexture t{};
+    assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_ERR_INVALID_ARGUMENT);   // no size
+    t.size=sizeof t;
+    assert(texture_read(11,mesh,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_NONE && !*t.detail);
+    assert(!scenes.busy());
+    assert(kui::mesh::texture(22,mesh,texture_id,&t)==KILN_ERR_NOT_FOUND && *t.detail);
+    t.size=sizeof t;
+    assert(kui::mesh::texture(11,mesh,texture_id+1,&t)==KILN_ERR_NOT_FOUND && *t.detail);
+    t.size=sizeof t;
+    refuse_scene=true;
+    assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_ERR_UNAVAILABLE && *t.detail);
+    refuse_scene=false;
+    assert(!scenes.leased());
+    end_during_bind=true;
+    assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_ERR_NOT_FOUND && !scenes.leased());
+    end_during_bind=texture_ended=false;
+    t.size=sizeof t;
+    assert(kui::mesh::texture(11,mesh,texture_id,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_WAITING && *t.detail && t.texture==texture_id);
+    auto aa=[&] {
+        s.description=inputs.data; s.bit=KILN_RENDER_BEFORE_AA; s.place=Place::record; visit(f,s);
+        assert(kui::mesh::read(11,mesh,&status)==KILN_OK && draws==ended);
+    };
+    auto capture=[&](uint32_t w,uint32_t h,float exposure) {
+        kpicture::Description what;
+        what.frame=f.number; what.session=f.session; what.width=w; what.height=h; what.exposure=exposure;
+        kpicture::Write out;
+        assert(scenes.begin(texture_id,graph.ptr(),what,&out));
+        scenes.executed(out.serial);
+        kpicture::Camera c;
+        for (int i=0;i<16;i+=5) c.view[i]=c.projection[i]=1;
+        c.view[12]=float(f.number);
+        scenes.pose(0,f.number,c);
+    };
+    inputs.put(160,2.f);
+    const int built=material_builds;
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); assert(status.drawn && passes=="CZ" && described<50 && material_builds==built);
+    capture(640,360,.5f);
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); assert(status.drawn && described<50);                         // the GPU has not finished it
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); assert(passes=="CZM" && described==51 && material_builds==built+1);
+    const uint64_t first=f.number-2;
+    t.size=sizeof t;
+    assert(texture_read(11,mesh,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_SHOWN && t.frame==first && t.width==640 &&
+           t.height==360 && t.exposure==.5f && t.has_camera && t.view[12]==float(first) && !*t.detail);
+    // The colour pass alone carries the size used and the light of both frames: 2.0 now over 0.5 then.
+    d.motion=0; d.depth=KILN_MESH_DEPTH_TEST;
+    assert(submit(11,mesh,&d,&next)==KILN_OK && next==mesh);            // a new model keeps the texture
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); assert(passes=="C" && described==51 && material_builds==built+1);
+    MaterialVertex sent{};
+    std::memcpy(&sent,memory.data,sizeof sent);
+    assert(sent.frame[0]==4 && sent.frame[3]==float(1+639+359*4096) && sent.parameters==(std::array<float,4>{}));
+    // A new size must stay hidden until the new copy finishes, even with a mod's own program.
+    capture(256,256,2.f);
+    KilnRenderMaterial tint{};
+    tint.size=sizeof tint; tint.kind=KILN_MATERIAL_PROGRAM; tint.fragment[0]=16; tint.parameters[0]=.25f;
+    assert(material(11,mesh,&tint)==KILN_OK);
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); std::memcpy(&sent,memory.data,sizeof sent);
+    assert(described==51 && sent.frame[3]==float(1+639+359*4096));
+    step(); scenes.pump(graph.ptr(),f.number,f.completed);
+    aa(); std::memcpy(&sent,memory.data,sizeof sent);
+    assert(passes=="C" && sent.frame[0]==1 && sent.frame[3]==float(1+255+255*4096) && sent.parameters[0]==.25f &&
+           material_builds==built+2 && game_images.made==3 && described==52);
+    // Its program is refused by the driver: Kiln's plain one shows the same picture.
+    tint.fragment[0]=17; reject_program=true;
+    assert(material(11,mesh,&tint)==KILN_OK);
+    reject_program=true;
+    step(); aa(); reject_program=false;
+    assert(passes=="C" && *status.detail && described==52);
+    // After the game's anti-aliasing the picture stays as it was taken.
+    tint.kind=KILN_MATERIAL_STOCK; tint.fragment[0]=0; tint.parameters[0]=0;
+    d.stage=KILN_RENDER_AFTER_SCENE; d.depth=0;
+    assert(submit(11,mesh,&d,&next)==KILN_OK);
+    step(); s.bit=KILN_RENDER_AFTER_SCENE; visit(f,s); std::memcpy(&sent,memory.data,sizeof sent);
+    assert(passes=="C" && sent.frame[0]==1 && sent.frame[3]==float(1+255+255*4096));
+    // A second mesh shares the image. Moving keeps the texture; clearing one gives its lease back alone.
+    KilnHandle twin{};
+    assert(submit(11,0,&d,&twin)==KILN_OK);
+    t.size=sizeof t;
+    assert(kui::mesh::texture(11,twin,texture_id,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_SHOWN && game_images.made==3);
+    d.move=1; d.transform[12]=3;
+    assert(submit(11,mesh,&d,&next)==KILN_OK && queue.find(11,mesh)->model->texture==texture_id);
+    d.move=0;
+    t.size=sizeof t;
+    assert(kui::mesh::texture(11,mesh,0,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_NONE && !t.texture && scenes.leased());
+    // The texture ends under the other: it falls back to its own picture and says so.
+    scenes.drop(texture_id);
+    step(); s.bit=KILN_RENDER_AFTER_SCENE; visit(f,s);
+    assert(passes=="CC" && described<50);
+    t.size=sizeof t;
+    assert(texture_read(11,twin,&t)==KILN_OK && t.state==KILN_MESH_TEXTURE_WAITING && *t.detail);
+    retire(11);
+    f.completed=f.number;
+    scenes.pump(graph.ptr(),f.number+1,f.number);
+    assert(!scenes.busy() && !game_images.made);
+    inputs.put(160,1.f);
+    s=before;
+    close();
+    assert(!links && !watches && !pools && !renderer.recorder.pending());
+    assert(kui::mesh::texture(11,mesh,texture_id,&t)!=KILN_OK);
+    std::puts("mesh draw: pictures of the world passed");
 }
 void run() {
     KilnApi api{};
@@ -373,6 +501,7 @@ void run() {
     assert(material(11,a,&mat)==KILN_ERR_NOT_FOUND && *mat.detail);
     visit(f,s);
     assert(calls+checks+borrows==idle && !links && !watches && !pools && !renderer.recorder.pending());
+    scene_texture(f,s,d,status,step,[&]{ closing(&c,cookie); });
     assert(submit(11,0,&d,&a)==KILN_OK);
     // No memory while a model is drawn: the meshes stop, and nothing reaches the game's frame.
     no_memory=true;
@@ -409,6 +538,21 @@ KilnResult KILN_CALL read(KilnOwner,KilnHandle,KilnRenderStages* s) {
     return KILN_OK;
 }
 }
+namespace rtex {
+bool texture_size(KilnOwner owner,KilnHandle t,uint32_t* w,uint32_t* h) {
+    *w=1280; *h=720;
+    return owner==11 && t==900 && !texture_ended;
+}
+}
+namespace scene_pictures {
+Lease keep(KilnOwner owner,KilnHandle t,uint32_t w,uint32_t h,bool depth,const char** why) {
+    if (refuse_scene) return *why="refused", Lease{};
+    if (end_during_bind) { texture_ended=true; scenes.drop(t); }
+    return Lease(new uint64_t(scenes.bind(owner,t,w,h,depth)),[](const uint64_t* p){ scenes.unbind(*p); delete p; });
+}
+bool sample(uint64_t lease,uintptr_t g,uint64_t frame,kpicture::Shown* out,const char** why) { return scenes.sample(lease,g,frame,out,why); }
+bool latest(uint64_t lease,kpicture::Description* out,const char** why) { return scenes.latest(lease,out,why); }
+}
 namespace native_images {
 KilnResult KILN_CALL picture_create(KilnOwner,uint32_t,uint32_t,const uint8_t*,size_t,KilnHandle* out) {
     ++pools; *out=++picture_serial; return KILN_OK;
@@ -422,4 +566,5 @@ bool graph_pending() { return false; }
 void graph_close(uintptr_t) {}
 }
 }
+#include "work_time_stub.h"
 int main(){run();}

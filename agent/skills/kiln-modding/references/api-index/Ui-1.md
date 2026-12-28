@@ -299,6 +299,19 @@ enum: None, NotInWorld, WorldChanged, HudHidden, NoUpdate, TargetGone, NoWorksho
 - `Reason { get; } -> string?` — Why not, in words; null when `EntityScreenSessionResult.Ok`.
 - `Session { get; } -> EntityScreenSession?` — The open session; null when the screen did not open (or another session is open).
 
+## FrameCost `1.0.0` — What one finished frame of the game cost (`Render.ReadFrameCost`).
+- `FrameCost()`
+- `FrameCost(bool Ready, long Frame, TimeSpan? Graphics, TimeSpan Pictures, TimeSpan Copies, TimeSpan Meshes, TimeSpan Views, string Detail)`
+- `Copies { get; init; } -> TimeSpan` — Processor time in Kiln, recording the copies of those pictures.
+- `Detail { get; init; } -> string` — Why a number is missing, in words; empty when none is.
+- `Frame { get; init; } -> long` — The game's number of that frame, the count of `Render.GpuFrames`.
+- `Graphics { get; init; } -> TimeSpan?` — The sum of the frame's timed graphics queue lists.
+- `KilnTotal { get; } -> TimeSpan` — Kiln's processor time, all four parts together.
+- `Meshes { get; init; } -> TimeSpan` — Processor time in Kiln, drawing mods' meshes (`Render.DrawMesh`).
+- `Pictures { get; init; } -> TimeSpan` — Processor time in Kiln, handing over pictures of the world (`RenderTexture.CaptureWorld`).
+- `Ready { get; init; } -> bool` — A frame has been measured.
+- `Views { get; init; } -> TimeSpan` — Processor time in Kiln, running second views of the world, without the game's own drawing of them.
+
 ## GameBinding `1.0.0` — What one action is bound to in the game's own controls (`GameUserSettings.TryGetBinding`).
 - `GameBinding(GameAction Action, IReadOnlyList<KeyChord>? Keys, PadButtons? Pad)`
 - `Action { get; init; } -> GameAction` — The action, as `GameInput` names it.

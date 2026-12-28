@@ -737,6 +737,36 @@ allocations, which can stop the game on exhaustion. Kiln never repeats a request
   `managed/tests/Kiln.Ui.Tests/ViewRoomTests.cs`. Not yet tried in a real game. The numbers come from Town Portals 2.0.14
   (MIT, Copyright (c) 2026 GreeneyeDS).
 
+## What a frame costs (since 1.0)
+`Render.ReadFrameCost()` reports the sum of the game's timed graphics command lists for one finished frame and Kiln's
+processor time in the renderer. The graphics sum excludes separate compute queues. Lists can overlap, so use a frame
+profiler for elapsed frame time. A mod can log both measurements while showing a live picture or model.
+
+```csharp
+// once a second or in every frame, while you look at the numbers
+var cost = Render.ReadFrameCost();
+if (cost.Ready)
+    Log.Info($"frame {cost.Frame}: graphics {cost.Graphics?.TotalMilliseconds:F2} ms, Kiln {cost.KilnTotal.TotalMilliseconds:F3} ms");
+else
+    Log.Info(cost.Detail);
+```
+
+- **One frame, all numbers.** Everything in a `FrameCost` is of the frame `Frame`, two or three frames back, because the
+  graphics card has to finish it first. The same `Frame` again means the same measurement.
+- **Kiln's parts** (`KilnTotal` is their sum): `Pictures` hands over pictures of the world, `Copies` records their copies,
+  `Meshes` draws mods' models, `Views` runs second views without the game's own drawing of them.
+- **Null means not known.** `Graphics` is null when the game's counter reaches its limit of 256 stamped lists,
+  when a stamp is missing, or when this game build does not name its stamps (capability
+  `render.work_time`). Kiln's processor time still comes then. `Detail` says why.
+- **Free while nobody asks.** The first call starts the measuring and answers not `Ready`. It ends about two seconds after
+  the last call. Kiln never waits for the graphics card and puts nothing into the game's command lists.
+- C: `kiln.render` `work_read(KilnHandle view, KilnRenderWork*)`, at 624 (check `header.size`). `view` 0 is the whole frame
+  alone; a second view's handle adds that view's own share.
+- Sources: `native/services/ui/work_time.cpp`, `work_time_core.h`; sigdb `client.d/frame-stamps.json`; the game's code:
+  [re/client-upscale.md](../re/client-upscale.md#the-frames-time-stamps-client-27410447). Tests:
+  `native/services/ui/tests/work_time_test.cpp`, `managed/tests/Kiln.Ui.Tests/MeshTextureTests.cs`. Not yet tried in a real
+  game.
+
 ## Kiln-owned native images (internal, kiln#184)
 Kiln's map layers (kiln.map v4) draw their tiles as the game's own UI images. kiln-ui keeps those
 images for them through `kiln.ui.native_image`, a Kiln-internal table (`native/core/abi/services/kiln_native_image.h`):
