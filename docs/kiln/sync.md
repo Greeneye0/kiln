@@ -137,7 +137,8 @@ does not stop a lock.
   only to a server whose WELCOME has the handshake property `kiln.content.held-answer`, which a client's HELLO has
   too): refused there when its own buff room is already known (a game that joined before) and too small, with the
   numbers; otherwise let in, and the ack of its apply once its world runs decides (a failure then refuses it with the
-  reason). What needs no registries is answered at once too, to any Kiln server: kiln.content not available. Each connection answers its state again (a rejoin with the same content, or a join after one that ended
+  reason). A game without kiln.content reports that at once. Each connection answers its state again
+  (a rejoin with the same content, or a join after one that ended
   before its world ran). A client whose handshake does not have that property (an older Kiln) is not held for this
   check: it can only answer once its world runs. A held client that does not answer within 25 s is refused with "Your
   game did not answer this server's content and added-buff check in time". 0.2.0-dev.29 to 0.2.0-dev.29.22 servers (and
@@ -158,14 +159,19 @@ does not stop a lock.
     use the state. It waits up to 10 s for a buff of its own that isn't registered yet. If a frame goes missing, the server
     repeats one part every 10 s to ask for the answer again. After 120 s without a complete answer, a server that needs
     the buff check refuses the player. A reconnect asks for the state again before sending any buff list.
-  - Buffs are compared by GUID, not by their values: with the sync on, a clone the game's own mod defines stays as that mod
-    made it too. More buffs in the game do no harm. Placeholders of a removed mod's buffs do nothing, so a game that
-    lacks one joins, and the server's log says so.
-  - A game that lacks one is refused. Both sides get one sentence with the switch, whose it is and what to do: "This server does
+  - Kiln compares GUIDs. The game uses a stable type ID derived from the GUID, so the order of the definitions and extra
+    buffs in your game don't change which buff the server means. This check doesn't compare values. With sync on, a local
+    clone keeps its own definition too, though conflicting names or bases can prevent the content from applying.
+    Inactive placeholders need no match, including ones the server keeps in a save.
+  - The game has to start its world before it can list its buffs. If one is missing, the player can be disconnected
+    after loading starts. Both sides get the reason and what to do, for example "This server does
     not send its mods' content (sendContent is off in the server's kiln/config/sync.json), and your game lacks 2 of the server's
     added buffs (…): install the server's mods, or ask its owner to turn sendContent on."
-  - An older game can't say what it has. It is refused as before, unless the server only holds placeholders; the sentence then asks
-    for a Kiln update. An older server refuses a new game as before.
+  - With either switch off, a 33.41 or 33.42 game can't report its buffs. A server with active added buffs asks the player
+    to update Kiln. A server with only placeholders lets that game in. A 33.41 or 33.42 server still refuses a new game
+    when it needs the added-buff check.
+  - At 4096 added buffs the list takes 65,547 bytes. The default `maxMessageBytes` in `kiln/config/network.json` covers it.
+    Both ends need room for the list.
   - Nothing else the switches hold back refuses a player: entities of a template the game lacks aren't created there
     ([network.md](network.md), "A Kiln client that lacks a template"), and an item it lacks shows as "Missing mod item".
 - **The parts of a sequence.** Before 0.2.0-dev.33.42, a change to the first part of a move could also change

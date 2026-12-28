@@ -1178,6 +1178,78 @@ public sealed unsafe class ContentJoinTests : FakeTableTest
     }
 
     [Fact]
+    public void An_unrelated_refusal_with_the_old_prefix_keeps_its_reason()
+    {
+        const string reason = "client: this game does not take a server's content because its buff room is full";
+        var p = Join();
+        var id = SendPlaceholderState(p);
+        ContentChannel.SendToServer(new ContentSync.AckMsg(id, 3, 0, 0, 0, 0, reason));
+        _loop.Pump();
+        Assert.Equal(reason, RejectTo(Peer));
+    }
+
+    [Fact]
+    public void Both_switches_off_names_both_settings() => WithSwitchOff("sendContent", () =>
+    {
+        SyncSettings.Current.AcceptContent = false;
+        SendModState(JoinHeldGame());
+        WorldRuns();
+        Assert.Contains("sendContent", RejectTo(Peer));
+        Assert.Contains("acceptContent", RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_document_that_does_not_fit_in_the_part_count_cannot_be_fixed_with_maxContentKiB()
+    {
+        var e = new ContentSync.Export
+        {
+            StateId = 1, RawId = 2, Generation = 1, Changed = 0, Fields = 0, Parts = [],
+            SendContent = true, NotSynced = "too big compressed", RawLength = 6000000, MaxKiB = 8192,
+            Buffs = [new ContentSync.AddedBuff(Rage, "rage", false)],
+        };
+        var reason = ContentSync.NotTakenRefusal(e, new ContentSync.OwnBuffsMsg(1, 0, []), out _);
+        Assert.Contains("parts", reason);
+        Assert.DoesNotContain("raise maxContentKiB", reason);
+    }
+
+    [Fact]
+    public void A_refused_definition_marked_orphaned_is_not_a_registered_buff() => WithSwitchOff("sendContent", () =>
+    {
+        var failed = JsonNode.Parse(Own("orphaned", buffs: [Rage, Hunt]))!.AsArray();
+        foreach (var d in failed) d!["error"] = "unknown base buff";
+        _definitions = failed.ToJsonString();
+        SendModState(JoinHeldGame());
+        WorldRuns();
+        Assert.Empty(Assert.Single(Told()).Buffs);
+        Assert.Contains("lacks 2", RejectTo(Peer));
+    });
+
+    [Fact]
+    public void An_unreadable_registration_list_gives_a_final_answer() => WithSwitchOff("acceptContent", () =>
+    {
+        _definitions = "[";
+        SendModState(JoinHeldGame());
+        WorldRuns();
+        Assert.Contains("could not read", RejectTo(Peer));
+    });
+
+    [Fact]
+    public void A_list_over_the_channel_limit_explains_which_limit_to_raise() => WithSwitchOff("sendContent", () =>
+    {
+        _definitions = Own(buffs: Enumerable.Range(0, 70).Select(_ => Guid.NewGuid()).ToArray());
+        var limit = typeof(NetChannel).GetField("<MaxMessageBytes>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var previous = ContentChannel.MaxMessageBytes;
+        try
+        {
+            limit.SetValue(ContentChannel, 1024);
+            SendModState(JoinHeldGame());
+            WorldRuns();
+            Assert.Contains("maxMessageBytes", RejectTo(Peer));
+        }
+        finally { limit.SetValue(ContentChannel, previous); }
+    });
+
+    [Fact]
     public void A_buff_still_on_its_way_in_is_waited_for_a_bounded_time() => WithSwitchOff("sendContent", () =>
     {
         var now = DateTime.UtcNow;

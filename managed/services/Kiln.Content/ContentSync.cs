@@ -215,6 +215,7 @@ public static unsafe class ContentSync
     internal sealed record OwnBuffsMsg(uint StateId, byte Why, IReadOnlyList<Guid> Buffs)
     {
         public uint Report { get; init; } = 1;
+        public int WireBytes => 4 + 1 + (Buffs.Count < 128 ? 1 : 2) + Buffs.Count * 16 + 4;
         internal const int MaxBuffs = 4096;  // the buff room (kiln.gamedata)
         internal const byte AcceptOff = 1, TooBig = 2;  // kiln-game-value: not a game value: Why in Kiln's own wire message (acceptContent off)
 
@@ -1500,11 +1501,11 @@ public static unsafe class ContentSync
     /// <summary>Whether answer <paramref name="a"/> says that the game never took the state (a switch or a size limit on either side),
     /// not that its added-buff room or its apply failed.</summary>
     internal static bool NotTaken(Export e, OwnBuffsMsg? own, AckMsg a) =>
-        a.Result == 3 && (e.NotSynced is not null || own is not null || a.Detail.StartsWith(AcceptContentOffStart, StringComparison.Ordinal));
+        a.Result == 3 && a.Errors == 0 && (e.NotSynced is not null || own is not null || a.Detail is LegacyAcceptContentOff or AcceptContentOff);
 
     /// <summary>The added-buff check of a game that did not take the server's content: null when it has every added buff of the
     /// server's loaded mods from its own mods (more of its own do no harm), else one sentence for both sides with the switch, whose it is
-    /// and what to do. The placeholders of a removed mod's buffs do nothing and leave at the join, so lacking one refuses nobody
+    /// and what to do. Placeholders have no active effects (a refused mod's can still be kept in the save), so lacking one refuses nobody
     /// (<paramref name="note"/> says it for the log). Pure (tests).</summary>
     internal static string? NotTakenRefusal(Export e, OwnBuffsMsg? own, out string note)
     {
@@ -1512,13 +1513,20 @@ public static unsafe class ContentSync
         var lacks = e.Buffs.Where(b => !has.Contains(b.Guid)).ToList();
         var needed = lacks.Where(b => !b.Placeholder).ToList();
         note = needed.Count > 0 ? "" : lacks.Count == 0 ? "its own mods have the server's added buffs"
-            : $"it lacks {lacks.Count} placeholder(s) of a removed mod's buffs, which do nothing";
+            : $"the server needs no match for {lacks.Count} inactive buff placeholder(s)";
         if (needed.Count == 0) return null;
         const string File = "kiln/config/sync.json";
         var (why, fix) = !e.SendContent ? ($"This server does not send its mods' content (sendContent is off in the server's {File})", "ask its owner to turn sendContent on")
+            : e.NotSynced is not null && e.RawLength <= e.MaxKiB * 1024 ? ($"This server's content needs more than {MaxParts} parts to send", "ask its owner to reduce the content")
             : e.NotSynced is not null ? ($"This server's content is too big to send (maxContentKiB in the server's {File})", "ask its owner to raise maxContentKiB")
             : own is { Why: OwnBuffsMsg.TooBig } ? ($"This server's content is over your game's limit (maxContentKiB in your {File})", "raise maxContentKiB")
             : ($"Your game does not take a server's content (acceptContent is off in your {File})", "turn acceptContent on");
+        if (e.SendContent && e.NotSynced != null && e.MaxKiB >= 65536) fix = "ask the server owner to reduce the content";
+        if (e.NotSynced != null && own is { Why: OwnBuffsMsg.AcceptOff })
+        {
+            why += $" and acceptContent is off in your {File}";
+            fix += " and turn acceptContent on in your game";
+        }
         if (own is null) return $"{why}, and your game's Kiln did not say which added buffs your mods have: update Kiln on your game, or {fix}.";
         var names = string.Join(", ", needed.Take(3).Select(b => b.Name)) + (needed.Count > 3 ? ", ..." : "");
         return $"{why}, and your game lacks {needed.Count} of the server's added buffs ({names}): install the server's mods, or {fix}.";
@@ -1669,7 +1677,7 @@ public static unsafe class ContentSync
                 {
                     _answeredAgainAt = now;
                     again = last;
-                    againOwn = last.Result == 3 && _withheld?.StateId == m.StateId ? _withheld.Said : null;
+                    againOwn = last.Result == 3 && last.Report != 0 && _withheld?.StateId == m.StateId ? _withheld.Said : null;
                 }
             }
             else
@@ -1928,7 +1936,8 @@ public static unsafe class ContentSync
         Answer(ack);
     }
 
-    private const string AcceptContentOffStart = "client: this game does not take a server's content";  // older games' answers start so too
+    private const string AcceptContentOffStart = "client: this game does not take a server's content";
+    private const string LegacyAcceptContentOff = AcceptContentOffStart + " (acceptContent is off in its kiln/config/sync.json)";  // 33.41 and 33.42
     internal const string AcceptContentOff = AcceptContentOffStart + " (acceptContent is off in its kiln/config/sync.json; turn it on and join again)";
     internal const string WithheldDeferredDetail = "client: this game says which added buffs its own mods have once its world runs";
 
@@ -1988,11 +1997,12 @@ public static unsafe class ContentSync
             if (_withheld is not { } x || !ReferenceEquals(x.Sender, Network.Server) || (fromTick && x.Why == OwnBuffsMsg.AcceptOff)) return;
             w = x;
         }
-        var takes = TakesOwnBuffs(w.Sender) && Content.Available && Content.GameDataAvailable;
+        var takes = TakesOwnBuffs(w.Sender);
+        string? failure = takes && (!Content.Available || !Content.GameDataAvailable) ? BuffReadFailed : null;
         // A ready flag alone cannot give a held client a tick on which to read the registrations.
-        var st = takes && Game.IsTickThread ? Content.Status() : null;
+        var st = takes && failure == null && Game.IsTickThread ? Content.Status() : null;
         OwnBuffsMsg? own = null;
-        if (takes)
+        if (takes && failure == null)
         {
             if (st is not { Ready: true })
             {
@@ -2008,18 +2018,33 @@ public static unsafe class ContentSync
                 if (!ReferenceEquals(_withheld, w) || (w.Final && w.Generation == st.Generation)) return;
             // a state this connection applied before the switch went off left the server's buffs in this game: they count while they are there
             var synced = !_leavePending && _appliedState != 0;
-            var mine = Content.Buffs.Definitions().Where(d => !d.IsPlaceholder &&
-                (d.Owner is not ("server sync" or "sync") || (synced && d.State == "registered"))).ToList();
-            if (mine.Any(d => d.State is "pending" or "waiting"))
+            try
             {
-                lock (Lock)
+                if (!Content.TryGameDataDefinitions(out var definitions)) failure = BuffReadFailed;
+                else
                 {
-                    var now = Clock();
-                    if (!ReferenceEquals(_withheld, w) || now - (_ownWaitStarted ??= now) < OwnBuffsWait) return;
+                    var mine = definitions.Where(d => d.Section == GameDataSection.Buffs && !d.IsPlaceholder &&
+                        (d.Owner is not ("server sync" or "sync") || (synced && d.State == "registered"))).ToList();
+                    if (mine.Any(d => d.State is "pending" or "waiting"))
+                    {
+                        lock (Lock)
+                        {
+                            var now = Clock();
+                            if (!ReferenceEquals(_withheld, w) || now - (_ownWaitStarted ??= now) < OwnBuffsWait) return;
+                        }
+                    }
+                    var why = !SyncSettings.Current.AcceptContent ? OwnBuffsMsg.AcceptOff : w.Why;
+                    own = new OwnBuffsMsg(w.StateId, why, mine.Where(HasBuffRecord).Select(d => d.Guid).Distinct().Order().ToList());
+                    if (own.Buffs.Count > OwnBuffsMsg.MaxBuffs) failure = BuffReadFailed;
+                    else if (own.WireBytes > _channel!.MaxMessageBytes)
+                        failure = $"Your game's added-buff list needs {own.WireBytes} bytes, so raise maxMessageBytes in your kiln/config/network.json and restart the game.";
                 }
             }
-            own = new OwnBuffsMsg(w.StateId, w.Why, mine.Where(d => d.State is "registered" or "orphaned").Select(d => d.Guid).Distinct().Order()
-                .Take(OwnBuffsMsg.MaxBuffs).ToList());
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or KilnUnavailableException)
+            {
+                Log(LogLevel.Warn, $"reading this game's added buffs failed: {ex.Message}");
+                failure = BuffReadFailed;
+            }
         }
         lock (Lock)
         {
@@ -2029,6 +2054,12 @@ public static unsafe class ContentSync
             w.Final = true;
             w.Generation = st?.Generation ?? 0;
             _ownWaitStarted = null;
+            if (failure != null)
+            {
+                w.Said = null;
+                Answer(new AckMsg(w.StateId, 1, 0, 0, 1, 0, failure));
+                return;
+            }
             if (same) return;
             if (own is not null && TakesOwnBuffs(w.Sender))
             {
@@ -2041,6 +2072,12 @@ public static unsafe class ContentSync
             Answer(new AckMsg(w.StateId, 3, 0, 0, 0, 0, w.Detail) { Report = own?.Report ?? 0 });
         }
     }
+
+    // A pack that disappeared is listed as orphaned even if registration failed. Only a live record counts.
+    private static bool HasBuffRecord(GameDataDefinition d) => d.State == "registered" ||
+        (d.State == "orphaned" && d.Error == null && d.Id != 0 && Content.Buffs.Get(d.Id) is { IsClone: true } live && live.Guid == d.Guid);
+
+    private const string BuffReadFailed = "Your game could not read its added buffs, so check kiln.log for mod errors and rejoin.";
     internal const string ContentUnavailable = "client: kiln.content is not available in this game (update or repair Kiln)";
 
     /// <summary>The answer to a state this game cannot apply yet (<see cref="HeldAnswer"/>), from this game's buff room now.</summary>
