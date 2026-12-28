@@ -131,6 +131,7 @@ void pose(uint64_t view, uint64_t frame, const kpicture::Camera& camera) { core.
 bool sample(uint64_t lease, uintptr_t graph, uint64_t frame, kpicture::Shown* out, const char** why) {
     return core.sample(lease, graph, frame, out, why);
 }
+bool pending(KilnHandle texture, uint64_t serial) { return core.pending(texture, serial); }
 void executed(uint64_t serial) { core.executed(serial); }
 bool latest(uint64_t lease, kpicture::Description* out, const char** why) { return core.latest(lease, out, why); }
 

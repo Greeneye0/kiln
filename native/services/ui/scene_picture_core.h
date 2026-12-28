@@ -353,6 +353,14 @@ public:
         for (auto& [h, e] : entries_)
             for (auto& s : e.slots) if (!s.executed && s.what.serial == serial) s.what.serial = 0;
     }
+    // A queued command can outlive the view, graph or lease that declared its images.
+    bool pending(KilnHandle texture, uint64_t serial) {
+        std::lock_guard lock(mu_);
+        Entry* e = find(texture);
+        if (e && serial)
+            for (const auto& s : e->slots) if (s.what.serial == serial) return !s.executed;
+        return false;
+    }
     // Kiln's command ran and recorded the copy into the game's command buffer.
     void executed(uint64_t serial) {
         std::lock_guard lock(mu_);

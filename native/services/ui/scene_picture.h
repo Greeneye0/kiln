@@ -24,7 +24,8 @@ void abandon(uint64_t serial);
 bool unposed();                       // one relaxed load: a view's end has a camera to give
 void pose(uint64_t view, uint64_t frame, const kpicture::Camera& camera);
 bool sample(uint64_t lease, uintptr_t graph, uint64_t frame, kpicture::Shown* out, const char** why);
-// The game's command executor: the copy is in the game's command buffer.
+// The game's command executor: check the declaration before recording, then mark the copy recorded.
+bool pending(KilnHandle texture, uint64_t serial);
 void executed(uint64_t serial);
 // Any thread.
 bool latest(uint64_t lease, kpicture::Description* out, const char** why);

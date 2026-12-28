@@ -2072,10 +2072,7 @@ namespace {
 // A single capture waits this long at most for the pass that can fill the game's image of the same texture.
 constexpr uint64_t kKeptWaitMs = 500;
 
-// One dispatch of a kept picture. The game's tracker moved the image to GENERAL before Kiln's command and moves it on
-// before the next pass that samples it, so nothing here changes a layout.
-bool copy_kept_locked(Fns* fn, WorldDev* wd, VkCommandBuffer cb, VkPipeline pipeline, VkImageView from, VkImageView to,
-                      const WorldPush& push, uint64_t frame, uint64_t completed) {
+VkDescriptorSet take_kept_locked(Fns* fn, WorldDev* wd, uint64_t frame, uint64_t completed) {
     auto it = std::find_if(wd->kept.begin(), wd->kept.end(), [&](const WorldDev::Set& s) { return s.frame <= completed; });
     if (it == wd->kept.end()) {
         WorldDev::Set made;
@@ -2084,15 +2081,20 @@ bool copy_kept_locked(Fns* fn, WorldDev* wd, VkCommandBuffer cb, VkPipeline pipe
         da.descriptorSetCount = 1;
         da.pSetLayouts = &wd->dsl;
         wd->kept.reserve(wd->kept.size() + 1);
-        if (fn->vkAllocateDescriptorSets(wd->device, &da, &made.set) != VK_SUCCESS) return false;
+        if (fn->vkAllocateDescriptorSets(wd->device, &da, &made.set) != VK_SUCCESS) return VK_NULL_HANDLE;
         wd->kept.push_back(made);
         it = wd->kept.end() - 1;
     }
     it->frame = frame;
+    return it->set;
+}
+// The tracker moved the destination to GENERAL and moves it on before the next pass samples it.
+void copy_kept_locked(Fns* fn, WorldDev* wd, VkCommandBuffer cb, VkPipeline pipeline, VkImageView from, VkImageView to,
+                      const WorldPush& push, VkDescriptorSet set) {
     const VkDescriptorImageInfo in{wd->sampler, from, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo out{VK_NULL_HANDLE, to, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet wr[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-    wr[0].dstSet = wr[1].dstSet = it->set;
+    wr[0].dstSet = wr[1].dstSet = set;
     wr[0].descriptorCount = wr[1].descriptorCount = 1;
     wr[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     wr[0].pImageInfo = &in;
@@ -2101,10 +2103,9 @@ bool copy_kept_locked(Fns* fn, WorldDev* wd, VkCommandBuffer cb, VkPipeline pipe
     wr[1].pImageInfo = &out;
     fn->vkUpdateDescriptorSets(wd->device, 2, wr, 0, nullptr);
     fn->vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    fn->vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, wd->layout, 0, 1, &it->set, 0, nullptr);
+    fn->vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, wd->layout, 0, 1, &set, 0, nullptr);
     fn->vkCmdPushConstants(cb, wd->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
     fn->vkCmdDispatch(cb, (push.size[0] + 7) / 8, (push.size[1] + 7) / 8, 1);
-    return true;
 }
 // The kept pictures of this command: colour and depth, or neither. `done` gets the textures filled.
 uint32_t record_kept_locked(VkCommandBuffer cb, const WorldSource& src, const PictureWrites& writes,
@@ -2112,12 +2113,16 @@ uint32_t record_kept_locked(VkCommandBuffer cb, const WorldSource& src, const Pi
     if (!writes.count || src.photo) return 0;
     KilnRenderGpuFrames clock{};
     clock.size = sizeof clock;
-    if (gpu_frames::query(&clock) != KILN_OK || !clock.available) return 0;
+    if (gpu_frames::query(&clock) != KILN_OK || !clock.available || writes.frame <= clock.completed ||
+        writes.frame > clock.next) return 0;
     uint32_t n = 0;
     for (uint32_t i = 0; i < writes.count; ++i) {
         const auto& w = writes.items[i];
         const krtex::Texture* t = g_core.find(w.texture);
-        const auto* g = t && t->live() && t->view == src.second ? static_cast<const Gpu*>(t->gpu) : nullptr;
+        if (!t || !t->live() || !t->pending || !t->world || t->view != src.second ||
+            t->x0 != w.window[0] || t->y0 != w.window[1] || t->x1 != w.window[2] || t->y1 != w.window[3] ||
+            !kui::scene_pictures::pending(w.texture, w.serial)) continue;
+        const auto* g = static_cast<const Gpu*>(t->gpu);
         const auto wit = g && g->world ? g_world_devs.find(g->device) : g_world_devs.end();
         WorldDev* wd = wit != g_world_devs.end() && wit->second->ok ? wit->second : nullptr;
         if (!wd || !w.color || (w.depth && (!writes.depth || !wd->depth))) continue;
@@ -2128,9 +2133,15 @@ uint32_t record_kept_locked(VkCommandBuffer cb, const WorldSource& src, const Pi
                                              writes.depth_w, writes.depth_h, depth.window))) continue;
         color.size[0] = depth.size[0] = w.width;
         color.size[1] = depth.size[1] = w.height;
-        // Depth first: a colour without its depth would be another picture's.
-        if (w.depth && !copy_kept_locked(g->fn, wd, cb, wd->depth, writes.depth, w.depth, depth, writes.frame, clock.completed)) continue;
-        if (!copy_kept_locked(g->fn, wd, cb, wd->pipeline, src.view, w.color, color, writes.frame, clock.completed)) continue;
+        // Reserve both before appending either dispatch. The second allocation may fail or move wd->kept.
+        const auto rgb = take_kept_locked(g->fn, wd, writes.frame, clock.completed);
+        if (!rgb) continue;
+        if (w.depth) {
+            const auto z = take_kept_locked(g->fn, wd, writes.frame, clock.completed);
+            if (!z) continue;
+            copy_kept_locked(g->fn, wd, cb, wd->depth, writes.depth, w.depth, depth, z);
+        }
+        copy_kept_locked(g->fn, wd, cb, wd->pipeline, src.view, w.color, color, rgb);
         kui::scene_pictures::executed(w.serial);
         done[n++] = w.texture;
     }

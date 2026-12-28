@@ -350,7 +350,9 @@ VkResult VKAPI_CALL CreateDescriptorPool(VkDevice, const VkDescriptorPoolCreateI
     return VK_SUCCESS;
 }
 void VKAPI_CALL DestroyDescriptorPool(VkDevice, VkDescriptorPool p, const VkAllocationCallbacks*) { pools.erase(id(p)); }
+int fail_set = 0;
 VkResult VKAPI_CALL AllocateDescriptorSets(VkDevice, const VkDescriptorSetAllocateInfo* ai, VkDescriptorSet* out) {
+    if (fail_set && --fail_set == 0) return VK_ERROR_OUT_OF_POOL_MEMORY;
     Pool& p = pools[id(ai->descriptorPool)];
     if (p.sets.size() >= p.max) return VK_ERROR_OUT_OF_POOL_MEMORY;
     p.sets.insert(++next);
@@ -546,6 +548,7 @@ struct GameImages final : kpicture::Engine {
 GameImages images;
 kpicture::Core core(images);
 void drop(KilnHandle t) { core.drop(t); }
+bool pending(KilnHandle t, uint64_t serial) { return core.pending(t, serial); }
 void executed(uint64_t serial) { core.executed(serial); }
 bool expects(KilnHandle t) { return core.expects(t); }
 }  // namespace scene_pictures
@@ -1778,7 +1781,7 @@ constexpr uint64_t kGraph = 0x77;
 // A frame of the game up to its passes: the pump.
 void next_frame() {
     ++gf::next;
-    sp::core.pump(kGraph, gf::next, gf::completed);
+    sp::core.pump(kGraph, gf::next, gf::completed, 4);
 }
 // One upscaler pass of `view`: its due pictures begun and declared, then Kiln's command run. The number of copies.
 uint32_t pass(Overlay& o, uint64_t view = 0, bool with_pictures = true, uint32_t w = 1280, uint32_t h = 720, bool depth = true,
@@ -1813,6 +1816,39 @@ void game_images_are_general() {  // what the game's barrier before Kiln's comma
     for (const auto& [ref, view] : sp::images.views) image_of(view).levels[0].layout = VK_IMAGE_LAYOUT_GENERAL;
 }
 }  // namespace kept
+
+static void failed_kept_pair() {
+    using namespace kept;
+    Overlay o;
+    const bool world = std::exchange(g_backend.world, true);
+    const KilnHandle t = make(64, 64);
+    CHECK(rt::feed(kMod, t, 5) == KILN_OK);
+    o.frame();
+    CHECK(sp::core.bind(kMod, t, 64, 64, true));
+    next_frame();
+    next_frame();
+    game_images_are_general();
+    o.game = {};
+    gpu::fail_set = 2;
+    CHECK(pass(o, 5) == 1 && !gpu::fail_set);
+    CHECK(o.game.images.size() == 1);  // only the ordinary copy, never half of a kept pair
+    o.frames(2);
+    gpu::finish();
+    gf::completed = gf::next;
+    next_frame();
+    CHECK(!sp::core.counts().made);
+    game_images_are_general();
+    o.game = {};
+    CHECK(pass(o, 5, true, 1280, 720, true, [] { sp::core.invalidate(); }) == 1);
+    CHECK(o.game.images.size() == 1);  // an old command cannot write images after invalidation
+    o.frames(2);
+    gpu::finish();
+    gf::completed = gf::next;
+    CHECK(rt::release(t) == KILN_OK);
+    sp::core.close(kGraph);
+    o.close();
+    g_backend.world = world;
+}
 
 static void kept_pictures() {
     using namespace kept;
@@ -1990,6 +2026,7 @@ int main(int argc, char** argv) {
     RUN(owner_unloads_during_a_set);
     RUN(world_captures);
     RUN(kept_pictures);
+    RUN(failed_kept_pair);
     RUN(second_views);
     RUN(photos);
     RUN(many_textures);
