@@ -26,7 +26,7 @@ public:
         uint32_t extra = 0;   // of these, for Kiln
         uint32_t previews = 0, pending = 0, active = 0, retiring = 0;
         uint32_t views() const { return pending + active + retiring; }
-        uint32_t free() const { return extra - previews - views(); }
+        uint32_t free() const { return extra > previews + views() ? extra - previews - views() : 0; }
     };
 
     // A renderer is made with this many scenes. `previews`: how many the character previews may hold (their own rule);
@@ -38,6 +38,12 @@ public:
         previews_ = previews;
         views_ = views;
         slots_ = {};
+    }
+    // The caller's description is an upper bound until the renderer reports the actual pool size.
+    void constrain(uint32_t made) {
+        std::lock_guard lock(mu_);
+        scenes_ = std::min(scenes_, made);
+        extra_ = scenes_ > kStockScenes ? std::min(scenes_ - kStockScenes, kMostScenes) : 0;
     }
     // 0: no scene left for one more. Nothing else changes.
     Ticket preview() { return take(Use::preview); }

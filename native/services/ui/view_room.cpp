@@ -50,6 +50,7 @@ void fog_tiles(void* pool, const void* description) {
     reserve().fog_tiles(pool, description, next<void (*)(void*, const void*)>(Link::fog_tiles));
 }
 void* view_create(void* result, void* root, void* description) {
+    if (memory().creating()) return next<void* (*)(void*, void*, void*)>(Link::view_create)(result, root, description);
     return reserve().view_create(result, root, description, next<void* (*)(void*, void*, void*)>(Link::view_create));
 }
 void scene_bind(void* scene, const void* description) {
@@ -111,7 +112,7 @@ struct Game final : Host {
         view_upscaler_ = at("stages/view.aa", kObject, 8);
         fsr3_ = uint8_t(at("views/upscaler.fsr3", 256, 1));
         if (!all || !fsr3_ || !out.root_tasks || !out.root_scenes || !out.root_limit || out.root_counted == out.root_limit ||
-            out.queues_made == out.queues_used || !out.view_scene || !out.scene_root || config_scenes_ == config_limit_) {
+            out.queues_made == out.queues_used || !out.view_scene || !out.scene_root || config_limit_ != config_scenes_ + 4) {
             *why = "the renderer's start-up numbers are not where Kiln knows them on this build of the game";
             return false;
         }
@@ -145,11 +146,15 @@ struct Game final : Host {
     }
 
     // The upscaler the game uses is the first byte of its record in the view; only read on the card that hung.
-    bool device_conflict(uintptr_t scene, const char** why) override {
-        if (setting == Setting::on || !scene || !card()) return false;
-        uintptr_t view = 0;
+    bool device_conflict(uintptr_t view, const char** why) override {
+        if (setting == Setting::on || !view || !card()) return false;
+        uintptr_t state = 0;
         uint8_t kind = 0;
-        if (!read(&view, scene + scene_view_, sizeof view) || !read(&kind, view + view_upscaler_, sizeof kind) || kind != fsr3_) return false;
+        if (!read(&state, view + scene_view_, sizeof state) || !state || !read(&kind, state + view_upscaler_, sizeof kind)) {
+            *why = "Kiln could not check the upscaler on this graphics card. FSR 3 can freeze the game with a second view";
+            return true;
+        }
+        if (kind != fsr3_) return false;
         *why = kCardHung;
         return true;
     }
@@ -169,14 +174,8 @@ private:
     }
     // Whether this is the card that hung: the one the game draws with (the overlay sees its device), else the main screen's.
     static bool card() {
-        static std::atomic<int> known{-1};
-        int v = known.load(std::memory_order_relaxed);
-        if (v >= 0) return v != 0;
         char name[256]{};
-        if (vk_device_name(name, sizeof name)) {
-            known.store(v = card_hung(name), std::memory_order_relaxed);
-            return v != 0;
-        }
+        if (vk_device_name(name, sizeof name)) return card_hung(name);
         static const bool screen = [] {
             DISPLAY_DEVICEA d{};
             d.cb = sizeof d;
@@ -231,10 +230,13 @@ void KILN_CALL entry(void*) {
     KilnSceneViews asked{};
     asked.size = sizeof asked;
     const auto* t = numbers();
-    if (!t || t->settle(&asked) != KILN_OK || !asked.start) return;  // nobody asked: not even the setting is read
-    g_game.setting = read_setting();
-    reserve().start(asked.start, g_game.setting != Setting::off);
-    logf(KILN_LOG_INFO, "render: limits.sceneViews %u for this start, asked by %s", asked.start, asked.mods[0] ? asked.mods : "?");
+    if (!t || t->settle(&asked) != KILN_OK) return;
+    if (asked.start) {
+        g_game.setting = read_setting();
+        reserve().start(asked.start, g_game.setting != Setting::off);
+        logf(KILN_LOG_INFO, "render: limits.sceneViews %u for this start, asked by %s", asked.start, asked.mods[0] ? asked.mods : "?");
+    }
+    g_ready.store(true, std::memory_order_release);
 }
 }  // namespace
 
@@ -251,7 +253,6 @@ void renderer_starts(uintptr_t config, uint32_t scenes_at, uint32_t limit_at, ui
 }
 
 void ready(const KilnApi*, KilnOwner owner) {
-    g_ready.store(true, std::memory_order_release);
     const auto* before = internal<KilnEntryInternalApi>(KILN_ENTRY_INTERNAL_SERVICE, KILN_ENTRY_INTERNAL_VERSION);
     if (!before || before->before(owner, &entry, nullptr) != KILN_OK)
         logf(KILN_LOG_WARN, "render: Kiln's core did not take kiln.ui's call before the game's start: no second view of the world (limits.sceneViews)");

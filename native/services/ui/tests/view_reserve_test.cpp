@@ -50,6 +50,7 @@ struct Machine final : Host {
     std::set<unsigned> in;
     bool found = true, hangs = false, readable = true;
     int refuse = -1;
+    uintptr_t checked = 0;
     std::string last;
     bool read(void* out, uintptr_t at, size_t n) override {
         ++reads;
@@ -72,6 +73,7 @@ struct Machine final : Host {
     }
     void detach(Link l) override { --links; in.erase(unsigned(l)); }
     bool device_conflict(uintptr_t scene, const char** why) override {
+        checked = scene;
         ++asked_device;
         if (hangs && scene) *why = "this card hung";
         return hangs && scene;
@@ -147,11 +149,11 @@ struct Start {
     }
     void boot() {
         reserve.task_system(&game, &game.tasks_asked, &Game::make_tasks);
-        reserve.fog_tiles(&game.fog, &game.fog_asked, &Game::make_fog);
         const auto plan = kpreview::plan_scene_pool_promotion(game.config.get<uint32_t>(0x50), game.config.get<uint32_t>(0x54));
         if (plan.changed) game.config.put(0x50, plan.target);
         reserve.renderer(reinterpret_cast<uintptr_t>(&game.config), 0x50, 0x54, plan.target, plan.extra_slots);
         game.make_renderer();
+        reserve.fog_tiles(&game.fog, &game.fog_asked, &Game::make_fog);
     }
     void world(bool joined = true) {
         reserve.view_create(&game.result, &game.root, &game.players, &Game::make_view);
@@ -368,7 +370,7 @@ void shortages() {
     l.world();
     CHECK(l.reserve.draws() == KILN_RENDER_VIEWS_OK);
     l.game.root.put<uint32_t>(0x304, 4);
-    CHECK(l.reserve.draws() == KILN_RENDER_VIEWS_OK);
+    CHECK(l.reserve.draws() == KILN_RENDER_VIEWS_LIMIT); // leave the game's last draw for the player
     l.game.root.put<uint32_t>(0x304, 5);
     CHECK(l.reserve.draws() == KILN_RENDER_VIEWS_LIMIT);
     l.game.root.put<uint32_t>(0x300, 1);  // two views in a frame: the world and the inventory's character
@@ -380,6 +382,7 @@ void shortages() {
     h.world();
     h.host.hangs = true;
     CHECK(h.reserve.open().reason == KILN_RENDER_VIEWS_DEVICE && std::string(h.read().detail) == "this card hung" && !h.read().room);
+    CHECK(h.host.checked == uintptr_t(&h.game.view));  // state +0xa8 belongs to ViewCreate's result, not the model scene
     h.host.hangs = false;  // the player's setting, or another upscaler: no restart needed for the room is there
     CHECK(h.reserve.open().ticket);
 }
@@ -442,11 +445,36 @@ void several() {
     few.game.config.put<uint32_t>(0x54, 2);
     few.boot();
     few.world();
-    CHECK(few.game.root.get<uint32_t>(0x240) == 6 && few.game.root.get<uint32_t>(0x300) == 6 && few.read().room == 3);
+    CHECK(few.game.root.get<uint32_t>(0x240) == 8 && few.game.root.get<uint32_t>(0x300) == 8 && few.read().room == 3);
 
     Start many(1000);  // the number is asked, and what 48 queues carry is the end of it
     many.world();
-    CHECK(many.read().requested == 1000 && many.read().room == kMostViews && kMostViews == 8 && many.game.root.get<uint32_t>(0x240) == 32);
+    CHECK(many.read().requested == 1000 && many.read().room == 8 && many.game.root.get<uint32_t>(0x240) == 32);
+    many.game.tasks.put<uint32_t>(0xe0, 3);
+    CHECK(many.read().room == 9);
+}
+
+void actual_room() {
+    Start s(4);
+    s.game.root.put<uint32_t>(0x240, 4);  // the engine could make fewer than its description asked for
+    s.world();
+    CHECK(s.read().scenes == 4 && s.read().room == 2);
+    CHECK(s.ledger.preview() && s.reserve.open().ticket && !s.ledger.preview() && !s.reserve.open().ticket);
+    s.boot();
+    World old;
+    CHECK(!s.reserve.world(&old) && !s.reserve.open().ticket);  // stale renderer
+}
+
+void rebind() {
+    Start s;
+    s.world();
+    World old;
+    CHECK(s.reserve.world(&old));
+    s.reserve.scene_bind(&s.game.scene, &s.game.nothing, [&](void*, const void*) {
+        World stale;
+        CHECK(!s.reserve.world(&stale) && s.reserve.epoch() != old.epoch);
+    });
+    CHECK(!s.reserve.world(&old));
 }
 
 void setting() {
@@ -510,6 +538,8 @@ int main() {
     contention();
     shortages();
     refused_starts();
+    actual_room();
+    rebind();
     several();
     setting();
     worlds();

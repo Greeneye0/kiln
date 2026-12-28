@@ -11,9 +11,8 @@
 //   scenes        u32 in the renderer's settings. Two are the game's own. One count with the character previews (scene_ledger.h).
 //   drawn views   the renderer draws nothing, without a word, once it has drawn more views in a frame than the smaller of two
 //                 numbers in the same settings.
-// Nothing asked: no link goes in, nothing is read or written. Asked: each number is raised in the caller's own description for
-// the length of that one call and put back after it, also when the call unwinds. Only the numbers this was tried with are
-// changed; anything else stays as it is and what the game really made is read back in each world.
+// With no request there are no new hooks. Task and fog descriptions are restored after each call. As for previews,
+// renderer initialization has only an entry callback. Its caller's settings retain the chosen scene and draw counts.
 //
 // The world's own view is watched for one thing more: a second view is made and joined to the world from copies of what the
 // game made and joined its own with, and those calls are over when a mod asks.
@@ -21,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -36,12 +36,11 @@ inline constexpr uint32_t kQueues = 48, kQueuesFrom = 16;  // [16, 48) becomes 4
 inline constexpr uint32_t kQueuesNeeded = 5;               // scene 2, water 2, joining the world 1
 inline constexpr uint32_t kScenes = 4;                     // the least the renderer needs: its own two, one preview, one view
 inline constexpr uint32_t kTriedViews = 1;                 // more at a time: a warning, and what the numbers below carry
-inline constexpr uint32_t kMostViews = (kQueues - kQueuesNeeded) / kQueuesNeeded;  // 8: what 48 queues carry beside the game's own world
 inline constexpr std::array<uint32_t, 3> kFogStock{24, 24, 16}, kFog{32, 32, 16};
 // What the game makes and joins its own world view with (render/ViewCreate, render/SceneBind).
 inline constexpr uint32_t kPlayersView = 0xff;             // kiln-game-value: kept: read in client 27410447 (0xf60b0), u32 at 4 of the view's description: every part
 inline constexpr size_t kCreateBytes = 0xd0;               // kiln-game-value: kept: read in client 27410447, all of the description 0xf60b0 reads
-inline constexpr size_t kBindBytes = 0x60;                 // kiln-game-value: kept: read in client 27410447, all of the description 0xf6640 reads
+inline constexpr size_t kBindBytes = 0x60;                 // kiln-game-value: kept: read in client 27410447, all of the description 0x114b40 reads
 
 // Where the numbers lie on this build (sigdb render-view.json; view_room.cpp checks them as one set).
 struct Layout {
@@ -72,7 +71,7 @@ struct Host {
 };
 
 // What the game made its own view of the world with. The addresses in `create` and `bind` are the game's and are good while
-// `epoch` is the reserve's: look at both under one call of Reserve::world on the game's main thread.
+// `epoch` is the reserve's. Use on the renderer's thread with world changes excluded, never as a lifetime pin.
 struct World {
     std::array<uint8_t, kCreateBytes> create{};
     std::array<uint8_t, kBindBytes> bind{};
@@ -84,8 +83,8 @@ struct World {
 struct Numbers {
     uint32_t queues = 0, queues_used = 0, scenes = 0, limit = 0, counted = 0;
     uint32_t queues_free() const { return queues > queues_used ? queues - queues_used : 0; }
-    // The game compares before it counts: with a limit of 2 it draws 3.
-    bool draws_one_more() const { return counted <= limit; }
+    // The game compares before incrementing. Leave the final draw for the player's own view.
+    bool draws_one_more() const { return counted < limit; }
 };
 
 struct Claim {
@@ -101,7 +100,7 @@ public:
     // Before the game's own code runs. `views`: what the mods asked for; `allowed`: the player's setting.
     void start(uint32_t views, bool allowed) {
         requested_ = views;
-        views_ = std::min(views, kMostViews);
+        views_ = views;
         if (!views) return;  // the untouched start: no link, no read, no line
         const char* why = nullptr;
         if (!allowed) return off(KILN_RENDER_VIEWS_SWITCHED_OFF, "second views of the world are switched off in kiln.json (graphics.secondView)");
@@ -116,7 +115,7 @@ public:
         if (views > kTriedViews) {
             char line[240];
             std::snprintf(line, sizeof line, "render: limits.sceneViews asks for %u second views at a time. One is what this was tried with. "
-                          "Each one costs frames, and more than %u never fit: Render.ViewRoom says how many do", views, kMostViews);
+                          "Each one costs frames. Render.ViewRoom says how many fit", views);
             host_.log(1, line);
         }
     }
@@ -148,12 +147,25 @@ public:
     // The renderer is about to be made from the settings at `config`; the previews' own raise is done (`scenes` is what it left,
     // `previews` how many they may hold). Without a request this only opens the count.
     void renderer(uintptr_t config, uint32_t scenes_at, uint32_t limit_at, uint32_t scenes, uint32_t previews) {
-        if (armed() && config) {
-            uint32_t limit = 0;
-            const uint32_t least = kScenes - 1 + views_;
-            if (scenes >= kStockScenes && scenes < least && host_.write(config + scenes_at, &least, sizeof least)) scenes = least;
-            // This number is used for one thing: the smaller of the two is the most views drawn in a frame.
-            if (host_.read(&limit, config + limit_at, sizeof limit) && limit < scenes) host_.write(config + limit_at, &scenes, sizeof scenes);
+        std::lock_guard lock(mu_);
+        world_ = {};
+        ++epoch_;
+        misread_ = false;
+        fog_.store(false, std::memory_order_relaxed);
+        if (armed()) {
+            // The scene handle uses bsr(count) and count-1 as a shift and mask (10406d, 1040e3).
+            // The next word also sizes the renderer's scheduler. Read both before replacing either.
+            std::array<uint32_t, 2> before{};
+            const auto at = config + scenes_at;
+            if (config && limit_at == scenes_at + 4 && scenes >= kStockScenes && std::has_single_bit(scenes) &&
+                host_.read(before.data(), at, sizeof before) && before[0] == scenes && before[1]) {
+                const uint32_t target = std::max(scenes, std::bit_ceil(kScenes - 1 + std::min(views_, kQueues / kQueuesNeeded)));
+                const std::array<uint32_t, 2> after{target, std::max(before[1], target)};
+                if (after != before) {
+                    if (host_.write(at, after.data(), sizeof after)) scenes = target;
+                    else host_.write(at, before.data(), sizeof before);
+                }
+            }
         }
         ledger_.opened(scenes, previews, armed() ? views_ : 0);
     }
@@ -176,21 +188,30 @@ public:
             w.epoch = ++epoch_;
             world_ = known ? w : World{};
             misread_ = !known;
+            Numbers n;
+            if (known && numbers(w.root, &n)) ledger_.constrain(n.scenes);
         }
         return answer;
     }
     template <class Next> void scene_bind(void* scene, const void* description, Next next) {
         std::array<uint8_t, kBindBytes> bytes{};
-        const bool read = armed() && scene && description && host_.read(bytes.data(), uintptr_t(description), bytes.size());
+        uint64_t change = 0;
+        if (armed() && scene) {
+            std::lock_guard lock(mu_);
+            if (world_.scene == uintptr_t(scene)) {
+                world_.bound = false;
+                world_.epoch = change = ++epoch_;
+            }
+        }
+        const bool read = change && description && host_.read(bytes.data(), uintptr_t(description), bytes.size());
         next(scene, description);
         if (!read) return;
         bool first = false;
         {
             std::lock_guard lock(mu_);
-            if (!world_.scene || uintptr_t(scene) != world_.scene) return;
+            if (change != world_.epoch || uintptr_t(scene) != world_.scene) return;
             world_.bind = bytes;
             world_.bound = std::any_of(bytes.begin(), bytes.end(), [](uint8_t b) { return b != 0; });  // all zero: the game lets go
-            world_.epoch = ++epoch_;
             first = world_.bound && !std::exchange(said_, true);
         }
         if (first) say();
@@ -204,7 +225,7 @@ public:
         next(view);
     }
 
-    // ---- for the second view (kiln.ui itself; the game's main thread) ----
+    // ---- for the second view (kiln.ui itself, serialized with renderer lifecycle) ----
     // The game's own view of the world, joined to it. false: there is none now.
     bool world(World* out) {
         std::lock_guard lock(mu_);
@@ -219,12 +240,14 @@ public:
     // Room for one more view in this world, checked against what the game has now, then one scene of the count. A view that
     // is not made after all gives the ticket back; one that is commits it.
     Claim open() {
+        std::lock_guard lock(mu_);
         Claim c;
         Numbers n;
         World w;
         Ledger::Counts held;
         uint32_t more = 0;
-        c.reason = judge(&w, &n, &held, &more);
+        const char* why = nullptr;
+        c.reason = judge(&w, &n, &held, &more, &why);
         if (c.reason != KILN_RENDER_VIEWS_OK) return c;
         c.epoch = w.epoch;
         c.ticket = ledger_.view();
@@ -234,22 +257,23 @@ public:
     // Right before each drawing of a second view: KILN_RENDER_VIEWS_OK, or why not in this frame. LIMIT: the game would draw
     // nothing for it, without a word. DEVICE: the player chose another upscaler since.
     uint32_t draws() {
-        World w;
+        std::lock_guard lock(mu_);
         Numbers n;
         const char* why = nullptr;
-        if (!world(&w)) return KILN_RENDER_VIEWS_NO_WORLD;
-        if (host_.device_conflict(w.scene, &why)) return KILN_RENDER_VIEWS_DEVICE;
-        if (!numbers(w.root, &n)) return KILN_RENDER_VIEWS_LAYOUT;
+        if (!world_.bound) return KILN_RENDER_VIEWS_NO_WORLD;
+        if (host_.device_conflict(world_.view, &why)) return KILN_RENDER_VIEWS_DEVICE;
+        if (!numbers(world_.root, &n)) return KILN_RENDER_VIEWS_LAYOUT;
         return n.draws_one_more() ? KILN_RENDER_VIEWS_OK : KILN_RENDER_VIEWS_LIMIT;
     }
     // Before a second view joins the world: a free queue now (freed ones come back only when the game's workers say so).
     bool joins() {
-        World w;
+        std::lock_guard lock(mu_);
         Numbers n;
-        return world(&w) && numbers(w.root, &n) && n.queues_free() >= 1;
+        return world_.bound && numbers(world_.root, &n) && n.queues_free() >= 1;
     }
 
     void read(KilnRenderViews& out) {
+        std::lock_guard lock(mu_);
         const uint32_t size = out.size, later = later_.load(std::memory_order_relaxed);
         out = {};
         out.size = size;
@@ -270,7 +294,7 @@ public:
             World w;
             Numbers n;
             uint32_t more = 0;
-            out.reason = judge(&w, &n, &c, &more);
+            out.reason = judge(&w, &n, &c, &more, &why);
             // no room for one more is nothing to report while there is one
             if (c.views() && (out.reason == KILN_RENDER_VIEWS_SCENES || out.reason == KILN_RENDER_VIEWS_QUEUES || out.reason == KILN_RENDER_VIEWS_LIMIT))
                 out.reason = KILN_RENDER_VIEWS_OK;
@@ -281,9 +305,8 @@ public:
             const bool waits = out.reason == KILN_RENDER_VIEWS_NO_WORLD;
             out.state = out.reason == KILN_RENDER_VIEWS_OK ? KILN_RENDER_VIEWS_READY : waits ? KILN_RENDER_VIEWS_WAITING : KILN_RENDER_VIEWS_OFF;
             out.room = out.state == KILN_RENDER_VIEWS_READY ? c.views() + more : 0;
-            why = words(out.reason);
+            if (out.reason != KILN_RENDER_VIEWS_DEVICE) why = words(out.reason);
             if (out.reason == KILN_RENDER_VIEWS_OK && !out.fog) why = "there is no room for a second view's fog on this build";
-            if (out.reason == KILN_RENDER_VIEWS_DEVICE) host_.device_conflict(w.scene, &why);
         }
         out.previews = c.previews;
         out.views = c.views();
@@ -298,9 +321,11 @@ private:
         uintptr_t at = 0;
         std::array<uint32_t, N> own{};
         void put(uintptr_t to, const std::array<uint32_t, N>& was, const std::array<uint32_t, N>& now) {
-            if (!host.write(to, now.data(), sizeof now)) return;
             at = to;
             own = was;
+            if (!host.write(to, now.data(), sizeof now)) {
+                if (host.write(to, was.data(), sizeof was)) at = 0;
+            }
         }
         ~Held() {
             if (at) host.write(at, own.data(), sizeof own);
@@ -336,19 +361,14 @@ private:
                host_.read(&n->counted, root + layout_.root_counted, 4);
     }
     // Whether one more second view can be made now, and how many more (*more). `held`: the count it was judged with.
-    uint32_t judge(World* w, Numbers* n, Ledger::Counts* held, uint32_t* more) {
-        bool misread = false;
-        {
-            std::lock_guard lock(mu_);
-            *w = world_;
-            misread = misread_;
-        }
+    uint32_t judge(World* w, Numbers* n, Ledger::Counts* held, uint32_t* more, const char** why) {
+        *w = world_;
         if (!armed()) return requested_ ? off_ : uint32_t(KILN_RENDER_VIEWS_NEEDS_RESTART);
-        if (misread) return KILN_RENDER_VIEWS_LAYOUT;
+        if (misread_) return KILN_RENDER_VIEWS_LAYOUT;
         if (!w->view || !w->bound) return KILN_RENDER_VIEWS_NO_WORLD;
-        const char* why = nullptr;
-        if (host_.device_conflict(w->scene, &why)) return KILN_RENDER_VIEWS_DEVICE;
+        if (host_.device_conflict(w->view, why)) return KILN_RENDER_VIEWS_DEVICE;
         if (!numbers(w->root, n)) return KILN_RENDER_VIEWS_LAYOUT;
+        ledger_.constrain(n->scenes);
         const Ledger::Counts c = *held = ledger_.counts();
         // the game's own two, every preview and every second view, all in one frame
         const uint32_t drawn = kStockScenes + c.previews + c.views(), places = n->limit + 1 > drawn ? n->limit + 1 - drawn : 0;
@@ -365,7 +385,7 @@ private:
         switch (reason) {
         case KILN_RENDER_VIEWS_OK: return "";
         case KILN_RENDER_VIEWS_NO_WORLD: return "waiting for a world";
-        case KILN_RENDER_VIEWS_SCENES: return "every scene of the renderer is in use (character previews of mods hold them)";
+        case KILN_RENDER_VIEWS_SCENES: return "no more scenes are available for second views in this start";
         case KILN_RENDER_VIEWS_QUEUES: return "too few of the game's task queues are free in this world for a second view";
         case KILN_RENDER_VIEWS_LIMIT: return "the game draws no further view in a frame: as many as it allows are drawn already";
         case KILN_RENDER_VIEWS_LAYOUT: return "the game's view of the world is not laid out as Kiln knows it on this build";
