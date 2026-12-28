@@ -1,10 +1,24 @@
 // SPDX-License-Identifier: MIT
+#include "tile_picture.h"
+
+#include <cstdlib>
+
+// The PNG decoder can grow the inflated scanline buffer independently of the
+// dimensions. Allow a doubling of the file budget for any one scratch buffer.
+namespace {
+constexpr size_t kMaxScratch = 2 * kiln::chareditor::kMaxPictureBytes;
+void* picture_alloc(size_t n) { return n <= kMaxScratch ? std::malloc(n) : nullptr; }
+void* picture_resize(void* p, size_t n) { return n <= kMaxScratch ? std::realloc(p, n) : nullptr; }
+}  // namespace
+
+#define STBI_MALLOC picture_alloc
+#define STBI_REALLOC picture_resize
+#define STBI_FREE std::free
+#define STBI_MAX_DIMENSIONS kiln::chareditor::kMaxPictureEdge
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #include "stb/stb_image.h"
-
-#include "tile_picture.h"
 
 #include <algorithm>
 #include <cmath>

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../tile_picture.h"
+#include "stb/stb_image.h"
 
 using kiln::chareditor::tile_picture;
 using Bytes = std::vector<uint8_t>;
@@ -86,6 +87,14 @@ void bad() {
         CHECK(!tile_picture(claims.data(), claims.size(), 256, 384, out));
     }
     CHECK(out.size() == 3);
+    // An ordinary one-byte zlib stream. The PNG decoder must bound its
+    // scratch allocations too, independently of the input and image sizes.
+    const char one[] = "\x78\x01\x01\x01\x00\xfe\xffx\x00\x79\x00\x79";
+    int length = 0;
+    char* plain = stbi_zlib_decode_malloc_guesssize(one, sizeof(one) - 1, 16, &length);
+    CHECK(plain && length == 1 && *plain == 'x');
+    stbi_image_free(plain);
+    CHECK(!stbi_zlib_decode_malloc_guesssize(one, sizeof(one) - 1, (32 << 20) + 1, &length));
     // Cut off anywhere: refused or read, never past its end.
     for (size_t n = 0; n < good.size(); n += 7) {
         const Bytes part(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n));
