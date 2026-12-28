@@ -344,6 +344,23 @@ public sealed class CharacterEditorPresetsTests : IDisposable
     }
 
     [Fact]
+    public void A_face_brings_the_body_and_voice_of_its_base()
+    {
+        CharacterPresetInfo[] bases = [.. CharacterCatalog.Presets.Where(static p => p.Offered).GroupBy(static p => p.Body).Select(static g => g.Last())];
+        Assert.Equal(2, bases.Length);
+        Give(Fox, on: bases[0].Id);
+        Give(Cat, on: bases[1].Id);
+        Creator();
+        foreach (var (tile, b) in new[] { (Fox, bases[0]), (Cat, bases[1]), (Fox, bases[0]) })
+        {
+            Pick(tile);
+            var bytes = CharacterLook.DecodeComponent(_host.DraftSetup);
+            Assert.Equal((b.Id, b.Body, b.Voice), (bytes.Preset, bytes.Body, bytes.Voice));
+            Assert.Equal((new CharacterPresetRef(tile), b.Body), (CharacterEditor.CurrentLook!.Preset, CharacterEditor.CurrentLook.Body));
+        }
+    }
+
+    [Fact]
     public void Two_faces_on_one_base_follow_each_other_and_a_mods_size_stays()
     {
         Give(Fox);
