@@ -15,7 +15,7 @@ void renderer_starts(uintptr_t config, uint32_t scenes_at, uint32_t limit_at, ui
 // Whether the character previews watch the renderer's start (they call renderer_starts); without them the reserve does.
 bool previews_watch_renderer();
 
-// The second view's own way in (the game's main thread). See Reserve.
+// Create and retire on the renderer's owning thread, serialized with changes of world. See Reserve.
 Reserve& reserve();
 
 // Memory for one (scene_memory.cpp). See SceneMemory.

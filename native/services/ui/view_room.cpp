@@ -100,7 +100,8 @@ struct Game final : Host {
         out.fog_asked = at("views/fog_asked.tiles", kDescription, 4);
         out.fog_made = at("views/fog.tiles", kDescription, 4);
         out.root_scenes = at("views/root.scenes", kObject, 8);
-        out.scenes_made = at("views/scenes.made", kDescription, 4);
+        out.scenes_made = at("views/scenes.made", kDescription, 8);
+        out.scenes_live = at("views/scenes.live", kDescription, 8);
         out.root_limit = at("views/root.drawn_most", kObject, 4);
         out.root_counted = at("views/root.drawn", kObject, 4);
         out.view_parts = at("views/view_asked.parts", uint32_t(kCreateBytes) - 3, 4);
@@ -112,7 +113,8 @@ struct Game final : Host {
         view_upscaler_ = at("stages/view.aa", kObject, 8);
         fsr3_ = uint8_t(at("views/upscaler.fsr3", 256, 1));
         if (!all || !fsr3_ || !out.root_tasks || !out.root_scenes || !out.root_limit || out.root_counted == out.root_limit ||
-            out.queues_made == out.queues_used || !out.view_scene || !out.scene_root || config_limit_ != config_scenes_ + 4) {
+            out.queues_made == out.queues_used || out.scenes_made == out.scenes_live || !out.view_scene || !out.scene_root ||
+            config_limit_ != config_scenes_ + 4) {
             *why = "the renderer's start-up numbers are not where Kiln knows them on this build of the game";
             return false;
         }

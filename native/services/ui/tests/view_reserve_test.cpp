@@ -40,7 +40,7 @@ Layout layout() {
     Layout l;
     l.task_count = 0x20, l.root_tasks = 0x148, l.queues_made = 0xf0, l.queues_used = 0xe0;
     l.fog_asked = 0x20, l.fog_made = 0x18;
-    l.root_scenes = 0x200, l.scenes_made = 0x40, l.root_limit = 0x300, l.root_counted = 0x304;
+    l.root_scenes = 0x200, l.scenes_made = 0x40, l.scenes_live = 0x58, l.root_limit = 0x300, l.root_counted = 0x304;
     l.view_parts = 4, l.view_scene = 0xa0, l.scene_root = 0x18;
     return l;
 }
@@ -459,6 +459,11 @@ void actual_room() {
     s.game.root.put<uint32_t>(0x240, 4);  // the engine could make fewer than its description asked for
     s.world();
     CHECK(s.read().scenes == 4 && s.read().room == 2);
+    s.game.root.put<uint64_t>(0x258, 4);  // all scenes in use, including a scene outside Kiln
+    CHECK(!s.reserve.open().ticket && s.read().reason == KILN_RENDER_VIEWS_SCENES);
+    s.game.root.put<uint64_t>(0x258, 3);
+    CHECK(s.read().room == 1);
+    s.game.root.put<uint64_t>(0x258, 2);
     CHECK(s.ledger.preview() && s.reserve.open().ticket && !s.ledger.preview() && !s.reserve.open().ticket);
     s.boot();
     World old;

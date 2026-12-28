@@ -48,7 +48,7 @@ struct Layout {
     uint32_t root_tasks = 0;                           // renderer -> task system
     uint32_t queues_made = 0, queues_used = 0;         // task system
     uint32_t fog_asked = 0, fog_made = 0;              // three u32 each
-    uint32_t root_scenes = 0, scenes_made = 0;         // renderer -> its scenes
+    uint32_t root_scenes = 0, scenes_made = 0, scenes_live = 0; // renderer -> its scenes
     uint32_t root_limit = 0, root_counted = 0;         // renderer: the most views in a frame, the views drawn in this one
     uint32_t view_parts = 0, view_scene = 0;           // the view's description; view -> its scene
     uint32_t scene_root = 0;                           // scene -> renderer
@@ -81,7 +81,7 @@ struct World {
 };
 
 struct Numbers {
-    uint32_t queues = 0, queues_used = 0, scenes = 0, limit = 0, counted = 0;
+    uint32_t queues = 0, queues_used = 0, scenes = 0, live = 0, limit = 0, counted = 0;
     uint32_t queues_free() const { return queues > queues_used ? queues - queues_used : 0; }
     // The game compares before incrementing. Leave the final draw for the player's own view.
     bool draws_one_more() const { return counted < limit; }
@@ -354,9 +354,13 @@ private:
     bool pointer(uintptr_t at, uintptr_t& out) { return at && host_.read(&out, at, sizeof out) && out; }
     bool numbers(uintptr_t root, Numbers* n) {
         uintptr_t tasks = 0;
+        uint64_t made = 0, live = 0;
+        if (!host_.read(&made, root + layout_.root_scenes + layout_.scenes_made, sizeof made) || !made || made > 4096 ||
+            !host_.read(&live, root + layout_.root_scenes + layout_.scenes_live, sizeof live) || live > made) return false;
+        n->scenes = uint32_t(made);
+        n->live = uint32_t(live);
         return pointer(root + layout_.root_tasks, tasks) && host_.read(&n->queues, tasks + layout_.queues_made, 4) &&
                host_.read(&n->queues_used, tasks + layout_.queues_used, 4) && n->queues_used <= n->queues && n->queues <= 4096 &&
-               host_.read(&n->scenes, root + layout_.root_scenes + layout_.scenes_made, 4) && n->scenes && n->scenes <= 4096 &&
                host_.read(&n->limit, root + layout_.root_limit, 4) && n->limit && n->limit <= 4096 &&
                host_.read(&n->counted, root + layout_.root_counted, 4);
     }
@@ -371,9 +375,11 @@ private:
         ledger_.constrain(n->scenes);
         const Ledger::Counts c = *held = ledger_.counts();
         // the game's own two, every preview and every second view, all in one frame
-        const uint32_t drawn = kStockScenes + c.previews + c.views(), places = n->limit + 1 > drawn ? n->limit + 1 - drawn : 0;
+        const uint32_t drawn = std::max(kStockScenes + c.previews + c.active + c.retiring, n->live) + c.pending;
+        const uint32_t places = n->limit + 1 > drawn ? n->limit + 1 - drawn : 0;
         if (!places) return KILN_RENDER_VIEWS_LIMIT;
-        const uint32_t scenes = n->scenes < kScenes || c.views() >= views_ ? 0 : std::min(c.free(), views_ - c.views());
+        const uint32_t scenes = n->scenes < kScenes || drawn >= n->scenes || c.views() >= views_ ? 0 :
+                                std::min({c.free(), views_ - c.views(), n->scenes - drawn});
         if (!scenes) return KILN_RENDER_VIEWS_SCENES;
         // a view that is being made has not taken its queues yet: they are not free for another
         const uint32_t kept = c.pending * kQueuesNeeded, queues = n->queues_free() > kept ? (n->queues_free() - kept) / kQueuesNeeded : 0;

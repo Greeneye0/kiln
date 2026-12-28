@@ -99,8 +99,8 @@
     }
   },
   "declared": {
-    "symbols": 3445,
-    "constants": 3315,
+    "symbols": 3446,
+    "constants": 3316,
     "features": 661
   },
   "features": {
@@ -6099,6 +6099,7 @@
     "views/root.tasks": "0x148",
     "views/scene.root": "0x18",
     "views/scene.tree": "0xa80",
+    "views/scenes.live": "0x58",
     "views/scenes.made": "0x40",
     "views/tasks.queues": "0xc8",
     "views/tasks_asked.queues": "0x20",
@@ -12596,6 +12597,7 @@
         "@views/RendererScenes": "static",
         "@views/RendererTasks": "static",
         "@views/SceneBindRoot": "static",
+        "@views/SceneLive": "static",
         "@views/SceneTake": "static",
         "@views/SceneTree": "static",
         "@views/TaskQueueCreate": "static",
@@ -12641,6 +12643,7 @@
         "views/root.tasks": "static",
         "views/scene.root": "static",
         "views/scene.tree": "static",
+        "views/scenes.live": "static",
         "views/scenes.made": "static",
         "views/tasks.queues": "static",
         "views/tasks_asked.queues": "static",

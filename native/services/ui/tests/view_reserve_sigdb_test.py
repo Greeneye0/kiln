@@ -40,7 +40,7 @@ print(f'scene views: {len(own)} places with their witnesses, one feature')
 KNOWN = {'views/tasks_asked.queues': 0x20, 'views/tasks.queues': 0xc8, 'views/pool.used': 0x18, 'views/pool.made': 0x28, 'views/root.tasks': 0x148,
          'views/root.drawn_most': 0x16c90, 'views/root.drawn': 0x16c94, 'views/root.scenes': 0x16a08, 'views/scenes.made': 0x40, 'views/scene.root': 0x18,
          'views/view.scene': 0xa0, 'views/view_asked.parts': 4, 'views/fog_asked.tiles': 0x20, 'views/fog.tiles': 0x18, 'views/upscaler.fsr3': 1,
-         'views/memory.spilled': 0xb8, 'views/memory.count': 0xc8, 'views/memory.peak_count': 0xcc, 'views/memory.peak_bytes': 0xc0,
+         'views/scenes.live': 0x58, 'views/memory.spilled': 0xb8, 'views/memory.count': 0xc8, 'views/memory.peak_count': 0xcc, 'views/memory.peak_bytes': 0xc0,
          'build/tlsf.spinlock': 0xf8, 'build/tlsf.is_frozen': 0x108,
          'views/scene.tree': 0xa80, 'build/tlsf.flags': 0x70, 'build/tlsf.heap': 8, 'build/heap.name_ptr': 8, 'build/heap.name_len': 0x10}
 
@@ -73,7 +73,7 @@ for path in map(Path, sys.argv[1:] or copies('CLIENT') + servers):
         assert found == KNOWN, found
     assert symbols['views/GeneralTake']['rva'] == symbols['views/GeneralGive']['rva']
     for name in ('@views/DrawnCheck', '@views/FogTiles', '@views/TaskQueues', '@views/SceneTake', '@views/UpscalerKind',
-                 '@views/PoolSpilled', '@views/GeneralGive', '@views/GeneralTake', '@views/PoolReturned', '@views/SceneTree'):
+                 '@views/PoolSpilled', '@views/GeneralGive', '@views/GeneralTake', '@views/PoolReturned', '@views/SceneTree', '@views/SceneLive'):
         wrong = copy.deepcopy(small)
         strategy = wrong['symbols'][name]['find'][0]
         strategy['pattern'] = strategy['pattern'].replace('{', 'CC {', 1)

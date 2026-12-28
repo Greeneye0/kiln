@@ -251,9 +251,15 @@
             "symbol": "preview/RendererInit",
             "size": 9407
           },
-          "pattern": "48 8D 43 FF 48 89 47 48 4C 89 27 48 89 5F {views/scenes.made:d8} 48 89 77 58 48 89 77 50"
+          "pattern": "48 8D 43 FF 48 89 47 48 4C 89 27 48 89 5F {views/scenes.made:d8} 48 89 77 {views/scenes.live:d8} 48 89 77 50"
         }
       ]
+    },
+    "@views/SceneLive": {
+      "comment": "The scene pool increments current usage when taking a slot and maintains the high water mark separately.",
+      "find": [{
+        "pattern": "48 B8 61 60 60 60 60 60 60 60 48 FF 43 {views/scenes.live:d8} 48 8B 4B {views/scenes.live:d8} 48 39 4B 60 48 0F 47 4B 60"
+      }]
     },
     "@views/SceneTake": {
       "comment": "A new scene comes out of that set and points back at its renderer.",
@@ -414,6 +420,10 @@
       "min_votes": 2,
       "comment": "Offset of the set of scenes in the renderer."
     },
+    "views/scenes.live": {
+      "min_votes": 3,
+      "comment": "Current u64 count of allocated scenes, including scenes outside Kiln."
+    },
     "views/scenes.made": {
       "min_votes": 1,
       "comment": "u64 in that set: scenes there are."
@@ -474,6 +484,7 @@
         "@views/DrawnCheck",
         "@views/DrawnReset",
         "@views/RendererScenes",
+        "@views/SceneLive",
         "@views/SceneTake",
         "@views/SceneBindRoot",
         "@views/ViewScene",
@@ -509,6 +520,7 @@
         "views/root.drawn",
         "views/root.scenes",
         "views/scenes.made",
+        "views/scenes.live",
         "views/scene.root",
         "views/view.scene",
         "views/view_asked.parts",
