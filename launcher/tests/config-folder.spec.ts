@@ -162,13 +162,17 @@ test("a running server's head keeps the button whole in every language, also wit
         const box = (el: Element) => { const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)]; };
         const words = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); return box(range); };
         const button = head.querySelector(".k-page-actions > .k-btn")!;
+        const title = document.createRange();
+        title.selectNodeContents(head.firstElementChild!);
         return {
           label: button.textContent, words: words(button), button: box(button), actions: box(head.querySelector(".k-page-actions")!),
           title: words(head.firstElementChild!), head: box(head), page: box(head.closest(".ka-page")!), window: document.documentElement.clientWidth,
+          // long words at 140 %: the actions go on a line of their own under the title, and may then begin left of its end
+          below: head.querySelector(".k-page-actions")!.getBoundingClientRect().top >= title.getBoundingClientRect().bottom - 1,
         };
       }, text);
       const inside = r.words[0] >= r.button[0] - 1 && r.words[1] <= r.button[1] + 1 && r.actions[1] <= r.head[1] + 1 && r.head[1] <= r.page[1] + 1
-        && r.page[1] <= r.window && r.title[1] <= r.actions[0] + 1;
+        && r.page[1] <= r.window && (r.below || r.title[1] <= r.actions[0] + 1);
       if (!inside) outside.push(`${lang} at ${text * 100} %: "${r.label}" ${JSON.stringify(r)}`);
     }
   }
