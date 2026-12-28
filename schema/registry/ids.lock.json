@@ -45172,7 +45172,11 @@
           "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "content.workshop_list",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "world.shroudSet": {
           "id": 1250,
