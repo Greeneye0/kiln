@@ -24,14 +24,14 @@ public enum FakeOutlineSetting
 
 /// <summary>An outline request as the kit's kiln.render holds it (<see cref="HarnessOutlines"/>). Since 0.2.0-dev.30.3.</summary>
 /// <param name="Entity">The outlined entity.</param>
-/// <param name="Color">The colour asked for.</param>
+/// <param name="Color">The colour asked for now (<see cref="WorldOutline.SetColor"/> changes it).</param>
 /// <param name="Pulse">The colour breathes.</param>
 /// <param name="Priority">The request's priority.</param>
 /// <param name="Duration">How long it lasts (null: until removed).</param>
 /// <param name="State">Its state now.</param>
 /// <param name="Reason">Why it waits or ended.</param>
-/// <param name="Group">The game's highlight group its colour uses (4 or 5) while shown, 0 otherwise.</param>
-/// <param name="ColorShared">A third colour: it shows with the nearest other colour's group.</param>
+/// <param name="Group">The game's highlight group its colour uses (4 to 7) while shown, 0 otherwise.</param>
+/// <param name="ColorShared">One colour too many: it shows with the nearest other colour's group.</param>
 /// <param name="Owner">Who asked: the mod's id, or <c>kiln</c>.</param>
 public sealed record FakeOutline(EntityId Entity, Color Color, bool Pulse, int Priority, TimeSpan? Duration, OutlineState State,
     OutlineReason Reason, int Group, bool ColorShared, string Owner)
@@ -41,6 +41,10 @@ public sealed record FakeOutline(EntityId Entity, Color Color, bool Pulse, int P
     /// <summary>Asked with <c>OutlineOptions.ThroughWalls</c> (Kiln's silhouette through walls; its drawing is not modelled).
     /// Since 0.2.0-dev.30.5.</summary>
     public bool ThroughWalls { get; init; }
+
+    /// <summary>Asked with <see cref="SilhouetteShape.Live"/>: a living copy of the model through walls (no models are drawn
+    /// here). Since 1.0.</summary>
+    public bool Live { get; init; }
 }
 
 /// <summary>
@@ -54,8 +58,9 @@ public sealed record FakeOutline(EntityId Entity, Color Color, bool Pulse, int P
 /// others wait (<see cref="OutlineReason.Outshone"/>); the game's own highlight shows instead
 /// (<see cref="OutlineState.GameHighlight"/>, <see cref="GameHighlight"/>) unless <see cref="Setting"/> is mods-first;
 /// <see cref="FakeOutlineSetting.Off"/> keeps every request waiting; an entity without a model waits
-/// (<see cref="HideModel"/>); two (colour, pulse) pairs show at once and a third shares the nearest one's group
-/// (<see cref="FakeOutline.ColorShared"/>); a duration runs out on the harness's virtual time. Dispose and ClearOutlines
+/// (<see cref="HideModel"/>); four (colour, pulse) pairs show at once, fewer while other tools use the game's highlight
+/// groups (<see cref="OtherTool"/>), and one more shares the nearest one's group (<see cref="FakeOutline.ColorShared"/>);
+/// <see cref="WorldOutline.SetColor"/> recolours a running outline; a duration runs out on the harness's virtual time. Dispose and ClearOutlines
 /// end requests (<see cref="OutlineReason.Removed"/>), as does the mod's unload; <see cref="Despawn"/> and
 /// <see cref="EndWorld"/> end them as the game would.</para>
 /// <para><b>Not modelled.</b> The game's highlight itself (nothing is drawn), RenderFrameEvent and its drawing, the camera.</para>
@@ -128,6 +133,19 @@ public sealed class HarnessOutlines
             else State.NoModel.Remove(entity.Value);
     }
 
+    /// <summary>Another tool uses one of the game's four highlight groups for tools and mods (as Greeneye's Quick Deposit and
+    /// Find do), or stops: one colour fewer for mods' outlines from the next step on. Since 1.0.</summary>
+    /// <param name="group">The group, 4 to 7.</param>
+    /// <param name="on">False: the tool gives it back.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Not 4 to 7.</exception>
+    public void OtherTool(int group, bool on = true)
+    {
+        if (group is < 4 or > 7) throw new ArgumentOutOfRangeException(nameof(group), group, "a highlight group is 4 to 7");
+        lock (State.Lock)
+            if (on) State.OtherTools.Add((uint)group);
+            else State.OtherTools.Remove((uint)group);
+    }
+
     /// <summary><paramref name="entity"/> leaves the client world: every live request on it ends now
     /// (<see cref="OutlineReason.Despawned"/>). Returns how many ended.</summary>
     public int Despawn(EntityId entity)
@@ -188,6 +206,7 @@ public sealed class HarnessOutlines
         {
             Handle = r.Handle,
             ThroughWalls = (r.Flags & RenderNative.OutlineThroughWalls) != 0,
+            Live = (r.Flags & RenderNative.OutlineCopy) != 0,
         };
 
     internal static string OwnerName(ulong owner)

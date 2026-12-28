@@ -2169,7 +2169,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "observe"
       ],
       "capability": "ui.world_outline",
       "doc": "Assigns highlight outline group indices to a span of render model instance handles.",
@@ -20600,6 +20601,50 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        },
+        {
+          "name": "group3",
+          "symbol": "outline/Palette0.Group3",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 3 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group4",
+          "symbol": "outline/Palette0.Group4",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [
@@ -20688,6 +20733,50 @@
             }
           ],
           "notes": "Checked mid-hook on render thread replacing Group 2 highlight RGBA colour in EDX."
+        },
+        {
+          "name": "group3",
+          "symbol": "outline/Palette1.Group3",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 3 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
+        },
+        {
+          "name": "group4",
+          "symbol": "outline/Palette1.Group4",
+          "mode": "modify",
+          "checked": true,
+          "reads": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "writes": [
+            {
+              "name": "linear",
+              "reg": "xmm3",
+              "type": "xmm128"
+            }
+          ],
+          "capability": "ui.world_outline.colors",
+          "notes": "Replaces the converted Group 4 colour in XMM3 before intensity multiplication. The resource and conversion call stay untouched."
         }
       ],
       "calls": [

@@ -16962,7 +16962,8 @@
           "stability": "internal",
           "symbol": "outline/SetGroups",
           "modes": [
-            "call"
+            "call",
+            "observe"
           ],
           "taps": [],
           "thread": "clientMain",
@@ -30932,7 +30933,9 @@
           "modes": [],
           "taps": [
             "group1",
-            "group2"
+            "group2",
+            "group3",
+            "group4"
           ],
           "thread": "render",
           "params": [],
@@ -30961,12 +30964,36 @@
               "writes": [
                 "rgba:u32@edx"
               ]
+            },
+            {
+              "name": "group3",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group4",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
-            "ui.world_outline"
+            "ui.world_outline",
+            "ui.world_outline.colors",
+            "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -30978,6 +31005,16 @@
             },
             {
               "symbol": "outline/Palette0.Group2",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group3",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette0.Group4",
               "mutatesMemory": false,
               "order": null
             }
@@ -31015,7 +31052,9 @@
           "modes": [],
           "taps": [
             "group1",
-            "group2"
+            "group2",
+            "group3",
+            "group4"
           ],
           "thread": "render",
           "params": [],
@@ -31044,12 +31083,36 @@
               "writes": [
                 "rgba:u32@edx"
               ]
+            },
+            {
+              "name": "group3",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
+            },
+            {
+              "name": "group4",
+              "mode": "modify",
+              "checked": true,
+              "reads": [
+                "linear:xmm128@xmm3"
+              ],
+              "writes": [
+                "linear:xmm128@xmm3"
+              ]
             }
           ],
           "capability": "ui.world_outline",
           "tapCapabilities": [
             "ui.world_outline",
-            "ui.world_outline"
+            "ui.world_outline",
+            "ui.world_outline.colors",
+            "ui.world_outline.colors"
           ],
           "callingConvention": "win64",
           "sret": false,
@@ -31061,6 +31124,16 @@
             },
             {
               "symbol": "outline/Palette1.Group2",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group3",
+              "mutatesMemory": false,
+              "order": null
+            },
+            {
+              "symbol": "outline/Palette1.Group4",
               "mutatesMemory": false,
               "order": null
             }

@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3418,
-    "constants": 3292,
-    "features": 658
+    "symbols": 3423,
+    "constants": 3295,
+    "features": 660
   },
   "features": {
     "abilities.attributes": true,
@@ -761,7 +761,9 @@
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
     "world.write": true,
-    "worldtables.preview_layout": true
+    "worldtables.preview_layout": true,
+    "ui.world_outline.colors": true,
+    "ui.world_outline.copies": true
   },
   "symbols": {
     "AddLogListener": "0x88c7d0",
@@ -2934,7 +2936,11 @@
     "worldtables/PreviewAllocCall": "0x88d1a0",
     "worldtables/PreviewResize": "0x5a6d0",
     "worldtables/PreviewRotate": "0x59b85",
-    "worldtables/PreviewSizeCheck": "0x523bc"
+    "worldtables/PreviewSizeCheck": "0x523bc",
+    "outline/Palette0.Group3": "0x1263f8",
+    "outline/Palette0.Group4": "0x126454",
+    "outline/Palette1.Group3": "0x14250e",
+    "outline/Palette1.Group4": "0x142571"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -6228,7 +6234,10 @@
     "worldtables/preview.inline": "0x48",
     "worldtables/preview.inline_bytes": "0x800",
     "worldtables/preview.inline_cap": "0x400",
-    "worldtables/rotate.allocator": "0x40"
+    "worldtables/rotate.allocator": "0x40",
+    "outline/inst.binding": "0x130",
+    "outline/pal.group3": "0x60",
+    "outline/pal.group4": "0x64"
   },
   "services": {
     "core": {
@@ -11611,6 +11620,7 @@
       "date": "2026-12-15",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@outline/InstanceBinding": "static",
         "@outline/InstanceData.data": "static",
         "@outline/InstanceData.glow": "static",
         "@outline/InstanceData.tint": "static",
@@ -11621,8 +11631,12 @@
         "outline/MarkDirty": "static",
         "outline/Palette0.Group1": "static",
         "outline/Palette0.Group2": "static",
+        "outline/Palette0.Group3": "static",
+        "outline/Palette0.Group4": "static",
         "outline/Palette1.Group1": "static",
         "outline/Palette1.Group2": "static",
+        "outline/Palette1.Group3": "static",
+        "outline/Palette1.Group4": "static",
         "outline/SceneForward": "static",
         "outline/SceneSetGroups": "static",
         "outline/SetDissolve": "static",
@@ -11635,6 +11649,7 @@
         "outline/data.glow_sp": "static",
         "outline/data.sp": "static",
         "outline/data.tint_sp": "static",
+        "outline/inst.binding": "static",
         "outline/inst.dissolve": "static",
         "outline/inst.dissolve_edge": "static",
         "outline/inst.group": "static",
@@ -11643,6 +11658,8 @@
         "outline/inst.transparency": "static",
         "outline/pal.group1": "static",
         "outline/pal.group2": "static",
+        "outline/pal.group3": "static",
+        "outline/pal.group4": "static",
         "outline/res.model": "static",
         "outline/scene.renderer": "static"
       },
@@ -11651,6 +11668,8 @@
         "ui.model_colors": "static",
         "ui.self_invisible": "static",
         "ui.world_outline": "static",
+        "ui.world_outline.colors": "static",
+        "ui.world_outline.copies": "static",
         "ui.world_outline.mesh": "static"
       }
     },

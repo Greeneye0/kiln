@@ -61,3 +61,6 @@ Kiln.TestKit.HarnessCombat.Block(Kiln.EntityId blocker, Kiln.EntityId attacker =
 Kiln.TestKit.HarnessCombat.Parry(Kiln.EntityId parrier, Kiln.EntityId attacker, int staminaDrain = 0) -> void
 Kiln.TestKit.HarnessCombat.SetBodyMaterial(Kiln.EntityId player, Kiln.HitMaterial? material) -> void
 Kiln.TestKit.HarnessItems.SetItemClass(Kiln.ItemId item, Kiln.ItemClass itemClass) -> void
+Kiln.TestKit.FakeOutline.Live.get -> bool
+Kiln.TestKit.FakeOutline.Live.init -> void
+Kiln.TestKit.HarnessOutlines.OtherTool(int group, bool on = true) -> void

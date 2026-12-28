@@ -11900,8 +11900,12 @@
             "model_colors_status": 448,
             "outline": 112,
             "outline_clear": 136,
+            "outline_color": 576,
+            "outline_colors": 584,
+            "outline_copy": 592,
             "outline_info": 120,
             "outline_remove": 128,
+            "outline_set_color": 568,
             "outline_shape": 160,
             "outline_shape_status": 168,
             "outline_status": 144,
@@ -11943,7 +11947,7 @@
             "triangle": 72,
             "world_to_screen": 40
           },
-          "size": 568
+          "size": 600
         },
         "KilnRenderCamera": {
           "align": 8,
@@ -12211,6 +12215,42 @@
             "size": 0
           },
           "size": 24
+        },
+        "KilnRenderOutlineColor": {
+          "align": 4,
+          "fields": {
+            "pulse": 8,
+            "reserved": 20,
+            "rgba": 4,
+            "shown_pulse": 16,
+            "shown_rgba": 12,
+            "size": 0
+          },
+          "size": 24
+        },
+        "KilnRenderOutlineColors": {
+          "align": 4,
+          "fields": {
+            "detail": 24,
+            "reserved": 20,
+            "room": 4,
+            "size": 0,
+            "taken": 16,
+            "used": 8,
+            "wanted": 12
+          },
+          "size": 184
+        },
+        "KilnRenderOutlineCopy": {
+          "align": 4,
+          "fields": {
+            "copies": 8,
+            "detail": 16,
+            "max_copies": 12,
+            "size": 0,
+            "state": 4
+          },
+          "size": 176
         },
         "KilnRenderOutlineInfo": {
           "align": 8,
@@ -12509,7 +12549,7 @@
           "size": 336
         }
       },
-      "sha256": "c001d8c7bef1cc20a494961522e558e4edff0bdd891c90ce7acbbeda2967e3f8"
+      "sha256": "a1b9e02d2089f05bcc1cfb24543751adaddf5874e2df4f693f3e73bb0a18de44"
     },
     "native/core/abi/services/kiln_repl.h": {
       "function_macros": [],
@@ -19812,7 +19852,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "45e5da98664a1b39854ae8b01fa7fdb77f0258d339df8f10d05f29d2cc67e449",
+    "src/layout.rs": "af8e84133fca77f1dd2df2793b1ed5b21c15694e0d402c424bd1bca28c859424",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -19914,7 +19954,7 @@
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
     "src/services/kiln_registry_view.rs": "3b9f0e24d87b8f23b8b18590ee5642b77456a701c1eb270d2d3026f1f7827956",
-    "src/services/kiln_render.rs": "479092cd0244639dadeed3504f2b88b03ddff2ad1c3a3c945556a9cc3a7c20aa",
+    "src/services/kiln_render.rs": "fb513d31f4daa6589d6646b0de7103f7ec6f501df0c9847ce41d2161f565d028",
     "src/services/kiln_repl.rs": "8c2db82ccb6fe51694e7afc836137c9505b03378d7dc3952a24356b1952b3974",
     "src/services/kiln_resource_copies.rs": "4dd1f853c315db043f6a77fb31d419ce45cf1b3e7a9ac554a58f9acb9d6e086f",
     "src/services/kiln_routines.rs": "1a6cd3fab63e7f15348ae075d476765909e53d99206de06bc4f597241cc7ae2d",

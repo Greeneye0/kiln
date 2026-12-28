@@ -1688,8 +1688,10 @@ internal static partial class KilnApis
         "P:Kiln.Ui.PlayerBars.Available=ui.player_bars", // [CapabilityGuard("ui.player_bars")]
         "P:Kiln.Ui.ShieldBars.Available=ui.shield_bars", // [CapabilityGuard("ui.shield_bars")]
         "P:Kiln.Ui.ShieldBars.OverheadAvailable=ui.shield_overhead", // [CapabilityGuard("ui.shield_overhead")]
+        "P:Kiln.Ui.World.LiveSilhouettesAvailable=ui.world_outline.copies", // Is("ui.world_outline.copies")
         "P:Kiln.Ui.World.MeshSilhouettesAvailable=ui.world_outline.mesh", // Is("ui.world_outline.mesh")
         "P:Kiln.Ui.World.OutlinesAvailable=ui.world_outline", // Is("ui.world_outline")
+        "P:Kiln.Ui.World.ShapeOutlinesAvailable=ui.world_outline.shape", // Is("ui.world_outline.shape")
         "P:Kiln.Ui.World.ThroughWallsAvailable=ui.world_outline.through_walls", // Is("ui.world_outline.through_walls")
         "P:Kiln.UiGameLook.Available=kiln.ui.theme", // via Kiln.ThemeNative.Available
         "P:Kiln.UiWheel.Available=kiln.ui", // UiNative.T2 != null: Services.Get("kiln.ui")
