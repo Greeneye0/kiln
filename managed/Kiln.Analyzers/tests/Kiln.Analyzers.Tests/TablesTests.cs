@@ -174,6 +174,7 @@ public sealed class TablesTests
         ["P:Kiln.NightLight.Available"] = "either the relay channel is open or this game draws it itself (ClientNightLight.Available), and not a joined client: no single row",
         // boot resource copies (since mod API 0.2.80 (0.2.0-dev.33.37)): checks the native kiln.resource_copies service table directly (or a test stub), no row lookup
         ["P:Kiln.ResourceCopies.Available"] = "a native service lookup (kiln.resource_copies v1 or a test stub), no row lookup",
+        ["P:Kiln.ComboHandover.Available"] = "a native status read (kiln.combat.speed's combo parts: the handover check and the wraps), no row lookup",
     };
 
     [Fact]

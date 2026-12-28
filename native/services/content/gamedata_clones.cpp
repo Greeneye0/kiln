@@ -41,6 +41,7 @@
 #include <atomic>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -50,9 +51,11 @@
 #include <unordered_set>
 
 #include "../../core/src/services/animation_sequences.h"
+#include "../assets/kiln_assets_internal.h"
 #include "game_build.h"
 #include "gamedata.h"
 #include "gamedata_buff_capture.h"
+#include "gamedata_copier.h"
 #include "gamedata_span_arena.h"
 #include "gamedata_template_room.h"
 #include "ground_start.h"
@@ -107,6 +110,14 @@ constexpr uint32_t kBuffRoomFallback = 1024;
 // and checked against this before near memory is asked, so no count can wrap into a small allocation.
 constexpr uint64_t kBuffBlockMax = 64ull << 20;
 
+// An event "addEvents" put into a sequence clone's bytes: the clone's sub-sequence, the event's type, which entry of the list
+// asked for it, and where its data is in the bytes (a clone of the clone copies them, so the place holds there too).
+struct AddedEvent {
+    uint32_t into = 0, type = 0, spec = 0;
+    size_t payload = 0;
+    gjson fields = gjson::object();  // the entry's own "fields", as built
+};
+
 struct Def {
     uint32_t section = 0;
     KilnOwner owner = 0;
@@ -127,7 +138,14 @@ struct Def {
     std::vector<std::string> parse_notes;
     std::string room_note;    // a warning: perks: past the game's own perk room (0.2.0-dev.33); buffs: lists still the base's for want of room (33.33)
     uintptr_t data = 0;       // the clone's live bytes (kiln.assets' copy; buffs: its record in Kiln's collection)
+    uintptr_t own = 0;        // the block Kiln made for it, own_size bytes: not `data` while another mod's override is served in its place
+    size_t own_size = 0;
     std::set<uintptr_t> worlds;
+    std::vector<AddedEvent> added;            // sequences: the events "addEvents" put in
+    std::string added_shape;                  // what of "addEvents" the bytes were built from (added_shape_of)
+    std::vector<std::string> added_notes;     // warnings from building them
+    bool shape_told = false;                  // the log said once that the list is another one now
+    std::set<uint32_t> layered_subs;          // sub-sequences whose entries hold field layers of the added events
     struct Registration { std::string reason; unsigned attempts = 0; bool permanent = false; };
     std::map<uintptr_t, Registration> sequence_failures;
     bool orphan = false;
@@ -436,6 +454,238 @@ const Def* clone_base(const Def& d) {
     return nullptr;
 }
 
+uint32_t sub_id_of(const uint8_t g[16], int k);
+
+// ---- "addEvents": events copied into a sequence clone -----------------------------------------------------------
+// A sequence resource is a list of sub-sequences (72 B), each with a list of events: 12-byte variants {type hash, offset from
+// that word, size}, in time order (the game's walker stops at the first event past its window, docs/re/gamedata.md section 3).
+// An added event is a deep copy of one from the same or another sequence (every list, string and reference with it), put into
+// the list by its time. Nothing the game has names an event by its place in the list: loops and scopes are spans of time, a
+// follow-up and an attack's collider name their event by its "eventGuid".
+struct EventSpec {
+    std::string from;  // a sub-sequence: its name, a sequence's GUID, "<guid>#k" or "item:<name>"; empty: the clone's base
+    std::string kind;  // "SpawnImpact" or "keen::actor::SpawnImpact"
+    uint32_t nth = 0;  // which of that kind, from 0
+    uint32_t into = 0;  // the clone's sub-sequence
+    double time = -1;  // seconds; below 0: the copied event's own
+    bool extend = false;
+    gjson fields = gjson::object();
+};
+
+// The definition's "addEvents" as specs; false + *why for a malformed list.
+bool parse_add_events(const gjson& list, std::vector<EventSpec>* out, std::string* why) {
+    out->clear();
+    const auto fail = [&](size_t i, const std::string& what) {
+        *why = "\"addEvents\"[" + std::to_string(i) + "]: " + what;
+        return false;
+    };
+    if (!list.is_array()) return *why = "\"addEvents\" must be a list of {\"event\": \"<Type>\", ...}", false;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const gjson& j = list[i];
+        if (!j.is_object()) return fail(i, "an object {\"event\": \"<Type>\", ...}");
+        EventSpec e;
+        for (auto& [key, v] : j.items()) {
+            if (key == "comment") continue;
+            if (key == "from") {
+                if (!v.is_string() || v.get<std::string>().empty()) return fail(i, "\"from\" is a sequence's name or GUID");
+                e.from = v.get<std::string>();
+            } else if (key == "event") {
+                if (!v.is_string()) return fail(i, "\"event\" is an event type, with which of that type (\"SpawnImpact#1\")");
+                std::string s = v.get<std::string>();
+                if (const size_t at = s.rfind('#'); at != std::string::npos) {
+                    const std::string n = s.substr(at + 1);
+                    if (n.empty() || n.size() > 6 || !std::all_of(n.begin(), n.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                        return fail(i, "\"event\": the number after # counts from 0");
+                    e.nth = static_cast<uint32_t>(std::stoul(n));
+                    s.resize(at);
+                }
+                if (s.empty()) return fail(i, "\"event\": an event type is required");
+                e.kind = s;
+            } else if (key == "time") {
+                if (!v.is_number() || !(v.get<double>() >= 0) || v.get<double>() > 1e6) return fail(i, "\"time\" is in seconds, 0 or more");
+                e.time = v.get<double>();
+            } else if (key == "subSequence") {
+                if (!v.is_number_integer() || v.get<int64_t>() < 0 || v.get<int64_t>() > 63) return fail(i, "\"subSequence\" counts the clone's sub-sequences from 0");
+                e.into = static_cast<uint32_t>(v.get<int64_t>());
+            } else if (key == "extend") {
+                if (!v.is_boolean()) return fail(i, "\"extend\" is true or false");
+                e.extend = v.get<bool>();
+            } else if (key == "fields") {
+                if (!v.is_object()) return fail(i, "\"fields\": an object of paths inside the event");
+                for (auto& [path, value] : v.items()) {
+                    if (path.empty() || path[0] == '@') return fail(i, "\"fields\": an object of paths inside the event");
+                    if (lower(path.substr(0, path.find('.'))) == "time") return fail(i, "give the time as the entry's own \"time\", not in \"fields\"");
+                }
+                e.fields = v;
+            } else {
+                return fail(i, "unknown key \"" + key + "\" (from, event, time, subSequence, extend, fields)");
+            }
+        }
+        if (e.kind.empty()) return fail(i, "\"event\": an event type is required");
+        out->push_back(std::move(e));
+    }
+    return true;
+}
+
+// What of a definition's "addEvents" goes into the bytes (all but the fields, which are layers): empty when it has none.
+std::string added_shape_of(const gjson& body) {
+    const auto f = body.find("addEvents");
+    if (f == body.end()) return {};
+    std::vector<EventSpec> specs;
+    std::string why, out;
+    if (!parse_add_events(*f, &specs, &why)) return f->dump();
+    for (const EventSpec& e : specs)
+        out += e.from + "|" + e.kind + "#" + std::to_string(e.nth) + "|" + std::to_string(e.into) + "|" + std::to_string(e.time) +
+               (e.extend ? "|x;" : "|;");
+    return out;
+}
+
+std::string kind_brief(uint32_t type) {
+    const TType* t = type_hash(type);
+    return t ? t->brief : "?";
+}
+bool is_kind(uint32_t type, const std::string& kind) {
+    const TType* t = type_hash(type);
+    return t && lower(kind.find("::") != std::string::npos ? t->name : t->brief) == lower(kind);  // as a path's [Type#k]
+}
+// ---- the added events in a world: their fields, and the clone's own paths ----------------------------------------
+// The events of a sub-sequence: {type, where the data is}. In the order the game has them now or, `built`, in the one its bytes were
+// made with, before a rule moved any in time.
+std::vector<std::pair<uint32_t, uintptr_t>> live_events(const TType* sub, uintptr_t at, bool built = false) {
+    std::vector<std::pair<uint32_t, uintptr_t>> out;
+    const TField* ev = sub ? sub->field("events") : nullptr;
+    uint8_t h[8] = {};
+    if (!ev || !rd(at + ev->offset, h, 8)) return out;
+    if (built) store_originals(at + ev->offset, 8, h);
+    int32_t list = 0;
+    uint32_t n = 0;
+    std::memcpy(&list, h, 4), std::memcpy(&n, h + 4, 4);
+    if (!list || n > 100000) return out;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uintptr_t el = at + ev->offset + static_cast<intptr_t>(list) + uintptr_t{i} * 12;
+        uint32_t type = 0;
+        int32_t rel = 0;
+        if (!rd(el, &type, 4) || !rd(el + 4, &rel, 4)) return {};
+        out.emplace_back(type, el + 4 + static_cast<intptr_t>(rel));
+    }
+    return out;
+}
+// Whether rules moved events of the sub-sequence at `at`: its list is a sorted copy then.
+bool events_moved(const TType* sub, uintptr_t at) {
+    const TField* ev = sub ? sub->field("events") : nullptr;
+    uint8_t now[8] = {}, built[8] = {};
+    if (!ev || !rd(at + ev->offset, now, 8)) return false;
+    std::memcpy(built, now, 8);
+    store_originals(at + ev->offset, 8, built);
+    return std::memcmp(now, built, 8) != 0;
+}
+
+// A "fields" path into the events list: "events[<which>]<rest>", <which> one of "<n>", "<Type>", "<Type>#<n>", "*", "<Type>#*".
+struct EventPath {
+    std::string kind;  // empty: of any type
+    bool all = false;
+    uint32_t nth = 0;
+    std::string rest;  // ".scale.x"
+};
+bool parse_event_path(const std::string& path, EventPath* out) {
+    const size_t close = path.find(']');
+    if (close == std::string::npos || lower(path.substr(0, 7)) != "events[") return false;
+    const auto digits = [](const std::string& s) {
+        return !s.empty() && s.size() <= 6 && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
+    };
+    const std::string which = path.substr(7, close - 7);
+    const size_t hash = which.rfind('#');
+    std::string nth;
+    if (hash != std::string::npos) out->kind = which.substr(0, hash), nth = which.substr(hash + 1);
+    else if (which == "*" || digits(which)) nth = which;
+    else if (std::isalpha(static_cast<unsigned char>(which.c_str()[0])) && which.find('-') == std::string::npos) out->kind = which, nth = "0";
+    if ((hash != std::string::npos && out->kind.empty()) || (nth != "*" && !digits(nth))) return false;  // the resolver says what is wrong
+    out->all = nth == "*";
+    if (!out->all) out->nth = static_cast<uint32_t>(std::stoul(nth));
+    out->rest = path.substr(close + 1);
+    return true;
+}
+
+// A path of `part`'s own "fields" into the events counts the ones part's base has, in the order they were built: an event part adds
+// takes its values from its entry's "fields", and one a rule moved in time keeps its number. The paths that name the same events in
+// `d`, the clone they are applied to (part itself, or a clone of it): one, or as many as "*" stands for.
+std::vector<std::string> own_event_paths(const Def& d, const Def& part, const std::string& path, std::vector<std::string>* errs) {
+    EventPath p;
+    if (!parse_event_path(path, &p)) return {path};
+    const GRegistry& S = greg(KILN_GD_SEQUENCES);
+    const GEntry* theirs = S.get(sub_id_of(part.guid, 0));
+    const GEntry* mine = S.get(sub_id_of(d.guid, 0));
+    if (!theirs || !mine || !part.data || !d.data) return {path};
+    std::set<size_t> added, named;  // by where the data is in the bytes: a clone of part has it at the same place
+    if (part.own == part.data)
+        for (const AddedEvent& a : part.added)
+            if (a.into == 0) added.insert(a.payload);
+    uint32_t n = 0;
+    for (const auto& [type, at] : live_events(S.type, theirs->addr, true)) {
+        const size_t off = static_cast<size_t>(at - part.data);
+        if (added.count(off) || (!p.kind.empty() && !is_kind(type, p.kind))) continue;
+        if (p.all || n == p.nth) named.insert(off);
+        ++n;
+    }
+    if (named.empty()) {
+        if (!p.all)
+            errs->push_back("sequences " + part.name + "." + path + ": its base has " + std::to_string(n) + " " + (p.kind.empty() ? "event" : p.kind) +
+                            (n == 1 ? "" : "s") + ", counted from 0 (an added event takes its values from its own \"fields\")");
+        return {};
+    }
+    std::vector<std::string> out;
+    uint32_t i = 0;
+    for (const auto& [type, at] : live_events(S.type, mine->addr)) {
+        if (!p.kind.empty() && !is_kind(type, p.kind)) continue;
+        if (named.count(static_cast<size_t>(at - d.data)))
+            out.push_back("events[" + (p.kind.empty() ? "" : p.kind + "#") + std::to_string(i) + "]" + p.rest);
+        ++i;
+    }
+    return out.empty() ? std::vector<std::string>{path} : out;  // empty: another mod's bytes are served for d
+}
+
+// The "fields" of the events `part` added, on those events where they are in the clone `d` now. A redefinition's fields
+// count when its list is the one the bytes were built from; else the fields it had then.
+void apply_added_fields(Def& d, const Def& part, std::vector<std::string>* errs) {
+    if (part.added.empty()) return;
+    if (!d.data || !part.data || d.own != d.data) {
+        errs->push_back("another mod's override is served for " + d.name + ": the fields of its added events are left out");
+        return;
+    }
+    std::vector<EventSpec> now;
+    std::string why;
+    const auto f = part.body.find("addEvents");
+    const bool same = f != part.body.end() && added_shape_of(part.body) == part.added_shape && parse_add_events(*f, &now, &why);
+    const GRegistry& S = greg(KILN_GD_SEQUENCES);
+    for (const AddedEvent& a : part.added) {
+        const gjson& fields = same && a.spec < now.size() ? now[a.spec].fields : a.fields;
+        if (fields.empty()) continue;
+        const uint32_t id = sub_id_of(d.guid, static_cast<int>(a.into));
+        const GEntry* sub = S.get(id);
+        const TType* vt = type_hash(a.type);
+        size_t k = 0;
+        bool found = false;
+        if (sub && vt)
+            for (const auto& [type, at] : live_events(S.type, sub->addr)) {
+                if (static_cast<size_t>(at - d.data) == a.payload) {
+                    found = true;
+                    break;
+                }
+                if (type == a.type) ++k;
+            }
+        if (!found) {
+            errs->push_back("\"addEvents\"[" + std::to_string(a.spec) + "]: the added event is not in " + d.name + "'s list any more");
+            continue;
+        }
+        const std::string at = "events[" + vt->brief + "#" + std::to_string(k) + "].";
+        const size_t said = errs->size();
+        for (auto& [path, v] : fields.items())
+            if (apply_value(g_defs_owner, 1, d.section, *sub, at + path, v, "definition " + d.name, errs))
+                g_defs_layered.insert((uint64_t(d.section) << 32) | id), d.layered_subs.insert(a.into);
+        for (size_t i = said; i < errs->size(); ++i) (*errs)[i] += " (\"addEvents\"[" + std::to_string(a.spec) + "])";
+    }
+}
+
 void apply_fields(Def& d, const GEntry& e) {
     PhaseTimer pt(PH_GD_FIELDS);
     // Compare the effective fields, including ancestors, before removing any layer. Identical live redefinitions otherwise
@@ -447,20 +697,38 @@ void apply_fields(Def& d, const GEntry& e) {
         if (const Def* b = clone_base(*chain.back())) chain.push_back(b);
         else break;
     gjson inputs = gjson::array();
-    for (const Def* part : chain) inputs.push_back(part->fields);
+    for (const Def* part : chain) {
+        inputs.push_back(part->fields);
+        if (const auto f = part->body.find("addEvents"); f != part->body.end()) inputs.push_back(*f);
+    }
     const uint64_t failures = store_failed_flush_revision();
     const uint64_t key = (uint64_t(d.section) << 32) | e.id;
-    if (g_defs_layered.count(key) && d.applied_addr == e.addr && d.applied_failures == failures && d.applied_mod == d.mod &&
+    // the clone's entries the definitions wrote to: sub-sequence 0, and those whose added events have fields
+    std::set<uint32_t> ids{e.id};
+    for (uint32_t sub : d.layered_subs) ids.insert(sub_id_of(d.guid, static_cast<int>(sub)));
+    bool layered = false;
+    for (uint32_t id : ids) layered = layered || g_defs_layered.count((uint64_t(d.section) << 32) | id);
+    // "addEvents" that changed after the bytes were built, and what building them said: not a refused field
+    const auto notes = [&] {
+        if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
+        d.warnings.insert(d.warnings.end(), d.added_notes.begin(), d.added_notes.end());
+        if (d.section == KILN_GD_SEQUENCES && added_shape_of(d.body) != d.added_shape) {
+            d.warnings.push_back("\"addEvents\" changed after this sequence was built: the new list is in the game from the next start");
+            // a joined player's too: the server's list can be another one than the last server's
+            if (!std::exchange(d.shape_told, true)) LOGW("gamedata: clone %s: %s", d.name.c_str(), d.warnings.back().c_str());
+        }
+    };
+    if (layered && d.applied_addr == e.addr && d.applied_failures == failures && d.applied_mod == d.mod &&
         same_definition_json(d.applied_fields, inputs)) {
         d.warnings = d.parse_notes;
-        if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
+        notes();
         return;
     }
     // A redefinition: the old definition's layers come off first (an entry the definitions never wrote to in this world has none).
-    if (g_defs_layered.count(key)) {
+    if (layered) {
         std::vector<uintptr_t> mine;
         store_for_each([&](uintptr_t a, const Slot& s) {
-            if (s.kind == GD_KIND_BASE + d.section && s.id == e.id)
+            if (s.kind == GD_KIND_BASE + d.section && ids.count(s.id))
                 for (const Layer& l : s.layers)
                     if (l.owner == g_defs_owner) mine.push_back(a);
         });
@@ -476,12 +744,36 @@ void apply_fields(Def& d, const GEntry& e) {
     std::vector<std::string> errs;
     const LayerModScope as_mod(d.mod);  // the definitions' owner is shared: these layers are d's mod's
     const DefiningMod defining(d.mod);
+    // a sequence whose list is not the one its base had: its "fields" count the base's events (own_event_paths)
+    bool recount = false;
+    if (d.section == KILN_GD_SEQUENCES) {
+        recount = events_moved(greg(d.section).type, e.addr);
+        for (const Def* part : chain) recount = recount || !part->added.empty();
+    }
+    const auto put_field = [&](const Def& part, const std::string& path, const gjson& v) {
+        const auto one = [&](const std::string& at) {
+            if (apply_value(g_defs_owner, 1, d.section, e, at, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
+        };
+        if (!recount) return one(path);
+        for (const std::string& at : own_event_paths(d, part, path, &errs)) {
+            const size_t said = errs.size();
+            one(at);
+            if (at != path)
+                for (size_t i = said; i < errs.size(); ++i) errs[i] += " (\"" + path + "\" in the definition)";
+        }
+    };
     for (auto c = chain.rbegin(); c != chain.rend(); ++c) {
         forget_named_ids(g_defs_owner);  // an id a definition before this one names gives way to this one's reference
         for (auto& [path, v] : (*c)->fields.items()) {
             if (path.empty() || path[0] == '@') continue;
-            if (apply_value(g_defs_owner, 1, d.section, e, path, v, "definition " + d.name, &errs)) g_defs_layered.insert(key);
+            if (recount && lower(path) == "events" && v.is_object() && !v.contains("mul") && !v.contains("set") && !v.contains("reset")) {
+                for (auto& [k, x] : v.items())  // {"events": {"[SpawnImpact#1]": {...}}}, as apply_value takes it
+                    if (!k.empty() && k[0] != '@') put_field(**c, path + (k[0] == '[' ? "" : ".") + k, x);
+                continue;
+            }
+            put_field(**c, path, v);
         }
+        if (d.section == KILN_GD_SEQUENCES) apply_added_fields(d, **c, &errs);
     }
     d.applied_fields = errs.empty() ? std::move(inputs) : gjson{};
     d.applied_addr = e.addr;
@@ -491,7 +783,7 @@ void apply_fields(Def& d, const GEntry& e) {
     d.warnings = std::move(errs);
     for (const std::string& w : d.warnings) LOGW("gamedata: clone %s: %s", d.name.c_str(), w.c_str());
     d.warnings.insert(d.warnings.end(), d.parse_notes.begin(), d.parse_notes.end());
-    if (!d.room_note.empty()) d.warnings.push_back(d.room_note);
+    notes();
 }
 
 // Tells RegisterTemplateInfo's detour (ground_start.h) what the definition says now. Only for a clone whose resource Kiln serves:
@@ -830,6 +1122,34 @@ KilnResult put_new(const KilnAssetsApi* A, const KilnAssetKey* key, const std::v
     return A->resource_put(g_owner, key, bytes.data(), bytes.size(), KILN_ASSET_PUT_NEW);
 }
 
+// Equal bytes can belong to another mod. Only our copy has spare room we may give out.
+bool serves_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const Def& d, const uint8_t* original = nullptr) {
+    const auto* t = g_api && g_api->service ? static_cast<const KilnAssetsInternalApi*>(
+        g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION)) : nullptr;
+    if (!t || t->header.size < offsetof(KilnAssetsInternalApi, serves) + sizeof(void*) || !t->serves)
+        return original && std::memcmp(reinterpret_cast<const void*>(d.data), original, d.own_size) == 0;
+    if (!t->serves(g_owner, key)) return false;
+    // serves can retire a covering layer. Check that this is still the same block.
+    const void* p = nullptr;
+    size_t n = 0;
+    return A->resource_data(key, &p, &n) == KILN_OK && reinterpret_cast<uintptr_t>(p) == d.data && n == d.own_size;
+}
+
+// Puts a clone's resource; d.data is what the game gets for it. That is another mod's override when one waited for this key, and only
+// a block of our own ends in kCloneRoom and is ours to write again (d.own).
+bool put_clone(const KilnAssetsApi* A, const KilnAssetKey* key, const std::vector<uint8_t>& bytes, Def& d) {
+    const void* p = nullptr;
+    size_t n = 0;
+    if (put_new(A, key, bytes) != KILN_OK || A->resource_data(key, &p, &n) != KILN_OK || !p) return false;
+    d.data = reinterpret_cast<uintptr_t>(p);
+    d.own_size = bytes.size();
+    if (n == d.own_size && n >= kCloneRoom && serves_clone(A, key, d, bytes.data())) {
+        d.own = d.data;
+        near_alloc_add(d.data + n - kCloneRoom, kCloneRoom);
+    }
+    return true;
+}
+
 bool assets_ok(const KilnAssetsApi* A) {
     return A && A->header.size >= offsetof(KilnAssetsApi, resource_data) + sizeof(void*) && A->resource_data;
 }
@@ -908,6 +1228,292 @@ void register_animation_sequences(uintptr_t world) {
         ensure_seq(definition, world, false);
 }
 
+struct SeqLayout {
+    uint32_t subs = 0, events = 0, length = 0, stride = 0;
+};
+bool seq_layout(const TType* st, SeqLayout* L, std::string* why) {
+    const TField* subs = st ? st->field("subSequences") : nullptr;
+    const TType* list = subs && subs->type() ? subs->type()->resolved() : nullptr;
+    const TType* sub = list && list->inner() ? list->inner()->resolved() : nullptr;
+    const TField* ev = sub ? sub->field("events") : nullptr;
+    const TField* len = sub ? sub->field("length") : nullptr;
+    if (!ev || !len || subs->offset + 8ull > st->size || ev->offset + 8ull > sub->size || len->offset + 8ull > sub->size)
+        return *why = "the sequence types of this game build are not the ones Kiln knows", false;
+    L->subs = subs->offset, L->events = ev->offset, L->length = len->offset, L->stride = sub->size;
+    return true;
+}
+
+struct EventAt {
+    uint32_t type = 0, size = 0;
+    int64_t payload = 0;  // in the resource's bytes
+};
+// Sub-sequence `k` of the resource `b`: how many it has, where this one is, and its events.
+bool read_sub(const uint8_t* b, size_t len, const SeqLayout& L, uint32_t k, uint32_t* subs, size_t* sub_at, std::vector<EventAt>* out,
+              std::string* why) {
+    const auto word = [&](int64_t at, void* v) {
+        if (at < 0 || static_cast<uint64_t>(at) + 4 > len) return false;
+        std::memcpy(v, b + at, 4);
+        return true;
+    };
+    int32_t rel = 0;
+    uint32_t n = 0;
+    if (!word(L.subs, &rel) || !word(L.subs + 4ll, &n) || n > 64) return *why = "its sub-sequences are not readable", false;
+    *subs = n;
+    if (k >= n) return *why = "it has " + std::to_string(n) + " sub-sequence(s), counted from 0: there is no " + std::to_string(k), false;
+    const int64_t first = static_cast<int64_t>(L.subs) + rel;
+    if (!rel || first < 0 || static_cast<uint64_t>(first) + uint64_t{n} * L.stride > len)
+        return *why = "its sub-sequences are not readable", false;
+    const int64_t at = first + int64_t{k} * L.stride;
+    *sub_at = static_cast<size_t>(at);
+    const int64_t header = at + L.events;
+    int32_t erel = 0;
+    uint32_t count = 0;
+    if (!word(header, &erel) || !word(header + 4, &count) || count > 100000 || (count && !erel))
+        return *why = "its events are not readable", false;
+    out->clear();
+    for (uint32_t i = 0; i < count; ++i) {
+        const int64_t el = header + erel + int64_t{i} * 12;
+        EventAt e;
+        int32_t r = 0;
+        if (!word(el, &e.type) || !word(el + 4, &r) || !word(el + 8, &e.size)) return *why = "its events are not readable", false;
+        e.payload = el + 4 + r;
+        if ((!r && e.size) || e.payload < 0 || static_cast<uint64_t>(e.payload) + e.size > len) return *why = "an event of it is not readable", false;
+        out->push_back(e);
+    }
+    return true;
+}
+
+// "SfxNotifierEvent x3, SpawnImpact x1"
+std::string kinds_of(const std::vector<EventAt>& events) {
+    std::map<std::string, int> n;
+    for (const EventAt& e : events) ++n[kind_brief(e.type)];
+    std::string out;
+    for (const auto& [kind, c] : n) out += (out.empty() ? "" : ", ") + kind + (c > 1 ? " x" + std::to_string(c) : "");
+    return out.empty() ? "no events" : out;
+}
+
+// A member of an event's data: its offset, or false (not this type's, or outside `size`).
+bool event_member(uint32_t type, const char* name, uint32_t size, uint32_t bytes, uint32_t* offset) {
+    const TType* t = type_hash(type);
+    const TField* f = t ? t->field(name) : nullptr;
+    if (!f || f->offset + uint64_t{bytes} > size) return false;
+    *offset = f->offset;
+    return true;
+}
+int64_t event_time(const uint8_t* b, const EventAt& e, const char* name = "time") {
+    uint32_t at = 0;
+    int64_t v = 0;
+    if (event_member(e.type, name, e.size, 8, &at)) std::memcpy(&v, b + e.payload + at, 8);
+    return v;  // keen::Time: nanoseconds
+}
+std::string seconds_text(int64_t ns) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%g s", static_cast<double>(ns) / 1e9);
+    return b;
+}
+
+// The "length" a definition of the chain writes over sub-sequence 0 (a plain number), in nanoseconds; -1: none says one.
+int64_t length_by_fields(const Def& d) {
+    const Def* part = &d;
+    for (int i = 0; part && i < 16; ++i, part = clone_base(*part)) {
+        const auto f = part->fields.find("length");
+        if (f != part->fields.end() && f->is_number()) return std::llround(f->get<double>() * 1e9);
+    }
+    return -1;
+}
+
+constexpr size_t kSequenceMax = 16u << 20;  // what Kiln reads of a sequence resource (register_sequence)
+// "extend" ends the sub-sequence this long after an event's start at least: the game's walker returns at the first event at or
+// after its window's end (docs/re/gamedata.md), so one at the very end may never run.
+constexpr int64_t kExtendAtLeast = 100'000'000;  // 0.1 s
+
+// The clone's "addEvents" into its bytes (`bytes` ends in kCloneRoom). false: *err says why; *wait: only that a sequence it
+// copies from is not there yet. Nothing of d changes unless everything went in.
+bool add_events(Def& d, uintptr_t world, const GEntry& base, const TType* st, std::vector<uint8_t>* bytes, bool* wait, std::string* err) {
+    *wait = false;
+    const auto want = d.body.find("addEvents");
+    if (want == d.body.end()) return true;
+    std::vector<EventSpec> specs;
+    if (!parse_add_events(*want, &specs, err)) return false;
+    if (specs.empty()) return true;
+    SeqLayout L;
+    if (!seq_layout(st, &L, err)) return false;
+    const size_t head = bytes->size() - kCloneRoom;
+    bytes->resize(head);
+    size_t budget = kSequenceMax > head + kCloneRoom ? kSequenceMax - head - kCloneRoom : 0;
+
+    GRegistry& S = greg(KILN_GD_SEQUENCES);
+    struct Source { std::vector<uint8_t> bytes; std::set<size_t> lists; };  // lists: headers a clone's definition put another list at
+    std::map<GuidKey, Source> sources;
+    struct List { std::vector<EventAt> events; size_t sub_at = 0; bool read = false; };
+    std::map<uint32_t, List> lists;  // the clone's sub-sequences that get events
+    struct Added { uint32_t spec, into, type; size_t at; };
+    std::vector<Added> added;
+    std::vector<std::string> notes;
+
+    for (uint32_t i = 0; i < specs.size(); ++i) {
+        const EventSpec& spec = specs[i];
+        const std::string label = "\"addEvents\"[" + std::to_string(i) + "]";
+        const auto fail = [&](const std::string& why) {
+            *err = label + ": " + why;
+            return false;
+        };
+        const std::string key = spec.from.empty() ? d.base : spec.from;
+        const GEntry* src = nullptr;
+        uint32_t src_sub = 0;
+        std::string why;
+        if (spec.from.empty()) {
+            src = &base, src_sub = spec.into;  // the sequence being cloned: the same sub-sequence as the one added to
+        } else if (key.rfind("item:", 0) == 0) {
+            bool ready = false;
+            src = sequence_of_item(key.substr(5), &ready, &why);
+            if (!src) {
+                *wait = !ready && reg(KILN_CONTENT_ITEMS).entries.empty();
+                return fail(why);
+            }
+        } else {
+            src = S.lookup(key);
+            if (src) src_sub = static_cast<uint32_t>(std::max<int32_t>(src->sub, 0));
+        }
+        if (src && std::memcmp(src->guid, d.guid, 16) == 0) return fail("an event is not copied from the clone itself: leave \"from\" out");
+        // Another clone: it has to be in this world first, with what its definition sets. One whose mod comes later is waited for.
+        const Def* clone = nullptr;
+        const std::string wanted = lower(key.substr(0, key.find('#')));
+        for (const Def& x : g_defs)
+            if (x.section == KILN_GD_SEQUENCES && &x != &d &&
+                (src ? std::memcmp(x.guid, src->guid, 16) == 0 : lower(x.name) == wanted || lower(guid_text(x.guid)) == wanted))
+                clone = &x;
+        if (clone && !clone->worlds.count(world)) {
+            *wait = clone->state != "error" && !clone->orphan;
+            return fail("the sequence " + key + (*wait ? " is not built yet: this one waits for it" : " is not in this world") +
+                        (*wait || clone->problem.empty() ? "" : " (" + clone->problem + ")"));
+        }
+        if (!src) return fail("there is no sequence " + key);
+        Source& source = sources[guid_key(src->guid)];
+        std::vector<uint8_t>& from = source.bytes;
+        if (from.empty()) {
+            uint64_t size = 0;
+            const uintptr_t at = res_data(src->guid, st->hash, &size);
+            if (at && size >= st->size && size <= kSequenceMax) from.resize(static_cast<size_t>(size));
+            if (from.empty() || !rd(at, from.data(), from.size())) return fail("the sequence " + key + " is not readable");
+            store_originals(at, from.size(), from.data());  // what rules changed on it does not come along,
+            if (clone)                                      // what makes a clone the sequence it is does: its definition's values
+                store_for_each([&](uintptr_t a, const Slot& s) {
+                    if (a < at || a + s.n > at + from.size()) return;
+                    for (const Layer& l : s.layers) {
+                        if (l.owner != g_defs_owner) continue;
+                        if (s.sub == kGdSubAdd || s.sub == kGdSubUi) source.lists.insert(static_cast<size_t>(a - at));  // the list is elsewhere
+                        else std::memcpy(from.data() + (a - at), l.bytes, s.n);
+                    }
+                });
+        }
+        uint32_t nsubs = 0;
+        size_t src_sub_at = 0;
+        std::vector<EventAt> theirs;
+        if (!read_sub(from.data(), from.size(), L, src_sub, &nsubs, &src_sub_at, &theirs, &why)) return fail(key + ": " + why);
+        const EventAt* pick = nullptr;
+        uint32_t seen = 0;
+        for (const EventAt& e : theirs)
+            if (is_kind(e.type, spec.kind) && seen++ == spec.nth) {
+                pick = &e;
+                break;
+            }
+        if (!pick)
+            return fail((spec.from.empty() ? "the base " + d.base : key) + " has no " + spec.kind + "#" + std::to_string(spec.nth) +
+                        (seen ? " (it has " + std::to_string(seen) + " of that kind, counted from 0)" : " (it has: " + kinds_of(theirs) + ")"));
+        const TType* vt = type_hash(pick->type);
+        const TType* vr = vt ? vt->resolved() : nullptr;
+        uint32_t time_at = 0;
+        if (!vr || pick->size < vr->size || !event_member(pick->type, "time", pick->size, 8, &time_at))
+            return fail("this game build's " + spec.kind + " is not an event Kiln can copy");
+
+        List& to = lists[spec.into];
+        if (!to.read) {
+            if (!read_sub(bytes->data(), head, L, spec.into, &nsubs, &to.sub_at, &to.events, &why)) return fail("the clone: " + why);
+            to.read = true;
+        }
+        const int64_t time = spec.time >= 0 ? std::llround(spec.time * 1e9) : event_time(from.data(), *pick);
+        const int64_t duration = event_time(from.data(), *pick, "duration");
+        int64_t length = 0;
+        std::memcpy(&length, bytes->data() + to.sub_at + L.length, 8);
+        const int64_t written = spec.into == 0 ? length_by_fields(d) : -1;
+        const int64_t now = written >= 0 ? written : length;
+        if (to.events.size() >= 100000) return fail("the sub-sequence would have more than 100000 events");
+        if (spec.extend && (time >= now || (duration > 0 && (time > INT64_MAX - duration || time + duration > now)))) {
+            const int64_t span = std::max(duration, kExtendAtLeast);
+            if (time > INT64_MAX - span) return fail("the event ends beyond the range of the sequence's length");
+            const int64_t needed = time + span;
+            if (written >= 0)
+                return fail("\"extend\": \"fields\" sets \"length\" to " + seconds_text(written) + ", shorter than the " + seconds_text(needed) +
+                            " the event needs");
+            length = needed;
+            std::memcpy(bytes->data() + to.sub_at + L.length, &length, 8);
+        }
+        const int64_t end = written >= 0 ? written : length;
+        if (time > end)
+            return fail("its time " + seconds_text(time) + " is past the end of sub-sequence " + std::to_string(spec.into) + " (" +
+                        seconds_text(end) + "): take an earlier \"time\", add \"extend\": true" +
+                        (spec.into == 0 ? ", or set \"length\" in \"fields\"" : ""));
+        if (time == end) notes.push_back(label + ": at the very end of the sequence (" + seconds_text(end) + ") it may never run");
+        if (const auto l = source.lists.lower_bound(static_cast<size_t>(pick->payload));
+            l != source.lists.end() && *l < static_cast<size_t>(pick->payload) + pick->size)
+            notes.push_back(label + ": what " + key + " adds to a list of this event does not come along: give it in this entry's \"fields\"");
+
+        Copier cp{from.data(), from.size(), bytes, &why, &budget, "sequence"};
+        size_t at = 0;
+        if (!cp.place(pick->payload, pick->size, &at, vr->brief) || !cp.fix(vr, pick->payload, at, at + pick->size, 0)) return fail(why);
+        std::memcpy(bytes->data() + at + time_at, &time, 8);
+
+        // An event's own GUID ("eventGuid") is how the game finds it again from what it started: a hit's collider, the values
+        // of its impact, an open follow-up. No event names another one by it. When an event of its type here has the copy's
+        // GUID already, the copy gets one of its own, the same on every machine; a second copy of one event another one again.
+        uint32_t guid_at = 0;
+        if (event_member(pick->type, "eventGuid", pick->size, 16, &guid_at)) {
+            uint8_t* const mine = bytes->data() + at + guid_at;
+            const bool zero = std::all_of(mine, mine + 16, [](uint8_t c) { return c == 0; });
+            const bool taken = !zero && std::any_of(to.events.begin(), to.events.end(), [&](const EventAt& e) {
+                return e.type == pick->type && e.size >= guid_at + 16 && std::memcmp(bytes->data() + e.payload + guid_at, mine, 16) == 0;
+            });
+            if (taken) derive_guid(d.guid, ("event:" + std::to_string(i)).c_str(), mine);
+        }
+
+        // into the list at its time: behind the events of the same time, before the first later one
+        const EventAt placed{pick->type, pick->size, static_cast<int64_t>(at)};
+        auto where = to.events.begin();
+        while (where != to.events.end() && event_time(bytes->data(), *where) <= time) ++where;
+        to.events.insert(where, placed);
+        added.push_back({i, spec.into, pick->type, at});
+    }
+
+    // each changed list behind everything else, and its header pointed at it
+    for (auto& [into, list] : lists) {
+        const size_t at = copy_align16(bytes->size());
+        const size_t need = copy_align16(at + list.events.size() * 12);
+        if (need - bytes->size() > budget) return *err = "\"addEvents\": the sequence would be over 16 MB, the most Kiln reads of one", false;
+        budget -= need - bytes->size();
+        bytes->resize(need, 0);
+        for (size_t i = 0; i < list.events.size(); ++i) {
+            const EventAt& e = list.events[i];
+            const size_t el = at + i * 12;
+            const int32_t rel = static_cast<int32_t>(e.payload - static_cast<int64_t>(el + 4));
+            std::memcpy(bytes->data() + el, &e.type, 4);
+            std::memcpy(bytes->data() + el + 4, &rel, 4);
+            std::memcpy(bytes->data() + el + 8, &e.size, 4);
+        }
+        const size_t header = list.sub_at + L.events;
+        const int32_t rel = static_cast<int32_t>(static_cast<int64_t>(at) - static_cast<int64_t>(header));
+        const uint32_t count = static_cast<uint32_t>(list.events.size());
+        std::memcpy(bytes->data() + header, &rel, 4);
+        std::memcpy(bytes->data() + header + 4, &count, 4);
+    }
+    bytes->resize(bytes->size() + kCloneRoom, 0);
+
+    d.added.clear();
+    for (const Added& a : added) d.added.push_back({a.into, a.type, a.spec, a.at, specs[a.spec].fields});
+    d.added_notes = std::move(notes);
+    return true;
+}
+
 void register_sequence(Def& d, uintptr_t world) {
     GRegistry& S = greg(KILN_GD_SEQUENCES);
     const TType* st = type_named("keen::actor::ActorSequenceResource");
@@ -917,6 +1523,9 @@ void register_sequence(Def& d, uintptr_t world) {
         return;
     }
     if (refuse_clash(d, S)) return;
+    KilnAssetKey key{};
+    std::memcpy(key.guid, d.guid, 16);
+    key.type = st->hash;
     if (GEntry* g = const_cast<GEntry*>(S.get(fnv1a(d.guid, 16))); g && !g->clone) {
         if (!d.data) {  // see register_template: a clone kiln.assets still serves from an earlier world is ours
             d.state = "error", d.problem = "the GUID is a game sequence's";
@@ -924,6 +1533,16 @@ void register_sequence(Def& d, uintptr_t world) {
         }
         for (GEntry& e : S.entries)
             if (std::memcmp(e.guid, d.guid, 16) == 0) e.clone = true;
+        // A new world may list a different override or uncover the clone put in an earlier world.
+        uint64_t n = 0;
+        if (const auto now = res_data(d.guid, st->hash, &n); now && now != d.data) {
+            d.data = now;
+            d.worlds.clear();
+            if (!d.own && n == d.own_size && n >= kCloneRoom && serves_clone(A, &key, d)) {
+                d.own = now;
+                near_alloc_add(now + n - kCloneRoom, kCloneRoom);
+            }
+        }
     }
     const bool by_item = d.base.rfind("item:", 0) == 0;
     bool item_ready = false;
@@ -935,9 +1554,6 @@ void register_sequence(Def& d, uintptr_t world) {
         d.state = wait ? "waiting" : "error", d.problem = base_err;
         return;
     }
-    KilnAssetKey key{};
-    std::memcpy(key.guid, d.guid, 16);
-    key.type = st->hash;
     if (!d.data) {
         const void* p = nullptr;
         size_t n = 0;
@@ -948,21 +1564,39 @@ void register_sequence(Def& d, uintptr_t world) {
                 PhaseTimer rt(PH_SEQ_RES);
                 src = res_data(base->guid, st->hash, &size);
             }
+            if (!src || size < st->size || size > kSequenceMax) {
+                d.state = "error", d.problem = "the base sequence's resource is not readable";
+                return;
+            }
             std::vector<uint8_t> bytes(static_cast<size_t>(size) + kCloneRoom);
-            if (!src || size < st->size || size > (16u << 20) || !rd(src, bytes.data(), static_cast<size_t>(size))) {
+            if (!rd(src, bytes.data(), static_cast<size_t>(size))) {
                 d.state = "error", d.problem = "the base sequence's resource is not readable";
                 return;
             }
             store_originals(src, static_cast<size_t>(size), bytes.data());  // what rules changed on the base is not the clone's (see apply_fields)
-            if (const TField* rf = st->field("resourceId")) std::memcpy(bytes.data() + rf->offset, d.guid, 16);
-            if (put_new(A, &key, bytes) != KILN_OK ||
-                A->resource_data(&key, &p, &n) != KILN_OK || !p) {
+            if (const TField* rf = st->field("resourceId")) {
+                if (rf->offset + 16ull > size) {
+                    d.state = "error", d.problem = "the base sequence's resource id is not readable";
+                    return;
+                }
+                std::memcpy(bytes.data() + rf->offset, d.guid, 16);
+            }
+            bool events_wait = false;
+            std::string why;
+            if (!add_events(d, world, *base, st, &bytes, &events_wait, &why)) {
+                d.state = events_wait ? "waiting" : "error", d.problem = why;
+                return;
+            }
+            d.added_shape = added_shape_of(d.body);
+            if (!put_clone(A, &key, bytes, d)) {
                 d.state = "error", d.problem = "kiln.assets refused the new resource";
                 return;
             }
-            near_alloc_add(reinterpret_cast<uintptr_t>(p) + n - kCloneRoom, kCloneRoom);
+        } else {
+            d.data = reinterpret_cast<uintptr_t>(p);
+            d.added_shape = added_shape_of(d.body);
+            if (!d.added_shape.empty()) d.added_notes = {"\"addEvents\" is left out: something else already serves a sequence of this GUID"};
         }
-        d.data = reinterpret_cast<uintptr_t>(p);
     }
     if (!ensure_seq(d, world)) return;
     const TField* subs = st->field("subSequences");
@@ -4503,8 +5137,19 @@ bool parse_definition(KilnOwner owner, uint32_t section, const gjson& j, const s
         }
         if (section != KILN_GD_TEMPLATES) notes.push_back("copyComponents is for templates (ignored)");
     }
+    if (j.contains("addEvents")) {
+        if (section != KILN_GD_SEQUENCES) {
+            notes.push_back("addEvents is for sequences (ignored)");
+        } else {
+            std::vector<EventSpec> specs;
+            std::string aerr;
+            if (!parse_add_events(j["addEvents"], &specs, &aerr)) return fail(aerr);
+        }
+    }
     if (j.contains("growArrays")) {
-        if (section != KILN_GD_TEMPLATES) {
+        if (section == KILN_GD_SEQUENCES) {
+            notes.push_back("growArrays is for templates (ignored): a sequence takes its events from \"addEvents\"");
+        } else if (section != KILN_GD_TEMPLATES) {
             notes.push_back("growArrays is for templates (ignored)");
         } else {
             if (!j["growArrays"].is_object())
@@ -4627,6 +5272,7 @@ KilnResult define_parsed(KilnOwner owner, uint32_t section, const gjson& j, Def 
                 same_definition_json(part(it->body, "addComponents"), part(j, "addComponents")) &&
                 same_definition_json(part(it->body, "copyComponents"), part(j, "copyComponents")) &&
                 same_definition_json(part(it->body, "growArrays"), part(j, "growArrays")) &&
+                same_definition_json(part(it->body, "addEvents"), part(j, "addEvents")) &&
                 it->starts_on_ground == d.starts_on_ground &&
                 it->strip_combat_colliders == d.strip_combat_colliders;
             state = same_definition_json(it->fields, d.fields) && it->texts == d.texts && same_struct

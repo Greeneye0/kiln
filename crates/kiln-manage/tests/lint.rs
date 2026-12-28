@@ -1657,6 +1657,44 @@ fn texts_description_needs_the_english_one_inline_too() {
     assert!(lint(status(None, serde_json::json!({"fr": {"name": "Glacé", "description": "  "}}))).is_empty());   // a blank text is none
 }
 
+/// A sequence clone's addEvents: the keys native/services/content reads are taken with no unknown-key warning, and a
+/// malformed entry is refused.
+#[test]
+fn sequence_clone_add_events_schema() {
+    let dir = tmp("sequence-add-events");
+    let doc = |add: Value| {
+        serde_json::json!({
+            "format": 1,
+            "sequences": { "add": [{ "guid": "6b1e0c52-93a4-4f7e-b2d8-1c5a7e9f3d40", "name": "Heavy_Plus", "base": "Base_Sequence", "addEvents": add }] }
+        })
+    };
+    let cases = [
+        ("every_key", true, serde_json::json!([
+            { "comment": "a hit", "from": "Donor_Sequence", "event": "SpawnImpact#1", "time": 0.25, "subSequence": 1, "extend": true,
+              "fields": { "impact.radius": 2 } },
+            { "event": "keen::actor::SfxNotifierEvent" }
+        ])),
+        ("no_event", false, serde_json::json!([{ "from": "Donor_Sequence" }])),
+        ("event_selector", false, serde_json::json!([{ "event": "events[SpawnImpact]" }])),
+        ("time_below_zero", false, serde_json::json!([{ "event": "SpawnImpact", "time": -1 }])),
+        ("sub_sequence_text", false, serde_json::json!([{ "event": "SpawnImpact", "subSequence": "1" }])),
+        ("unknown_key", false, serde_json::json!([{ "event": "SpawnImpact", "later": true }])),
+        ("not_a_list", false, serde_json::json!({ "event": "SpawnImpact" })),
+    ];
+    for (name, valid, add) in cases {
+        let text = doc(add).to_string();
+        let path = dir.join(name).join("content/a.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &text).unwrap();
+        let r = lint::lint_text(&path, &text, &opts());
+        let errs = refuses(&r, &[]);
+        assert_eq!(errs.is_empty(), valid, "{name}: {}", r.to_text());
+        if valid {
+            assert!(r.diagnostics.iter().all(|d| d.code != "KL103"), "{name}: {}", r.to_text());
+        }
+    }
+}
+
 /// Template clones accept copyComponents (donor by name, GUID, 0x id, or item:<name>) and growArrays (integer 1..64 or
 /// {"count": 1..64, "type": "<TypeName>"}) with no unknown-key warnings, and refuse malformed shapes; AJV agrees.
 #[test]

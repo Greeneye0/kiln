@@ -11,7 +11,8 @@ Rules (docs/re/impact.md section 6 has the evidence for each):
   E_FRAME       [rt] CALL/RET/LOAD/STORE are rejected (unused by the 571 vanilla programs, unverified)
   E_FALLOFF     [rt] no path runs past the end (the interpreter has no bounds check)
   E_END         [rt] code and shutdown each end in HALT (every vanilla array does; kiln.abilities requires it)
-  E_DEPTH       [rt] the stack depth at each instruction is the same on every path
+  E_DEPTH       [rt] new programs need the same stack depth at each instruction on every path
+  W_DEPTH       a vanilla override reaches an instruction with different stack depths
   E_UNDERFLOW   [rt] no instruction pops more than the stack holds
   E_OVERFLOW    [rt] depth <= 31 after every push (32 slots, slot 31 is the 0xBAADF00D canary -> fatal)
   E_HANDLE      [rt] GLOAD/GSTORE operands are handles 0xFFFF0000|i with i < variable count; ICONST handles too
@@ -107,10 +108,11 @@ def successors(i, starts_next):
     return [starts_next]
 
 
-def depth_check(insns, cat, rep, sec, words_len):
+def depth_check(insns, cat, rep, sec, words_len, override=False):
     """The worklist algorithm shared with kiln.abilities. Returns the max depth (or None on error)."""
     by_pc = {i.pc: k for k, i in enumerate(insns)}
-    depth = {}
+    depth = {}  # one bit per reachable depth (0..31)
+    warned_depth = False
     work = [(0, 0)] if insns else []
     maxd = 0
     bad = False
@@ -124,12 +126,20 @@ def depth_check(insns, cat, rep, sec, words_len):
         if k is None:
             bad = True  # reported as E_TARGET
             continue
-        if pc in depth:
-            if depth[pc] != d:
-                rep.add("error", "E_DEPTH", f"stack depth {d} here on one path, {depth[pc]} on another", sec, pc)
-                bad = True
+        seen = depth.get(pc, 0)
+        if seen & (1 << d):
             continue
-        depth[pc] = d
+        if seen:
+            msg = f"stack depth {d} here on one path, {seen.bit_length() - 1} on another"
+            if not override:
+                rep.add("error", "E_DEPTH", msg, sec, pc)
+                bad = True
+                continue
+            if not warned_depth:
+                rep.add("warning", "W_DEPTH", msg, sec, pc)
+                warned_depth = True
+            # The game can join at different heights. Check each path for unsafe pops and pushes.
+        depth[pc] = seen | (1 << d)
         i = insns[k]
         eff = stack_effect(i, cat)
         if eff is None:
@@ -172,7 +182,7 @@ def _push_args(insns, k, argc):
     return out
 
 
-def lint(p, cat, allow_frames=False, vanilla_sites=None):
+def lint(p, cat, allow_frames=False, vanilla_sites=None, *, override=False):
     rep = Report()
     nv = len(p.variables)
     if p.id != program_id(p.guid):
@@ -281,7 +291,7 @@ def lint(p, cat, allow_frames=False, vanilla_sites=None):
             rep.max_depth[sec] = None
             rep.add("warning", "W_FRAME", "frames present: stack depth not verified", sec)
             continue
-        rep.max_depth[sec] = depth_check(insns, cat, rep, sec, len(words))
+        rep.max_depth[sec] = depth_check(insns, cat, rep, sec, len(words), override=override)
         _check_loops(insns, rep, sec)
 
     for site, hs in sites.items():

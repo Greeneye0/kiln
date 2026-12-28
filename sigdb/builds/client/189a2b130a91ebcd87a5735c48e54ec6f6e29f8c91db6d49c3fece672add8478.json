@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2812,
-    "constants": 3038,
-    "features": 585
+    "symbols": 2814,
+    "constants": 3041,
+    "features": 586
   },
   "features": {
     "abilities.attributes": true,
@@ -180,6 +180,7 @@
     "combat.cast": true,
     "combat.cast_refund": true,
     "combat.cast_release": true,
+    "combat.combo_handover": true,
     "combat.cost": true,
     "combat.damage_calc": true,
     "combat.deaths": true,
@@ -1814,6 +1815,7 @@
     "speed/CollisionBackend": "0x9d6d00",
     "speed/ContactWriter": "0x9ae890",
     "speed/EventData": "0x219af0",
+    "speed/FollowUpTime": "0x266cc0",
     "speed/GraphBind": "0x2886f0",
     "speed/GraphClientRet": "0x30b13c",
     "speed/GraphEval": "0x935870",
@@ -4524,6 +4526,9 @@
     "speed/event.colliders": "0x19c",
     "speed/event.duration_entry": "0xc",
     "speed/event.slot": "0x91",
+    "speed/fu.actor": "0xa8",
+    "speed/fu.ctx": "0x340",
+    "speed/fu.exec_time": "0x188",
     "speed/graph.client_actor": "0x4",
     "speed/graph.delta_cache": "0x54c",
     "speed/graph.server_actor": "0x84",
@@ -7683,6 +7688,7 @@
         "@speed/Collider.frame": "static",
         "@speed/EventSlot": "static",
         "@speed/EventWindow": "static",
+        "@speed/FollowUpTime.frame": "static",
         "@speed/GraphClientActor": "static",
         "@speed/GraphEval.cache": "static",
         "@speed/GraphServerActor": "static",
@@ -7698,6 +7704,7 @@
         "speed/CollisionBackend": "static",
         "speed/ContactWriter": "static",
         "speed/EventData": "static",
+        "speed/FollowUpTime": "static",
         "speed/GraphBind": "static",
         "speed/GraphClientRet": "static",
         "speed/GraphEval": "static",
@@ -7721,6 +7728,9 @@
         "speed/event.colliders": "static",
         "speed/event.duration_entry": "static",
         "speed/event.slot": "static",
+        "speed/fu.actor": "static",
+        "speed/fu.ctx": "static",
+        "speed/fu.exec_time": "static",
         "speed/graph.client_actor": "static",
         "speed/graph.delta_cache": "static",
         "speed/graph.server_actor": "static",
@@ -7740,6 +7750,7 @@
         "combat.action_speed": "static",
         "combat.action_speed.client": "static",
         "combat.bow_timing": "static",
+        "combat.combo_handover": "static",
         "combat.melee_sampling": "static"
       }
     },

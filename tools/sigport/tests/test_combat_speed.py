@@ -55,6 +55,7 @@ SITES = {
     "speed/ImpactContacts": (0x123ED53, 0x995C33),  # CATT 17
     "speed/CollisionBackend": (0x9CFFA0, 0x66BEF0), # CATT 18
     "speed/EventData": (0x217500, 0x344A0),         # the sequence event lookup sequence_event_collider calls
+    "speed/FollowUpTime": (0x2647C0, 0x77900),      # actor_basics SetActionOportunity store (FollowUp.localExecutionTime +0x188)
 }
 # The sampler's frame and layout constants (docs/re/action-speed.md, sites 11-18): the same values on both exes, whose
 # functions at these sites are instruction for instruction the same.
@@ -76,8 +77,8 @@ PROGRAMS = {
     "sequence_event_collider": (0x3F7100, 0x1983A0),
     "impact_prepare": (0x3F6950, 0x197BF0),
 }
-FEATURES = {"server": ["combat.action_speed", "combat.bow_timing", "combat.melee_sampling"],
-            "client": ["combat.action_speed", "combat.action_speed.client", "combat.bow_timing", "combat.melee_sampling"]}
+FEATURES = {"server": ["combat.action_speed", "combat.bow_timing", "combat.combo_handover", "combat.melee_sampling"],
+            "client": ["combat.action_speed", "combat.action_speed.client", "combat.bow_timing", "combat.combo_handover", "combat.melee_sampling"]}
 
 
 def at(side, name):
@@ -240,8 +241,9 @@ class _Side(unittest.TestCase):
         import capstone
         md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         img = bytes(self.image.img)
-        for name in ("speed/SeqClock", "speed/GraphBind", "speed/GraphEval", "speed/BowTiming", "speed/HandSlots",
-                     "speed/ColliderCreate", "speed/ColliderMove", "speed/ContactWriter", "speed/ImpactContacts"):
+        for name in ("speed/SeqClock", "speed/GraphBind", "speed/GraphEval", "speed/BowTiming", "speed/FollowUpTime",
+                     "speed/HandSlots", "speed/ColliderCreate", "speed/ColliderMove", "speed/ContactWriter",
+                     "speed/ImpactContacts"):
             site = at(self.side, name)
             n, ins = 0, []
             for i in md.disasm(img[site:site + 32], site):
@@ -341,6 +343,16 @@ class _Side(unittest.TestCase):
         want = 0x283F334 if self.side == "client" else 0x14DB314
         self.assertEqual(want, getter + 7 + disp)       # cmp byte [rip + disp32], 0 is 7 bytes long
         self.assertNotEqual(want, getter + 6 + disp)    # beta.6 read the neighbouring byte
+
+    def test_the_follow_up_time_site_lives_in_actor_basics_and_stores_rax_to_rbx_188(self):
+        img = bytes(self.image.img)
+        site = at(self.side, "speed/FollowUpTime")
+        self.assertEqual(self.program_update("actor_basics"), self.function_of(site))
+        self.assertEqual(bytes.fromhex("48 89 83 88 01 00 00"), img[site:site + 7])
+        self.assertEqual(0x188, self.consts["speed/fu.exec_time"]["value"])
+        self.assertEqual(0xA8, self.consts["speed/fu.actor"]["value"])
+        self.assertEqual(0x340, self.consts["speed/fu.ctx"]["value"])
+        self.assertEqual(self.program_update("actor_basics"), self.function_of(self.capture_at("@speed/FollowUpTime.frame")))
 
 
 class ServerSpeed(_Side):

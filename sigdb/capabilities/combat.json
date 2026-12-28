@@ -315,6 +315,60 @@
       "confidence": "checked",
       "note": "since 0.2.0-dev.32.16 Bow comes from kiln.types by name (action_speed.cpp on_ready): without it the bow keeps the game's durations"
     },
+    "combat.combo_handover": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.combat.speed",
+      "class": 4,
+      "inputs": {
+        "symbols": [
+          "world/CurrentEntityId"
+        ],
+        "capabilities": [
+          "kiln.world"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "speed/FollowUpTime",
+          "mode": "steer",
+          "at": "native/services/combat/action_speed.cpp#activate"
+        }
+      ],
+      "writes": [
+        {
+          "what": "SetActionOportunity followUpTime stored into FollowUp.localExecutionTime scaled per player in actor_basics (server and prediction worlds)",
+          "via": [
+            "speed/FollowUpTime"
+          ],
+          "constants": [
+            "speed/fu.exec_time",
+            "speed/fu.actor",
+            "speed/fu.ctx"
+          ],
+          "enums": [
+            "keen::actor::ActionSequenceTrigger.Primary",
+            "keen::actor::ActionSequenceTrigger.Primary_Tap",
+            "keen::actor::ActionSequenceTrigger.Primary_Hold",
+            "keen::actor::ActionSequenceTrigger.Heavy",
+            "keen::actor::ActionSequenceTrigger.SpecialAbility"
+          ],
+          "at": "native/services/combat/action_speed.cpp#activate"
+        }
+      ],
+      "api": [
+        "ComboHandover"
+      ],
+      "evidence": [
+        "native/services/combat/action_speed.cpp#activate",
+        "native/services/combat/speed_core.h"
+      ],
+      "confidence": "checked",
+      "note": "scales only FollowUp.localExecutionTime without altering the running sequence clock or animation graph; installed lazily on the first non-identity combo hand-over rule"
+    },
     "combat.deaths": {
       "kind": "sigdb-feature",
       "sides": [

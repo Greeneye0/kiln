@@ -28,3 +28,66 @@ Kiln.HitBlockedEvent.SourceMaterial.get -> Kiln.HitMaterial?
 Kiln.HitBlockedEvent.StaminaCost.get -> int
 Kiln.HitBlockedEvent.Step.get -> ulong
 Kiln.HitBlockedEvent.WeaponCategory.get -> Kiln.WeaponCategory?
+Kiln.ComboHandover
+static Kiln.ComboHandover.Available.get -> bool
+static Kiln.ComboHandover.Changed -> System.Action<Kiln.ComboHandoverChanged>?
+static Kiln.ComboHandover.Clear(Kiln.EntityId player, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.All) -> void
+static Kiln.ComboHandover.ClearCategory(Kiln.EntityId player, Kiln.WeaponCategory category, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.All) -> void
+static Kiln.ComboHandover.ClearCategoryDefault(Kiln.WeaponCategory category, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.All) -> void
+static Kiln.ComboHandover.ClearDefault(Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.All) -> void
+static Kiln.ComboHandover.ClearItem(Kiln.ItemId item, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.All) -> void
+static Kiln.ComboHandover.Get(Kiln.EntityId player, Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.GetCategory(Kiln.EntityId player, Kiln.WeaponCategory category, Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.GetCategoryDefault(Kiln.WeaponCategory category, Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.GetDefault(Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.GetEffective(Kiln.EntityId player, Kiln.WeaponCategory category, Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.GetEffectiveForItem(Kiln.EntityId player, Kiln.ItemId item, Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.GetItem(Kiln.ItemId item, Kiln.ComboHandoverTrigger trigger = Kiln.ComboHandoverTrigger.Primary) -> double
+static Kiln.ComboHandover.Set(Kiln.EntityId player, double factor, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.Attacks) -> void
+static Kiln.ComboHandover.SetCategory(Kiln.EntityId player, Kiln.WeaponCategory category, double factor, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.Attacks) -> void
+static Kiln.ComboHandover.SetCategoryDefault(Kiln.WeaponCategory category, double factor, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.Attacks) -> void
+static Kiln.ComboHandover.SetDefault(double factor, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.Attacks) -> void
+static Kiln.ComboHandover.SetItem(Kiln.ItemId item, double factor, Kiln.ComboHandoverTrigger triggers = Kiln.ComboHandoverTrigger.Attacks) -> void
+static Kiln.ComboHandover.Status.get -> Kiln.ComboHandoverStatus!
+Kiln.ComboHandoverChanged
+Kiln.ComboHandoverChanged.ComboHandoverChanged() -> void
+Kiln.ComboHandoverChanged.ComboHandoverChanged(Kiln.EntityId Player, Kiln.ComboHandoverTrigger Trigger, double Factor) -> void
+Kiln.ComboHandoverChanged.Deconstruct(out Kiln.EntityId Player, out Kiln.ComboHandoverTrigger Trigger, out double Factor) -> void
+Kiln.ComboHandoverChanged.Equals(Kiln.ComboHandoverChanged other) -> bool
+Kiln.ComboHandoverChanged.Factor.get -> double
+Kiln.ComboHandoverChanged.Factor.init -> void
+Kiln.ComboHandoverChanged.Player.get -> Kiln.EntityId
+Kiln.ComboHandoverChanged.Player.init -> void
+Kiln.ComboHandoverChanged.Trigger.get -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverChanged.Trigger.init -> void
+~override Kiln.ComboHandoverChanged.Equals(object obj) -> bool
+override Kiln.ComboHandoverChanged.GetHashCode() -> int
+~override Kiln.ComboHandoverChanged.ToString() -> string
+static Kiln.ComboHandoverChanged.operator !=(Kiln.ComboHandoverChanged left, Kiln.ComboHandoverChanged right) -> bool
+static Kiln.ComboHandoverChanged.operator ==(Kiln.ComboHandoverChanged left, Kiln.ComboHandoverChanged right) -> bool
+Kiln.ComboHandoverStatus
+Kiln.ComboHandoverStatus.<Clone>$() -> Kiln.ComboHandoverStatus!
+Kiln.ComboHandoverStatus.Authority.get -> bool
+Kiln.ComboHandoverStatus.Authority.init -> void
+Kiln.ComboHandoverStatus.ComboHandoverStatus(bool Authority, bool Prediction, bool WeaponCategories, string? Reason) -> void
+Kiln.ComboHandoverStatus.Deconstruct(out bool Authority, out bool Prediction, out bool WeaponCategories, out string? Reason) -> void
+Kiln.ComboHandoverStatus.Equals(Kiln.ComboHandoverStatus? other) -> bool
+Kiln.ComboHandoverStatus.Prediction.get -> bool
+Kiln.ComboHandoverStatus.Prediction.init -> void
+Kiln.ComboHandoverStatus.Reason.get -> string?
+Kiln.ComboHandoverStatus.Reason.init -> void
+Kiln.ComboHandoverStatus.WeaponCategories.get -> bool
+Kiln.ComboHandoverStatus.WeaponCategories.init -> void
+override Kiln.ComboHandoverStatus.Equals(object? obj) -> bool
+override Kiln.ComboHandoverStatus.GetHashCode() -> int
+override Kiln.ComboHandoverStatus.ToString() -> string!
+static Kiln.ComboHandoverStatus.operator !=(Kiln.ComboHandoverStatus? left, Kiln.ComboHandoverStatus? right) -> bool
+static Kiln.ComboHandoverStatus.operator ==(Kiln.ComboHandoverStatus? left, Kiln.ComboHandoverStatus? right) -> bool
+Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.All = Kiln.ComboHandoverTrigger.Attacks | Kiln.ComboHandoverTrigger.Special | Kiln.ComboHandoverTrigger.Other -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.Attacks = Kiln.ComboHandoverTrigger.Primary | Kiln.ComboHandoverTrigger.Heavy -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.Heavy = 2 -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.None = 0 -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.Other = 8 -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.Primary = 1 -> Kiln.ComboHandoverTrigger
+Kiln.ComboHandoverTrigger.Special = 4 -> Kiln.ComboHandoverTrigger

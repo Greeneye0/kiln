@@ -1220,6 +1220,11 @@ public sealed class GameDataClone
     /// <summary>Perks, buffs: texts per language key ("en", "de", "pt-BR"; "*" = every language).</summary>
     public Dictionary<string, GameDataTexts> Texts { get; init; } = new();
 
+    /// <summary>Sequences: events the clone gets on top of the base's, each a whole copy of a game event, placed by its time
+    /// (the data pack's <c>"addEvents"</c>). What is added when the clone is first built stays for this run of the game;
+    /// each entry's <see cref="GameDataEventCopy.Fields"/> can be redefined. Since 0.2.0-dev.33.42.</summary>
+    public List<GameDataEventCopy> AddEvents { get; init; } = new();
+
     /// <summary>The clone as the data pack's <c>"add"</c> object.</summary>
     public JsonObject ToJson()
     {
@@ -1249,6 +1254,8 @@ public sealed class GameDataClone
             o["growArrays"] = ga;
         }
         if (StartsOnGround) o["startsOnGround"] = true;
+        if (AddEvents is { Count: > 0 })
+            o["addEvents"] = new JsonArray(AddEvents.Select(e => (JsonNode?)e.ToJson()).ToArray());
         if (!string.IsNullOrEmpty(DisplayName)) o["displayName"] = DisplayName;
         if (!string.IsNullOrEmpty(Description)) o["description"] = Description;
         if (Texts is { Count: > 0 })
@@ -1262,6 +1269,53 @@ public sealed class GameDataClone
                 t[lang] = e;
             }
             o["texts"] = t;
+        }
+        return o;
+    }
+}
+
+/// <summary>
+/// One event a sequence clone gets (<see cref="GameDataClone.AddEvents"/>): a copy of an event of the game, or of another
+/// sequence clone, with everything hanging on it (its lists, strings and references). An event is not made from nothing:
+/// name one that exists, then change what should differ with <see cref="Fields"/>. Since 0.2.0-dev.33.42.
+/// </summary>
+public sealed class GameDataEventCopy
+{
+    /// <summary>The event to copy: its type, and which of that type counted from 0 (<c>"SpawnImpact#1"</c>;
+    /// <c>"SpawnImpact"</c> is the first).</summary>
+    public required string Event { get; init; }
+
+    /// <summary>The sub-sequence to copy it from: a name, a sequence's GUID, <c>"&lt;guid&gt;#k"</c>,
+    /// <c>"item:&lt;name&gt;"</c> (the sequence that item casts), another clone's name. Null: the clone's base, the same
+    /// sub-sequence as <see cref="SubSequence"/>.</summary>
+    public string? From { get; init; }
+
+    /// <summary>When it happens, counted from the sub-sequence's start. Null: when the copied event happens.</summary>
+    public TimeSpan? Time { get; init; }
+
+    /// <summary>The clone's sub-sequence it goes into, counted from 0.</summary>
+    public int SubSequence { get; init; }
+
+    /// <summary>Makes the sub-sequence longer when the event would end after it. Without this, a time past the end is
+    /// refused.</summary>
+    public bool Extend { get; init; }
+
+    /// <summary>Values inside the copied event, by path (<c>"duration"</c>, <c>"scaleMod.z"</c>), as a data pack writes
+    /// them. The paths are the names <c>Content.Sequences.Get(name)!.GetJson("events")</c> shows.</summary>
+    public Dictionary<string, JsonNode?> Fields { get; init; } = new();
+
+    internal JsonObject ToJson()
+    {
+        var o = new JsonObject { ["event"] = Event };
+        if (From is not null) o["from"] = From;
+        if (Time is { } t) o["time"] = t.TotalSeconds;
+        if (SubSequence != 0) o["subSequence"] = SubSequence;
+        if (Extend) o["extend"] = true;
+        if (Fields is { Count: > 0 })
+        {
+            var f = new JsonObject();
+            foreach (var (k, v) in Fields) f[k] = v?.DeepClone();
+            o["fields"] = f;
         }
         return o;
     }

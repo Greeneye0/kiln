@@ -336,6 +336,31 @@ class PatchTests(unittest.TestCase):
         self.p = asm.assemble(SRC, CAT)
         self.new = "1a2b3c4d-0000-4000-8000-00000000abcd"
 
+    def test_legacy_snippet_end_beyond_base(self):
+        # 33.41 accepted the snippet's end as the first instruction after the insert.
+        findings = []
+        q = patch.clone(self.p, CAT, self.new, [
+            {"insert": "br @3\nrvm", "before": {"section": "shutdown", "pc": 0}},
+        ], findings=findings)
+        self.assertEqual([f.code for f in findings], ["W_LOCAL_PC"])
+        self.assertEqual(q.shutdown, [8, 3, 28, 30])
+        self.assertTrue(lint.lint(q, CAT).ok)
+        with self.assertRaisesRegex(patch.PatchError, "99"):
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "br @99", "before": {"section": "shutdown", "pc": 0}},
+            ])
+
+    def test_legacy_call_with_a_branch_to_the_call_itself(self):
+        # An earlier path supplies its own argument and skips the adjacent push.
+        call = next(i for i in ops.decode(self.p.code) if i.code == ops.ECALL and CAT.native(i.args[1]).name == "getSelf")
+        self.p.shutdown = [11, ops.handle(2), 8, 6, 11, ops.handle(2), ops.ECALL, *call.args, 27, 30]
+        self.assertTrue(lint.lint(self.p, CAT).ok, [str(f) for f in lint.lint(self.p, CAT).errors])
+        anchor = {"section": "shutdown", "native": "getSelf"}
+        for edit, tail in (({"remove": anchor}, [30]), ({"replace": anchor, "code": "rvm"}, [28, 30])):
+            q = patch.clone(self.p, CAT, self.new, [edit])
+            self.assertEqual(q.shutdown, [11, ops.handle(2), 8, 4] + tail)
+            self.assertTrue(lint.lint(q, CAT).ok)
+
     def test_clone_resites(self):
         q = patch.clone(self.p, CAT, self.new)
         self.assertEqual(q.id, P.program_id(self.new))
@@ -386,6 +411,256 @@ class PatchTests(unittest.TestCase):
         self.assertNotIn(0x01D09759, [i.args[1] for i in ops.decode(r.code) if i.code == ops.ECALL])
         with self.assertRaises(patch.PatchError):
             patch.clone(self.p, CAT, self.new, [{"swap": "triggerNoise", "with": "getSelf"}])  # argc differs
+
+    def _base_pcs(self, prog):
+        """Helper: decoded instructions of prog.code."""
+        return ops.decode(prog.code)
+
+    def test_snippet_branches_to_base_pc_and_relocates(self):
+        # Find base pcs in SRC:
+        #   triggerNoise call push start, and 'out:' (dself)
+        ins = self._base_pcs(self.p)
+        dself_pc = [i.pc for i in ins if i.code == 29][0]
+        gload_pc = [i.pc for i in ins if i.code == 22][0]  # loop head: gload $count
+        # Insert before loop head a check that branches straight to dself (base pc), plus an unconditional
+        # skip variant (insert before X ending in br @Y), plus another insert before dself
+        # to verify relocation of the snippet's branch target.
+        q = patch.clone(self.p, CAT, self.new, [
+            {"insert": f"gload $flag\nbrt @{dself_pc}", "before": {"pc": gload_pc}},
+            {"insert": "ecall kiln.Log($count)\npop", "before": {"pc": dself_pc}},
+        ])
+        rep = lint.lint(q, CAT)
+        self.assertTrue(rep.ok, [str(f) for f in rep.findings])
+        qins = ops.decode(q.code)
+        # Our brt should target the Log call inserted before dself (same relocation rule as base jumps).
+        brts = [i for i in qins if i.code == 9]
+        self.assertEqual(len(brts), 1)
+        log_ecall_idx = [k for k, i in enumerate(qins) if i.code == ops.ECALL and i.args[1] == P.fnv1a32("kiln.Log")][0]
+        self.assertEqual(brts[0].args[0], qins[log_ecall_idx - 1].pc)
+
+        # Unconditional branch from insert to later base pc (leaving intervening base code unreachable, still valid)
+        q2 = patch.clone(self.p, CAT, self.new, [
+            {"insert": f"ecall kiln.Log($count)\npop\nbr @{dself_pc}", "before": {"pc": gload_pc}},
+        ])
+        rep2 = lint.lint(q2, CAT)
+        self.assertTrue(rep2.ok, [str(f) for f in rep2.findings])
+        q2ins = ops.decode(q2.code)
+        new_dself_pc = [i.pc for i in q2ins if i.code == 29][0]
+        brs = [i for i in q2ins if i.code == 8 and i.args[0] == new_dself_pc]
+        self.assertEqual(len(brs), 1)
+
+    def test_named_label_at_base_pc_both_orders(self):
+        ins = self._base_pcs(self.p)
+        dself_pc = [i.pc for i in ins if i.code == 29][0]
+        gload_pc = [i.pc for i in ins if i.code == 22][0]
+
+        # Label defined before snippet uses it (both {"at": {"pc": ...}} and shorthand {"pc": ...})
+        q1 = patch.clone(self.p, CAT, self.new, [
+            {"label": "skip_loop", "at": {"pc": dself_pc}},
+            {"insert": "gload $flag\nbrt skip_loop", "before": {"pc": gload_pc}},
+            {"insert": "ecall kiln.Log($count)\npop", "before": {"label": "skip_loop"}},
+        ])
+        self.assertTrue(lint.lint(q1, CAT).ok, [str(f) for f in lint.lint(q1, CAT).findings])
+        q1ins = ops.decode(q1.code)
+        brt = [i for i in q1ins if i.code == 9][0]
+        log_idx = [k for k, i in enumerate(q1ins) if i.code == ops.ECALL and i.args[1] == P.fnv1a32("kiln.Log")][0]
+        self.assertEqual(brt.args[0], q1ins[log_idx - 1].pc)
+
+        # Label defined AFTER snippet uses it, with shorthand {"label": ..., "pc": ...}
+        q2 = patch.clone(self.p, CAT, self.new, [
+            {"insert": "gload $flag\nbrt skip_loop", "before": {"pc": gload_pc}},
+            {"label": "skip_loop", "pc": dself_pc},
+        ])
+        self.assertTrue(lint.lint(q2, CAT).ok, [str(f) for f in lint.lint(q2, CAT).findings])
+        q2ins = ops.decode(q2.code)
+        self.assertEqual([i for i in q2ins if i.code == 9][0].args[0], [i.pc for i in q2ins if i.code == 29][0])
+
+        # Undefined label still fails cleanly
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "gload $flag\nbrt no_such_label", "before": {"pc": gload_pc}},
+            ])
+        self.assertIn("no_such_label", str(cm.exception))
+
+    def test_remove_and_replace_base_pc_range(self):
+        ins = self._base_pcs(self.p)
+        # Remove the whole init + loop (from iconst0 through br loop inclusive) — does NOT end in POP!
+        iconst0_pc = [i.pc for i in ins if i.code == 12][0]
+        br_loop_pc = [i.pc for i in ins if i.code == 8][0]
+        q = patch.clone(self.p, CAT, self.new, [
+            {"remove": {"pc": iconst0_pc, "to": br_loop_pc}},
+        ])
+        rep = lint.lint(q, CAT)
+        self.assertTrue(rep.ok, [str(f) for f in rep.findings])
+        qins = ops.decode(q.code)
+        self.assertEqual([CAT.native(i.args[1]).name for i in qins if i.code == ops.ECALL], ["onEvent", "getSelf"])
+        self.assertEqual(qins[-2].code, 29)  # dself directly follows getSelf's pop
+
+        # Remove a single non-POP instruction (dself), where brf out targeted it (must retarget to halt)
+        dself_pc = [i.pc for i in ins if i.code == 29][0]
+        q_nodself = patch.clone(self.p, CAT, self.new, [
+            {"remove": {"pc": dself_pc}},
+        ])
+        self.assertTrue(lint.lint(q_nodself, CAT).ok, [str(f) for f in lint.lint(q_nodself, CAT).findings])
+        qni = ops.decode(q_nodself.code)
+        self.assertNotIn(29, [i.code for i in qni])
+        brf = [i for i in qni if i.code == 10][0]
+        self.assertEqual(brf.args[0], qni[-1].pc)  # retargeted to halt
+
+        # Replace a range (the whole loop body from gload $count through br loop) with a snippet branching to @dself
+        gload_pc = [i.pc for i in ins if i.code == 22][0]
+        q_rep = patch.clone(self.p, CAT, self.new, [
+            {"replace": {"from": gload_pc, "to": br_loop_pc},
+             "code": f"gload $flag\nbrt @{dself_pc}\necall kiln.Log($count)\npop"},
+        ])
+        self.assertTrue(lint.lint(q_rep, CAT).ok, [str(f) for f in lint.lint(q_rep, CAT).findings])
+        qri = ops.decode(q_rep.code)
+        self.assertEqual([CAT.native(i.args[1]).name for i in qri if i.code == ops.ECALL],
+                         ["onEvent", "getSelf", "kiln.Log"])
+
+        # Cooperating edits: remove iconst0 and gstore $count in two separate edits (intermediate unbalanced, final ok)
+        gstore_pc = [i.pc for i in ins if i.code == 24][0]
+        q_two = patch.clone(self.p, CAT, self.new, [
+            {"remove": {"pc": iconst0_pc}},
+            {"remove": {"pc": gstore_pc}},
+        ])
+        self.assertTrue(lint.lint(q_two, CAT).ok, [str(f) for f in lint.lint(q_two, CAT).findings])
+
+    def test_refuses_mid_instruction_removed_range_and_unbalanced_stack(self):
+        ins = self._base_pcs(self.p)
+        # Find a multi-word instruction (gload $count is 2 words: pc, pc+1)
+        gload_pc = [i.pc for i in ins if i.code == 22][0]
+        mid_pc = gload_pc + 1
+        dself_pc = [i.pc for i in ins if i.code == 29][0]
+        iconst0_pc = [i.pc for i in ins if i.code == 12][0]
+        gstore_pc = [i.pc for i in ins if i.code == 24][0]
+        br_loop_pc = [i.pc for i in ins if i.code == 8][0]
+        rvm_pc = [i.pc for i in ins if i.code == 28][0]
+
+        # 1. Jump into middle of instruction (names the pc)
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": f"br @{mid_pc}", "before": {"pc": iconst0_pc}},
+            ])
+        self.assertIn(str(mid_pc), str(cm.exception))
+        self.assertIn("middle", str(cm.exception))
+
+        # Range endpoint in middle of instruction
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"remove": {"pc": iconst0_pc, "to": mid_pc}},
+            ])
+        self.assertIn(str(mid_pc), str(cm.exception))
+
+        # 2. Jump into removed range (snippet after remove, snippet before remove, and base jump into interior)
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"remove": {"pc": iconst0_pc, "to": gstore_pc}},
+                {"insert": f"br @{gstore_pc}", "before": {"pc": gload_pc}},
+            ])
+        self.assertIn(str(gstore_pc), str(cm.exception))
+        self.assertIn("removed", str(cm.exception))
+
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": f"br @{iconst0_pc}", "before": {"label": "start"}},
+                {"remove": {"pc": iconst0_pc, "to": gstore_pc}},
+            ])
+        self.assertIn(str(iconst0_pc), str(cm.exception))
+        self.assertIn("removed", str(cm.exception))
+
+        # Base jump (br loop -> gload_pc) into INTERIOR of removed range [iconst0_pc..gload_pc]
+        #Wait: remove iconst0..rvm leaves br_loop outside, targeting gload_pc which is interior to iconst0..rvm!
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"remove": {"pc": iconst0_pc, "to": rvm_pc}},
+            ])
+        self.assertIn(str(gload_pc), str(cm.exception))
+        self.assertIn("removed", str(cm.exception))
+
+        # Base jump into INTERIOR of replaced range [iconst0_pc..rvm_pc]
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"replace": {"pc": iconst0_pc, "to": rvm_pc}, "code": "ecall kiln.Log($count)\npop"},
+            ])
+        self.assertIn(str(gload_pc), str(cm.exception))
+        self.assertIn("replaced", str(cm.exception))
+
+        # 3. Unbalanced stack across paths (names pc and path)
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": f"gload $flag\niconst1\nbrt @{dself_pc}\npop", "before": {"pc": gload_pc}},
+            ])
+        msg = str(cm.exception)
+        self.assertIn("E_DEPTH", msg)
+        self.assertIn(str(dself_pc), msg)
+        self.assertIn("->", msg)
+
+        # Stack underflow (remove iconst0 leaving gstore $count starving)
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"remove": {"pc": iconst0_pc}},
+            ])
+        msg = str(cm.exception)
+        self.assertIn("E_UNDERFLOW", msg)
+        self.assertIn(str(gstore_pc), msg)
+        self.assertIn("->", msg)
+
+        # Stack growth in a loop (names loop head pc and path)
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "iconst1", "before": {"pc": rvm_pc}},
+            ])
+        msg = str(cm.exception)
+        self.assertIn("E_DEPTH", msg)
+        self.assertIn(str(gload_pc), msg)
+        self.assertIn("->", msg)
+
+    def test_existing_valid_edits_bytes_unchanged(self):
+        # Verify shutdown section branching/labels work too
+        q = patch.clone(self.p, CAT, self.new, [
+            {"label": "s_end", "at": {"pc": 0, "section": "shutdown"}},
+            {"insert": "gload $flag\nbrt s_end\necall kiln.Log($count)\npop", "before": {"pc": 0, "section": "shutdown"}},
+        ])
+        self.assertTrue(lint.lint(q, CAT).ok, [str(f) for f in lint.lint(q, CAT).findings])
+
+    def test_reserved_labels_ambiguous_anchor_and_replaced_pc_diagnostics(self):
+        ins = self._base_pcs(self.p)
+        gload_pc = [i.pc for i in ins if i.code == 22][0]
+        dself_pc = [i.pc for i in ins if i.code == 29][0]
+
+        # Reserved built-in anchor labels "start" and "end" cannot be shadowed by a label edit
+        for reserved in ("start", "end"):
+            with self.assertRaises(patch.PatchError, msg=reserved) as cm:
+                patch.clone(self.p, CAT, self.new, [
+                    {"label": reserved, "at": {"pc": dself_pc}},
+                ])
+            self.assertIn("reserved", str(cm.exception))
+
+        # Specifying both "pc" and "from" in one anchor must be refused, not silently pick "pc"
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"remove": {"pc": gload_pc, "from": dself_pc, "to": dself_pc}},
+            ])
+        self.assertIn("not both", str(cm.exception))
+
+        # Anchoring a base pc whose instruction was already replaced must say it was replaced
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"replace": {"pc": dself_pc}, "code": "ecall kiln.Log($count)\npop"},
+                {"remove": {"pc": dself_pc}},
+            ])
+        self.assertIn("replaced", str(cm.exception))
+
+        # Removing a patched-only call statement must not repeat "range edited range"
+        with self.assertRaises(patch.PatchError) as cm:
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "ecall kiln.Log($count)\npop", "before": {"pc": dself_pc}},
+                {"label": "mid", "at": {"native": "kiln.Log", "nth": 0}},
+                {"insert": "br mid", "before": {"label": "start"}},
+                {"remove": {"native": "kiln.Log", "nth": 0}},
+            ])
+        self.assertNotIn("range edited range", str(cm.exception))
 
 
 class CatalogTests(unittest.TestCase):
@@ -498,6 +773,38 @@ class PrivacyTests(unittest.TestCase):
 
 @unittest.skipIf(sys.version_info < (3, 14), "the synthetic KFC needs Python 3.14 compression.zstd")
 class CookTests(unittest.TestCase):
+    def test_override_checks_every_reachable_depth(self):
+        from contextlib import ExitStack
+        from test_kfc import build_kfc
+        from kfc.archive import Kfc
+        base = asm.assemble(SRC, CAT)
+        with tempfile.TemporaryDirectory() as d, ExitStack() as cleanup:
+            d = Path(d)
+            (d / "game").mkdir()
+            build_kfc(d / "game", [(base.guid, P.TYPE_HASH, 0, P.encode(base))], [b"x"])
+            k = Kfc(d / "game")
+            cleanup.callback(k.close)
+            k.bundles[P.TYPE_HASH]["layout"] = P.LAYOUT_HASH
+            g = FakeGame(k, mini_types())
+            g.types.dump["exe_sha256"] = "synthetic"
+            rp = d / "Mod" / "impact" / "cook.json"
+            rp.parent.mkdir(parents=True)
+            def cook_step(code, guid=base.guid):
+                step = {"op": "clone", "base": "b", "guid": guid, "stem": "c",
+                        "edits": [{"insert": code, "before": {"section": "shutdown", "pc": 0}}]}
+                rp.write_text(json.dumps({"format": 1, "tool": "impact", "inputs": {"b": {"guid": base.guid}},
+                                          "steps": [step]}))
+                return cook.run(rp, g, update_manifest=True)["steps"][0]
+
+            # HALT ignores the stack. A vanilla override can reach it at either depth.
+            safe = "gload $flag\nbrt done\niconst1\ndone:"
+            step = cook_step(safe)
+            self.assertTrue(step["ok"], step)
+            self.assertIn("W_DEPTH", [f["code"] for f in step["lint"]["findings"]])
+            self.assertIn("E_DEPTH", cook_step(safe, "0d1c2b3a-4f5e-4a6b-8c7d-000000000002")["error"])
+            for code, error in ((safe + "\npop", "E_UNDERFLOW"), ("again: iconst1\nbr again", "E_OVERFLOW")):
+                self.assertIn(error, cook_step(code)["error"])
+
     def test_cook(self):
         from test_kfc import build_kfc
         from kfc.archive import Kfc

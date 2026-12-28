@@ -71,6 +71,10 @@ uint32_t fnv1a(const void* p, size_t n) {
     for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
     return h;
 }
+std::string lower(std::string s) {  // as code_frontend.cpp's
+    for (char& c : s) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    return s;
+}
 std::string guid_text(const uint8_t* g) {
     char b[40];
     std::snprintf(b, sizeof b, "%02x%02x%02x%02x-...", g[3], g[2], g[1], g[0]);

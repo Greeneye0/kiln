@@ -18,6 +18,15 @@ pub const KILN_ACTION_SPEED_VERSION: u32 = 1;
 pub const KILN_ACTION_STAFF: i32 = 3;
 pub const KILN_ACTION_TOOL: i32 = 2;
 pub const KILN_ACTION_WAND: i32 = 4;
+pub const KILN_COMBO_HANDOVER_RULES_MAX: u32 = 8192;
+pub const KILN_COMBO_RULE_CLASS: i32 = 1;
+pub const KILN_COMBO_RULE_ITEM: i32 = 2;
+pub const KILN_COMBO_RULE_PLAYER: i32 = 0;
+pub const KILN_COMBO_TRIGGER_ALL: i32 = 15;
+pub const KILN_COMBO_TRIGGER_HEAVY: i32 = 2;
+pub const KILN_COMBO_TRIGGER_OTHER: i32 = 8;
+pub const KILN_COMBO_TRIGGER_PRIMARY: i32 = 1;
+pub const KILN_COMBO_TRIGGER_SPECIAL: i32 = 4;
 pub const KILN_CREATURE_SPEED_AUTHORITY: i32 = 1;
 pub const KILN_CREATURE_SPEED_INSTANCES_MAX: u32 = 4096;
 pub const KILN_CREATURE_SPEED_LEDGER: i32 = 4;
@@ -28,6 +37,7 @@ pub const KILN_CREATURE_SPEED_ROWS_MAX: u32 = 1024;
 pub const KILN_SPEED_BOW: i32 = 4;
 pub const KILN_SPEED_CAST: i32 = 512;
 pub const KILN_SPEED_CLASSES: i32 = 256;
+pub const KILN_SPEED_COMBO_HANDOVER: i32 = 1024;
 pub const KILN_SPEED_GRAPH: i32 = 2;
 pub const KILN_SPEED_ITEMS: i32 = 128;
 pub const KILN_SPEED_PREDICTION: i32 = 16;
@@ -155,6 +165,34 @@ pub struct KilnCreatureSpeedStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnComboHandoverRule {
+    pub entity: KilnEntity,
+    pub item: u32,
+    pub rule_kind: u8,
+    pub weapon_class: u8,
+    pub trigger_mask: u8,
+    pub reserved: u8,
+    pub factor: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnComboHandoverStatus {
+    pub size: u32,
+    pub parts: u32,
+    pub active: u8,
+    pub scaling: u8,
+    pub reserved: [u8; 2],
+    pub wraps: u32,
+    pub rules: u32,
+    pub reserved2: u32,
+    pub scaled: u64,
+    pub unmarked: u64,
+    pub detail: [core::ffi::c_char; 256],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnActionSpeedApi {
     pub header: KilnServiceHeader,
     pub set_rates: Option<unsafe extern "C" fn(*const f32, *const KilnActionRate, u32) -> KilnResult>,
@@ -173,4 +211,6 @@ pub struct KilnActionSpeedApi {
     pub creature_instances: Option<unsafe extern "C" fn(*mut KilnCreatureInstance, u32, *mut u32) -> KilnResult>,
     pub set_remote_creature_instances: Option<unsafe extern "C" fn(*const KilnCreatureInstance, u32) -> KilnResult>,
     pub creature_status: Option<unsafe extern "C" fn(*mut KilnCreatureSpeedStatus) -> KilnResult>,
+    pub set_combo_handover: Option<unsafe extern "C" fn(*const KilnComboHandoverRule, u32) -> KilnResult>,
+    pub combo_handover_status: Option<unsafe extern "C" fn(*mut KilnComboHandoverStatus) -> KilnResult>,
 }

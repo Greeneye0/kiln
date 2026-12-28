@@ -174,7 +174,9 @@ done:
 kiln.abilities refuses a program that breaks a rule marked [rt]. `impact.py lint` shows all of them. Details:
 docs/re/impact.md §6.
 - **Stack depth ≤ 31** at every instruction, and the same depth on every path [rt]. The instance stack has 32 slots;
-  the last holds a canary, and overwriting it is fatal for the server.
+  the last holds a canary, and overwriting it is fatal for the server. For a boot override of a vanilla program, the
+  cook warns about unequal depths (`W_DEPTH`) and checks every reachable depth. New registrations still require
+  equal depths at each join.
 - No path may run past the end, and `code` and `shutdown` each end in `halt` (add one after a final `br`) [rt].
 - Branch targets must be instruction starts [rt].
 - **Natives:** every called native must be known (vanilla, Kiln built-in, or declared by your mod), with its argc [rt].
@@ -199,17 +201,29 @@ player's own copy. Edits (in `cook.json` `clone` steps, or `impact.py clone --gu
 | config binding | `{"config": "$NoiseRange::value", "id": "mymod.Noise"}` (`"0"` unbinds) |
 | new variable | `{"var": "var $tag uint32 = 7"}` |
 | swap a native (same argc) | `{"swap": "triggerNoise", "with": "kiln.Signal", "nth": 0}` (`"all"` for every call) |
+| named label at a base pc (since 0.2.0-dev.33.42) | `{"label": "after_hit", "at": {"pc": 221}}` (or `{"label": "after_hit", "pc": 221}`; snippets can branch to `after_hit`) |
 | insert code | `{"insert": "ecall kiln.Log($x)\npop", "after": {"native": "getSelf"}}` or `{"insert": {"file": "x.kpatch"}, "before": {"pc": 134}}` |
-| replace a call statement | `{"replace": {"native": "triggerNoise"}, "code": "…"}` |
-| remove a call statement | `{"remove": {"native": "getSelf"}}` (only when its result is popped) |
+| replace a call statement or range | `{"replace": {"native": "triggerNoise"}, "code": "…"}` or (since 0.2.0-dev.33.42) `{"replace": {"pc": 120, "to": 125}, "code": "…"}` |
+| remove a call statement or range | `{"remove": {"native": "getSelf"}}` or (since 0.2.0-dev.33.42) `{"remove": {"pc": 120, "to": 125}}` |
 | header | `{"streams": "OnCollision"}`, `{"stack": 256}` |
 
 - **Anchors:** `{"native": n, "nth": k, "section": "code"}` is a call statement: its argument pushes, the ecall and a
-  following pop. `{"pc": n}` is an instruction of the *base* program (pcs from `impact.py dis`). `{"label":
-  "start"|"end"}` also works.
+  following pop. `{"pc": n}` is an instruction of the *base* program (pcs from `impact.py dis`); since 0.2.0-dev.33.42,
+  `{"pc": n, "to": m}` (or `{"from": n, "to": m}`) is an inclusive range of base instructions starting at pc `n`
+  through the instruction at pc `m`, and `remove`/`replace` work on any range whose resulting control flow balances
+  the stack (a trailing `pop` is no longer required). `{"label": "start"|"end"|"<name>"}` anchors at the start, before
+  the trailing `halt`, or (since 0.2.0-dev.33.42) at a label placed by a `label` edit.
 - **Jumps:** every jump is relocated. Jumps that targeted an anchored statement enter code inserted `before` it.
-- **Snippets:** inserted code uses the program's `$variables` (the names `dis` shows) and its own local labels. A label
-  on the last line means "the code after the insert".
+- **Snippets:** inserted or replaced code uses the program's `$variables` (the names `dis` shows), its own local
+  labels, base pcs written as `@<pc>` (since 0.2.0-dev.33.42: for example `br @221` or `brt @103`, relocated like the base
+  program's own jumps), and named labels placed by a `label` edit (in either edit order). A local label on the last
+  line means "the code after the insert". When a number names both a base instruction and a snippet instruction,
+  the base wins. If only the snippet has that target, the cook keeps the 33.41 jump and warns (`W_LOCAL_PC`).
+  Give snippet targets local labels to keep them stable across game updates.
+- **Checks (since 0.2.0-dev.33.42):** `clone` refuses a jump into the middle of an instruction, a jump into a removed or replaced
+  range, or a path that underflows or overflows the stack. For new programs, unequal depths at a join also fail
+  with the pc and paths. Existing jumps into a call edited with a `native` anchor still enter the replacement or the
+  instruction after the removed call. Explicit ranges require a single entry.
 
 ## Kiln natives (the contract with kiln.abilities)
 kiln.abilities states the same contract from the runtime side in docs/kiln/services/abilities.md.

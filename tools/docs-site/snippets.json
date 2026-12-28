@@ -53,7 +53,8 @@
     "docs/kiln/services/combat.md": { "cover": "listed", "fences": {
       "2": { "wrap": "method", "stubs": ["EntityId player", "EntityId creature", "WorldPosition tailPosition"] },
       "10": { "wrap": "members", "stubs": ["HashSet<EntityId> barded"] },
-      "12": { "wrap": "method", "stubs": ["EntityId rider"] }
+      "12": { "wrap": "method", "stubs": ["EntityId rider"] },
+      "21": { "wrap": "method", "stubs": ["EntityId player"] }
     } },
     "docs/kiln/services/vfx.md": { "cover": "listed", "fences": {
       "4": { "wrap": "method", "stubs": ["VfxId dust", "EntityId horse"] }
@@ -275,7 +276,8 @@
       "4": { "wrap": "file" }
     } },
     "docs/kiln/services/gamedata.md": { "cover": "listed", "fences": {
-      "1": { "wrap": "method", "stubs": ["EntityId player"] }
+      "1": { "wrap": "method", "stubs": ["EntityId player"] },
+      "2": { "wrap": "method" }
     } },
     "docs/kiln/services/playeranim.md": { "cover": "listed", "fences": { "5": { "wrap": "file" }, "6": { "wrap": "file" }, "7": { "wrap": "file" }, "8": { "wrap": "file" }, "9": { "wrap": "file" }, "10": { "wrap": "file" } } },
     "docs/kiln/services/map.md": { "cover": "all", "fences": {
