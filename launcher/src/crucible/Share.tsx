@@ -50,8 +50,9 @@ export const useDock = create<{ open: "share" | "code" | null; set: (o: "share" 
 /** Starts (or restarts) the share of a profile; the result is copied and remembered in useShareRun. */
 export async function startShare(qc: QueryClient, profileId: ProfileId) {
   const runs = useShareRun.getState();
-  if (runs.runs[profileId]?.taskId && !runs.runs[profileId]?.result && !runs.runs[profileId]?.error) return;
-  runs.set({ profileId, taskId: null, result: null, error: null, copied: null, seen: false, pendingSignIn: false });
+  const current = runs.runs[profileId];
+  if (current && !current.result && !current.error) return;
+  runs.set({ profileId, taskId: null, result: null, error: null, copied: null, seen: false });
   try {
     const id = await api.crucibleShare({ profile: profileId }, useGameSel.getState().gameId);
     useShareRun.getState().set({ ...useShareRun.getState().runs[profileId], taskId: id });
@@ -65,7 +66,7 @@ export async function startShare(qc: QueryClient, profileId: ProfileId) {
       { actions: [{ label: t("crucible.share.copyLink"), onClick: () => void copyText(r.pack.url).then((ok) => ok && toast.ok(t("crucible.share.linkCopied"))) }], ms: 15_000 });
   } catch (e) {
     const err = api.toKilnError(e);
-    useShareRun.getState().set({ ...useShareRun.getState().runs[profileId], error: err, pendingSignIn: err.code === "auth_failed" ? useShareRun.getState().runs[profileId]?.pendingSignIn ?? false : false });
+    useShareRun.getState().set({ ...useShareRun.getState().runs[profileId], error: err });
     if (!notifyLibraryChanged(qc, err, () => void startShare(qc, profileId)) && err.code !== "auth_failed" && useDock.getState().open !== "share")
       toast.error(crucibleError(err, true), t("crucible.share.failed"));
   }
@@ -215,8 +216,8 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
       </Panel>
     );
   }
-  // the share starts by itself once the player is signed in (Host's useShareAfterSignIn)
-  const signInAndShare = () => { useShareRun.getState().set({ profileId, taskId: null, result: null, error: null, copied: null, seen: false, pendingSignIn: true }); useCommunityUi.getState().openSignIn(false); };
+  // A cached status may still say signed in after the server rejected the session.
+  const signInAndShare = () => useCommunityUi.getState().openSignIn(false, () => void startShare(qc, profileId));
   if (run?.error && run.error.code !== "auth_failed") {
     const limit = shareLimitOf(run.error);
     return (
@@ -249,7 +250,18 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
       </Panel>
     );
   }
-  if (needSignIn && !s) {
+  if (s?.pending && !run?.result && !changed && !needSignIn) {
+    return (
+      <Panel title={t("crucible.share.failed")} testid="crucible-share-pop">
+        <p className="kcr-p">{t("crucible.share.unconfirmed")}</p>
+        <div className="kcr-pop-actions">
+          <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</Button>
+          {saveButton}
+        </div>
+      </Panel>
+    );
+  }
+  if (needSignIn && (!s || (!changed && (s.pending || run?.error?.code === "auth_failed")))) {
     return (
       <Panel title={t("crucible.share.button")} testid="crucible-share-pop">
         <p className="kcr-p" data-testid="crucible-share-signin">{t("crucible.share.signInText")}</p>

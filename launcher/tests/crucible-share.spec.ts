@@ -134,6 +134,11 @@ test("a rejected cached account session shows an actionable sign-in rather than 
   await page.getByTestId("crucible-update-link").click();
   await expect(page.getByTestId("crucible-share-changed").getByRole("button", { name: "Sign in with Discord" })).toBeVisible();
   await expect(page.getByTestId("crucible-share-progress")).toHaveCount(0);
+  await page.getByTestId("crucible-share-changed").getByRole("button", { name: "Sign in with Discord" }).click();
+  await expect(page.getByTestId("kc-signin-open")).toBeVisible();
+  await page.getByRole("dialog").filter({ has: page.getByTestId("kc-signin-open") }).getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("crucible-share-progress")).toHaveCount(0);
+  await expect(page.getByTestId("crucible-share-changed")).toBeVisible();
 });
 
 for (const [why, detail, text, button] of [
@@ -153,7 +158,9 @@ for (const [why, detail, text, button] of [
   await expect(first).toBeVisible();
   if (why === "signIn") {
     await first.click();
-    await expect(page.getByTestId("kc-signin-open")).toBeVisible();
+    await page.getByTestId("kc-signin-open").click();
+    await expect(page.getByTestId("crucible-code")).toHaveText("H7QK-3MZP", { timeout: 20_000 });
+    expect((await requests(page)).filter((r) => r.cmd === "crucible_share")).toHaveLength(1);
   }
 });
 
@@ -214,4 +221,15 @@ test("Save as file offers the same Library recovery and retries in the chosen fo
   await expect(page.locator(".k-toast", { hasText: "Saved Ember run as a file" })).toContainText("/mnt/games/ember-run-1.0.0.kilnpack");
   const build = (await requests(page)).find((r) => r.cmd === "pack_build");
   expect(build?.args.outDir).toBe("/mnt/games");
+});
+
+test("a pending share offers Retry after reopening before showing the link", async ({ page }) => {
+  await open(page, "/?mock=1&discord=in&crucible=pending#/");
+  await page.getByTestId("crucible-share").click();
+  const panel = page.getByTestId("crucible-share-pop");
+  await expect(panel.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByTestId("crucible-link")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByTestId("crucible-code")).toHaveText("H7QK-3MZP", { timeout: 15_000 });
+  expect((await requests(page)).filter((r) => r.cmd === "crucible_share")).toHaveLength(1);
 });

@@ -98,8 +98,6 @@ export const useCrucibleUi = create<CrucibleUi>((set) => ({
 /** The share that runs now (or ran last), by profile: it outlives the popover (closing it keeps uploading). */
 export interface ShareRun {
   profileId: ProfileId; taskId: string | null; result: CrucibleShareResult | null; error: KilnError | null; copied: boolean | null; seen: boolean;
-  /** Waiting for the Discord sign-in the share asked for: the share starts once signed in. */
-  pendingSignIn?: boolean;
 }
 export const useShareRun = create<{ runs: Record<string, ShareRun>; set: (r: ShareRun) => void; clear: (pid: string) => void }>((set) => ({
   runs: {},

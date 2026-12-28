@@ -38,7 +38,8 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const s = shared.data;
   const needsSignIn = (!signedIn && !!(s?.requiresSignIn ?? s?.pack.owner?.id)) || run?.error?.code === "auth_failed";
   const changed = s?.changed && anyChange(countsOf(s.changed)) ? s.changed : null;
-  const uploading = !!run && !run.result && !run.error && !run.pendingSignIn;
+  const uploading = !!run && !run.result && !run.error;
+  const pending = s?.pending && !run?.result && !changed;
   // A new unlisted link asks what goes up, then A shares without a login; old account shares keep their sign-in.
   const confirm = !!status.data && !shared.isLoading && !s && !run;
   const pack = run?.result?.pack ?? s?.pack ?? null;
@@ -53,10 +54,12 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
         <p className="deck-note">{t("crucible.share.keepsGoing")}</p>
       </div>
     );
-  } else if (needsSignIn && !pack) {
+  } else if (needsSignIn && (!pack || pending || run?.error?.code === "auth_failed")) {
     body = <p className="deck-line" data-testid="deck-crucible-signin">{t("crucible.share.signInText")}</p>;
   } else if (run?.error && run.error.code !== "auth_failed") {
     body = <p className="deck-line" data-testid="deck-crucible-error"><Word tone="err">{crucibleError(run.error, true)}</Word></p>;
+  } else if (pending) {
+    body = <p className="deck-line">{t("crucible.share.unconfirmed")}</p>;
   } else if (pack) {
     body = (
       <div className="kcr-deck-share" data-testid="deck-crucible-shared">
@@ -72,9 +75,9 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   } else body = <p className="deck-line">{t("crucible.share.starting")}</p>;
   const buttons = uploading ? undefined
     : confirm ? <DeckButton primary onClick={() => void startShare(qc, profileId)} id="crucible-share-confirm" autoFocus>{t("crucible.share.confirmShare")}</DeckButton>
-    : (needsSignIn && (changed || !pack)) || shareLimitOf(run?.error) === "signIn" ? <DeckButton primary onClick={() => setSignIn(true)}>{t("crucible.share.signIn")}</DeckButton>
+    : (needsSignIn && (changed || !pack || pending || run?.error?.code === "auth_failed")) || shareLimitOf(run?.error) === "signIn" ? <DeckButton primary onClick={() => setSignIn(true)}>{t("crucible.share.signIn")}</DeckButton>
     : changed ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("crucible.share.updateLink")}</DeckButton>
-    : run?.error && run.error.code !== "auth_failed" ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</DeckButton>
+    : pending || (run?.error && run.error.code !== "auth_failed") ? <DeckButton primary onClick={() => void startShare(qc, profileId)}>{t("common.retry")}</DeckButton>
     : <DeckButton primary onClick={onClose}>{t("common.ok")}</DeckButton>;
   return (
     <>
