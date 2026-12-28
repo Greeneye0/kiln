@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "draw_slots.h"
+#include "glyph_pictures.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "kiln_api.h"
@@ -32,6 +33,7 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_types.h"
 #include "services/kiln_ui.h"
+#include "theme.h"
 #include "ui.h"
 #include "ui_text.h"
 
@@ -177,6 +179,17 @@ KilnResult KILN_CALL a_blob_read(const KilnContentHash* h, void* buf, size_t cap
 }
 KilnAssetsApi g_assets{};
 KilnApi g_kapi{};
+
+// kiln.internal.ui.glyphs, as ui.cpp serves it: the letters of the texts on signs (SignScenes.cs)
+KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyphs, uint32_t count, uint8_t* coverage,
+                                 uint32_t capacity, uint32_t* done, float line[2]) {
+    if (!kui::in_frame()) return KILN_ERR_WRONG_THREAD;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImFont* other = io.FontDefault ? io.FontDefault : io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
+    return kui::glyphs::read(font == KILN_UI_FONT_DEFAULT ? other : kui::style_font(font), other, em, glyphs, count, coverage,
+                             capacity, done, line);
+}
+constexpr KilnUiGlyphsApi kGlyphs = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read};
 
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     if (const void* t = kiln_preview_theme_service(name)) return t;
@@ -708,6 +721,8 @@ bool read_file(const char* path, std::vector<uint8_t>& out) {
 }
 
 }  // namespace
+
+extern "C" const void* kiln_preview_glyphs() { return &kGlyphs; }
 
 extern "C" {
 

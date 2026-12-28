@@ -255,6 +255,10 @@ internal static unsafe class ShellScenes
         ["mods-page-max-de"] = new(1920, 1080, r => ModsSizes(r, "de")) { UiScale = 1.5f, TextScale = 1.4f },
         ["mods-page-max-ru"] = new(1920, 1080, r => ModsSizes(r, "ru")) { UiScale = 1.5f, TextScale = 1.4f },
         ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
+        // signs players write on (SignScenes.cs): the window, a refusal in it, and texts on boards
+        ["sign-window"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy\nopen until dusk")),
+        ["sign-window-refused"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy", TextTexts.NotAllowed.ToString())),
+        ["sign-boards"] = new(1920, 1080, SignScenes.Boards),
         // the shell's other pages at those sizes (the plates' fixtures)
         ["page-server-max"] = new(1920, 1080, PlatesSystemPages.Server) { UiScale = 1.5f, TextScale = 1.4f },
         ["page-server-setup-max"] = new(1920, 1080, PlatesSystemPages.ServerSetup) { UiScale = 1.5f, TextScale = 1.4f },

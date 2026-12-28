@@ -435,8 +435,11 @@ __attribute__((visibility("default"))) int kiln_preview_widgets_specimen(int sta
 #endif
 }
 
+const void* kiln_preview_glyphs();  // shim.cpp
+
 // The same by a C string, for the managed side (Kiln.Ui.Preview's backend answers Services.Get with it).
 __attribute__((visibility("default"))) const void* kiln_preview_service(const char* name) {
+    if (name && !std::strcmp(name, "kiln.internal.ui.glyphs")) return kiln_preview_glyphs();
     return name ? kiln_preview_theme_service(KilnStr{name, std::strlen(name)}) : nullptr;
 }
 
