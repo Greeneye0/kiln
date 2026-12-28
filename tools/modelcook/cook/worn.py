@@ -66,10 +66,18 @@ def look_key(st):
     return hashlib.sha256("\0".join(said).encode()).hexdigest()[:8]
 
 
-def _worn_as(st, first):
-    """Whether the model of the step `first` is what `st` asks for too. Levels count only where st says some: another body's file has none to say."""
-    return st.get("attach") == first.get("attach") and (st.get("materials") or {}) == (first.get("materials") or {}) \
-        and all(not st.get(k) or st[k] == first.get(k) for k in ("lods", "pixelSizes"))
+def _with_defaults(st, first):
+    """Hash only what the look says (also all a reader has), but cook omitted fields as in the file's plain model."""
+    fields = ("attach", "materials", "lods", "pixelSizes")
+    if all(not st.get(k) or st[k] == first.get(k) for k in fields):
+        return None
+    extra = dict(st, look=look_key(st))
+    for k in fields:
+        if first.get(k) and not st.get(k):
+            if k == "pixelSizes" and len(first[k]) != 1 + len(extra.get("lods") or []):
+                continue  # another number of levels needs its own thresholds or the cook's defaults
+            extra[k] = first[k]
+    return extra
 
 
 def mark_own_looks(own):
@@ -77,8 +85,8 @@ def mark_own_looks(own):
     had, and an earlier step that says something else makes a model of its own (its "look")."""
     last = {st.get("model"): st for st in own if _reads(st)}
     for st in own:
-        if _reads(st) and look_key(st) != look_key(last[st.get("model")]):
-            st["look"] = look_key(st)
+        if _reads(st) and (extra := _with_defaults(st, last[st.get("model")])):
+            st.update(extra)
 
 
 def _files(look):
@@ -146,12 +154,12 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     out.append(st)
                     continue
                 first, there = seen[st["model"]]
-                if others is None or st["model"] in recipes or at and st["model"] == look.get("model") or not _reads(st) or not _reads(first) or _worn_as(st, first):
+                if others is None or st["model"] in recipes or at and st["model"] == look.get("model") or not _reads(st) or not _reads(first) or not (extra := _with_defaults(st, first)):
                     continue
-                key = look_key(st)
+                key = extra["look"]
                 if (st["model"], key) not in apart:
                     apart.add((st["model"], key))
-                    others.append(dict(st, look=key, where=f"blocks/{f.name}, {name}", first=there))
+                    others.append(dict(extra, where=f"blocks/{f.name}, {name}", first=there))
     return out
 
 

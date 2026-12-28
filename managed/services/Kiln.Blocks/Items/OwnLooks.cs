@@ -59,8 +59,9 @@ internal static partial class Compiler
     private static bool WornAlike(WornBy a, WornBy b)
     {
         static bool Same<T>(IReadOnlyList<T>? x, IReadOnlyList<T>? y) => x is not { Count: > 0 } || y is not { Count: > 0 } || x.SequenceEqual(y);
-        return (a.Look.Attach ?? "") == (b.Look.Attach ?? "") && a.Look.Materials.Count == b.Look.Materials.Count
-            && a.Look.Materials.All(m => b.Look.Materials.TryGetValue(m.Key, out var other) && other == m.Value)
+        return (a.Look.Attach == null || b.Look.Attach == null || a.Look.Attach == b.Look.Attach)
+            && (a.Look.Materials.Count == 0 || b.Look.Materials.Count == 0 || a.Look.Materials.Count == b.Look.Materials.Count
+                && a.Look.Materials.All(m => b.Look.Materials.TryGetValue(m.Key, out var other) && other == m.Value))
             && (!a.IsModel || !b.IsModel || Same(a.Look.Lods, b.Look.Lods) && Same(a.Look.PixelSizes, b.Look.PixelSizes));
     }
 }

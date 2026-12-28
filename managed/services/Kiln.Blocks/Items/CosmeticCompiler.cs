@@ -120,7 +120,7 @@ internal static partial class Compiler
         CheckWornBones(ctx, path, file, look.Bones, owner, onSet, gameSlot || slot != null);
         if (onSet == null && root.TryGetProperty("skeleton", out var sk) && sk.GetString() is { } skeleton && !string.Equals(skeleton, PlayerSkeleton, StringComparison.OrdinalIgnoreCase))
             throw new BlockError(ctx.Block, path, $"{file} is cooked on skeleton {skeleton}, not the player's: cook it with \"skeleton\": \"@player\", the default of a worn step");
-        if (isModel && !string.Equals(look.Attach ?? "", root.TryGetProperty("attach", out var at) ? at.GetString() : "", StringComparison.OrdinalIgnoreCase))
+        if (isModel && look.Attach != null && !string.Equals(look.Attach, root.TryGetProperty("attach", out var at) ? at.GetString() : "", StringComparison.OrdinalIgnoreCase))
             throw new BlockError(ctx.Block, "attach", $"{file} is cooked with attach {(root.TryGetProperty("attach", out var a2) ? a2.GetString() : "none")}, and the look says {look.Attach ?? "none"}: a look in code says it in its assets/cook.json step too");
         if (slot is { } s && root.TryGetProperty("morphs", out var morphs))
         {

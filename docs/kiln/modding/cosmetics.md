@@ -270,7 +270,8 @@ The cook doesn't read code. A look written only in code needs a step in `assets/
 - `Bones` is the file's: looks of one file name the same bone set, or the cook stops and names both.
 - With a step for the file in `assets/cook.json`, every look of it that differs needs a step of its own, which says what the look says. Of several steps, the last one's model has the file's plain name.
 - A Kiln up to 0.2.0-dev.33.42 shows the first look's materials on all of them, and so does a mod cooked by one until it is cooked again. Give each look its own copy of the file under another name when those players have to see the difference too.
-- A look that says no `Materials` beside one that does draws with the glTF's own, whose blocks the cook writes to `blocks/<name>.materials.json`: cook before you ship, so that file is in your mod.
+- A later look inherits omitted `Materials`, `Attach`, `Lods` and `PixelSizes` from the first look for that file. For example, a blue hat can change just `materials` and keep the red hat's attachment and levels. An empty material map also inherits. A supplied map replaces the whole map. If the number of levels changes, give one pixel size per level or let the cook choose them.
+- For explicit `worn` steps, the last step for that file provides the defaults.
 
 The model's GUID follows from `<mod>:model:<path without the extension>`, and the block works out the same, so there's nothing to copy between them. The cooked files are `assets/cooked/<path with _ for />.bin`, `.blob` and `.model.json`. The model of a second look of the file has `-look-` and eight letters or digits after that name, and `assets/cooked/looks.v1.json` lists it, not `assets/assets.json`.
 

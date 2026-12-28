@@ -4,7 +4,6 @@
     python3 -m unittest discover -s tools/modelcook/tests -p test_two_looks.py
 """
 import json
-import shutil
 import sys
 import unittest
 import uuid
@@ -129,7 +128,7 @@ class TwoLooks(Base):
         lods = {"lods": ["models/hat1.gltf"], "pixelSizes": [0, 0.01]}
         for name, other, own in (
                 ("same", look("red"), 0), ("attach", look("red", attach="Hips"), 1), ("lods", look("red", **lods), 1),
-                ("sizes", look("red", pixelSizes=[0]), 1), ("materials left out", look(), 1), ("a name for its own", look(materials={"cloth": "red"}), 1)):
+                ("sizes", look("red", pixelSizes=[0]), 1), ("materials left out", look(), 0), ("a name for its own", look(materials={"cloth": "red"}), 1)):
             with self.subTest(name), mock.patch.object(steps, "slot_joints", lambda k, t, g: {"Head": 2, "Hips": 1}):
                 path = self.mod(f"counts-{name}".replace(" ", "-"), cosmetics(a=look("red"), b=other), material="cloth")
                 others = []
@@ -229,25 +228,27 @@ class TwoLooks(Base):
                 self.assertEqual(self.drawn_with(root, bad), [self.block("red")])
                 self.assertEqual(self.drawn_with(root, look("blue")), [self.block("blue")])
 
-    def test_the_gltfs_own_materials(self):
-        """A look that says no materials draws with the glTF's, whose blocks the mod ships."""
-        root = self.mod("own", cosmetics(a=look("red"), b=look()))
+    def test_omitted_fields_keep_the_first_looks_model(self):
+        first = look("red", lods=["models/hat1.gltf"], pixelSizes=[0, 0.01])
+        for i, later in enumerate((look(), {"model": HAT}, look(materials={}), look(materials=None))):
+            root = self.mod(f"same-{i}", cosmetics(a=first, b=later))
+            self.cook(root)
+            self.assertEqual(self.own_list(root), [])
+            self.assertEqual(self.drawn_with(root, later), [self.block("red")])
+            self.assertNotIn("blocks/models_hat.materials.json", shipped(root))
+
+    def test_only_the_field_that_differs_changes(self):
+        first = look("red", lods=["models/hat1.gltf"], pixelSizes=[0, 0.01])
+        blue = {"model": HAT, "materials": {"*": "blue"}}
+        levels = {"model": HAT, "lods": ["models/cap.gltf"]}
+        root = self.mod("partial", cosmetics(a=first, b=blue, c=levels))
         self.cook(root)
-        made = "blocks/models_hat.materials.json"
-        self.assertIn(made, shipped(root))
-        self.assertNotEqual(self.drawn_with(root, look()), [self.block("red")])
-        for with_it in (True, False):
-            with self.subTest("a player's copy", with_it=with_it):
-                copy = Path(self.tmp.name) / f"copy-{with_it}"
-                shutil.copytree(root, copy, ignore=shutil.ignore_patterns("cooked"))
-                if not with_it:
-                    (copy / made).unlink()
-                before = shipped(copy)
-                with mock.patch.object(recipe.CP, "installed", lambda p: True):
-                    r = self.cook(copy)
-                self.assertEqual(shipped(copy), before, "a player's copy would differ from the server's")
-                self.assertEqual(self.own_list(copy) != [], with_it)
-                self.assertEqual(any("cosmetics.b" in w for w in r.get("warnings", [])), not with_it)
+        self.assertEqual(len(self.own_list(root)), 2)
+        self.assertEqual(self.drawn_with(root, blue), [self.block("blue")])
+        self.assertEqual(self.drawn_with(root, levels), [self.block("red")])
+        self.assertEqual(self.cooked(root, blue)["lods"], self.cooked(root, first)["lods"])
+        self.assertEqual(self.cooked(root, levels)["attach"], "Head")
+        self.assertNotIn("blocks/models_hat.materials.json", shipped(root))
 
     def test_what_an_earlier_cook_made_goes(self):
         for name, steps_ in (("looks", None), ("recipe", [])):

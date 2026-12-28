@@ -411,11 +411,17 @@ impl<'a> Models<'a> {
                 if let Some(Some(set)) = bones {
                     boned.entry(guid.clone()).or_insert_with(|| set.clone());
                 }
-                own_looks.entry(guid).or_insert_with(|| (file.clone(), attach.clone(), mats.clone()));
+                // Hash what was written. The cook takes omitted fields from the file's plain model.
+                let key = name.to_ascii_lowercase();
+                let at = attach.clone().or_else(|| hints.get(&key).cloned());
+                let mapping = mats.clone().filter(|m| !m.is_empty()).or_else(|| mat_hints.get(&key).cloned()).or_else(|| mats.clone());
+                own_looks.entry(guid).or_insert_with(|| (file.clone(), at, mapping));
             }
             let key = name.to_ascii_lowercase();
             if let Some(a) = attach {
-                hints.entry(key.clone()).or_insert_with(|| a.clone());
+                if !bone_hints.contains_key(&key) {
+                    hints.entry(key.clone()).or_insert_with(|| a.clone());
+                }
             }
             // as in the cook, the first worn step or look to name the file says, also that it is on the player's bones
             if let Some(b) = bones {
@@ -1628,24 +1634,29 @@ mod tests {
             put(&dir.join(format!("models/{name}.glb")), &glb(&json!({ "asset": { "version": "2.0" } })));
         }
         let look = |file: &str, m: &str, attach: &str| json!({ "model": file, "attach": attach, "materials": { "*": m } });
+        let coat = json!({ "model": "models/hat.glb", "attach": "Neck" });
+        let dye = json!({ "model": "models/hat.glb", "materials": { "*": blue } });
         put(&dir.join("blocks/hats.json"), serde_json::to_vec(&json!({ "format": 1, "cosmetics": {
-            "a": { "slot": "head", "look": look("models/hat.glb", red, "Head") }, "b": { "slot": "head", "look": look("models/hat.glb", blue, "Hips") } } })).unwrap().as_slice());
+            "a": { "slot": "head", "look": look("models/hat.glb", red, "Head") }, "b": { "slot": "head", "look": look("models/hat.glb", blue, "Hips") },
+            "c": { "look": coat }, "d": { "look": dye } } })).unwrap().as_slice());
         let step = |m: &str| json!({ "op": "worn", "model": "models/cap.glb", "attach": "Head", "materials": { "*": m } });
         put(&dir.join("assets/cook.json"), serde_json::to_vec(&json!({ "format": 1, "steps": [step(red), step(blue)] })).unwrap().as_slice());
         let own = |file: &str, look: &Value| derive_guid(id, "model", &format!("{file}-look-{}", look_key(look, true).unwrap()));
         let plain = |file: &str| derive_guid(id, "model", file);
         let hat_b = own("models/hat", &look("", blue, "Hips"));
         let cap_a = own("models/cap", &look("", red, "Head"));
+        let hat_c = own("models/hat", &coat);
+        let hat_d = own("models/hat", &dye);
         for (stem, guid, name, m) in [("models_hat", plain("models/hat"), "models/hat", red), ("models_hat-look-1", hat_b.clone(), "models/hat", blue),
             ("models_cap", plain("models/cap"), "models/cap", blue), ("models_cap-look-1", cap_a.clone(), "models/cap", red)] {
             put(&dir.join(format!("assets/cooked/{stem}.model.json")), serde_json::to_vec(&json!({ "format": 1, "guid": guid, "name": name, "materials": [m] })).unwrap().as_slice());
         }
         let block = |n: u32, model: String| json!({ "items": [{ "guid": format!("1000000{n}-0000-4000-8000-000000000001"), "name": format!("Kiln_{n}") }], "bodyPart": "Head", "worn": { "model": model } });
-        let report = json!({ "format": 1, "mod": id, "blocks": { "a": block(1, plain("models/hat")), "b": block(2, hat_b), "c": block(3, cap_a), "d": block(4, plain("models/cap")) } });
+        let report = json!({ "format": 1, "mod": id, "blocks": { "a": block(1, plain("models/hat")), "b": block(2, hat_b), "c": block(3, cap_a), "d": block(4, plain("models/cap")), "e": block(5, hat_c), "f": block(6, hat_d) } });
         put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
         let v = build(&[ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }], Some(&game), &root.join("out/modded"));
         let model = |k: &str| v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:{k}")).unwrap()["model"].clone();
-        for (k, m, attach) in [("a", red, "Head"), ("b", blue, "Hips"), ("c", red, "Head"), ("d", blue, "Head")] {
+        for (k, m, attach) in [("a", red, "Head"), ("b", blue, "Hips"), ("c", red, "Head"), ("d", blue, "Head"), ("e", red, "Neck"), ("f", blue, "Head")] {
             assert_eq!((&model(k)["materials"], &model(k)["attach"]), (&json!({ "*": m }), &json!(attach)), "{k}");
         }
         assert_eq!(model("a")["gltf"], model("b")["gltf"]);

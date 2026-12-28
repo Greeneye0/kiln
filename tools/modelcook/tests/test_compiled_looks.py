@@ -19,7 +19,7 @@ import test_two_looks as TL  # noqa: E402
 class CompiledLooks(TL.Base):
     def test_the_same_files(self):
         levels = {"lods": ["models/hat1.gltf"], "pixelSizes": [0, 0.01]}
-        looks = TL.cosmetics(a=TL.look("red"), b=TL.look("blue"), c=TL.look("red", **levels), d=TL.look("blue", **levels), e=TL.look())
+        looks = TL.cosmetics(a=TL.look("red"), b=TL.look("blue"), c=TL.look("red", **levels), d=TL.look("blue", **levels), e=TL.look(), f={"model": TL.HAT, **levels})
         made = []
         for name, only in (("python", CM.python_only), ("compiled", CM.compiled_only)):
             root = self.mod(name, looks)

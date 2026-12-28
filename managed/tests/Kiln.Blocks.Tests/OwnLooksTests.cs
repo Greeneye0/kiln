@@ -112,6 +112,8 @@ public sealed class OwnLooksTests : IDisposable
         Shown("a", Look("red") with { Lods = ["models/far.gltf"], PixelSizes = [0, 0.01] });
         Shown("b", Look("red"));
         Shown("b", Look("red"));
+        Shown("c", Look());
+        Shown("d", new WornLook { Model = Hat });
         Assert.Empty(_mod.Warnings);
     }
 
