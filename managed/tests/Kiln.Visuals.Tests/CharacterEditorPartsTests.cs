@@ -365,6 +365,21 @@ public sealed class CharacterEditorPartsTests : IDisposable
     }
 
     [Fact]
+    public void The_only_placed_draft_returns_when_its_definition_loads_again()
+    {
+        Open();
+        CharacterEditor.SetDraft(Game.WithPlace("m:tail", new PlacedPart(new(Tail))));
+        Frame();
+        BodyPlaceCatalog.Forget("m");
+        Frame();
+        Assert.True(Shown.IsGame);
+        Assert.True(BodyPlaceCatalog.TryRegister(new ModPlace("m", "tail", "m:tail", "tail", null, LookUnlock.Always), out _));
+        PlacedPart("fox", Tail, "tail");
+        Frame();
+        Assert.Equal(Tail, Assert.Single(Shown.Draw!.Parts).Item);
+    }
+
+    [Fact]
     public void Where_native_cannot_do_it_nothing_is_said()
     {
         _host.PreviewPartsAvailable = false;

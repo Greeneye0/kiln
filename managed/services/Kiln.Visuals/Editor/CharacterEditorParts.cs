@@ -44,6 +44,7 @@ internal static class CharacterEditorParts
     private static readonly object Deciding = new();
     private static FigureParts _sent = FigureParts.Game;
     private static bool _leaving;  // native still has something of Kiln's on a figure
+    private static bool _watchPlaces; // a missing definition can return while this draft is still open
     private static HudScreen _hud;
     private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player, int Loaded, (uint, uint, uint, ushort) Picked) _seen;
     private static int _any, _changed, _wanted;
@@ -77,14 +78,18 @@ internal static class CharacterEditorParts
     /// <summary>Each UI frame: another page, another world, other parts, another body picked in the game's own list.</summary>
     internal static void OnUiFrame(HudScreen hud, CharacterEditorMode mode)
     {
-        _hud = hud;
-        if (Volatile.Read(ref _any) == 0 && !_leaving && _sent.IsGame) return;
-        var host = CharacterEditorRuntime.Host;
-        var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer, BodyPlaceCatalog.Version,
-            mode == CharacterEditorMode.None ? default : CharacterEditorRuntime.PickedNow());
-        if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen && !_leaving) return;
-        _seen = now;
-        Refresh();
+        lock (Deciding)
+        {
+            _hud = hud;
+            if (Volatile.Read(ref _any) == 0 && !_leaving && _sent.IsGame && !_watchPlaces) return;
+            var host = CharacterEditorRuntime.Host;
+            var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer, BodyPlaceCatalog.Version,
+                mode == CharacterEditorMode.None ? default : CharacterEditorRuntime.PickedNow());
+            if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen && !_leaving &&
+                (_sent.IsGame || host.PreviewPartsAvailable)) return;
+            _seen = now;
+            Refresh();
+        }
     }
 
     internal static void OnClosed() => Refresh();
@@ -108,6 +113,7 @@ internal static class CharacterEditorParts
 
     private static FigureParts Decide(ICharacterEditorHost host)
     {
+        _watchPlaces = false;
         if (!host.PreviewPartsAvailable) return FigureParts.Game;
         var mode = CharacterEditorRuntime.CurrentMode();
         var any = Volatile.Read(ref _any) != 0;
@@ -115,6 +121,7 @@ internal static class CharacterEditorParts
             return any && CharacterEditorShape.ShowsOwnFigure(_hud) && !host.LocalPlayer.IsNone
                 ? new(host.LocalPlayer, null, [], null) : FigureParts.Game;
         if (CharacterEditorRuntime.Edited() is not { } edited) return FigureParts.Game;
+        _watchPlaces = edited.Layer?.Places is { Count: > 0 };
         var own = any && edited.SaveSlot is null && !host.LocalPlayer.IsNone ? host.PartsOf(host.LocalPlayer) : WornParts.None;
         if (own.IsEmpty && edited.Layer is null) return FigureParts.Game;
         var worn = After(own, edited);
@@ -157,7 +164,7 @@ internal static class CharacterEditorParts
     internal static void ResetForTests()
     {
         _sent = FigureParts.Game;
-        _leaving = false;
+        _leaving = _watchPlaces = false;
         _hud = default;
         _seen = default;
         _any = _changed = _wanted = 0;
