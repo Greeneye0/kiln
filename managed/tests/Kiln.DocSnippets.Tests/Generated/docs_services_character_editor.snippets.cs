@@ -115,3 +115,32 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
         }
     }
 }
+
+namespace DocSnippets.docs_services_character_editor_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 243 "docs/kiln/services/character-editor.md"
+void SetLegs(float length)
+{
+    if (CharacterEditor.CurrentLook is not { } look) return;
+    var parts = look.Shape.Proportions ?? new BodyProportions();
+    CharacterEditor.SetDraft(look with { Shape = look.Shape with { Proportions = parts with { Legs = new(length, 1f) } } });
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_7
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 273 "docs/kiln/services/character-editor.md"
+if (!CharacterEditor.KeepsWholeDraft)
+    Log.Info("This server keeps only what the game itself has at the barber.");
+#line default
+        }
+    }
+}

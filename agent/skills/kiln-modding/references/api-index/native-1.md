@@ -222,7 +222,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `0.2.68` — Removes every row owned by 'owner' in both scopes.
 
 ## services/kiln_bone_layer.h — service `kiln.internal.bone_layer`
-### KilnBoneLayerApi — 64 bytes
+### KilnBoneLayerApi — 72 bytes
 - kiln_bone_layer.h `KilnBoneLayerApi.clips` @8 `0.2.79` — The clips of all loaded mods.
 - kiln_bone_layer.h `KilnBoneLayerApi.playing` @16 `0.2.79` — The clips one character plays.
 - kiln_bone_layer.h `KilnBoneLayerApi.turns` @24 `0.2.79` — The bones turned by code on one character.
@@ -230,6 +230,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_bone_layer.h `KilnBoneLayerApi.proportions` @40 `0.2.79` — Every bone of one character that isn't the game's size.
 - kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
 - kiln_bone_layer.h `KilnBoneLayerApi.silhouette` @56 `1.0.0` — Since 1.0.
+- kiln_bone_layer.h `KilnBoneLayerApi.preview` @64 `1.0.0` — Since 1.0.
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
