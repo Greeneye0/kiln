@@ -45,6 +45,7 @@ internal static class ContainerUpgrades
     {
         public int Age;
         public List<ContainerRules.Rule>? Rules;
+        public IReadOnlyDictionary<string, string>? Texts;
     }
 
     private const int GiveUp = 300;  // ticks: the game puts the new container there within a step or two
@@ -178,7 +179,7 @@ internal static class ContainerUpgrades
                     Stocked(row);
                     break;
                 case UpgradeWhat.Bigger:
-                    Waiting.Add(new(row.Container, row.Player, ItemFor(row.Target), row.Target, row.At, row.Incarnation));
+                    Waiting.Add(new(row.Container, row.Player, ItemFor(row.Target), row.Target, row.At, row.Incarnation) { Texts = PlacedTextRules.TextsOf(row.Container) });
                     break;
                 default:
                     if (!row.Player.IsNone) ContainerRules.World.Tell(row.Player, language => UpgradeTexts.Of(row.Why).For(language is { Length: > 0 } ? language : "en"));
@@ -244,6 +245,7 @@ internal static class ContainerUpgrades
             Waiting.Remove(m);
             if (m.Rules.Count > 0 && !ContainerRules.TakeOver(now, m.Rules))
                 world.Log(LogLevel.Warn, $"containers: container {now} took the place of {m.Old}; its settings count until the world closes: the world keeps no data for it");
+            PlacedTextRules.TakeOver(now, m.Texts);
             world.Post(new ContainerUpgradedEvent(now, m.Old, m.Player, false));
         }
         else if (m.Age >= GiveUp)

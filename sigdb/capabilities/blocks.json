@@ -308,6 +308,41 @@
       ],
       "confidence": "checked"
     },
+    "blocks.placed_texts": {
+      "kind": "managed-row",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "Kiln.Blocks",
+      "class": 3,
+      "inputs": {
+        "capabilities": [
+          "render.surface_pass"
+        ]
+      },
+      "writes": [
+        {
+          "what": "with InteractBlock.Write only: the interaction on the mod's own template opens nothing of the game's (InteractionOfferRuntime.defaultSequence), as for an upgrade station",
+          "at": "managed/services/Kiln.Blocks/World/FurnitureCompiler.cs#Compiler.ApplyInteract"
+        }
+      ],
+      "api": [
+        "PropBlock.Texts",
+        "InteractBlock.Write",
+        "PlacedTexts.Available",
+        "PlacedTexts.Get",
+        "PlacedTexts.GetPlain",
+        "PlacedTexts.Set",
+        "PlacedTexts.Ask"
+      ],
+      "evidence": [
+        "managed/services/Kiln.Blocks/World/Texts/TextGame.cs#PlacedTextCalls.ReportRow",
+        "managed/services/Kiln.Blocks/World/Texts/PlacedTextRules.cs#PlacedTextRules.Set"
+      ],
+      "confidence": "checked",
+      "note": "no write into a running world: the texts are Kiln's own, kept through kiln.saves, and drawn on a client's scene surfaces."
+    },
     "blocks.upgrade_station": {
       "kind": "managed-row",
       "sides": [

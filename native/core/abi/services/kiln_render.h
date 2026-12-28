@@ -694,7 +694,9 @@ typedef struct KilnRenderSurface {
 } KilnRenderSurface;        /* 128 bytes */
 
 /* 1.0. Pass &base with LIGHT and base.size = sizeof(KilnRenderLitSurface). A full-view world
- * capture with read-back supplies an estimated brightness, shared by any number of surfaces. */
+ * capture with read-back supplies an estimated brightness, shared by any number of surfaces. base.tint's colours may be
+ * 0..16 here: the estimate times the tint, at most 1, multiplies each texel (dark wood in full light reads about 0.45, so
+ * 2.2 shows a white picture on it white). A surface that `replaces` one with the same light goes on with its estimate. */
 typedef struct KilnRenderLitSurface {
     KilnRenderSurface base;
     KilnHandle light;

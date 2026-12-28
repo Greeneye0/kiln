@@ -199,3 +199,5 @@ override Kiln.PropLootState.GetHashCode() -> int
 static Kiln.PropLootState.operator ==(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
 static Kiln.PropLootState.operator !=(Kiln.PropLootState left, Kiln.PropLootState right) -> bool
 static Kiln.Build.LootOf(Kiln.EntityId entity) -> Kiln.PropLootState?
+Kiln.SchematicProp.Values.get -> string?
+Kiln.SchematicProp.Values.init -> void

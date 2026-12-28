@@ -582,6 +582,8 @@ constexpr std::string_view kPlayerStepLinkService = "kiln.internal.player_step_l
 constexpr std::string_view kWorldRidesService = "kiln.internal.world.rides";
 // kiln.ui's card memory (ui_memory_internal.h): the host's memory line reads it.
 constexpr std::string_view kUiMemoryService = "kiln.internal.ui.memory";
+// kiln.ui's letters as pictures (services/ui/glyphs_internal.h, since 1.0): Kiln.Ui puts them on things in the world.
+constexpr std::string_view kUiGlyphsService = "kiln.internal.ui.glyphs";
 // kiln-gameplay measures a creature's prompt from its skin or a joint, with the geometry Kiln.Gameplay hands it
 // (services/gameplay/offer_reach.cpp, since mod API 0.2.80): without it every OfferOptions.Reach keeps the game's own distance.
 constexpr std::string_view kOfferReachService = "kiln.internal.offer_reach";
@@ -610,6 +612,7 @@ const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_versio
         sv(name) == kRiderViewService || sv(name) == kFlightLeadService || sv(name) == kDrawnSlotsService ||
         sv(name) == kRulesInternalService || sv(name) == kCreatureModelService || sv(name) == kPlayerStepLinkService ||
         sv(name) == kBoneLayerService || sv(name) == kOwnBonesService || sv(name) == kWorldRidesService || sv(name) == kUiMemoryService ||
+        sv(name) == kUiGlyphsService ||
         sv(name) == kOfferReachService || sv(name) == kBuffRoomService || sv(name) == kContainersService ||
         sv(name) == kSpellEquipmentService)
         return lookup_service(name, min_version, true);  // a published one only (its owner a Kiln service)

@@ -149,6 +149,10 @@ internal sealed class UiPlacer
     // frame after the snap-back, and again after a one-time correction into the viewport; _holdBaseline is that rect).
     private bool _resetting, _holdSave, _holdArming;
     private (float X, float Y, float W, float H)? _holdBaseline;
+    // a window of Kiln's own that sizes itself for what it shows (Fit) until the player gives it a size: the size it asked for,
+    // and that the next frame draws it
+    private (float W, float H)? _fit;
+    private bool _fitArming;
     // render thread only: the rect drawn last, in pixels
     private (float X, float Y, float W, float H)? _last;
     // Begin may accept content on a hidden measurement frame. Wait for a visible outer rect before clamping.
@@ -235,6 +239,26 @@ internal sealed class UiPlacer
         lock (_lock) _size = _modSize = (width, height);
     }
 
+    // Reading the size for Fit must leave a pending layout change for the next frame.
+    private UiPlacements.Entry? Remembered => Id is { } id ? UiPlacements.Get(Mod, IsWindow, id) : null;
+
+    /// <summary>The player gave this window its size: it is not Kiln's to change (<see cref="Fit"/>).</summary>
+    internal bool SizedByPlayer => Remembered is { Fitted: false };
+
+    /// <summary>Resizes a window of Kiln's for what it shows, around its middle. The file knows it as Kiln's size, also when the player
+    /// only moves the window: <see cref="SizedByPlayer"/> stays false until they resize it. Any thread.</summary>
+    internal void Fit(float width, float height)
+    {
+        CheckSize(width, height);
+        var middle = Remembered;
+        lock (_lock)
+        {
+            _size = (width, height);
+            if (middle is { } m) _move ??= (m.X, m.Y, 0.5f, 0.5f);
+            _fitArming = true;
+        }
+    }
+
     public static void CheckMove(float x, float y, float pivotX, float pivotY)
     {
         if (!float.IsFinite(x)) throw new ArgumentOutOfRangeException(nameof(x), x, "a fraction of the viewport (a finite number)");
@@ -310,6 +334,13 @@ internal sealed class UiPlacer
         var entry = UiPlacements.Get(Mod, IsWindow, id, out var stamp);
         if (stamp == _layoutStamp) return entry;
         _layoutStamp = stamp;
+        lock (_lock)
+        {
+            // Follow the restored window's size on its first visible frame. An old fitted size
+            // must not turn a player's restored size back into one chosen by Kiln.
+            _fit = null;
+            if (_size is null) _fitArming = entry is { Fitted: true };
+        }
         if (entry is null)
         {
             ClearRemembered();
@@ -539,7 +570,14 @@ internal sealed class UiPlacer
         }
         _last = (x, y, w, h);
         var p = UiPlacement.FromPixels(vp, x, y, w, h);
-        lock (_lock) _placement = p;
+        bool fitted;
+        lock (_lock)
+        {
+            _placement = p;
+            // the mod's calls were taken by this frame's plan
+            if (_fitArming && _size is null) (_fit, _fitArming) = ((w, h), false);
+            fitted = _fit is { } f && MathF.Abs(w - f.W) < 0.5f && MathF.Abs(h - f.H) < 0.5f;
+        }
         if (Id is not { } id) return;
         // "Clear UI placement": the first visible frame after the snap-back records the baseline it went back to (again on the
         // frame after, when a one-time correction into the viewport may still move it: ClampPhase.Ready), and nothing is
@@ -590,8 +628,8 @@ internal sealed class UiPlacer
         if (old is { } o &&
             MathF.Abs(o.X - p.X) * vp.Width < 0.5f && MathF.Abs(o.Y - p.Y) * vp.Height < 0.5f &&
             MathF.Abs(o.Width - p.Width) * s < 0.5f && MathF.Abs(o.Height - p.Height) * s < 0.5f &&
-            SameAnchor(o.Anchor, anchor, vp)) return;
-        UiPlacements.Put(Mod, IsWindow, id, new UiPlacements.Entry(p.X, p.Y, p.Width, p.Height) { Anchor = anchor }, stamp);
+            o.Fitted == fitted && SameAnchor(o.Anchor, anchor, vp)) return;
+        UiPlacements.Put(Mod, IsWindow, id, new UiPlacements.Entry(p.X, p.Y, p.Width, p.Height) { Anchor = anchor, Fitted = fitted }, stamp);
     }
 
     // the same remembered point within half a pixel (and the same pivot), or neither has one
@@ -646,6 +684,9 @@ internal static class UiPlacements
         /// <summary>33.x kept this window or screen under "kiln", and that entry is still in the file (<see cref="GoOnFromKilns"/>):
         /// clearing the mod's placements clears it too, or the cleared place would be back at the next start.</summary>
         public bool AlsoKilns { get; init; }
+
+        /// <summary>The size is the one Kiln gave its own window for its contents, not the player's (<see cref="UiPlacer.Fit"/>).</summary>
+        public bool Fitted { get; init; }
     }
 
     private static readonly object Lock = new();
@@ -981,7 +1022,8 @@ internal static class UiPlacements
             Num(a, "x") is { } ax && Num(a, "y") is { } ay && Num(a, "pivotX") is { } px && Num(a, "pivotY") is { } py &&
             px is >= 0 and <= 1 && py is >= 0 and <= 1)
             anchor = (ax, ay, px, py);
-        return new Entry(x, y, w, h) { Anchor = anchor, AlsoKilns = v.TryGetProperty("alsoUnderKiln", out var also) && also.ValueKind == JsonValueKind.True };
+        return new Entry(x, y, w, h) { Anchor = anchor, AlsoKilns = v.TryGetProperty("alsoUnderKiln", out var also) && also.ValueKind == JsonValueKind.True,
+            Fitted = v.TryGetProperty("fitted", out var fitted) && fitted.ValueKind == JsonValueKind.True };
     }
 
     private static void Corrupt(string path, string why)
@@ -1007,6 +1049,7 @@ internal static class UiPlacements
             ["width"] = Math.Round((double)e.Width, 1),
             ["height"] = Math.Round((double)e.Height, 1),
         };
+        if (e.Fitted) o["fitted"] = true;
         if (e.Anchor is { } a)
             o["anchor"] = new JsonObject
             {
@@ -1044,7 +1087,7 @@ internal static class UiPlacements
                 ["comment"] = "Kiln: where the player left mods' screens and windows that remember their placement (RememberPlacement). " +
                               "x, y: the centre as a fraction of the screen; width, height: pixels at UI scale 1; anchor (optional): the point " +
                               "pivotX, pivotY of the window (fractions of it) at x, y; alsoUnderKiln: an older Kiln kept it under " +
-                              "\"kiln\", and that entry is still there for it. Delete an entry, or the file, to forget it.",
+                              "\"kiln\", and that entry is still there for it; fitted: the size is Kiln's, the player only moved it. Delete an entry, or the file, to forget it.",
                 ["version"] = FormatVersion,
                 ["mods"] = mods,
             };

@@ -131,7 +131,7 @@ internal static class UiLayoutCode
 
     private static void Window(Output o, in UiPlacements.Entry e)
     {
-        o.Byte(e.Anchor is null ? (byte)0 : (byte)1);
+        o.Byte((byte)((e.Anchor is null ? 0 : 1) | (e.Fitted ? 2 : 0)));
         o.Signed(Whole(e.X, Fraction, MaxFraction));
         o.Signed(Whole(e.Y, Fraction, MaxFraction));
         o.Number((uint)Math.Clamp(MathF.Round(e.Width), 1, MaxSize));
@@ -377,9 +377,9 @@ internal static class UiLayoutCode
             var x = Signed(MaxFraction) / (float)Fraction;
             var y = Signed(MaxFraction) / (float)Fraction;
             float w = Number(MaxSize), h = Number(MaxSize);
-            if (head > 1 || w == 0 || h == 0) return Fail(default(UiPlacements.Entry));
-            var e = new UiPlacements.Entry(x, y, w, h);
-            if (head == 0) return e;
+            if (head > 3 || w == 0 || h == 0) return Fail(default(UiPlacements.Entry));
+            var e = new UiPlacements.Entry(x, y, w, h) { Fitted = (head & 2) != 0 };
+            if ((head & 1) == 0) return e;
             int px = Byte(), py = Byte();
             if (px > 250 || py > 250) return Fail(e);
             return e with { Anchor = (Signed(MaxFraction) / (float)Fraction, Signed(MaxFraction) / (float)Fraction, px / 250f, py / 250f) };

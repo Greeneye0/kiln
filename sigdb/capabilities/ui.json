@@ -4057,6 +4057,27 @@
       "confidence": "checked",
       "note": "The card's memory this process holds and its budget (VK_EXT_memory_budget), for the managed host's memory line. A read of the physical device: no game hook, nothing drawn; unavailable until a device is made and where the driver reports no budget."
     },
+    "kiln.internal.ui.glyphs": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.ui",
+      "class": 1,
+      "game": false,
+      "inputs": {
+        "capabilities": [
+          "kiln.ui"
+        ]
+      },
+      "evidence": [
+        "native/services/ui/ui.cpp#glyphs_read",
+        "native/services/ui/ui.cpp#kiln_plugin_main",
+        "native/core/src/api.cpp#api_service_managed_host"
+      ],
+      "confidence": "checked",
+      "note": "Letters of the overlay's fonts as small pictures, for the texts Kiln.Ui puts on things in the world. Read from the overlay's own font atlas in memory: no game hook, nothing drawn."
+    },
     "kiln.ui.native": {
       "kind": "service",
       "sides": [

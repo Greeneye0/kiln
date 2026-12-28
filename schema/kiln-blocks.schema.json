@@ -1844,6 +1844,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -1911,6 +1912,7 @@
         "placement": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/placement" } ] },
         "comfort": { "anyOf": [ { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/comfort" } ] },
         "onInteract": { "$ref": "#/$defs/interactionRef", "description": "What happens when a player uses it." },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": { "$ref": "#/$defs/vfx", "description": "A VFX on it for as long as it stands: where the game's lamps have their light." },
         "recipe": { "$ref": "#/$defs/recipe", "description": "How the item that places it is made." },
         "loot": { "$ref": "#/$defs/loot" },
@@ -2837,6 +2839,7 @@
           ],
           "description": "The prompt's word: one of the game's, so every language has it."
         },
+        "write": { "type": "string", "minLength": 1, "pattern": "\\S", "description": "The use opens the text window with the text of this place (a name in the block's texts; one without a name is \"text\"). Not with toggle or upgrade. Since 1.0." },
         "prompt": {
           "type": "string",
           "minLength": 1,
@@ -3304,6 +3307,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3474,6 +3478,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3543,6 +3548,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -3622,6 +3628,7 @@
           "$ref": "#/$defs/interactionRef",
           "description": "What happens when a player uses it."
         },
+        "texts": { "$ref": "#/$defs/textPlaces" },
         "light": {
           "$ref": "#/$defs/vfx",
           "description": "A VFX on it for as long as it stands: where the game's lamps have their light."
@@ -6290,6 +6297,36 @@
         "durability": { "enum": ["keepRatio", "keep", "repair"], "description": "What happens to durability (default keepRatio: the game computes max durability again at the new rarity, the share kept)." },
         "socket": { "enum": ["keep", "gameChance"], "description": "A gem socket: keep (default: as it is), or gameChance (a weapon without one rolls the game's chance at the new rarity; a won socket re-creates the item in its slot)." },
         "allowEmptySlot": { "type": "boolean", "description": "Upgrade into an enhancement slot the item's type has no perk for (default false: refused)." }
+      },
+      "additionalProperties": false
+    },
+    "textPlaces": { "type": "array", "items": { "$ref": "#/$defs/textPlace" }, "description": "Places on it where text stands that players or the mod write while the game runs (since 1.0)." },
+    "textPlace": {
+      "type": "object",
+      "required": ["at", "width", "height"],
+      "description": "A rectangle on a placed thing where text stands, flat on its surface (TextPlace). Kiln keeps the text with the world and shows it to every player with Kiln 1.0.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$", "description": "Its name in this block (default \"text\"); the world's save keeps the text under it." },
+        "at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "The rectangle's centre in metres from the model's origin: x right, y up, z to its front." },
+        "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "Metres across." },
+        "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "Metres from top to bottom." },
+        "facing": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "The direction the text faces, to its reader (default [0, 0, 1], the model's front)." },
+        "up": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Where the top of a letter points (default [0, 1, 0])." },
+        "font": { "enum": ["default", "game", "gameBold", "gameItalic", "gameBoldItalic"], "description": "The letters (default game)." },
+        "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", "description": "The paint, #rrggbb or #rrggbbaa (default: by surfaceBrightness, #2a1a10, a dark brown, or below 0.35 #e8dcc0, a light cream)." },
+        "letterSize": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "The largest letters, in metres (default: as large as the lines fit in the height)." },
+        "smallestLetters": { "type": "number", "exclusiveMinimum": 0, "maximum": 65536, "description": "The smallest letters, in metres: a long text shrinks to this before it is cut (default 0.02)." },
+        "lines": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "How many lines there can be (default 3)." },
+        "maxLetters": { "type": "integer", "minimum": 1, "maximum": 16000, "description": "How many letters a text can have, tags not counted (default 80; tried up to 500)." },
+        "wrap": { "type": "boolean", "description": "A line too long goes on in the next (default true); false: it shrinks." },
+        "align": { "enum": ["left", "center", "right"], "description": "Where the lines stand (default center)." },
+        "formatting": { "type": "boolean", "description": "Players and mods can format the text with tags: [b], [i], [color=#rrggbb], and [left], [center] or [right] at the start of a line (default true); false: tags are letters like any other." },
+        "glows": { "type": "boolean", "description": "It shines by itself, also at night (default false: as light or dark as what it stands on)." },
+        "nightBrightness": { "type": "number", "minimum": 0, "maximum": 1, "description": "How bright the letters stay in the dark so that they can still be read (default 0.35; 0: as dark as what they stand on)." },
+        "surfaceBrightness": { "type": "number", "minimum": 0.0625, "maximum": 1, "description": "How bright its surface is in daylight (default 0.45, brown wood; 0.8 for white plaster)." },
+        "seenFrom": { "type": "number", "exclusiveMinimum": 0, "description": "Metres from which players see it (default 24; tried up to 64)." },
+        "depthBias": { "type": "number", "minimum": 0, "maximum": 1000, "description": "Metres rough wood may stick out in front of the rectangle without hiding the text (default 0.05)." },
+        "writers": { "enum": ["builders", "everyone"], "description": "Who may write in the text window (default builders: whoever may build there)." }
       },
       "additionalProperties": false
     },

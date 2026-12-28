@@ -22,6 +22,7 @@ generated [../status.generated.md](../status.generated.md) (an old snapshot of 2
 | [ui-layout-and-client-views.md](ui-layout-and-client-views.md) | Windows that keep their top left corner as they grow and the saved placement before showing (0.2.0-dev.33.3); titles and table columns are in [ui.md](../ui.md) |
 | [map-views-and-pan.md](map-views-and-pan.md) | Map views and pan limits (since 0.2.0-dev.33.3): the game's own map in a box on the HUD (a minimap) and keeping the world map from scrolling past an area |
 | [scene-textures-and-surfaces.md](scene-textures-and-surfaces.md) | Scene textures and surfaces (since 0.2.0-dev.33.3): a live picture of the world on a rectangle in the world, hidden by whatever stands in front of it |
+| [placed-texts.md](placed-texts.md) | Signs players can write on (since 1.0): text places on placed blocks, the text window, events, what the save keeps and what it costs |
 | [mod-icons.md](mod-icons.md) | Mod icons for every framework: `mod-icon.png`, the picture's spec, the default emblems |
 | [lifecycle.md](lifecycle.md) | Mod and server lifecycle events, the `Mods` API, inter-mod messages, hot reload |
 | [testing.md](testing.md) | Kiln.Testing: `[KilnTest]` methods that run inside the server |

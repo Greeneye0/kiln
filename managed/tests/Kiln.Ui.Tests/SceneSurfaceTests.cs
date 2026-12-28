@@ -124,6 +124,13 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         Assert.Equal(0f, draw.Brightness);
         _info.Brightness = 256;
         Assert.Equal(1f, draw.Brightness);
+        // the gain goes over with the colours, only where there is a light
+        Assert.Equal(SurfaceDrawReason.None, draw.Update(area, draw.Pass with { Tint = new Color(255, 51, 0, 51), LightGain = 2.5f }));
+        Assert.Equal((2.5f, 0.5f, 0f, 0.2f), (_last.TintR, _last.TintG, _last.TintB, _last.TintA));
+        Assert.Equal(SurfaceDrawReason.None, draw.Update(area, SurfacePass.Default with { LightGain = 2.5f }));
+        Assert.Equal((1f, 1f), (_last.TintR, _last.TintA));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draw.Update(area, SurfacePass.Default with { LightGain = 0.5f }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draw.Update(area, SurfacePass.Default with { LightGain = float.NaN }));
         Assert.Equal(SurfaceDrawReason.None, draw.Update(area, SurfacePass.Default));
         Assert.Equal(128u, _last.Size);
         Assert.Equal(0ul, _light);

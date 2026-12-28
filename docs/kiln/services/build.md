@@ -1485,6 +1485,7 @@ Little-endian binary:
                "pos": [1.5, 2.6, 5.5],   // metres from the low corner (float)
                "rot": [0, 0.7071, 0, 0.7071],   // quaternion x y z w
                "item": 213939880 } ],    // UsedItem: 0 = the item that places the template, 4294967295 = none
+                                         // since 1.0 also "values": what Kiln keeps with the prop, such as the text on a sign
   "source": { "world": "11111111-…", "box": [6003, 1802, 3087, 19, 14, 19], "corner": [3001.5, 901, 1543.5],
               "kiln": "0.2.0-dev", "captured": "2026-11-04T16:35:10Z" }   // optional
 }
@@ -1500,6 +1501,9 @@ Little-endian binary:
   entities (`KeepFilledContainers` leaves those that hold items, counted in `PasteResult.PropsKept`; since 0.2.0-dev.32.18).
 - Capture keeps placed building props (`PropFilter.Placed`) unless asked for more, never a flame altar, living entity,
   projectile or animal bait.
+- **What Kiln keeps with a prop** (`SchematicProp.Values`, since 1.0): the [text on a sign](../modding/placed-texts.md) goes into the
+  file and onto the pasted prop. The field is there only for props that have some: other files are byte for byte what they were,
+  with the hash they had, and an older Kiln reads past it.
 - `Schematic.Hash`: SHA-256 over the size, the cells and the props (what PlaceOnce records).
 
 ## Plan a schematic site

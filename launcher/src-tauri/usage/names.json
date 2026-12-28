@@ -3094,6 +3094,8 @@
 "Kiln.PiecePlacingEvent",
 "Kiln.PinEvent",
 "Kiln.PlaceChangedEvent",
+"Kiln.PlacedTextChangedEvent",
+"Kiln.PlacedTextChangingEvent",
 "Kiln.PlayerActionEndedEvent",
 "Kiln.PlayerActionEvent",
 "Kiln.PlayerBannedEvent",

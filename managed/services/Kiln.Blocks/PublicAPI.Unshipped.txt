@@ -608,6 +608,183 @@ override Kiln.ContainerUpgrade.ToString() -> string!
 static Kiln.ContainerUpgrade.operator !=(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
 static Kiln.ContainerUpgrade.operator ==(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
 const Kiln.Stations.GemForge = "gem-forge" -> string!
+const Kiln.PlacedTexts.Capability = "blocks.placed_texts" -> string!
+const Kiln.PlacedTexts.DefaultPlace = "text" -> string!
+Kiln.InteractBlock.Write.get -> string?
+Kiln.InteractBlock.Write.init -> void
+Kiln.PlacedTextChange.<Clone>$() -> Kiln.PlacedTextChange!
+Kiln.PlacedTextChange.Deconstruct(out Kiln.PlacedTextOutcome Outcome, out string? Text, out bool Kept, out string! Message) -> void
+Kiln.PlacedTextChangedEvent.Entity.get -> Kiln.EntityId
+Kiln.PlacedTextChangedEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlacedTextChangedEvent
+Kiln.PlacedTextChangedEvent.Old.get -> string!
+Kiln.PlacedTextChangedEvent.Place.get -> string!
+Kiln.PlacedTextChangedEvent.Plain.get -> string!
+Kiln.PlacedTextChangedEvent.Player.get -> Kiln.EntityId
+Kiln.PlacedTextChangedEvent.Text.get -> string!
+Kiln.PlacedTextChange.Equals(Kiln.PlacedTextChange? other) -> bool
+Kiln.PlacedTextChange
+Kiln.PlacedTextChange.Kept.get -> bool
+Kiln.PlacedTextChange.Kept.init -> void
+Kiln.PlacedTextChange.Message.get -> string!
+Kiln.PlacedTextChange.Message.init -> void
+Kiln.PlacedTextChange.Ok.get -> bool
+Kiln.PlacedTextChange.Outcome.get -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextChange.Outcome.init -> void
+Kiln.PlacedTextChange.PlacedTextChange(Kiln.PlacedTextOutcome Outcome, string? Text, bool Kept, string! Message) -> void
+Kiln.PlacedTextChange.Text.get -> string?
+Kiln.PlacedTextChange.Text.init -> void
+Kiln.PlacedTextChangingEvent.Entity.get -> Kiln.EntityId
+Kiln.PlacedTextChangingEvent.Involves(Kiln.EntityId entity) -> bool
+Kiln.PlacedTextChangingEvent
+Kiln.PlacedTextChangingEvent.Old.get -> string!
+Kiln.PlacedTextChangingEvent.Place.get -> string!
+Kiln.PlacedTextChangingEvent.Plain.get -> string!
+Kiln.PlacedTextChangingEvent.Player.get -> Kiln.EntityId
+Kiln.PlacedTextChangingEvent.Reason.get -> string?
+Kiln.PlacedTextChangingEvent.Reason.set -> void
+Kiln.PlacedTextChangingEvent.Text.get -> string!
+Kiln.PlacedTextChangingEvent.Text.set -> void
+Kiln.PlacedText.<Clone>$() -> Kiln.PlacedText!
+Kiln.PlacedText.Deconstruct(out Kiln.EntityId Entity, out string! Place, out string! Text, out string! Plain) -> void
+Kiln.PlacedText.Entity.get -> Kiln.EntityId
+Kiln.PlacedText.Entity.init -> void
+Kiln.PlacedText.Equals(Kiln.PlacedText? other) -> bool
+Kiln.PlacedText
+Kiln.PlacedTextOutcome.Canceled = 4 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.Done = 0 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.Gone = 2 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NoPlace = 3 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NotAllowed = 5 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NoWindow = 7 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcome.NoWorld = 1 -> Kiln.PlacedTextOutcome
+Kiln.PlacedTextOutcomes
+Kiln.PlacedTextOutcome.TooFar = 6 -> Kiln.PlacedTextOutcome
+Kiln.PlacedText.PlacedText(Kiln.EntityId Entity, string! Place, string! Text, string! Plain) -> void
+Kiln.PlacedText.Plain.get -> string!
+Kiln.PlacedText.Plain.init -> void
+Kiln.PlacedText.Place.get -> string!
+Kiln.PlacedText.Place.init -> void
+Kiln.PlacedTexts
+Kiln.PlacedTextStats.Bytes.get -> long
+Kiln.PlacedTextStats.Bytes.init -> void
+Kiln.PlacedTextStats.Deconstruct(out int Known, out int Drawn, out int Pictures, out int Sheets, out long Bytes) -> void
+Kiln.PlacedTextStats.Drawn.get -> int
+Kiln.PlacedTextStats.Drawn.init -> void
+Kiln.PlacedTextStats.Equals(Kiln.PlacedTextStats other) -> bool
+Kiln.PlacedTextStats
+Kiln.PlacedTextStats.Known.get -> int
+Kiln.PlacedTextStats.Known.init -> void
+Kiln.PlacedTextStats.Pictures.get -> int
+Kiln.PlacedTextStats.Pictures.init -> void
+Kiln.PlacedTextStats.PlacedTextStats(int Known, int Drawn, int Pictures, int Sheets, long Bytes) -> void
+Kiln.PlacedTextStats.PlacedTextStats() -> void
+Kiln.PlacedTextStats.Sheets.get -> int
+Kiln.PlacedTextStats.Sheets.init -> void
+Kiln.PlacedText.Text.get -> string!
+Kiln.PlacedText.Text.init -> void
+Kiln.PropBlock.Texts.get -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>?
+Kiln.PropBlock.Texts.init -> void
+Kiln.TextPlace.Align.get -> Kiln.TextAlign
+Kiln.TextPlace.Align.init -> void
+Kiln.TextPlace.At.get -> System.Numerics.Vector3
+Kiln.TextPlace.At.init -> void
+Kiln.TextPlace.<Clone>$() -> Kiln.TextPlace!
+Kiln.TextPlace.Color.get -> string?
+Kiln.TextPlace.Color.init -> void
+Kiln.TextPlace.DepthBias.get -> float
+Kiln.TextPlace.DepthBias.init -> void
+Kiln.TextPlace.Equals(Kiln.TextPlace? other) -> bool
+Kiln.TextPlace.Facing.get -> System.Numerics.Vector3
+Kiln.TextPlace.Facing.init -> void
+Kiln.TextPlace.Font.get -> Kiln.UiFont
+Kiln.TextPlace.Font.init -> void
+Kiln.TextPlace.Formatting.get -> bool
+Kiln.TextPlace.Formatting.init -> void
+Kiln.TextPlace.Glows.get -> bool
+Kiln.TextPlace.Glows.init -> void
+Kiln.TextPlace.Height.get -> float
+Kiln.TextPlace.Height.init -> void
+Kiln.TextPlace
+Kiln.TextPlace.LetterSize.get -> float?
+Kiln.TextPlace.LetterSize.init -> void
+Kiln.TextPlace.Lines.get -> int
+Kiln.TextPlace.Lines.init -> void
+Kiln.TextPlace.MaxLetters.get -> int
+Kiln.TextPlace.MaxLetters.init -> void
+Kiln.TextPlace.Name.get -> string!
+Kiln.TextPlace.Name.init -> void
+Kiln.TextPlace.NightBrightness.get -> float
+Kiln.TextPlace.NightBrightness.init -> void
+Kiln.TextPlace.Paint.get -> string!
+Kiln.TextPlace.SeenFrom.get -> float
+Kiln.TextPlace.SeenFrom.init -> void
+Kiln.TextPlace.SmallestLetters.get -> float
+Kiln.TextPlace.SmallestLetters.init -> void
+Kiln.TextPlace.SurfaceBrightness.get -> float
+Kiln.TextPlace.SurfaceBrightness.init -> void
+Kiln.TextPlace.TextPlace() -> void
+Kiln.TextPlace.Up.get -> System.Numerics.Vector3
+Kiln.TextPlace.Up.init -> void
+Kiln.TextPlace.Width.get -> float
+Kiln.TextPlace.Width.init -> void
+Kiln.TextPlace.Wrap.get -> bool
+Kiln.TextPlace.Wrap.init -> void
+Kiln.TextPlace.Writers.get -> Kiln.TextWriters
+Kiln.TextPlace.Writers.init -> void
+Kiln.TextWriteOptions.<Clone>$() -> Kiln.TextWriteOptions!
+Kiln.TextWriteOptions.Equals(Kiln.TextWriteOptions? other) -> bool
+Kiln.TextWriteOptions
+Kiln.TextWriteOptions.MayWrite.get -> System.Func<Kiln.Player!, bool>?
+Kiln.TextWriteOptions.MayWrite.init -> void
+Kiln.TextWriteOptions.Range.get -> double
+Kiln.TextWriteOptions.Range.init -> void
+Kiln.TextWriteOptions.TextWriteOptions() -> void
+Kiln.TextWriteOptions.Title.get -> string?
+Kiln.TextWriteOptions.Title.init -> void
+Kiln.TextWriters.Builders = 0 -> Kiln.TextWriters
+Kiln.TextWriters.Everyone = 1 -> Kiln.TextWriters
+Kiln.TextWriters
+override Kiln.PlacedTextChangedEvent.ToString() -> string!
+override Kiln.PlacedTextChange.Equals(object? obj) -> bool
+override Kiln.PlacedTextChange.GetHashCode() -> int
+override Kiln.PlacedTextChange.ToString() -> string!
+override Kiln.PlacedTextChangingEvent.ToString() -> string!
+override Kiln.PlacedText.Equals(object? obj) -> bool
+override Kiln.PlacedText.GetHashCode() -> int
+~override Kiln.PlacedTextStats.Equals(object obj) -> bool
+override Kiln.PlacedTextStats.GetHashCode() -> int
+~override Kiln.PlacedTextStats.ToString() -> string
+override Kiln.PlacedText.ToString() -> string!
+override Kiln.TextPlace.Equals(object? obj) -> bool
+override Kiln.TextPlace.GetHashCode() -> int
+override Kiln.TextPlace.ToString() -> string!
+override Kiln.TextWriteOptions.Equals(object? obj) -> bool
+override Kiln.TextWriteOptions.GetHashCode() -> int
+override Kiln.TextWriteOptions.ToString() -> string!
+static Kiln.PlacedTextChange.operator !=(Kiln.PlacedTextChange? left, Kiln.PlacedTextChange? right) -> bool
+static Kiln.PlacedTextChange.operator ==(Kiln.PlacedTextChange? left, Kiln.PlacedTextChange? right) -> bool
+static Kiln.PlacedText.operator !=(Kiln.PlacedText? left, Kiln.PlacedText? right) -> bool
+static Kiln.PlacedText.operator ==(Kiln.PlacedText? left, Kiln.PlacedText? right) -> bool
+static Kiln.PlacedTextOutcomes.DisplayName(this Kiln.PlacedTextOutcome outcome) -> string!
+static Kiln.PlacedTexts.All() -> System.Collections.Generic.IReadOnlyList<Kiln.PlacedText!>!
+static Kiln.PlacedTexts.Ask(Kiln.EntityId player, Kiln.EntityId entity, string! place = "text", Kiln.TextWriteOptions? options = null) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.Available.get -> bool
+static Kiln.PlacedTexts.CanWrite(Kiln.EntityId player, Kiln.EntityId entity, string! place = "text", Kiln.TextWriteOptions? options = null) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.Clear(Kiln.EntityId entity, string! place = "text", Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.CopyTo(Kiln.EntityId from, Kiln.EntityId to, Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTexts.Drawn.get -> Kiln.PlacedTextStats
+static Kiln.PlacedTexts.Get(Kiln.EntityId entity, string! place = "text") -> string?
+static Kiln.PlacedTexts.GetPlain(Kiln.EntityId entity, string! place = "text") -> string?
+static Kiln.PlacedTexts.PlacesOf(Kiln.EntityId entity) -> System.Collections.Generic.IReadOnlyList<Kiln.TextPlace!>!
+static Kiln.PlacedTexts.Set(Kiln.EntityId entity, string! text, string! place = "text", Kiln.EntityId player = default(Kiln.EntityId)) -> Kiln.PlacedTextChange!
+static Kiln.PlacedTextStats.operator !=(Kiln.PlacedTextStats left, Kiln.PlacedTextStats right) -> bool
+static Kiln.PlacedTextStats.operator ==(Kiln.PlacedTextStats left, Kiln.PlacedTextStats right) -> bool
+static Kiln.TextPlace.operator !=(Kiln.TextPlace? left, Kiln.TextPlace? right) -> bool
+static Kiln.TextPlace.operator ==(Kiln.TextPlace? left, Kiln.TextPlace? right) -> bool
+static Kiln.TextWriteOptions.operator !=(Kiln.TextWriteOptions? left, Kiln.TextWriteOptions? right) -> bool
+static Kiln.TextWriteOptions.operator ==(Kiln.TextWriteOptions? left, Kiln.TextWriteOptions? right) -> bool
 Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
 Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
 Kiln.WornLook.Animated.init -> void

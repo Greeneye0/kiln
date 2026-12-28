@@ -190,6 +190,7 @@ record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string
     int Priority                            // order among surfaces: higher later (on top), then creation
     bool Hidden                             // kept, not drawn
     RenderTexture? LightFrom                // optional full-view world capture with read-back (1.0)
+    float LightGain = 1                     // 1..16: what LightFrom's estimate is multiplied by, the wall's colour out (1.0)
 SurfacePass.Default                         // White, Tested, (1, 1, 0, 0), "Surface pass"
 Render.DrawSurface(SceneSurface, SurfacePass) -> SurfaceDraw      // never null
 Render.OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass>) -> IDisposable
@@ -211,6 +212,8 @@ swapchain) is tinted in that encoding. A white tint leaves the picture as captur
 corners. Once the copy is ready it averages the linear luminance at an 8 × 8 grid of visible sample positions,
 encodes that as sRGB and multiplies the RGB tint. Alpha stays the same. The original pass and texture stay intact.
 `SurfaceDraw.Brightness` reads the last multiplier from 0 to 1. Null means the original tint was used.
+`LightGain` (1 to 16) multiplies the estimate; each colour of tint x gain x estimate stays at most 1. `Update` goes on with
+the estimate it had while `LightFrom` is the same texture.
 
 The measurement includes the colour of the wall, objects in front and any light already in the pre-HUD picture.
 It cannot change a model's material or give a picture its own shadows. Only a capture taken while the surface

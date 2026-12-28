@@ -193,6 +193,9 @@
     "managed/services/Kiln.Blocks/Ui/UiWorldSnapshotNative.cs#UiWorldCaps": [
       "/// world.vitals and"
     ],
+    "managed/services/Kiln.Blocks/World/FurnitureCompiler.cs#Compiler.ApplyInteract": [
+      "private static void ApplyInteract"
+    ],
     "managed/services/Kiln.Blocks/World/FurnitureMotion.cs#FurnitureMotion.Against": [
       "internal string? Against"
     ],
@@ -275,6 +278,12 @@
     ],
     "managed/services/Kiln.Blocks/World/Stations/BaseMembers.cs#Bases.MayBuildAvailable": [
       "public static bool MayBuildAvailable"
+    ],
+    "managed/services/Kiln.Blocks/World/Texts/PlacedTextRules.cs#PlacedTextRules.Set": [
+      "internal static PlacedTextChange Set"
+    ],
+    "managed/services/Kiln.Blocks/World/Texts/TextGame.cs#PlacedTextCalls.ReportRow": [
+      "internal static void"
     ],
     "managed/services/Kiln.Blocks/World/UpgradeStations.cs#UpgradeStations.ReportRow": [
       "/// <summary>Reports"

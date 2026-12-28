@@ -29,6 +29,10 @@ public sealed record SchematicProp(Guid Template, string Name, Vector3 Offset, Q
 
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => PropNames.Of(ItemId, Template, Name).Source;
+
+    /// <summary>What Kiln kept about the thing for its mod, as a JSON object with a member per kind: "kiln:texts", the texts
+    /// written on it. A paste puts them on the new thing where the mod is there. Null: nothing. Since 1.0.</summary>
+    public string? Values { get; init; }
 }
 
 /// <summary>How a paste writes cells.</summary>
@@ -229,7 +233,8 @@ public sealed class Schematic
             h.AppendData(dims);
             for (var at = 0; at < _cells.Length; at += Math.Min(CellChunk, _cells.Length - at))
                 h.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(_cells.AsSpan(at, Math.Min(CellChunk, _cells.Length - at))));
-            foreach (var p in Props) h.AppendData(Encoding.UTF8.GetBytes($"{p.Template}|{p.Offset}|{p.Rotation}|{p.ItemId};"));
+            foreach (var p in Props)
+                h.AppendData(Encoding.UTF8.GetBytes($"{p.Template}|{p.Offset}|{p.Rotation}|{p.ItemId}{(p.Values is null ? "" : "|" + p.Values)};"));
             return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
         }
     }
@@ -308,13 +313,19 @@ public sealed class Schematic
             ["anchor"] = new JsonArray(Anchor.X, Anchor.Y, Anchor.Z),
             ["cellOrder"] = "x,y,z",
             ["cellEncoding"] = "u16le material|fill<<8, deflate",
-            ["props"] = new JsonArray(Props.Select(p => (JsonNode)new JsonObject
+            ["props"] = new JsonArray(Props.Select(p =>
             {
-                ["template"] = p.Template.ToString(),
-                ["name"] = p.Name,
-                ["pos"] = new JsonArray(p.Offset.X, p.Offset.Y, p.Offset.Z),
-                ["rot"] = new JsonArray(p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W),
-                ["item"] = p.ItemId,
+                var prop = new JsonObject
+                {
+                    ["template"] = p.Template.ToString(),
+                    ["name"] = p.Name,
+                    ["pos"] = new JsonArray(p.Offset.X, p.Offset.Y, p.Offset.Z),
+                    ["rot"] = new JsonArray(p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W),
+                    ["item"] = p.ItemId,
+                };
+                // a Kiln before 1.0 reads past it
+                if (ValuesOf(p.Values) is { } values) prop["values"] = values;
+                return (JsonNode)prop;
             }).ToArray()),
         };
         if (Source is not null) header["source"] = Source.DeepClone();
@@ -422,7 +433,7 @@ public sealed class Schematic
                 props.Add(new SchematicProp(Guid.Parse((string)p["template"]!), (string?)p["name"] ?? "",
                     new Vector3((float)(double)pos[0]!, (float)(double)pos[1]!, (float)(double)pos[2]!),
                     rot is null ? Quaternion.Identity : new Quaternion((float)(double)rot[0]!, (float)(double)rot[1]!, (float)(double)rot[2]!, (float)(double)rot[3]!),
-                    (uint?)p["item"] ?? 0));
+                    (uint?)p["item"] ?? 0) { Values = (p["values"] as JsonObject)?.ToJsonString() });
             }
         var a = header["anchor"]?.AsArray();
         return new Schematic(sx, sy, sz, cells, props, a is null ? null : new CellPos((int)a[0]!, (int)a[1]!, (int)a[2]!),
@@ -433,6 +444,13 @@ public sealed class Schematic
             Description = (string?)header["description"] ?? "",
             Source = header["source"] as JsonObject is { } src ? src.DeepClone().AsObject() : null,
         };
+    }
+
+    private static JsonObject? ValuesOf(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try { return JsonNode.Parse(json) as JsonObject; }
+        catch (JsonException) { return null; }
     }
 
     // v1 fields have a u32 length, not an Int32 buffer length. Never read into the next field or record.
@@ -502,7 +520,7 @@ public sealed class Schematic
             if ((p.Flags & PropFlags.Altar) != 0) continue;  // never copy a base's flame altar
             props.Add(new SchematicProp(p.Template, p.TemplateName,
                 new Vector3((float)(p.Position.X - corner.X), (float)(p.Position.Y - corner.Y), (float)(p.Position.Z - corner.Z)),
-                p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId));
+                p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId) { Values = PropValues.Capture(p.Entity) });
         }
         var grid = Build.Grid!;
         return new Schematic(box.SizeX, box.SizeY, box.SizeZ, cells, props, o.Anchor, grid.CellSize)
@@ -620,6 +638,7 @@ public sealed class Schematic
                         }
                         placed.Add(id);
                         entry?.AddPlaced(id, At(p));
+                        PropValues.Apply(id, p.Values, bo.Actor, p.Template, At(p));
                     }
                     catch (Exception e) when (e is BuildException or ArgumentException)
                     {

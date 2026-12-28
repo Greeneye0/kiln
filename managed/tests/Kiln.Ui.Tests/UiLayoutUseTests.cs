@@ -193,6 +193,38 @@ public sealed unsafe class UiLayoutUseTests : IDisposable
 
     // ---- save, use, undo ----
 
+    [Theory]
+    [InlineData("live")]
+    [InlineData("restart")]
+    [InlineData("code")]
+    public void A_layout_keeps_the_sign_window_fitting_each_sign_until_a_player_resizes_it(string through)
+    {
+        var window = Window(Mod("signs"), "text", new UiWindowOptions { RememberPlacement = true, PlacementId = "text", Resizable = true });
+        _rect = new UiRect(100, 120, 860, 460);
+        window.Placer.Fit(860, 460);
+        Frame(window);
+        Assert.False(window.Placer.SizedByPlayer);
+        var name = Ui.Layouts.Save("Signs")!.DisplayName;
+        if (through == "code") name = Ui.Layouts.SaveCode(Ui.Layouts.ToCode(name)!)!.DisplayName;
+        if (through == "restart")
+        {
+            FlushAll();
+            Restart();
+        }
+
+        _rect = new UiRect(100, 120, 860, 700);
+        window.Placer.Fit(860, 700);
+        Frame(window);
+        Assert.Equal(UiLayoutResult.Done, Ui.Layouts.Use(name));
+        Assert.False(window.Placer.SizedByPlayer);
+        _rect = new UiRect(100, 120, 860, 460);
+        Frame(window);
+        Assert.False(window.Placer.SizedByPlayer);
+        _rect = new UiRect(100, 120, 860, 510);
+        Frame(window);
+        Assert.True(window.Placer.SizedByPlayer);
+    }
+
     [Fact]
     public void A_layout_brings_everything_back_at_once_and_undo_takes_it_back()
     {
