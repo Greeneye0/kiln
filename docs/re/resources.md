@@ -290,7 +290,9 @@ The last line of game.log is then the start of the thread "KfcResourceContent"; 
 is missing. A healthy start has it, so a player's game.log shows how close it was.
 
 **What Kiln does** (`resource_room.h`, `hooks.cpp` `make_resource_room`): right before ResourceInit runs, when every loader
-that rewrites the files at the start is done, it reads the sums from the .kfc the settings name. When the data fits, nothing
+that rewrites the files during Kiln's early startup is done, it reads the sums from the .kfc the settings name. The
+handle allows other readers only and closes after the lists. An active writer prevents this check. A separate loader
+can still replace the file between this check and the game's open. When the data fits, nothing
 changes. When it doesn't, Kiln first reserves and commits a new area for the need + 16 MiB, rounded up to whole MiB,
 preferably next to the original. Both areas briefly count against the commit limit. Kiln then decommits the old pages,
 leaving the reservation for the owner, and changes the pair in the settings. If decommit fails it discards the new area.

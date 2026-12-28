@@ -224,9 +224,10 @@ constexpr DWORD GENERIC_READ = 1, FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2, FIL
 struct LARGE_INTEGER { int64_t QuadPart; };
 struct OVERLAPPED { DWORD Offset, OffsetHigh; };
 Bytes disk;
-bool open = false, g_client = true;
+bool writer = false, open = false, g_client = true;
 std::wstring widen(const std::string& s) { return {s.begin(), s.end()}; }
-HANDLE CreateFileW(const wchar_t*, DWORD, DWORD, void*, DWORD, DWORD, void*) {
+HANDLE CreateFileW(const wchar_t*, DWORD, DWORD share, void*, DWORD, DWORD, void*) {
+    if (writer && (share & FILE_SHARE_WRITE) == 0) return nullptr;
     open = true;
     return &disk;
 }
@@ -251,6 +252,7 @@ constexpr uintptr_t original = 0x20000000000;
 struct ProcessMemory final : Fake {
     ProcessMemory() { a[original] = {kRoom}; }
     bool query(uintptr_t at, Region* out) override {
+        CHECK(!open);  // no file sharing restrictions held while changing memory
         ++queries;
         if (at == original || at == original + kRoom) return Fake::query(at, out);
         *out = {at, 16, at, false, true};  // the settings on the stack
@@ -279,12 +281,16 @@ void init() {
     on_init_before(ev);
     CHECK(!queries && warnings == 1 && cfg.area.at == original && cfg.area.size == kRoom);
     cfg.text.at = reinterpret_cast<uintptr_t>(name);
+    writer = true;
+    on_init_before(ev);
+    CHECK(!open && !queries && warnings == 2 && cfg.area.at == original && cfg.area.size == kRoom);
+    writer = false;
     g_init_area = 0;  // missing probe: numbers only
     on_init_before(ev);
-    CHECK(!queries && warnings == 2 && std::strstr(line, "513,802,241") && std::strstr(line, "513,802,240"));
+    CHECK(!queries && warnings == 3 && std::strstr(line, "513,802,241") && std::strstr(line, "513,802,240"));
     g_init_area = offsetof(Settings, area);
     on_init_before(ev);
-    CHECK(!open && queries && warnings == 2 && std::strstr(line, "Kiln made room") && cfg.area.at != original &&
+    CHECK(!open && queries && warnings == 3 && std::strstr(line, "Kiln made room") && cfg.area.at != original &&
           cfg.area.size == new_size(kRoom + 1));
 }
 }  // namespace ka

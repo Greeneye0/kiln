@@ -127,8 +127,9 @@ int64_t g_init_area = 0, g_init_kfc = 0;
 
 struct KfcFile final : room::Source {
     HANDLE h = INVALID_HANDLE_VALUE;
+    // A writer already at work makes this open fail. Keep the header and both lists on the same, unchanged file.
     explicit KfcFile(const std::string& path)
-        : h(CreateFileW(widen(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr)) {}
+        : h(CreateFileW(widen(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr)) {}
     ~KfcFile() override {
         if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
     }
@@ -193,10 +194,13 @@ void make_resource_room(uintptr_t cfg) {
         // The default file can only supply a diagnostic. Never resize for a guessed path.
         path = api_path(KILN_PATH_GAME) + (g_client ? "\\enshrouded.kfc" : "\\enshrouded_server.kfc");
     }
-    KfcFile file(path);
-    const room::Need need = room::needed(file);
+    room::Need need;
+    {
+        KfcFile file(path);
+        need = room::needed(file);
+    }  // close before any logging or allocation
     if (!need.why.empty()) {
-        LOGW("assets: how much room the game's resource data needs is unknown (%s: %s): the game keeps its own room", path.c_str(), need.why.c_str());
+        LOGW("assets: Kiln can't measure the game's resource data from the .kfc (%s). The game keeps its own room", need.why.c_str());
         return;
     }
     const std::string needs = room::digits(need.bytes);
