@@ -101,6 +101,7 @@ gf::Subscription& g_prefix_after = *new gf::Subscription();
 gf::Subscription& g_update_before = *new gf::Subscription();
 gf::Subscription& g_update_after = *new gf::Subscription();
 std::atomic<bool> g_on{false};
+std::atomic<bool> g_fault_cleanup{false}, g_update_lost{false};
 bool g_said = false;
 
 struct Call {
@@ -133,11 +134,16 @@ void report(uint32_t state, uint32_t reason, const std::string& text) {
 void fail(const std::string& why) {
     g_on.store(false, std::memory_order_release);
     if (!g_can.exchange(false)) return;
+    g_fault_cleanup.store(true);
     say(KILN_LOG_WARN, std::string("visuals: ") + kRow + " is off here: " + why);
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
 }
 void faulted() { fail("a link faulted; the character preview shows the game's body"); }
 void link_disabled(KilnHandle) { faulted(); }
+void update_disabled(KilnHandle) {
+    g_update_lost.store(true);
+    faulted();
+}
 
 bool copy(uintptr_t at, void* out, size_t bytes) { return kvis::seh::copy_in(at, out, bytes); }
 template <class T>
@@ -433,8 +439,8 @@ void out_locked() {
 // g_arm_mu held. False: a link could not be made.
 bool in_locked() {
     if (!g_update_after) {
-        g_update_after = gf::preview::update::after<&on_updated>(g_owner, 0, 0, "visuals/PartsUpdated", &link_disabled);
-        g_update_before = gf::preview::update::before<&on_update>(g_owner, 0, 0, "visuals/PartsUpdate", &link_disabled);
+        g_update_after = gf::preview::update::after<&on_updated>(g_owner, 0, 0, "visuals/PartsUpdated", &update_disabled);
+        g_update_before = gf::preview::update::before<&on_update>(g_owner, 0, 0, "visuals/PartsUpdate", &update_disabled);
     }
     if (!g_prefix_after) {
         // After kiln.characters' own changes of the setup, and before anybody colours the records.
@@ -446,8 +452,6 @@ bool in_locked() {
         return true;
     }
     out_locked();
-    g_update_before.reset();
-    g_update_after.reset();
     return false;
 }
 
@@ -459,12 +463,14 @@ void sync_locked() {
     }
     if (g_can.load() && wears_something(f)) {
         if (g_on.load(std::memory_order_acquire)) return;
-        if (!in_locked()) return fail("the preview's functions could not be linked");
-        if (!g_said) {
-            g_said = true;
-            say(KILN_LOG_INFO, "visuals: the game's character preview shows mods' body parts here");
+        if (in_locked()) {
+            if (!g_said) {
+                g_said = true;
+                say(KILN_LOG_INFO, "visuals: the game's character preview shows mods' body parts here");
+            }
+            return;
         }
-        return;
+        fail("the preview's functions could not be linked");
     }
     out_locked();
     {
@@ -472,9 +478,20 @@ void sync_locked() {
         g_filled = {};
     }
     // The update's links stay until the figure has nothing of Kiln's on it: only there can it be taken off.
-    if (!g_update_after || anything_left()) return;
+    // A fault disables every subscription of the service on that function. Bind only the
+    // cleanup path if the original Update links can no longer run. Never draw on it again.
+    if (g_update_lost.exchange(false)) {
+        g_update_before.reset();
+        g_update_after.reset();
+    }
+    if (anything_left()) {
+        if (!g_update_before)
+            g_update_before = gf::preview::update::before<&on_update>(g_owner, 0, 0, "visuals/PartsCleanup", &update_disabled);
+        return;
+    }
     g_update_before.reset();
     g_update_after.reset();
+    g_fault_cleanup.store(false);
 }
 
 const char* resolve() {
@@ -599,7 +616,7 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
         g_figure_owner = any ? owner : 0;
     }
     sync_locked();
-    if (left) *left = g_update_after && !g_on.load() ? 1u : 0u;
+    if (left) *left = !g_on.load() && (g_update_before || g_fault_cleanup.load()) ? 1u : 0u;
     return KILN_OK;
 }
 
@@ -625,7 +642,7 @@ void parts_ready(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps, c
 }
 
 void parts_sync() {
-    if (!g_can.load(std::memory_order_acquire)) return;
+    if (!g_can.load(std::memory_order_acquire) && !g_fault_cleanup.load()) return;
     std::lock_guard arming(g_arm_mu);
     sync_locked();
 }
@@ -654,6 +671,17 @@ void parts_unload() {
     out_locked();
     g_update_before.reset();
     g_update_after.reset();
+    // This is process exit, after game shutdown (KilnPluginInfo.on_unload). No calls to the renderer.
+    g_fault_cleanup.store(false);
+    std::lock_guard shown(g_shown_mu);
+    std::lock_guard loads(g_loads_mu);
+    std::lock_guard lock(g_mu);
+    g_loads.forget();
+    g_shown = {};
+    g_figure = {};
+    g_figure_owner = 0;
+    g_filled = {};
+    g_masks = {};
 }
 
 }  // namespace kpp

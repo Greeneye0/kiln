@@ -631,6 +631,25 @@ void owners() {
     CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{KILN_VISUAL_BODY_HEAD, kModHead}}, true) == KILN_ERR_REVOKED);
 }
 
+void a_link_faulted() {
+    Preview p;
+    CHECK(put_on(KILN_VISUALS_FIGURE_EDITOR, 12, {{KILN_VISUAL_BODY_HEAD, kModHead}}, true) == KILN_OK);
+    p.frame(kBarber, Setup(50, 0, 0));
+    CHECK(g_models.held == 1);
+    const uint32_t id = std::string(g_name) == "update" ? gf::preview::update::kStableId : gf::preview::appearancePrefix::kStableId;
+    // The core disables all the service's links on that function. They get no more calls.
+    for (auto& s : g_subs)
+        if (s.desc.func_id == id) {
+            s.desc.func_id = 0;
+            s.desc.on_disabled(s.handle, s.user);
+        }
+    kpp::parts_sync();
+    p.update();
+    kpp::parts_sync();
+    CHECK(!g_models.held && g_subs.empty() && !kpp::parts_items());
+    CHECK(kpp::figure(kOwner, nullptr, nullptr) == KILN_OK);
+}
+
 void a_link_refused() {
     g_refused = 1;
     KilnVisualsFigurePart row{KILN_VISUAL_BODY_HEAD, kModHead};
@@ -658,7 +677,7 @@ void models_not_asked_for_go() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     core();
     kpp::parts_ready(&g_api, 1, &g_caps,
                      {[](uint32_t v, uint32_t* slot) {
@@ -680,6 +699,12 @@ int main() {
                       [](uint32_t item, const void*) { return g_items.count(item) != 0; }},
                      nullptr);
     CHECK(g_rows["visuals.preview_parts"] == KILN_CAP_AVAILABLE);
+    if (argc > 1) {
+        scenario(argv[1], a_link_faulted);
+        kpp::parts_unload();
+        std::printf("preview_parts_test %s fault: %s\n", argv[1], failures ? "FAIL" : "PASS");
+        return failures != 0;
+    }
     scenario("nobody uses it", nobody_uses_it);
     scenario("the draft in the barber", the_draft_in_the_barber);
     scenario("hair, beard and what is worn", hair_beard_and_what_is_worn);
