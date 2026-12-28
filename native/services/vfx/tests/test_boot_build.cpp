@@ -117,6 +117,7 @@ namespace kvb {
 RawImage solid_image(uint8_t, uint8_t, uint8_t, uint8_t) { std::abort(); }
 RawImage resize_image(const RawImage&, uint32_t, uint32_t) { std::abort(); }
 void multiply_srgb(RawImage*, const float[3]) { std::abort(); }
+void premultiply_srgb(RawImage*) { std::abort(); }
 uint8_t linear_to_srgb_byte(float) { std::abort(); }
 EncodedChain encode_chain(const RawImage&, uint8_t, const TextureCache&) { std::abort(); }
 }  // namespace kvb
