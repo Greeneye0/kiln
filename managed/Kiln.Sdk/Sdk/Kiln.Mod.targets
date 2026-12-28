@@ -279,6 +279,12 @@
     </KilnNamedFiles>
   </Target>
 
+  <!-- The same once before the bake (Kiln.Bake.targets), which loads the mod's blocks and looks for the pictures they
+       name. Says nothing and counts nothing as written: KilnNamedFiles does both after the bake, when all JSON is there. -->
+  <Target Name="_KilnNamedFilesForBake" BeforeTargets="KilnBake" Condition="'$(_KilnBakeNow)' == 'true' and '$(KilnManifest)' != 'false' and '$(OutDir)' != ''">
+    <KilnNamedFiles ModFolder="$(OutDir)" ProjectDirectory="$(MSBuildProjectDirectory)" PackedFolders="$(_KilnLeftOutFolders)" Written="@(FileWrites)" Quiet="true" />
+  </Target>
+
   <!-- The files of the mod folder: the output folder without what kiln/host provides or the loader ignores. -->
   <Target Name="_KilnModFiles" DependsOnTargets="KilnManifest">
     <ItemGroup>

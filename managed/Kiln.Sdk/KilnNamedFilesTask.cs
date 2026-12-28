@@ -20,6 +20,8 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
     public string PackedFolders { get; set; } = "";
     /// <summary>What the build has put into the mod folder so far (FileWrites): never copied over.</summary>
     public ITaskItem[] Written { get; set; } = [];
+    /// <summary>Copies only: no warning about a missing picture, no line about folders. For the turn before the bake.</summary>
+    public bool Quiet { get; set; }
     /// <summary>The files copied here, for FileWrites: a later build that no longer names one removes it.</summary>
     [Output] public ITaskItem[] Files { get; set; } = [];
 
@@ -52,7 +54,7 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
                 try
                 {
                     Named(doc.RootElement, path => { if (!Take("", path) && own.StartsWith("assets", StringComparison.OrdinalIgnoreCase)) Take(own, path); });
-                    if (name.StartsWith("blocks/", StringComparison.OrdinalIgnoreCase)) Missing(doc.RootElement, name);
+                    if (!Quiet && name.StartsWith("blocks/", StringComparison.OrdinalIgnoreCase)) Missing(doc.RootElement, name);
                 }
                 catch (InvalidOperationException) { }  // half of a Unicode pair ("\uD800") in a text: no reader takes the file, and it ships as it is
             }
@@ -79,7 +81,7 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
             }
         }
         Files = [.. copied];
-        LeftOut();
+        if (!Quiet) LeftOut();
         return !Log.HasLoggedErrors;
     }
 

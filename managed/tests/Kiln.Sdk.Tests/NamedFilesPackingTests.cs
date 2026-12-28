@@ -27,8 +27,9 @@ public sealed class NamedFilesPackingTests : IDisposable
         """;
 
     /// <summary>KilnPack of what was written, with <paramref name="body"/> in the project and <paramref name="baked"/> as the
-    /// blocks/generated file the SDK's bake makes of C# definitions. Returns what the .kiln holds (none: not packed).</summary>
-    private (int Code, string[] Files, string Output) Pack(string body = "", string? baked = null)
+    /// blocks/generated file the SDK's bake makes of C# definitions. With <paramref name="bakeProgram"/> KilnBake itself runs and
+    /// starts that instead of dotnet. Returns what the .kiln holds (none: not packed).</summary>
+    private (int Code, string[] Files, string Output) Pack(string body = "", string? baked = null, string? bakeProgram = null)
     {
         foreach (var name in new[] { "Kiln.Api", "Kiln.Sdk" })
         {
@@ -46,6 +47,11 @@ public sealed class NamedFilesPackingTests : IDisposable
                 <ItemGroup><FileWrites Include="$(OutDir)blocks/generated/pack-stub.json" /></ItemGroup>
               </Target>
               """;
+        }
+        if (bakeProgram is not null)
+        {
+            body += "<PropertyGroup><KilnBake>true</KilnBake></PropertyGroup>";
+            bake = $"<Import Project=\"{Path.Combine(AppContext.BaseDirectory, "Kiln.Bake.targets")}\" /><PropertyGroup><_KilnBakeDotnet>{bakeProgram}</_KilnBakeDotnet></PropertyGroup>";
         }
         Write("Mod.csproj", $"""
             <Project>
@@ -232,6 +238,27 @@ public sealed class NamedFilesPackingTests : IDisposable
         Write("art/a.png", "a new one");
         Assert.Equal(["art/a.png", "blocks/m.json"], Pack().Files);
         Assert.Equal("a new one", File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(_root, "mod/bin"), "a.png", SearchOption.AllDirectories))));
+    }
+
+    [Fact]
+    public void The_bake_finds_the_pictures_the_blocks_name_and_the_folder_line_comes_once()
+    {
+        // KilnBake itself, with a stand-in for the program it starts: it lists what lies in the mod folder by then
+        Write("blocks/m.json", """{ "format": 1, "characterPresets": { "fox": { "name": "Fox", "preview": "pictures/fox.png" } }, "materials": { "fur": { "kind": "metal", "albedo": "pictures/gone.png" } } }""");
+        Write("pictures/fox.png", "png");
+        Write("spare/unused.png", "png");
+        var bake = Path.Combine(_root, "managed/Kiln.Sdk/bake/Kiln.Sdk.Bake.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(bake)!);
+        File.WriteAllText(bake, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>""");
+        var (seen, program) = (Path.Combine(_root, "seen.txt"), Path.Combine(_root, OperatingSystem.IsWindows() ? "list.cmd" : "list.sh"));
+        File.WriteAllText(program, OperatingSystem.IsWindows() ? $"@dir /s /b \"%~3\" > \"{seen}\"\r\n" : $"#!/bin/sh\nfind \"$3\" -type f > '{seen}'\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var (code, files, output) = Pack(bakeProgram: program);
+        Assert.True(code == 0, output);
+        Assert.Contains("fox.png", File.ReadAllText(seen));
+        Assert.Equal(["blocks/m.json", "pictures/fox.png"], files);
+        Assert.Contains("warning KILN049: ", output);
+        Assert.Single(output.Split('\n'), l => l.Contains("not packed", StringComparison.Ordinal));
     }
 
     [Fact]
