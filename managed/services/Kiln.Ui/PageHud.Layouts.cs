@@ -173,8 +173,9 @@ internal sealed partial class PageHud
 
     // The foot, from the bottom up: the rows of buttons (a row that is too wide goes on in another one under it), over them the
     // words about the last click. Answers where the room above ends.
-    private float LayoutFoot(SystemDraw d, PageRect r, params FootButton[][] rows)
+    private float LayoutFoot(SystemDraw d, PageRect r, FootButton[] over, FootButton[] main)
     {
+        FootButton[][] rows = over.Length > 0 ? [over, main] : [main];
         var k = d.Kit;
         float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX), y = d.FootBottom(r);
         Action? click = null;
@@ -261,7 +262,7 @@ internal sealed partial class PageHud
                 GameTextStyle.UiSecondary, 19, UiToken.Warn, lineGap: 1.2f) + d.U(8);
         if (info.MissingPlaces > 0)
             y += d.U(8) + d.Paragraph(body.X0, y + d.U(8), body.X1 - body.X0,
-                KilnText.Plural("hudlayouts.missing", info.MissingPlaces, ("mods", Few([.. info.MissingMods.Select(KilnSettingsPage.ModName)], 5))),
+                KilnText.Plural("hudlayouts.missing", info.MissingPlaces, ("mods", Few([.. info.MissingMods.Select(SettingsOwners.ModName)], 5))),
                 GameTextStyle.UiSecondary, 19, UiToken.Info, lineGap: 1.2f) + d.U(8);
         return y;
     }
@@ -311,7 +312,7 @@ internal sealed partial class PageHud
     {
         float x0 = r.X + d.U(InfoX), x1 = r.Right - d.U(InfoX);
         var y = d.InfoTop(r, "icons.statusIcons.location", KilnText.T("hudlayouts.from_code"), layout.Name);
-        var bottom = LayoutFoot(d, r,
+        var bottom = LayoutFoot(d, r, [],
             [
                 new("keep", KilnText.T("hudlayouts.keep"), () => SavedAs(UiLayoutStore.Add(layout)), Main: true),
                 new("cancel", KilnText.T("hudlayouts.cancel"), ForgetLayoutEdit),
