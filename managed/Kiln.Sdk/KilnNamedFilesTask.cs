@@ -22,6 +22,9 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
     public ITaskItem[] Written { get; set; } = [];
     /// <summary>Copies only: no warning about a missing picture, no line about folders. For the turn before the bake.</summary>
     public bool Quiet { get; set; }
+    /// <summary>The codes the project makes errors (WarningsAsErrors, MSBuildWarningsAsErrors). MSBuild 18.0 (SDK 10.0.1xx) turns
+    /// such a warning into an error but takes this task for a success and packs the mod all the same; an error logged here stops it.</summary>
+    public string AsErrors { get; set; } = "";
     /// <summary>The files copied here, for FileWrites: a later build that no longer names one removes it.</summary>
     [Output] public ITaskItem[] Files { get; set; } = [];
 
@@ -150,7 +153,12 @@ public sealed class KilnNamedFiles : Microsoft.Build.Utilities.Task
                         var source = Path.Combine(_project, file);
                         if (!File.Exists(source)) source = Path.Combine(_out, file);  // the bake's: made of the mod's code
                         var text = $"{what} \"{block.Name}\", {field}: \"{path}\" {why}";
-                        if (section == "materials") Log.LogWarning(null, "KILN049", null, source, 0, 0, 0, 0, text + " The game will refuse this one material; the rest of the mod works.");
+                        if (section == "materials")
+                        {
+                            text += " The game will refuse this one material; the rest of the mod works.";
+                            if (AsErrors.Split([';', ',', ' ', '\n', '\r', '\t']).Contains("KILN049", StringComparer.OrdinalIgnoreCase)) Log.LogError(null, "KILN049", null, source, 0, 0, 0, 0, text);
+                            else Log.LogWarning(null, "KILN049", null, source, 0, 0, 0, 0, text);
+                        }
                         else Log.LogWarning(null, "KILN050", null, source, 0, 0, 0, 0, text);
                     });
     }
