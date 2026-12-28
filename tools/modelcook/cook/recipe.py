@@ -209,9 +209,12 @@ def load(path, given=None, *, extra_looks=True):
             _check_region(p, i, st)
         if tool == TOOL and st.get("op") in ("model", "worn") and "shapedInPose" in st:
             _check_shaped(i, st)
-        if tool == TOOL and st.get("op") == "worn" and "model" not in st:
-            raise RecipeError(f"step {i} (worn): model missing: the glTF file, relative to the mod's folder")
+        if tool == TOOL and st.get("op") == "worn":
+            st.pop("look", None)  # only the planner can mark a step as an extra look
+            if "model" not in st:
+                raise RecipeError(f"step {i} (worn): model missing: the glTF file, relative to the mod's folder")
         if tool == TOOL and st.get("op") == "model":
+            st.pop("guidName", None)  # reserved for the planner's worn steps
             if "gltf" not in st:
                 raise RecipeError(f"step {i} (model): gltf missing")
             if not any(x in st for x in ("base", "material", "materialMap", "materials")):
@@ -651,18 +654,22 @@ def _is_marked(have, cooked):
             and (cooked["kind"] == "blob" or cooked.get("type") in CLIENT_ONLY_TYPES) and {k: v for k, v in have.items() if k != "side"} == cooked)
 
 
-def _why_not(st, inputs, mod_dir, pictures, mod_files, gltf_maps, i, sidecars):
+def _why_not(st, inputs, mod_dir, pictures, mod_files, defaults, sidecars):
     """Why the model of an extra look can't be made, as far as its step says; None when it can."""
     try:
         for ref in (st.get("material"), *st.get("materialMap", {}).values()):
             _resolve(ref, inputs)
         if st.get("materials") == "gltf":
-            names, _, made, warnings = S.gltf_blocks(str(mod_dir / st["file"]), mod_dir, st["materialsStem"], pictures, sources=sidecars)
-            rel = f"blocks/{st['materialsStem']}.materials.json"
+            stem = st["materialsStem"]
+            key = st["gltf"], stem
+            rel = f"blocks/{stem}.materials.json"
+            if key not in defaults:
+                names, _, made, warnings = S.gltf_blocks(str(mod_dir / st["file"]), mod_dir, stem, pictures, sources=sidecars)
+                defaults[key] = names, warnings, made[rel]
+            expected = defaults[key][2]
             f = CP.fs_path(mod_dir / rel)
-            if mod_files.get(rel) != made[rel] and not (f.is_file() and f.read_bytes() == made[rel]):
+            if mod_files.get(rel) != expected and not (f.is_file() and f.read_bytes() == expected):
                 return f"it draws with the glTF's own materials, which are in {rel}, and this look cannot add that file to the mod: map every material or give a default with '*'"
-            gltf_maps[i] = names, warnings
     except (RecipeError, S.StepError, ValueError, KeyError, IndexError, TypeError) as e:
         return str(e) if isinstance(e, (RecipeError, S.StepError)) else f"its glTF's materials do not read ({type(e).__name__}: {e})"
     return None
@@ -1021,6 +1028,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             raise RecipeError(str(e)) from e
         grid_names = {n for n, (b, _) in declared.items() if isinstance(b, dict) and MB.effect_of(b) == "Grid"}
     gltf_maps = {}
+    defaults = {}  # the glTF's own blocks, shared by all looks that leave materials unmapped
     sidecars = set()  # external buffers actually read for materials or any LOD
     mod_files = {}  # what goes in the mod's folder rather than beside the recipe: blocks made from a glTF, and PNGs that were embedded in it
     images = Path(os.path.relpath(base_dir / out / "materials", mod_dir)).as_posix()
@@ -1033,6 +1041,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             raise
         gltf_files[mod_dir / "blocks" / f"{stem}.materials.json"] = blocks
         gltf_maps[i] = names, warnings
+        if extra_steps and not mapped:
+            defaults[st["gltf"], stem] = names, warnings, made[f"blocks/{stem}.materials.json"]
         mod_files.update(made)
     own = None
 
@@ -1050,11 +1060,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         for i, st in steps:
             own_look = extra_steps.get(i)
             if own_look:
-                why = _why_not(own_look, inputs, mod_dir, images, mod_files, gltf_maps, i, sidecars)
+                why = _why_not(own_look, inputs, mod_dir, images, mod_files, defaults, sidecars)
                 if why:
                     step = {"i": i, "op": "model", "st": st, "deferred": False, "blocks": [], "own": own_look}
                     plan.append(dict(step, skipped=([], _left_out_look(step, why))))
                     continue
+                if st.get("materials") == "gltf":
+                    gltf_maps[i] = defaults[st["gltf"], st["materialsStem"]][:2]
             op = st["op"]
             if op == "region":
                 step = {"i": i, "op": op, "st": st, "deferred": False, "blocks": _blame(AB, doc, st)}
