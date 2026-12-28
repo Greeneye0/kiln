@@ -252,7 +252,7 @@ void set_f(Bytes& b, size_t at, float v) { std::memcpy(&b[at], &v, 4); }
 void set_u(Bytes& b, size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); }
 
 // What every one of the game's single-layer blocks holds where a block says nothing. Slots for textures stay 0: the loader writes handles there.
-Bytes pbr_block(const MaterialDef& d, uint32_t flags) {
+Bytes pbr_block(const MaterialDef& d, uint32_t flags, uint32_t tint_bits) {
     Bytes b(kPbrBlockSize, 0);
     set_f(b, kPbrTexCoordScaling, d.uv_scale[0]);
     set_f(b, kPbrTexCoordScaling + 4, d.uv_scale[1]);
@@ -272,6 +272,7 @@ Bytes pbr_block(const MaterialDef& d, uint32_t flags) {
         set_f(b, kPbrDissolveNoiseTiling, d.dissolve_tiling);
         set_f(b, kPbrDissolveFadeRange, d.dissolve_fade);
     }
+    set_u(b, kPbrTintBits, tint_bits);
     if (d.scattering) {
         const bool map = d.scattering->has_map();
         set_u(b, subsurface::kMaterialWordOffset, subsurface::material_word(d.scattering->params, map));
@@ -417,6 +418,15 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.value[0] = metal;
         r.value[1] = rough;
     }
+    // One map a channel, as the game has them. Whether a channel holds anything is known only from its pixels: build_material leaves out what is empty.
+    if (!d.tint_mask.empty()) {
+        static constexpr const char* kWhat[3] = {"tint0", "tint1", "tint2"};
+        for (int c = 0; c < 3; ++c) {
+            MapRecipe& r = add(MapRecipe::Kind::tint_mask, kPbrTintMasks[c], kWhat[c], kFormatBc4Unorm);
+            read(r, 0, d.tint_mask, "tintMask");
+            r.value[0] = static_cast<float>(c);
+        }
+    }
     add_scattering();
     return out;
 }
@@ -536,8 +546,32 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
             }
             return true;
         }
+        case MapRecipe::Kind::tint_mask: {
+            if (!read(0, &img)) return false;
+            const size_t c = static_cast<size_t>(v[0]);
+            // Grey everywhere is one mask, for colour 0: the three channels are the same, and the game adds the colours up.
+            bool grey = true, any = false;
+            for (size_t i = 0; grey && c != 0 && i < img.px.size(); i += 4)
+                grey = img.px[i + 3] == 0 || (img.px[i] == img.px[i + 1] && img.px[i] == img.px[i + 2]);
+            if (c == 0 || !grey)
+                for (size_t i = 0; i < img.px.size(); i += 4) {
+                    // what is see-through is not painted
+                    const uint8_t m = static_cast<uint8_t>((uint32_t{img.px[i + c]} * img.px[i + 3] + 127) / 255);
+                    any = any || m != 0;
+                    img.px[i] = img.px[i + 1] = img.px[i + 2] = m;
+                    img.px[i + 3] = 255;
+                }
+            if (!any) img = solid_image(0, 0, 0, 255);
+            return true;
+        }
     }
     return false;
+}
+
+bool empty_tint_mask(const MaterialMap& map) {
+    // A BC4 block of zeros is 0 in all its pixels, and what the encoder makes of them.
+    return std::find(std::begin(kPbrTintMasks), std::end(kPbrTintMasks), map.slot) != std::end(kPbrTintMasks) &&
+           std::all_of(map.chain.data.begin(), map.chain.data.end(), [](uint8_t b) { return b == 0; });
 }
 
 bool material_maps(const MaterialDef& d, const ImageLoader& load, const TextureCache& cache, std::vector<MaterialMap>* out, std::string* field, std::string* why) {
@@ -557,14 +591,20 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     m.effect = kEffectPbr;
     m.flags = render;
     m.signature = kPbrSignature;
-    m.data = pbr_block(d, block);
+    uint32_t tint_bits = 0;
+    for (const MaterialMap& map : maps)
+        for (uint32_t c = 0; c < 3; ++c)
+            if (map.slot == kPbrTintMasks[c] && !empty_tint_mask(map)) tint_bits |= 1u << c;
+    m.data = pbr_block(d, block, tint_bits);
     m.debug_name = "kiln_" + mod + "_" + d.name;
     const Guid guid = material_guid(d, mod);
     const uint32_t bundle = first_guid_field(guid);
-    // In the order the game's own materials list them: the emissive map first, then albedo, normal, params.
+    // In the order the game's own materials list them: the emissive map first, then albedo, normal, params, and the tint masks. The feedback list
+    // names them all, the masks too: one it left out would stay at its mip tail.
     std::vector<uint32_t> feedback;
     uint64_t sort = 0;
     for (const MaterialMap& map : maps) {
+        if (empty_tint_mask(map)) continue;
         MaterialImage image;
         image.data_offset = map.slot;
         StreamedTexture& t = image.texture;
@@ -606,6 +646,7 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
     out->resource = write_material(m);
     out->render_flags = render;
     out->block_flags = block;
+    out->tint_bits = tint_bits;
     return true;
 }
 
