@@ -245,6 +245,21 @@ public sealed class CharacterEditorShapeTests : IDisposable
     }
 
     [Fact]
+    public void Closing_during_a_preview_call_cannot_install_it_on_the_next_screen()
+    {
+        Open();
+        CharacterEditorRuntime.CallerOwnerOverride = () =>
+        {
+            Close(false);
+            Open();
+            return _owner;
+        };
+        CharacterEditor.SetPreviewShape(Tall);
+        Assert.Null(CharacterEditor.PreviewShape);
+        Assert.Empty(_host.PreviewShapes);
+    }
+
+    [Fact]
     public void An_inventory_preview_ends_with_its_page_and_world()
     {
         CharacterEditorRuntime.OnUiFrame(HudScreen.Backpack);
