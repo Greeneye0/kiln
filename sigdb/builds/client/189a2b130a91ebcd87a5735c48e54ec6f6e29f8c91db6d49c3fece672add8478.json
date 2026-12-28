@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3446,
-    "constants": 3316,
-    "features": 661
+    "symbols": 3453,
+    "constants": 3331,
+    "features": 664
   },
   "features": {
     "abilities.attributes": true,
@@ -489,6 +489,7 @@
     "render.night_fog_glow": true,
     "render.night_light": true,
     "render.primary_frame": true,
+    "render.scene_picture": true,
     "render.scene_views": true,
     "render.terrain_refresh": true,
     "render.terrain_region": true,
