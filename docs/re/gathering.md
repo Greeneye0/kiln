@@ -33,18 +33,36 @@ A node's drops are weighted: { i32 offset, u32 count } to entries of 0x28 bytes,
 random state (two words, multiply with carry, 36969 and 18000) and walks the entries: the first whose weight is not less than
 what is left of the number is it, else its weight is taken off.
 
-A handler has to see the whole blow at once, so Kiln draws a blow's picks before its first drop, with the program's own state and
-the same sums, and then hands the loop one entry for each turn. Without a change the entries are the ones the game would have
-picked and the state is what it would have been (`native/services/items/tests/gather_core_test.cpp`, `gather_runtime_test.cpp`).
+A handler sees the whole blow at once. Kiln previews the picks on a copy of the random state at [rsp+0x68]. World drops
+also draw twice for the disk (0x166ba0), once for yaw, and once each for height and speed if their ranges vary. These
+draws happen between picks. The bag path skips them. With no change the original loop runs untouched. A changed loop
+consumes a weighted draw for each actual drop before the game places it. Clearing the list advances the state through the
+original sequence. See `native/services/items/tests/gather_core_test.cpp` and `gather_runtime_test.cpp`.
 
 An entry names an item, or a pickup template: then the item is the template's `keen::ecs::RuntimePickupItem` { itemId u32, level
-u8, rarity, amount u16 }. A template without that component is no item (the flame a node gives back) and only the game delivers it.
+u8, rarity u8, pickupAmount u16 }. An amount edit supplies all four fields in a DynamicRuntimePickupItem override.
+A template without that component is no item (the flame a node gives back) and only the game delivers it.
 
 ## 3. Which items are a fresh reward afterwards
 
-- Into the bag: the reward's number is tied to the inventory transaction at the place above and read at that transaction's
-  commit (`items/InventoryCommit`).
-- Onto the ground: to the loose item's entity id, at the instruction after its spawn. Entity ids only grow while a server runs, so
-  an id is never another item later. Dropping an item makes a new entity, without a number.
+- A bag reward leaves a note on the job thread for that transaction's commit. An explicit rollback clears it. Another
+  step, world or listening period invalidates it even if the same address is reused.
+- A loose item gets its mark by entity id just after spawn. Its first committed world pickup consumes the mark. A failed
+  pickup leaves it in place. Kiln retains up to 16,384 unconsumed marks, oldest first for eviction. A despawn without
+  pickup leaves a mark until eviction, world reset, id counter reset or the last v5 subscriber leaving. This relies on
+  entity ids remaining distinct within that interval. A new marked spawn replaces an older mark for the same id.
 - A grown plant's own inventory is not a player's: its reward is seen before delivery, and picking the fruit later is an ordinary
   take out of the plant.
+
+## 4. Ownership, rollback and undo **[dis]**
+
+The plant loop reads rdi through r14. The allocation freed later is the original list. The replacement lives on the
+job thread through the loop. Failure or a remainder branches to rollback at 0x1a8aa3. An empty list goes straight to
+the ordinary successful harvest. Pickup is different. At 0x1a024a and 0x1a065b only a remainder equal to the entire
+request prevents success. A partial grant can still set the destroy flag at 0x1a028b or 0x1a069c.
+
+A dig passes the same 24-byte material rows to ApplyMaterials (0x18de13) and to the history copy (0x18de29 onward).
+Each material count is a u32. Inline storage can be redirected for those reads. Above eight slots the game frees
+the pointer at 0x18df43, so Kiln keeps it and writes within its capacity. The history owns a copy. Undo at 0xc8dee
+uses that copy in take mode before replay. If payment fails, replay stops. Game payment exemptions and other hooks
+can change that result. An empty payout adds no materials to history.

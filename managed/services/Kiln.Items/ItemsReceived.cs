@@ -194,9 +194,9 @@ public sealed class ItemsReceivedEvent : KilnEvent
 
     /// <summary>True when these items are a fresh reward (<see cref="RewardId"/> is not 0): somebody gathered them, and this is
     /// the first time they are in a bag. Each item is fresh once: one that a player dropped, took out of a chest or got from
-    /// another player never is. False can also mean that Kiln does not know: an item that lay on the ground before the first
-    /// handler for this event was there, or from before the server last started (<see cref="Items.FreshRewardsAvailable"/> says
-    /// whether Kiln can tell here at all). Since 1.0.0.</summary>
+    /// another player never is. False can also mean Kiln no longer has the mark. It remembers up to 16,384 uncollected
+    /// drops and forgets them when the world stops or the last handler leaves. <see cref="Items.FreshRewardsAvailable"/>
+    /// says whether Kiln can tell here at all. Since 1.0.0.</summary>
     public bool Fresh => RewardId != 0;
 
     /// <summary>The number of the fresh reward they came from, the one <see cref="GatherReward.Id"/> had; 0 when there is none.
