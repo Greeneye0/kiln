@@ -101,7 +101,8 @@ uint64_t windows_test_bytes();
 void windows_test_forget_images();              // api_windows.cpp: every picture forgotten, its frames freed
 size_t windows_test_frames(uint32_t handle);    // how many frames a handle holds now (no side effects)
 #endif
-Mod* caller_mod(const void*) { return &mod; }
+static thread_local Mod* g_caller = &mod;
+Mod* caller_mod(const void*) { return g_caller; }
 Mod* mod_of_address(const void*) { return &mod; }
 void unsupported(const Mod* m, const char* fn, const char* why) { g_lines.push_back({m, std::string(fn) + " unsupported: " + (why ? why : "")}); }
 void refuse(const Mod* m, const char* fn, const char* why, bool) { g_lines.push_back({m, std::string(fn) + " refused: " + why}); }
@@ -978,6 +979,41 @@ TEST_CASE("image_load: making room for bytes also counts the slots still retirin
     CHECK(has_frames(extra));
     CHECK(g_live.size() == 64);
     CHECK(windows_test_bytes() == v26::kMaxImageBytes);
+}
+
+TEST_CASE("image_load: another mod and an overfull window cannot displace a continuously drawn picture") {
+    Fixture f;
+    Pictures pics("two-mods");
+    pics.add("a", png(8, 8));
+    pics.add("b", png(8, 8));
+    g_room = 1;
+    const auto first = f.table.image_load("a");
+    REQUIRE(first != 0);
+    const auto shown = *g_live.begin();
+    Shows w(first);
+    REQUIRE(f.table.window_open(&w.def));
+    frame();
+    CHECK(g_shown == std::vector<KilnHandle>{shown});
+    Mod other;
+    g_caller = &other;
+    const auto second = f.table.image_load("b");
+    g_caller = &mod;
+    REQUIRE(second != 0);
+    Def both("test.pictures");
+    both.widgets[0] = both.widgets[1] = w.widget;
+    both.widgets[1].icon = second;
+    REQUIRE(f.table.window_update(&both.def));
+    size_t jobs = 0;
+    for (int i = 0; i < 400; ++i) {
+        g_now += 10;
+        frame();
+        CHECK(g_shown == std::vector<KilnHandle>{shown});
+        jobs += g_io.size();
+        run_io();
+    }
+    CHECK(jobs == v26::kImageGiveUpMs / v26::kImageRetryMs);
+    CHECK(g_freed.empty());
+    CHECK(windows_test_bytes() == 8 * 8 * 4);
 }
 
 TEST_CASE("image_load: losing a race with portrait completion queues the decode outside the caller") {

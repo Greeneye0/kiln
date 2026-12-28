@@ -297,7 +297,7 @@ static void test_image_release() {
     CHECK(images_to_release(list, 1001, 0).empty());
     // the same last use: the one loaded first (lower handle) goes first
     CHECK((images_to_release({pic(3, 7), pic(2, 7), pic(1, 9)}, 1000, 0) == std::vector<uint32_t>{2}));
-    // Beastmaster's portraits: 24 frames of 192 x 192, 18 fill the 64 MB; the 19th lets go of the oldest one only
+    // Animated portraits: 24 frames of 192 x 192, 18 fill the 64 MB; the 19th lets go of the oldest one only
     const uint64_t portrait = 24ull * 192 * 192 * 4;
     list.clear();
     for (uint32_t i = 1; i <= 18; ++i) list.push_back(pic(i, 10 + i, portrait, 24));
