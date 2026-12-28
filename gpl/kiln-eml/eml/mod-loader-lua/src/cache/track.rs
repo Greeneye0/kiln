@@ -40,6 +40,7 @@ impl FileStateCache {
         self.files.retain(|p, _| paths.contains(p));
         self.stamps.retain(|p, _| paths.contains(p));
         self.unread.retain(|p| paths.contains(p));
+        self.blocks.retain(|p, _| paths.contains(p));
         if !self.build_id.is_empty() { self.build_id = super::BUILD_ID.into(); }
         self
     }

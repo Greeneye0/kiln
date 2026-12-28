@@ -1107,6 +1107,295 @@ fn bench_game_data_steps() {
     }
 }
 
+/// A drive that keeps no usable change time (FAT, exFAT): the game's containers by length, time and a few blocks, everything
+/// else in full. The file system is a stand-in by name; its times are the real one's.
+#[cfg(any(unix, windows))]
+mod coarse_drive {
+    use super::*;
+    use crate::cache::{blocks, stamp::OnFileSystem};
+    use std::time::SystemTime;
+
+    const CONTAINER: usize = 4 * MIB;
+    const BLOCKS: u64 = 2 * MIB as u64; // read of each container
+    const SMALL: u64 = 6 + 9 + 6; // header, resources, executable
+
+    /// Writes `path` and sets its last-write time `seconds` back.
+    fn aged(path: &Path, bytes: &[u8], seconds: u64) {
+        fs::write(path, bytes).unwrap();
+        age(path, seconds);
+    }
+    fn age(path: &Path, seconds: u64) {
+        File::options().write(true).open(path).unwrap().set_modified(SystemTime::now() - Duration::from_secs(seconds)).unwrap();
+    }
+    fn game() -> (Dir, Vec<PathBuf>) {
+        let dir = Dir::new();
+        let containers: Vec<_> = (0..3).map(|i| dir.0.join(format!("enshrouded_{i:03}.dat"))).collect();
+        for (i, path) in containers.iter().enumerate() { aged(path, &vec![i as u8 + 1; CONTAINER], 3600); }
+        for (name, bytes) in [("enshrouded.kfc", b"header".as_slice()), ("enshrouded.kfc_resources", b"resources"), ("enshrouded.exe", b"client")] {
+            aged(&dir.0.join(name), bytes, 3600);
+        }
+        (dir, containers)
+    }
+    /// FAT and exFAT answer `FileIdInfo` with an error: no stamp.
+    fn none(_: &File) -> Option<Stamp> { None }
+    /// One start's cache check: what it found, whether that is a hit, and the bytes it read.
+    fn start(dir: &Dir, saved: Option<&FileStateCache>) -> (FileStateCache, bool, u64) {
+        let mut run = Fingerprints::with(&dir.0, none, true, Duration::from_secs(3));
+        match saved { Some(saved) => run.seed(saved), None => run.patch_certain() }
+        let mut found = FileStateCache::default();
+        found.track_game_files(&dir.0, &mut run);
+        let hit = saved.is_some_and(|saved| found.diff(saved).is_none());
+        // a later step of the same run finds the same
+        let read = run.stats().hashed_bytes;
+        let mut again = FileStateCache::default();
+        again.track_game_files(&dir.0, &mut run);
+        assert!(again.diff(&found).is_none(), "two steps of one run differ over unchanged files");
+        (found, hit, read)
+    }
+    fn write_at(path: &Path, at: u64, byte: u8) {
+        use std::io::{Seek, SeekFrom};
+        let mut f = OpenOptions::new().write(true).open(path).unwrap();
+        f.seek(SeekFrom::Start(at)).unwrap();
+        f.write_all(&[byte]).unwrap();
+    }
+    /// The same, with the last-write time put back.
+    fn hidden_edit(path: &Path, at: u64) {
+        let modified = fs::metadata(path).unwrap().modified().unwrap();
+        write_at(path, at, 0xEE);
+        File::options().write(true).open(path).unwrap().set_modified(modified).unwrap();
+    }
+
+    #[test]
+    fn a_start_where_nothing_changed_reads_a_few_blocks_of_each_container() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        let (first, _, read) = start(&dir, None);
+        assert_eq!(read, 3 * BLOCKS + SMALL, "the first start: blocks of the containers, everything else in full");
+        assert!(containers.iter().all(|c| first.unread.contains(c) && first.blocks.contains_key(c)));
+        assert_eq!((first.unread.len(), first.blocks.len(), first.stamps.len()), (3, 3, 0), "nothing but the containers");
+        let saved = saved_and_reloaded(&dir, &first);
+        assert_eq!(saved.blocks, first.blocks);
+        for _ in 0..2 {
+            let (found, hit, read) = start(&dir, Some(&saved));
+            assert!(hit && !found.stamps_differ(&saved));
+            assert_eq!(read, 3 * BLOCKS + SMALL);
+        }
+        // the plan says so, and counts the blocks only
+        let mut run = Fingerprints::with(&dir.0, none, true, Duration::from_secs(3));
+        run.seed(&saved);
+        let plan = run.announce("Game data", &containers, Need::Identity);
+        assert_eq!((plan.sampled_files, plan.sampled_bytes, plan.read_files), (3, 3 * BLOCKS, 0));
+        let line = plan.describe("Game data");
+        assert!(line.contains("3 large data file(s) (12.0 MiB) checked by size, time and a few blocks each, reading 6.0 MiB"), "{line}");
+        assert_eq!(run.stats().hashed_bytes, 0, "announcing reads nothing");
+    }
+
+    #[test]
+    fn the_whole_game_is_440_reads_and_115_mb() {
+        assert_eq!((55 * blocks::BLOCKS, 55 * blocks::sampled_bytes()), (440, 115_343_360));
+        let dir = Dir::new();
+        let path = dir.file("g_000.dat", &vec![3u8; CONTAINER]);
+        let before = blocks::SAMPLED.with(|s| s.get());
+        blocks::sample(&mut File::open(&path).unwrap(), CONTAINER as u64, |_| {}).unwrap();
+        let after = blocks::SAMPLED.with(|s| s.get());
+        assert_eq!((after.0 - before.0, after.1 - before.1), (blocks::BLOCKS, BLOCKS));
+    }
+
+    /// 55 containers as large as the real ones (sparse, so they take no room), read for real.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fifty_five_large_containers_cost_their_blocks() {
+        let _drive = OnFileSystem::named("exFAT");
+        let dir = Dir::new();
+        for i in 0..55 {
+            let path = dir.0.join(format!("enshrouded_{i:03}.dat"));
+            File::create(&path).unwrap().set_len(900 << 20).unwrap();
+            age(&path, 3600);
+        }
+        let rchar = || -> u64 {
+            let io = fs::read_to_string("/proc/thread-self/io").unwrap();
+            io.lines().find_map(|l| l.strip_prefix("rchar: ")).unwrap().trim().parse().unwrap()
+        };
+        let (first, _, _) = start(&dir, None);
+        let before = rchar();
+        let mut run = Fingerprints::with(&dir.0, none, true, Duration::from_secs(3));
+        run.seed(&first);
+        let mut found = FileStateCache::default();
+        found.track_game_files(&dir.0, &mut run);
+        assert!(found.diff(&first).is_none());
+        let read = rchar() - before;
+        assert!((115_343_360..116_000_000).contains(&read), "{read} bytes of 48 GiB");
+    }
+
+    #[test]
+    fn a_changed_container_is_noticed_by_length_time_or_block() {
+        let _drive = OnFileSystem::named("FAT32");
+        let last = CONTAINER as u64 - 1;
+        let second = (CONTAINER as u64 - (256 << 10)) / 7; // the second block's first byte
+        let changes: [(&str, Box<dyn Fn(&Path)>, bool); 7] = [
+            ("one byte longer", Box::new(|p| { fs::OpenOptions::new().append(true).open(p).unwrap().write_all(b"x").unwrap(); age(p, 3600) }), true),
+            ("another time", Box::new(|p| age(p, 7200)), true),
+            ("the first byte, time put back", Box::new(|p| hidden_edit(p, 0)), true),
+            ("a block in the middle, time put back", Box::new(move |p| hidden_edit(p, second)), true),
+            ("the last byte, time put back", Box::new(move |p| hidden_edit(p, last)), true),
+            ("between the blocks, a new time", Box::new(|p| write_at(p, 300 << 10, 0xEE)), true),
+            // what this kind of fingerprint cannot see (prints.rs)
+            ("between the blocks, time put back", Box::new(|p| hidden_edit(p, 300 << 10)), false),
+        ];
+        for (what, change, seen) in changes {
+            let (dir, containers) = game();
+            let (saved, ..) = start(&dir, None);
+            change(&containers[1]);
+            let (_, hit, _) = start(&dir, Some(&saved));
+            assert_eq!(hit, !seen, "{what}");
+        }
+        // and between two steps of one run: what stops a publication over a changed input
+        let (dir, containers) = game();
+        let mut run = Fingerprints::with(&dir.0, none, true, Duration::from_secs(3));
+        run.patch_certain();
+        let mut look = || { let mut c = FileStateCache::default(); c.track_game_inputs(&dir.0, "enshrouded", 3, &mut run); c };
+        let before = look();
+        hidden_edit(&containers[2], 5);
+        assert!(before.diff(&look()).is_some());
+    }
+
+    /// A container Kiln has just published: too new for blocks, so its CRC is saved alone; the next start compares it once.
+    #[test]
+    fn a_container_written_a_moment_ago_is_read_in_full_until_it_settled_and_the_patch_does_not_run_again() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        let now = SystemTime::now();
+        for (seconds, sign) in [(0, 1i8), (4, 1), (4, -1)] { // now; five seconds (three, and two of a FAT time) are "recent", ahead too
+            let time = if sign > 0 { now - Duration::from_secs(seconds) } else { now + Duration::from_secs(seconds) };
+            File::options().write(true).open(&containers[2]).unwrap().set_modified(time).unwrap();
+            let (first, _, read) = start(&dir, None);
+            assert_eq!(read, 2 * BLOCKS + CONTAINER as u64 + SMALL, "{seconds} s");
+            assert!(!first.unread.contains(&containers[2]) && !first.blocks.contains_key(&containers[2]));
+        }
+        // (hours ahead: a FAT time read in another time zone, not a change a moment ago)
+        File::options().write(true).open(&containers[2]).unwrap().set_modified(now + Duration::from_secs(5 * 3600)).unwrap();
+        assert_eq!(start(&dir, None).2, 3 * BLOCKS + SMALL);
+
+        // saved while it was recent; the time itself stays, and the clock moves on
+        let mut young = Fingerprints::with(&dir.0, none, true, Duration::from_secs(7200));
+        age(&containers[2], 3600);
+        for path in &containers[..2] { age(path, 9000); }
+        young.patch_certain();
+        let mut first = FileStateCache::default();
+        first.track_game_files(&dir.0, &mut young);
+        assert_eq!(first.blocks.len(), 2);
+        let saved = saved_and_reloaded(&dir, &first);
+        let (second, hit, read) = start(&dir, Some(&saved));
+        assert!(hit, "the same bytes: no patch");
+        assert_eq!(read, 2 * BLOCKS + CONTAINER as u64 + BLOCKS + SMALL, "read once more to compare, and its blocks learned");
+        assert!(second.stamps_differ(&saved), "so the cache is saved again");
+        let saved = saved_and_reloaded(&dir, &second);
+        let (_, hit, read) = start(&dir, Some(&saved));
+        assert!(hit);
+        assert_eq!(read, 3 * BLOCKS + SMALL, "and from then on by its blocks");
+        // its CRC stands for the blocks it was read with, and for no others
+        hidden_edit(&containers[2], 1);
+        assert!(!start(&dir, Some(&saved)).1);
+    }
+
+    #[test]
+    fn a_container_that_changes_while_its_blocks_are_read_is_read_in_full_and_not_recorded() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        for shorter in [false, true] {
+            aged(&containers[0], &vec![1u8; CONTAINER], 3600);
+            let mut run = Fingerprints::with(&dir.0, none, true, Duration::from_secs(3));
+            run.patch_certain();
+            let path = containers[0].clone();
+            blocks::MEANWHILE.with(|m| *m.borrow_mut() = Some(Box::new(move || {
+                if shorter { File::options().write(true).open(&path).unwrap().set_len(3 << 20).unwrap() } else { write_at(&path, 300 << 10, 9) }
+            })));
+            let cache = tracked_game(&mut run, &[&containers[0]]);
+            assert_eq!(run.stats().hashed_files, 1, "shorter: {shorter}");
+            assert!(cache.blocks.is_empty() && cache.unread.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_older_cache_file_loads_and_costs_one_patch_at_most() {
+        let _drive = OnFileSystem::named("exFAT");
+        let (dir, containers) = game();
+        let (found, ..) = start(&dir, None);
+        // before this kind existed: every container read in full there, a CRC and no blocks
+        let mut full = Fingerprints::with(&dir.0, none, false, Duration::ZERO);
+        let mut old = FileStateCache::default();
+        old.track_game_files(&dir.0, &mut full);
+        let mut json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("blocks").is_none(), "a cache without blocks is written as before");
+        let old: FileStateCache = serde_json::from_value(json.clone()).unwrap();
+        let (learned, hit, read) = start(&dir, Some(&old));
+        assert!(hit, "the same bytes");
+        assert_eq!(read, 3 * (CONTAINER as u64 + BLOCKS) + SMALL, "compared once");
+        assert_eq!(start(&dir, Some(&learned)).2, 3 * BLOCKS + SMALL);
+        // another build of Kiln wrote it: nothing is compared, the patch runs
+        json["build_id"] = "another build".into();
+        let other: FileStateCache = serde_json::from_value(json).unwrap();
+        let mut run = Fingerprints::with(&dir.0, none, true, Duration::from_secs(3));
+        run.seed(&other);
+        run.patch_certain();
+        let mut now = FileStateCache::default();
+        now.track_game_files(&dir.0, &mut run);
+        assert!(now.diff(&other).is_some());
+        assert_eq!(run.stats().hashed_bytes, 3 * BLOCKS + SMALL);
+        // by change stamps (the drive was another one then): not the same kind, so a changed file
+        let mut stamped = found.clone();
+        stamped.blocks.clear();
+        for path in &containers {
+            stamped.stamps.insert(path.clone(), Stamp { volume: 1, file: 2, changed: 3 });
+            stamped.files.get_mut(path).unwrap().2 ^= 1; // a stamp's digest there
+        }
+        assert!(!start(&dir, Some(&stamped)).1);
+        // and the other way round: blocks are no evidence on a drive that keeps change times
+        drop(_drive);
+        let mut run = prints(&dir);
+        run.seed(&found);
+        let mut now = FileStateCache::default();
+        now.track_game_files(&dir.0, &mut run);
+        assert!(now.diff(&found).is_some() && now.blocks.is_empty() && run.stats().sampled_files == 0);
+    }
+
+    #[test]
+    fn full_hash_and_a_drive_nobody_can_name_read_everything() {
+        let (dir, _) = game();
+        let everything = 3 * CONTAINER as u64 + SMALL;
+        let read = |reuse: bool| {
+            let mut run = Fingerprints::with(&dir.0, none, reuse, Duration::from_secs(3));
+            run.patch_certain();
+            let mut found = FileStateCache::default();
+            found.track_game_files(&dir.0, &mut run);
+            assert!(found.blocks.is_empty() || run.stats().sampled_files == 3);
+            run.stats().hashed_bytes
+        };
+        let drive = OnFileSystem::named("exFAT");
+        assert_eq!((read(true), read(false)), (3 * BLOCKS + SMALL, everything), "KILN_EML_FULL_HASH");
+        drop(drive);
+        let _drive = OnFileSystem::named("");
+        assert_eq!(read(true), everything, "a file system that cannot be identified");
+    }
+
+    #[test]
+    fn only_the_games_containers_are_looked_at_by_blocks() {
+        let long = 3 << 20;
+        for (name, yes) in [("enshrouded_000.dat", true), ("enshrouded_server_1023.dat", true), ("enshrouded_00.dat", false), ("_000.dat", false),
+            ("enshrouded_00a.dat", false), ("save.dat", false), ("enshrouded.kfc", false), ("enshrouded.kfc_resources", false),
+            ("enshrouded_000.dat.bak", false), ("enshrouded.exe", false)] {
+            assert_eq!(blocks::applies(Path::new(name), long), yes, "{name}");
+        }
+        assert!(!blocks::applies(Path::new("enshrouded_000.dat"), 2 << 20), "no longer than its blocks: read in full");
+        // on a drive that keeps change times nothing is
+        let (dir, _) = game();
+        let mut run = prints(&dir);
+        run.patch_certain();
+        FileStateCache::default().track_game_files(&dir.0, &mut run);
+        assert_eq!((run.stats().sampled_files, run.stats().recorded_files, run.stats().hashed_bytes), (0, 6, 0));
+    }
+}
+
 // kiln-eml: a backup an earlier release recorded by its change stamp only (`unread`) is proof for adoption
 // (ownership.rs `adopt`) exactly while that stamp, length and last-write time are the file's, on a volume that passes
 // the scratch-file test; a same-size edit with the last-write time put back moves the stamp and is no proof.

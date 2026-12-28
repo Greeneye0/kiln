@@ -803,6 +803,10 @@ fn optional_digest(root: &Path, path: &Path) -> io::Result<Option<crate::ownersh
 ///   identity or change time, or keeps no reliable one (FAT, exFAT, CDFS, UDF on Windows), or the file changed less
 ///   than the change cache's racy window before the capture (the file system's clock may not have moved on since, so a
 ///   change right after the capture could keep the same change time).
+/// - The containers on a file system known to keep no reliable change time (about 48 GiB, which would be hashed at every
+///   check) keep the change cache's other proof instead: length, last-write time and a checksum over a few blocks
+///   (`cache::blocks`; prints.rs says what it cannot see). A check reads those blocks again. The resources and their backup
+///   stay hashed there, and so does everything on a file system that cannot be identified.
 /// - An input absent at the capture is witnessed as absent: its presence alone is a change, so a large one that
 ///   appears is not read to say so.
 /// - The working baseline's backups (`BaselineIdentity`) are hashed once, at the capture: the resource backup's SHA-256
@@ -835,6 +839,9 @@ enum Proof {
     Sha256(crate::ownership::Digest),
     /// A large file: its identity and change time, length and last-write time; never read by a check.
     Stamp { stamp: crate::cache::stamp::Stamp, len: u64, modified: std::time::SystemTime },
+    /// A container on a file system without change stamps: its length, its last-write time (ns) and the checksum of a few
+    /// blocks, which a check reads again.
+    Blocks { len: u64, modified: u128, sum: u64 },
 }
 
 /// The inputs whose bytes Kiln parses (always hashed) and the large ones (stamped where a stamp can vouch for them).
@@ -867,6 +874,8 @@ impl InputWitness {
             let digest = match inputs.get(&path).and_then(Option::as_ref) {
                 None => None,
                 Some(Proof::Sha256(digest)) => Some(digest.clone()),
+                // (containers only)
+                Some(Proof::Blocks { .. }) => return Err(io::Error::other("a backup is witnessed by its content")),
                 Some(Proof::Stamp { stamp, len, modified }) => {
                     let digest = crate::ownership::digest(&game, &path)?;
                     if stamped(&path)? != Some((*stamp, *len, *modified)) || digest.size != *len {
@@ -892,7 +901,7 @@ impl InputWitness {
     }
 
     /// Refuses unless `game` still resolves to the folder captured and every input is as witnessed (present or absent,
-    /// same proof). Reads the small files only (and a large one hashed at the capture, see above).
+    /// same proof). Reads the small files only (and a large one hashed at the capture, or the blocks of one, see above).
     pub fn check(&self, game: &Path) -> io::Result<()> {
         if fs::canonicalize(game)? != self.game || FileIdentity::directory(&self.game)? != self.root {
             return Err(io::Error::other("archive root identity changed"));
@@ -900,6 +909,14 @@ impl InputWitness {
         for (path, expected) in &self.inputs {
             let now = match expected {
                 Some(Proof::Sha256(_)) => optional_digest(&self.game, path)?.map(Proof::Sha256),
+                Some(Proof::Blocks { len, modified, .. }) => {
+                    crate::ownership::checked_path(&self.game, path)?;
+                    match regular(path) {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                        Err(error) => return Err(error),
+                        Ok(()) => blocks_of(path, Some((*len, *modified)))?,
+                    }
+                }
                 // a stamped input by its metadata; one absent at the capture by its presence alone
                 _ => {
                     crate::ownership::checked_path(&self.game, path)?;
@@ -987,17 +1004,47 @@ fn capture_large(root: &Path, path: &Path, stamps: bool) -> io::Result<(Option<P
     let seen = crate::cache::now_ns();
     let file = open_metadata(path)?;
     let mut racy = None;
-    if stamps
-        && crate::cache::stamp::file_system_is_trustworthy(&file).is_ok()
-        && let Some((stamp, len, modified)) = stamp_of(&file)?
-    {
-        let settles = stamp.changed.saturating_add(crate::cache::racy_window().as_nanos() as i128);
-        if settles <= seen {
-            return Ok((Some(Proof::Stamp { stamp, len, modified }), None));
+    // is this file system known to keep no usable change time?
+    let mut coarse = false;
+    if stamps {
+        match crate::cache::stamp::file_system_is_trustworthy(&file) {
+            Ok(()) => match stamp_of(&file)? {
+                Some((stamp, len, modified)) => {
+                    let settles = stamp.changed.saturating_add(crate::cache::racy_window().as_nanos() as i128);
+                    if settles <= seen {
+                        return Ok((Some(Proof::Stamp { stamp, len, modified }), None));
+                    }
+                    racy = Some(settles);
+                }
+                None => coarse = true,
+            },
+            Err(distrust) => coarse = distrust.coarse,
         }
-        racy = Some(settles);
+    }
+    let meta = file.metadata()?;
+    if coarse && crate::cache::blocks::applies(path, meta.len()) {
+        let (window, modified) = (crate::cache::racy_window(), crate::cache::mtime_ns(&meta)?);
+        if !crate::cache::blocks::settled(modified, seen, window) {
+            racy = Some((modified as i128).saturating_add((window + crate::cache::blocks::COARSE).as_nanos() as i128));
+        } else if let Some(proof) = blocks_of(path, None)? {
+            return Ok((Some(proof), None));
+        }
     }
     crate::ownership::digest(root, path).map(|digest| (Some(Proof::Sha256(digest)), racy))
+}
+
+/// The container at `path` by its length, last-write time and blocks; None when it changed while it was looked at, or is not
+/// of the length and time `expected` (then none of it is read).
+fn blocks_of(path: &Path, expected: Option<(u64, u128)>) -> io::Result<Option<Proof>> {
+    let mut file = File::open(path)?;
+    let of = |file: &File| -> io::Result<(u64, u128)> { let m = file.metadata()?; Ok((m.len(), crate::cache::mtime_ns(&m)?)) };
+    let (len, modified) = of(&file)?;
+    if expected.is_some_and(|e| e != (len, modified)) { return Ok(None); }
+    let sum = match crate::cache::blocks::sample(&mut file, len, |_| {}) {
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+        sum => sum?,
+    };
+    Ok((of(&file)? == (len, modified)).then_some(Proof::Blocks { len, modified, sum }))
 }
 
 /// The stamp of the regular file at `path`, from a handle that cannot read its bytes; None when the file system reports
@@ -1496,6 +1543,76 @@ pub(crate) mod tests {
             let (serial, index) = volume_and_index(&File::open(&a).unwrap()).unwrap();
             assert_eq!((serial, index.to_le_bytes().as_slice()), (volume as u32, &id[..8]));
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The startup witness on a drive without change stamps: a check reads a few blocks of each container, and still finds
+    /// a changed one; the resources stay hashed.
+    #[test]
+    fn a_witness_on_a_drive_without_change_stamps_reads_blocks_of_the_containers() {
+        use crate::cache::{blocks::SAMPLED, stamp::OnFileSystem};
+        const MIB: usize = 1 << 20;
+        let dir = std::env::temp_dir().join(format!("kiln-coarse-witness-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let hour = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let put = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            fs::write(&path, bytes).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(hour).unwrap();
+            path
+        };
+        let small = [("g.kfc", 100), ("g.kfc.bak", 100), ("g.kfc.bak.integrity", 64), ("g.kfc_resources", 3 * MIB), ("g.kfc_resources.bak", 3 * MIB)];
+        for (name, len) in small { put(name, &vec![5u8; len]); }
+        let containers: Vec<_> = (0..2).map(|i| put(&format!("g_{i:03}.dat"), &vec![i; 8 * MIB])).collect();
+        let in_full: u64 = small.iter().map(|(_, len)| *len as u64).sum();
+        // (bytes hashed, bytes of blocks) of one piece of work
+        let cost = |work: &dyn Fn()| {
+            let before = (crate::ownership::read(), SAMPLED.with(|s| s.get()).1);
+            work();
+            (crate::ownership::read() - before.0, SAMPLED.with(|s| s.get()).1 - before.1)
+        };
+        for name in ["exFAT", "FAT32"] {
+            let _drive = OnFileSystem::named(name);
+            let _no_ids = NoFileId::new(87);
+            let w = InputWitness::capture(&dir, "g", 2).unwrap();
+            assert_eq!(cost(&|| w.check(&dir).unwrap()), (in_full, 2 * 2 * MIB as u64), "{name}");
+            assert_eq!(w.settles_in(), None);
+            assert_eq!(InputWitness::capture(&dir, "g", 2).unwrap(), w);
+            let refused = |path: &Path| {
+                let error = w.check(&dir).unwrap_err().to_string();
+                assert!(error.contains("archive input changed") && error.contains(&*path.file_name().unwrap().to_string_lossy()), "{error}");
+            };
+            for path in &containers {
+                let bytes = fs::read(path).unwrap();
+                let name = path.file_name().unwrap().to_str().unwrap();
+                // the last byte with the time put back; the time alone; the length; gone
+                let mut edited = bytes.clone();
+                *edited.last_mut().unwrap() ^= 0x55;
+                put(name, &edited);
+                refused(path);
+                fs::write(path, &bytes).unwrap();
+                refused(path);
+                put(name, &bytes[..7 * MIB]);
+                refused(path);
+                fs::remove_file(path).unwrap();
+                refused(path);
+                put(name, &bytes);
+                w.check(&dir).unwrap();
+            }
+            let resources = put("g.kfc_resources", &[vec![5u8; 2 * MIB], vec![6u8; MIB]].concat());
+            refused(&resources);
+            put("g.kfc_resources", &vec![5u8; 3 * MIB]);
+            // one written a moment ago is hashed, until it settled
+            File::options().write(true).open(&containers[1]).unwrap().set_modified(std::time::SystemTime::now()).unwrap();
+            let young = InputWitness::capture(&dir, "g", 2).unwrap();
+            assert_eq!(cost(&|| young.check(&dir).unwrap()), (in_full + 8 * MIB as u64, 2 * MIB as u64));
+            assert!(young.settles_in().is_some());
+            put("g_001.dat", &vec![1; 8 * MIB]);
+        }
+        // a file system that cannot be identified: every byte
+        let _drive = OnFileSystem::named("");
+        let w = InputWitness::capture(&dir, "g", 2).unwrap();
+        assert_eq!(cost(&|| w.check(&dir).unwrap()), (in_full + 16 * MIB as u64, 0));
         fs::remove_dir_all(dir).unwrap();
     }
 

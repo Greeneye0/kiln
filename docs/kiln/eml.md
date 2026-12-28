@@ -389,7 +389,8 @@ usable cache, or the first start after a Kiln update, reads about a gigabyte of 
   | `<exe>.kfc` (9 MiB), `<exe>.kfc_resources` (215 MiB), `<exe>.exe` (35 MiB), the backups and their seal, `eml.json` | **not read for the cache**; the run itself reads what it needs: the exe once for the type registry when `<exe>-types.json` is missing, the resource file once to copy it into the backup, the backups for the seal check (`.kfc.bak.integrity`, which stays a content check) and into the private stage | those reads are the patch's own and are not new |
   | what the patch has just written (`.kfc`, `.kfc_resources`, new containers), and files changed in the last three seconds (a backup made a moment ago) | read, each once more per step while it is that new | no stamp can vouch for a change that recent |
   | the mods' files (small, on another volume more often than not) | read | Lua reads them anyway |
-  | every file, when the volume fails the test, the OS gives no stamp, or `KILN_EML_FULL_HASH=1` is set | read in full at every step | nothing can be assumed |
+  | the containers, when the volume is known to keep no usable change time (FAT, exFAT) | length, last-write time and 8 blocks of 256 KiB each, spread evenly, the first and the last among them: 440 reads and 110 MiB for all 55, at every step | nothing else can be assumed there, and all of them are about 48 GiB (see below) |
+  | every other file, when the volume fails the test or the OS gives no stamp; every file, when the volume cannot be tested or named, or `KILN_EML_FULL_HASH=1` is set | read in full at every step | nothing can be assumed |
 
   On a real client that is (counted from the code path and the file sizes of a real install, not measured on one), at the
   first start, about 0.3 GiB from the drive (the exe, the live resource file) and about 1.6 GiB through the checksum and
@@ -415,6 +416,16 @@ usable cache, or the first start after a Kiln update, reads about a gigabyte of 
   recorded by its stamp, and counts as changed. An unread record has no CRC to compare, so a changed stamp is a changed
   file, and the patch runs again, even where the bytes turn out to be the same (a game folder copied to another drive,
   a program that touches every file).
+- **A FAT or exFAT drive.** Its change time cannot be used, so before 0.2.0-dev.33.42 every start with EML mods read the
+  whole game there. Now the numbered containers are fingerprinted by length, last-write time and a checksum over a few
+  blocks, a kind of its own in `files.json` (`blocks`) that is never compared with a CRC or a stamp; everything else
+  (`.kfc`, `.kfc_resources`, the executable, the backups, `eml.json`: about 260 MiB, and about 480 MiB once the backups are
+  made) is still read in full. This does not
+  see an edit that keeps the length, puts the last-write time back and lies between the blocks, which only a program
+  written to hide an edit makes. A container written in the last five seconds (a FAT time has steps of two) or while it is
+  looked at is read in full, and once more at the next start, which compares it and learns its blocks. The startup
+  witness of kiln mode uses the same blocks. The log says so in one line. Tested with stand-ins for such a drive; nobody
+  has seen it on a real one yet.
 - **Before publication** each input's stamp is read again. An input that changed since it was recorded stops the run,
   as before; a file that was read in this run is read again at every later step, so that its fingerprints stay
   comparable with each other.

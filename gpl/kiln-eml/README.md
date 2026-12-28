@@ -656,6 +656,13 @@ Each is marked `kiln-eml:` in the source.
     stays one, and an index of 0 is refused in words. Such an index comes from the place of the file's entry in its
     folder, so it is never compared across a rename. NTFS and ReFS answer as before, and so does the text in Kiln's
     records. Nobody has seen this on a real FAT or exFAT drive yet; the tests stand in for one.
+48. `mod-loader-lua` `cache/blocks.rs` (new), `cache/{prints,stamp,mod,track}.rs`, `transaction.rs` (`InputWitness`)
+    (kiln-eml's own code): on a volume known to keep no usable change time (FAT, exFAT, CDFS, UDF, or one that fails the
+    scratch-file test for that reason) the numbered containers are no longer read in full at every step of every start,
+    but fingerprinted by length, last-write time and a CRC-64 over 8 blocks of 256 KiB each; `files.json` gains an
+    optional `blocks` map (older files load without it, older readers ignore it). `stamp::probe` says whether the
+    volume was found to be such a one or could not be tested; in the second case everything is read in full, as before.
+    Items 9, 10 and 27 hold for all other volumes. What it cannot see is at the top of `prints.rs`.
 
 The plugin validates paths from each authorized root down (root included), leaving linked Steam/Wine layout
 ancestors alone; it also checks final resolved containment. Profile paths resolve against `<game>/kiln`.

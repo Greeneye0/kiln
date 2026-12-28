@@ -26,17 +26,28 @@
 //     CRC was never anything else than "the content that goes with this stamp", and nothing in a run consumes a CRC
 //     of a game file except comparing it with the one saved: the bytes the patch needs it reads itself, and the
 //     backups are sealed by their own checks (load.rs). Where no stamp can vouch for a file (see above) it is read in
-//     full, as before.
+//     full, as before, but for the containers on a drive that keeps no change time:
+//
+// Blocks (`Action::Blocks`, blocks.rs). On a volume known to keep no usable change time (FAT, exFAT) reading everything
+// would be 48 GiB at every step of every start. There the game's numbered containers (`<stem>_NNN.dat`, `Need::Identity`)
+// are fingerprinted by length, last-write time and a checksum over a few blocks spread evenly over the file, the first and
+// the last among them; everything else (`.kfc`, `.kfc_resources`, the executable, the backups, `eml.json`) stays read in
+// full: about 260 MiB, and about 480 MiB once the backups are made. What this kind CANNOT see: an edit that keeps the length, puts the last-write time back
+// and lies between the blocks. Only a program written to hide an edit does all three (Steam's own files are checked
+// against its manifest besides), and that is accepted for these drives. It is a kind of its own in the cache file
+// (`blocks`) and never compared with a CRC of all bytes or with a stamp. A container written in the last seconds
+// (RACY_WINDOW and the two seconds of a FAT time) or while it is looked at is read in full, and so is one whose saved
+// CRC has no blocks beside it yet, once. A volume that could not be tested or named is read in full.
 //
 // Two places hold recorded fingerprints: `memo` (this run: every barrier re-stats instead of re-hashing, and a file
 // replaced or edited since is read again) and `seed` (the cache file of the last run, which is how a start that
 // changes nothing reads nothing). A third, `resume`, holds what an interrupted run had read (`journal`).
 
-use std::{collections::{HashMap, HashSet}, fs::File, io::Read, path::{Path, PathBuf}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::{HashMap, HashSet}, fs::File, io::{Read, Seek, SeekFrom}, path::{Path, PathBuf}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
 use crate::{log::{debug, info, warn}, progress::{Progress, human}};
 
-use super::stamp::{self, Reader, Stamp};
+use super::{blocks, stamp::{self, Reader, Stamp}};
 
 /// (length, last-write time in ns, CRC-64 or stamp digest): the entry of `FileStateCache::files`.
 pub(super) type Sig = (u64, u128, u64);
@@ -80,8 +91,10 @@ pub(super) struct Fingerprint {
     pub sig: Sig,
     /// The stamp the fingerprint was taken under, when it can tell a later change.
     pub stamp: Option<Stamp>,
-    /// `sig.2` is a digest of the stamp, not of the bytes.
+    /// `sig.2` is a digest of the stamp (or of the blocks), not of the bytes.
     pub unread: bool,
+    /// The checksum of the container's blocks, on a drive without change stamps.
+    pub blocks: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -89,12 +102,15 @@ struct Known {
     sig: Sig,
     stamp: Option<Stamp>,
     unread: bool,
+    blocks: Option<u64>,
 }
 
 /// What the run did to get a file's fingerprint.
 enum Action {
     Reuse(Known),
     Record,
+    /// A container on a drive without change stamps: length, time and a few blocks.
+    Blocks,
     Read(Why),
 }
 
@@ -142,6 +158,10 @@ pub struct Plan {
     pub recorded_bytes: u64,
     pub reused_files: usize,
     pub reused_bytes: u64,
+    /// Containers of which only a few blocks are read, the bytes of those blocks and of the whole files.
+    pub sampled_files: usize,
+    pub sampled_bytes: u64,
+    pub sampled_of: u64,
     reasons: Vec<(Why, usize)>,
 }
 
@@ -162,6 +182,10 @@ impl Plan {
             let why = reasons.iter().take(2).map(|(w, n)| format!("{} ({n})", w.text())).collect::<Vec<_>>().join("; ");
             parts.push(format!("reading {} file(s) ({}): {why}", self.read_files, human(self.read_bytes)));
         }
+        if self.sampled_files > 0 {
+            parts.push(format!("{} large data file(s) ({}) checked by size, time and a few blocks each, reading {}",
+                self.sampled_files, human(self.sampled_of), human(self.sampled_bytes)));
+        }
         if self.recorded_files > 0 {
             parts.push(format!("{} file(s) ({}) recorded by their change stamp, not read", self.recorded_files, human(self.recorded_bytes)));
         }
@@ -176,7 +200,7 @@ impl Plan {
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FingerprintStats {
-    /// Bytes read to compute a CRC.
+    /// Bytes read to compute a CRC (of whole files, and of the blocks of `sampled_files`).
     pub hashed_bytes: u64,
     pub hashed_files: usize,
     /// Files whose recorded CRC was reused because the OS stamp showed them unchanged.
@@ -191,6 +215,9 @@ pub struct FingerprintStats {
     /// kiln-eml: bytes the ownership checks hashed (SHA-256 of the receipt's files and backups; ownership.rs). Not part
     /// of the counters above, which are the change cache's own.
     pub ownership_bytes: u64,
+    /// kiln-eml: containers looked at by a few blocks (they also count as reused or recorded); for the log only.
+    #[serde(skip)]
+    pub sampled_files: usize,
 }
 
 impl FingerprintStats {
@@ -211,6 +238,9 @@ impl std::fmt::Display for FingerprintStats {
     /// `hashed 1.2 GiB in 12 file(s), recorded 43 file(s) (47.0 GiB unread), reused 12 file(s) (1.0 GiB not read), 31 ms`
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "hashed {} in {} file(s)", human(self.hashed_bytes), self.hashed_files)?;
+        if self.sampled_files > 0 {
+            write!(f, " and in blocks of {}", self.sampled_files)?;
+        }
         if self.recorded_files > 0 {
             write!(f, ", recorded {} file(s) ({} unread)", self.recorded_files, human(self.recorded_bytes))?;
         }
@@ -229,6 +259,8 @@ struct Gate {
     folder: PathBuf,
     /// The volume the test ran on, or why it did not pass.
     verdict: Result<u64, String>,
+    /// The volume is known to keep no usable change time: the game's containers are told apart by blocks.
+    blocks: bool,
 }
 
 impl Gate {
@@ -241,16 +273,27 @@ impl Gate {
                 folder = folder.display().to_string(), volume = format!("{tested:#x}"),
                 "Change stamps are reliable here; unchanged files are not read again"
             ),
-            Err(why) => warn!(
-                folder = folder.display().to_string(), reason = why.as_str(),
+            Err(distrust) if distrust.coarse => info!(
+                folder = folder.display().to_string(), reason = distrust.why.as_str(),
+                "This drive does not say reliably when a file was changed, so each start reads the game's small files in full, and \
+                 of its large data files the size, the time and a few blocks"
+            ),
+            Err(distrust) => warn!(
+                folder = folder.display().to_string(), reason = distrust.why.as_str(),
                 "Change stamps are not trusted here; every file is read in full"
             ),
         }
-        Self { folder: folder.to_owned(), verdict }
+        let blocks = verdict.as_ref().is_err_and(|d| d.coarse);
+        Self { folder: folder.to_owned(), verdict: verdict.map_err(|d| d.why), blocks }
     }
 
     fn off(folder: &Path) -> Self {
-        Self { folder: folder.to_owned(), verdict: Err("reuse is off".into()) }
+        Self { folder: folder.to_owned(), verdict: Err("reuse is off".into()), blocks: false }
+    }
+
+    /// Is `path` one of the game's containers, to be looked at by blocks?
+    fn samples(&self, path: &Path, need: Need, len: u64) -> bool {
+        self.blocks && need == Need::Identity && path.parent() == Some(self.folder.as_path()) && blocks::applies(path, len)
     }
 
     fn trusts(&self, path: &Path, volume: u64) -> bool {
@@ -334,10 +377,11 @@ impl Fingerprints {
         for (path, &sig) in &saved.files {
             let stamp = saved.stamps.get(path).copied();
             let unread = saved.unread.contains(path);
-            if unread && stamp.is_none() {
+            let blocks = saved.blocks.get(path).copied();
+            if unread && stamp.is_none() && blocks.is_none() {
                 continue; // a digest of a stamp nobody kept: no evidence of anything
             }
-            self.seed.insert(path.clone(), Known { sig, stamp, unread });
+            self.seed.insert(path.clone(), Known { sig, stamp, unread, blocks });
         }
     }
 
@@ -362,7 +406,7 @@ impl Fingerprints {
         if let Some(saved) = super::FileStateCache::read_file(&path) {
             for (p, &sig) in &saved.files {
                 let Some(&stamp) = saved.stamps.get(p) else { continue };
-                self.resume.insert(p.clone(), Known { sig, stamp: Some(stamp), unread: saved.unread.contains(p) });
+                self.resume.insert(p.clone(), Known { sig, stamp: Some(stamp), unread: saved.unread.contains(p), blocks: None });
             }
             if !self.resume.is_empty() {
                 let bytes: u64 = self.resume.values().filter(|k| !k.unread).map(|k| k.sig.0).sum();
@@ -415,6 +459,12 @@ impl Fingerprints {
                     plan.recorded_files += 1;
                     plan.recorded_bytes += len;
                 }
+                Action::Blocks => {
+                    plan.sampled_files += 1;
+                    plan.sampled_bytes += blocks::sampled_bytes();
+                    plan.sampled_of += len;
+                    self.announced.insert(path.clone());
+                }
                 Action::Read(why) => {
                     plan.read_files += 1;
                     plan.read_bytes += len;
@@ -425,9 +475,9 @@ impl Fingerprints {
         }
         if plan.files > 0 {
             let line = plan.describe(what);
-            if plan.read_files + plan.recorded_files > 0 { info!("{line}") } else { debug!("{line}") }
+            if plan.read_files + plan.recorded_files + plan.sampled_files > 0 { info!("{line}") } else { debug!("{line}") }
         }
-        self.progress.announce(plan.read_files, plan.read_bytes);
+        self.progress.announce(plan.read_files + plan.sampled_files, plan.read_bytes + plan.sampled_bytes);
         plan
     }
 
@@ -456,6 +506,18 @@ impl Fingerprints {
     fn decide(&self, path: &Path, need: Need, len: u64, mtime: u128, before: Option<Stamp>, seen: i128) -> Action {
         if !self.reuse {
             return Action::Read(Why::FullHash);
+        }
+        if self.gate.samples(path, need, len) {
+            if !blocks::settled(mtime, seen, self.window) {
+                return Action::Read(Why::Recent);
+            }
+            if self.pinned.contains(path) {
+                return Action::Read(Why::Pinned);
+            }
+            // a CRC saved when the container was too new for blocks: compared with once, which learns them
+            let bare = |k: &Known| !k.unread && k.blocks.is_none() && (k.sig.0, k.sig.1) == (len, mtime);
+            let compare = !self.moot && !self.memo.contains_key(path) && self.seed.get(path).is_some_and(bare);
+            return if compare { Action::Read(Why::Compare) } else { Action::Blocks };
         }
         let Some(now) = before else { return Action::Read(Why::NoStamp) };
         let trusted = self.gate.trusts(path, now.volume);
@@ -499,7 +561,7 @@ impl Fingerprints {
             // a directory (mod folders are walked): nothing to read
             self.memo.remove(path);
             let sig = (by_path.len(), mtime_ns(&by_path)?, CRC64.digest().finalize());
-            return Ok(Fingerprint { sig, stamp: None, unread: false });
+            return Ok(Fingerprint { sig, stamp: None, unread: false, blocks: None });
         }
         let mut file = File::open(path)?;
         // length and last-write time of the file actually opened
@@ -519,16 +581,22 @@ impl Fingerprints {
                 if !known.unread && self.resume.get(path).is_some_and(|r| r.sig == known.sig) {
                     self.read_now.insert(path.to_owned(), known); // an earlier run's work, kept in the journal
                 }
-                return Ok(Fingerprint { sig: known.sig, stamp: known.stamp, unread: known.unread });
+                return Ok(Fingerprint { sig: known.sig, stamp: known.stamp, unread: known.unread, blocks: known.blocks });
             }
             Action::Record => {
                 // `decide` only says Record with a stamp in hand
                 let stamp = before.expect("a stamp");
                 let sig = (len, mtime, stamp_digest(&stamp));
-                self.memo.insert(path.to_owned(), Known { sig, stamp: Some(stamp), unread: true });
+                self.memo.insert(path.to_owned(), Known { sig, stamp: Some(stamp), unread: true, blocks: None });
                 self.stats.recorded_files += 1;
                 self.stats.recorded_bytes += len;
-                return Ok(Fingerprint { sig, stamp: Some(stamp), unread: true });
+                return Ok(Fingerprint { sig, stamp: Some(stamp), unread: true, blocks: None });
+            }
+            Action::Blocks => {
+                if let Some(found) = self.look_at_blocks(path, &mut file, len, mtime)? {
+                    return Ok(found);
+                }
+                file.seek(SeekFrom::Start(0))?; // it changed meanwhile: read in full
             }
             Action::Read(_) => {}
         }
@@ -562,28 +630,78 @@ impl Fingerprints {
         // The CRC describes one version of the file only if nothing changed while it was read, and the stamp can tell
         // a later change only if the change time was already old enough to differ from any later one.
         let after = (self.read)(&file);
-        let after_meta = file.metadata().ok();
-        let steady = total == len
-            && before.is_some()
-            && before == after
-            && after_meta.is_some_and(|m| m.len() == len && mtime_ns(&m).ok() == Some(mtime));
+        let same = total == len && unchanged(&file, len, mtime);
+        if self.gate.samples(path, need, len) {
+            // no stamp says so here: the length, the time and, for the next look, the blocks do
+            if same && blocks::settled(mtime, seen, self.window)
+                && let Some(sum) = self.sample(path, &mut file, len, mtime)?
+            {
+                self.memo.insert(path.to_owned(), Known { sig, stamp: None, unread: false, blocks: Some(sum) });
+                self.pinned.remove(path);
+                return Ok(Fingerprint { sig, stamp: None, unread: false, blocks: Some(sum) });
+            }
+            self.memo.remove(path);
+            self.pinned.insert(path.to_owned());
+            return Ok(Fingerprint { sig, stamp: None, unread: false, blocks: None });
+        }
+        let steady = same && before.is_some() && before == after;
         let settled = before.is_some_and(|b| b.changed.saturating_add(self.window.as_nanos() as i128) <= seen);
         match before {
             Some(stamp) if steady && settled => {
-                let known = Known { sig, stamp: Some(stamp), unread: false };
+                let known = Known { sig, stamp: Some(stamp), unread: false, blocks: None };
                 self.memo.insert(path.to_owned(), known);
                 self.pinned.remove(path);
                 if self.gate.trusts(path, stamp.volume) {
                     self.read_now.insert(path.to_owned(), known);
                     self.write_journal();
                 }
-                Ok(Fingerprint { sig, stamp: Some(stamp), unread: false })
+                Ok(Fingerprint { sig, stamp: Some(stamp), unread: false, blocks: None })
             }
             _ => {
                 self.memo.remove(path);
                 self.pinned.insert(path.to_owned());
-                Ok(Fingerprint { sig, stamp: None, unread: false })
+                Ok(Fingerprint { sig, stamp: None, unread: false, blocks: None })
             }
+        }
+    }
+
+    /// The fingerprint of a container by its blocks: the one recorded for this length, time and block checksum (this
+    /// run's, else the saved one, which may be a CRC of all bytes), else a digest of that checksum. None when the file
+    /// changed while it was looked at.
+    fn look_at_blocks(&mut self, path: &Path, file: &mut File, len: u64, mtime: u128) -> std::io::Result<Option<Fingerprint>> {
+        let Some(sum) = self.sample(path, file, len, mtime)? else { return Ok(None) };
+        let recorded = [self.memo.get(path), self.seed.get(path)].into_iter().flatten()
+            .find(|k| k.blocks == Some(sum) && (k.sig.0, k.sig.1) == (len, mtime))
+            .copied();
+        let not_read = len.saturating_sub(blocks::sampled_bytes());
+        if recorded.is_some() {
+            self.stats.reused_files += 1;
+            self.stats.reused_bytes += not_read;
+        } else {
+            self.stats.recorded_files += 1;
+            self.stats.recorded_bytes += not_read;
+        }
+        // `sample` tags its checksum and takes in the length, so this is no CRC of any file
+        let known = recorded.map_or(Known { sig: (len, mtime, sum), stamp: None, unread: true, blocks: Some(sum) }, |k| Known { stamp: None, ..k });
+        self.memo.insert(path.to_owned(), known);
+        Ok(Some(Fingerprint { sig: known.sig, stamp: None, unread: known.unread, blocks: Some(sum) }))
+    }
+
+    /// The checksum of a container's blocks; None when the file is not `len` bytes from `mtime` any more afterwards.
+    fn sample(&mut self, path: &Path, file: &mut File, len: u64, mtime: u128) -> std::io::Result<Option<u64>> {
+        if !self.announced.remove(path) {
+            self.progress.announce(1, blocks::sampled_bytes());
+        }
+        self.progress.begin_file(&path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+        let (progress, mut read) = (&mut self.progress, 0);
+        let sum = blocks::sample(file, len, |n| { read += n; progress.add(n); });
+        self.progress.end_file();
+        self.stats.hashed_bytes += read;
+        self.stats.sampled_files += 1;
+        match sum {
+            Ok(sum) => Ok(unchanged(file, len, mtime).then_some(sum)),
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(e) => Err(e),
         }
     }
 
@@ -635,7 +753,12 @@ fn stamp_digest(stamp: &Stamp) -> u64 {
     digest.finalize()
 }
 
-fn mtime_ns(meta: &std::fs::Metadata) -> std::io::Result<u128> {
+/// Is the open file still `len` bytes long, with the last-write time `mtime`?
+fn unchanged(file: &File, len: u64, mtime: u128) -> bool {
+    file.metadata().is_ok_and(|m| m.len() == len && mtime_ns(&m).ok() == Some(mtime))
+}
+
+pub(crate) fn mtime_ns(meta: &std::fs::Metadata) -> std::io::Result<u128> {
     Ok(meta.modified()?.duration_since(UNIX_EPOCH).map_err(std::io::Error::other)?.as_nanos())
 }
 
