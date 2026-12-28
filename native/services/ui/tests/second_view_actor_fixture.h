@@ -347,6 +347,14 @@ void actors() {
     now += 1001;
     draw();
     CHECK(b.live && current());
+    // An unreadable cloth entry is not proof that a simulation is missing forever.
+    Address simulation = skeleton.at();
+    b.row[0].pieces = 1;
+    b.row[0].cloth = uintptr_t(&simulation);
+    fail_read_once = uintptr_t(&simulation);
+    draw();
+    draw();
+    CHECK(!fail_read_once && b.live && current());
     clear();
 }
 }  // namespace furniture

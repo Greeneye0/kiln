@@ -44,15 +44,19 @@ struct Groups {
                range(p.skeleton, sizeof guid) && m.get(p.skeleton, &guid) && bool(guid);
     }
 };
-inline bool sound(Mem& m, const Instance& part) {
-    if (!part.pieces) return true;
-    if (part.pieces > 64 || !range(part.cloth, part.pieces * 104)) return false;
+enum class Cloth { ready, unreadable, broken };
+inline Cloth cloth_state(Mem& m, const Instance& part) {
+    if (!part.pieces) return Cloth::ready;
+    if (part.pieces > 64 || !range(part.cloth, part.pieces * 104)) return Cloth::broken;
     for (uint32_t i = 0; i != part.pieces; ++i) {
         Address simulation;
         // kiln-game-value: sigdb @items/Cloth, Town Portals OwnedClothSound, one simulation per piece
-        if (!m.get(part.cloth + i * 0x68, &simulation) || !range(simulation, 8)) return false;
+        if (!m.get(part.cloth + i * 0x68, &simulation)) return Cloth::unreadable;
+        if (!range(simulation, 8)) return Cloth::broken;
+        uint64_t header;
+        if (!m.get(simulation, &header)) return Cloth::unreadable;
     }
-    return true;
+    return Cloth::ready;
 }
 
 struct Actor {
@@ -101,6 +105,11 @@ struct Actors {
         const auto i = group & 65535;
         blocked[i / 64] |= uint64_t(1) << (i % 64);
         bad[i] = {group, t.source, t.guid};
+    }
+    bool cloth(Mem& m, Id group, const Twin& t, const Instance& y) {
+        const auto state = cloth_state(m, y);
+        if (state == Cloth::broken) ban(group, t);
+        return state == Cloth::ready;
     }
     bool banned(Step& s, Id group) {
         const auto i = group & 65535;
@@ -169,7 +178,7 @@ struct Actors {
                 !s.model(x, guid) || part.guid != guid || !s.same(part, x, y) || y.group != a.group.own) return KILN_RENDER_VIEW_INVALID;
             if (!i && (a.d = x.transform.distance(s.shot)) > squared(double(s.opt.actor_range) + 20))
                 return KILN_RENDER_VIEW_DISTANCE;
-            if (!sound(s.m, y)) { ban(a.group.source, part); return KILN_RENDER_VIEW_CLOTH; }
+            if (!cloth(s.m, a.group.source, part, y)) return KILN_RENDER_VIEW_CLOTH;
             if (refresh && !s.apply(part, x, y, true)) return KILN_RENDER_VIEW_INVALID;
             current = x.next;
         }
@@ -230,7 +239,7 @@ struct Actors {
             parts.push_back({id, made, model});
             ++a.count;
             if (!s.same(parts.back(), x, y) || y.group) return KILN_RENDER_VIEW_INVALID;
-            if (!sound(s.m, y)) { ban(a.group.source, parts.back()); return KILN_RENDER_VIEW_CLOTH; }
+            if (!cloth(s.m, a.group.source, parts.back(), y)) return KILN_RENDER_VIEW_CLOTH;
             id = made;
         }
         for (auto id : ids) if (!s.to.live(s.m, id)) return KILN_RENDER_VIEW_INVALID;

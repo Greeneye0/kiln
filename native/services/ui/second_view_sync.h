@@ -236,7 +236,7 @@ struct Sync {
                 Guid guid;
                 if (at != s.from.at(t.source) || !s.from.read(m, t.source, x) || x.group != a.group.source ||
                     !s.model(x, guid) || guid != t.guid || !s.same(t, x, y) || y.group != a.group.own ||
-                    !y.meshes || !sound(m, y)) return false;
+                    !y.meshes || cloth_state(m, y) != Cloth::ready) return false;
                 at = x.next;
             }
             if (at) return false;
