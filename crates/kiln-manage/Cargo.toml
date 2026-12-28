@@ -51,7 +51,7 @@ sha1 = "0.11"
 unicode-normalization = "0.1"
 # marker search in loader DLLs of 20 MB and more (Kiln Doctor's check before Play)
 memchr = "2"
-zip = { version = "9", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.9.0", optional = true, default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # 7z packages (Apache-2.0, pure Rust; no AES: password-protected archives are refused). bzip2 is libbz2-rs-sys, ppmd-rust
 # is a Rust port: nothing here needs a C compiler, so the Windows cross build stays as it is.
 sevenz-rust2 = { version = "0.25", optional = true, default-features = false, features = ["bzip2", "ppmd", "deflate"] }
