@@ -401,4 +401,88 @@ public sealed unsafe class ReceivedTests : IDisposable
             NativeMemory.Free(r);
         }
     }
+
+    // ---- v5 (1.0.0): the fresh reward an item is ----
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int ListenV5(ulong owner, uint size, delegate* unmanaged[Cdecl]<ReceivedNative.RowV5*, uint, void*, void> fn, void* user,
+        ulong* handle)
+    {
+        _listenVersion = 5;
+        _listenSize = size;
+        *handle = 5;
+        return size == (uint)sizeof(ReceivedNative.RowV5) ? ItemsNative.Ok : ItemsNative.InvalidArgument;
+    }
+
+    private static ReceivedNative.RowV5 RowV5(uint kind, ulong reward, uint source, uint flags) =>
+        new() { V3 = RowV3(kind, ReceivedNative.OriginUnknown, ""), Reward = reward, RewardSource = source, RewardFlags = flags };
+
+    [Fact]
+    public void The_v5_mirrors_have_the_headers_layouts()
+    {
+        // kiln_items_received.h v5: KilnItemsReceivedV5 200 bytes (reward 184, reward_source 192, reward_flags 196), the table 64
+        Assert.Equal((200, 64), (sizeof(ReceivedNative.RowV5), sizeof(ReceivedNative.TableV5)));
+        Assert.Equal(184, (int)Marshal.OffsetOf<ReceivedNative.RowV5>(nameof(ReceivedNative.RowV5.Reward)));
+        Assert.Equal(192, (int)Marshal.OffsetOf<ReceivedNative.RowV5>(nameof(ReceivedNative.RowV5.RewardSource)));
+        Assert.Equal(196, (int)Marshal.OffsetOf<ReceivedNative.RowV5>(nameof(ReceivedNative.RowV5.RewardFlags)));
+        Assert.Equal((4u, 1u), (ReceivedNative.StatusHasRewards, ReceivedNative.RewardGround));
+    }
+
+    [Fact]
+    public void A_fresh_reward_is_told_from_a_pick_up()
+    {
+        var mods = new ItemsReceived.ModNames();
+        var crop = ItemsReceived.Of(RowV5(ReceivedNative.KindWorld, 42, (uint)GatherSource.Plant, 0), mods);
+        Assert.Equal((true, 42ul, GatherSource.Plant, false), (crop.Fresh, crop.RewardId, crop.RewardSource, crop.RewardFromGround));
+        var log = ItemsReceived.Of(RowV5(ReceivedNative.KindWorld, 43, (uint)GatherSource.Node, ReceivedNative.RewardGround), mods);
+        Assert.Equal((true, 43ul, GatherSource.Node, true), (log.Fresh, log.RewardId, log.RewardSource, log.RewardFromGround));
+        var dug = ItemsReceived.Of(RowV5(ReceivedNative.KindCreated, 44, (uint)GatherSource.Terrain, 0), mods);
+        Assert.Equal((ReceivedKind.Created, true, GatherSource.Terrain), (dug.Kind, dug.Fresh, dug.RewardSource));
+        // dropped and picked up again: a row without a reward, whatever else it says
+        var again = ItemsReceived.Of(RowV5(ReceivedNative.KindWorld, 0, (uint)GatherSource.Node, ReceivedNative.RewardGround), mods);
+        Assert.Equal((false, 0ul, GatherSource.None, false), (again.Fresh, again.RewardId, again.RewardSource, again.RewardFromGround));
+        // a source this Kiln does not know: still a fresh reward
+        var later = ItemsReceived.Of(RowV5(ReceivedNative.KindWorld, 45, 99, 0), mods);
+        Assert.Equal((true, GatherSource.None), (later.Fresh, later.RewardSource));
+        // an older kiln-items.dll's row
+        Assert.False(ItemsReceived.Of(RowV3(ReceivedNative.KindWorld, ReceivedNative.OriginUnknown, ""), mods).Fresh);
+        _fields[0].SetValue(null, null);  // names without this test's table
+        _fields[1].SetValue(null, null);
+        Assert.Contains("fresh from Node (reward 43, off the ground)", log.ToString());
+        Assert.DoesNotContain("fresh", again.ToString());
+    }
+
+    [Fact]
+    public void The_v5_table_is_preferred_and_its_bit_says_whether_rewards_are_named()
+    {
+        var table = new ReceivedNative.TableV5();
+        table.V4.V3.V2 = new ReceivedNative.TableV2 { V1 = *_r, ListenV2 = &ListenV2 };
+        table.V4.V3.ListenV3 = &ListenV3;
+        table.ListenV5 = &ListenV5;
+        table.V4.V3.V2.V1.Header = new ServiceHeader { Size = (uint)sizeof(ReceivedNative.TableV5), Version = 5 };
+        var listener = typeof(ItemsReceived).GetField("_listener", Statics)!;
+        var failed = typeof(ItemsReceived).GetField("_failed", Statics)!;
+        var (wasListener, wasFailed) = (listener.GetValue(null), failed.GetValue(null));
+        using var sub = Events.On<ItemsReceivedEvent>(_ => { });
+        try
+        {
+            ReceivedNative.UseForTests(&table.V4.V3.V2.V1);
+            listener.SetValue(null, 0UL);
+            failed.SetValue(null, false);
+            typeof(ItemsReceived).GetMethod("Sync", Statics)!.Invoke(null, new object[] { 1UL });
+            Assert.Equal((5, 200u, 5ul), (_listenVersion, _listenSize, (ulong)listener.GetValue(null)!));
+
+            Assert.False(Items.FreshRewardsAvailable);  // items.gathering is off on this build
+            _reserved2 = ReceivedNative.StatusHasRewards;
+            Assert.True(Items.FreshRewardsAvailable);
+            table.V4.V3.V2.V1.Header.Size = (uint)sizeof(ReceivedNative.TableV4);  // an older kiln-items.dll
+            Assert.False(Items.FreshRewardsAvailable);
+        }
+        finally
+        {
+            listener.SetValue(null, wasListener);
+            failed.SetValue(null, wasFailed);
+            ReceivedNative.UseForTests(_r);
+        }
+    }
 }

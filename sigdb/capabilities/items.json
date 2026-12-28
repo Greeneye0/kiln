@@ -5379,14 +5379,15 @@
       ],
       "api": [
         "ItemsReceivedEvent",
-        "Items.ReceivedEventsAvailable"
+        "Items.ReceivedEventsAvailable",
+        "Items.FreshRewardsAvailable"
       ],
       "evidence": [
         "native/services/items/received.cpp",
         "docs/re/items.md#25-items-arriving-the-pickup-notice-and-moves-like-a-pickup-020-dev3211-lane-items-received-dis-cap"
       ],
       "confidence": "checked",
-      "note": "reads each committed server-world transaction's op list inside the game's commit; nothing written, the commit runs unchanged"
+      "note": "reads each committed server-world transaction's op list inside the game's commit; nothing written, the commit runs unchanged. v5 rows (1.0.0) name the fresh reward an item is, while items.gathering is on"
     },
     "items.contents": {
       "kind": "sigdb-feature",
@@ -5882,6 +5883,306 @@
       ],
       "confidence": "checked",
       "note": "Server world only (dedicated server or hosted client server world). Lazily mid-hooks WaitForLootFishAddItemCall on the first non-default catchCountFactor, rule, or FishCaughtEvent subscriber. Fault turns only fishing.catch_count off."
+    },
+    "items.gathering": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "items.transaction"
+        ],
+        "symbols": [
+          "gather/PlantGive",
+          "gather/NodeDrops",
+          "gather/NodePut",
+          "gather/NodeNext",
+          "gather/NodeItemAmount",
+          "gather/NodeTemplateParts",
+          "gather/NodeSpawned",
+          "gather/NodeBagGive",
+          "gather/DigGive",
+          "gather/BreakableCall",
+          "gather/BreakableLoot",
+          "gather/BreakableSpawned",
+          "gather/BreakableDone",
+          "gather/PieceLoot",
+          "gather/PieceNext",
+          "gather/SpawnLoot",
+          "gather/LootSpawned",
+          "gather/RegrowGive",
+          "gather/RegrowNext"
+        ],
+        "constants": [
+          "gather/plant.tx",
+          "gather/plant.host_sp",
+          "gather/hit.source",
+          "gather/node.source_bp",
+          "gather/hit.root",
+          "gather/hit.target",
+          "gather/node.state_bp",
+          "gather/node.rng_sp",
+          "gather/node.transform_bp",
+          "gather/node.count",
+          "gather/node.parts",
+          "gather/node.target_sp",
+          "gather/node.bag_tx",
+          "gather/dig.count_sp",
+          "gather/dig.list_sp",
+          "gather/dig.cap_bp",
+          "gather/breakable.item_sp",
+          "gather/breakable.amount_sp",
+          "gather/breakable.level_sp",
+          "gather/breakable.rng_bp",
+          "gather/piece.event_at",
+          "gather/piece.event_bp"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "gather/PlantGive",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/NodeDrops",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/NodeItemAmount",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/NodeTemplateParts",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/NodeSpawned",
+          "mode": "observe",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/NodeBagGive",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/DigGive",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/BreakableCall",
+          "mode": "observe",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/BreakableLoot",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/BreakableSpawned",
+          "mode": "observe",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/PieceLoot",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/LootSpawned",
+          "mode": "observe",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        },
+        {
+          "symbol": "gather/RegrowGive",
+          "mode": "steer",
+          "at": "native/services/items/gather.cpp#ensure_hooks"
+        }
+      ],
+      "writes": [
+        {
+          "what": "a taken plant's stacks, on their way into the inventory transaction: the list a listener left, in memory of Kiln's that lives through the give loop",
+          "via": [
+            "gather/PlantGive"
+          ],
+          "constants": [
+            "gather/plant.tx",
+            "gather/plant.host_sp"
+          ],
+          "at": "native/services/items/gather.cpp#plant"
+        },
+        {
+          "what": "one blow's drops: which entry each turn of the loop delivers, its item and its amount (the loop's own count and the loose item's components)",
+          "via": [
+            "gather/NodeDrops",
+            "gather/NodePut",
+            "gather/NodeNext",
+            "gather/NodeItemAmount",
+            "gather/NodeTemplateParts",
+            "gather/NodeBagGive"
+          ],
+          "constants": [
+            "gather/node.count",
+            "gather/node.parts",
+            "gather/node.rng_sp"
+          ],
+          "at": "native/services/items/gather.cpp#blow_turn"
+        },
+        {
+          "what": "what dug ground pays out: the list { item, count } before the game gives it and copies it into the undo record",
+          "via": [
+            "gather/DigGive"
+          ],
+          "constants": [
+            "gather/dig.count_sp",
+            "gather/dig.list_sp",
+            "gather/dig.cap_bp"
+          ],
+          "at": "native/services/items/gather.cpp#dig"
+        },
+        {
+          "what": "a broken object's loot: the rolled item and amount; further pieces through the game's own SpawnRandomLoot; none leaves by the roll's own way out",
+          "via": [
+            "gather/BreakableLoot",
+            "gather/BreakableDone",
+            "gather/PieceLoot",
+            "gather/PieceNext",
+            "gather/SpawnLoot"
+          ],
+          "constants": [
+            "gather/breakable.item_sp",
+            "gather/breakable.amount_sp",
+            "gather/breakable.level_sp",
+            "gather/breakable.rng_bp"
+          ],
+          "at": "native/services/items/gather.cpp#put_pieces"
+        },
+        {
+          "what": "the item and count of fruit that grows back into a plant's own inventory; further items through the same AddItem",
+          "via": [
+            "gather/RegrowGive",
+            "gather/RegrowNext"
+          ],
+          "at": "native/services/items/gather.cpp#regrow"
+        }
+      ],
+      "api": [
+        "kiln.gather",
+        "Kiln.Gathering",
+        "Kiln.GatherReward",
+        "Kiln.GatherLine",
+        "Items.FreshRewardsAvailable"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/gather.json",
+        "native/services/items/gather.cpp#ensure_hooks",
+        "docs/re/gathering.md"
+      ],
+      "confidence": "checked",
+      "note": "Server world only (dedicated server or hosted client server world). The hooks go in with the first Gathering.OnReward handler or the first ItemsReceivedEvent subscriber; without a handler they read the listener count and leave the game's registers and memory as they are. A fault gives the game's own reward; after eight the feature is off until a restart."
+    },
+    "kiln.gather": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.items",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.items"
+        ],
+        "features": [
+          "items.gathering"
+        ]
+      },
+      "writes": [
+        {
+          "what": "a taken plant's stacks, on their way into the inventory transaction: the list a listener left, in memory of Kiln's that lives through the give loop",
+          "via": [
+            "gather/PlantGive"
+          ],
+          "constants": [
+            "gather/plant.tx",
+            "gather/plant.host_sp"
+          ],
+          "at": "native/services/items/gather.cpp#plant"
+        },
+        {
+          "what": "one blow's drops: which entry each turn of the loop delivers, its item and its amount (the loop's own count and the loose item's components)",
+          "via": [
+            "gather/NodeDrops",
+            "gather/NodePut",
+            "gather/NodeNext",
+            "gather/NodeItemAmount",
+            "gather/NodeTemplateParts",
+            "gather/NodeBagGive"
+          ],
+          "constants": [
+            "gather/node.count",
+            "gather/node.parts",
+            "gather/node.rng_sp"
+          ],
+          "at": "native/services/items/gather.cpp#blow_turn"
+        },
+        {
+          "what": "what dug ground pays out: the list { item, count } before the game gives it and copies it into the undo record",
+          "via": [
+            "gather/DigGive"
+          ],
+          "constants": [
+            "gather/dig.count_sp",
+            "gather/dig.list_sp",
+            "gather/dig.cap_bp"
+          ],
+          "at": "native/services/items/gather.cpp#dig"
+        },
+        {
+          "what": "a broken object's loot: the rolled item and amount; further pieces through the game's own SpawnRandomLoot; none leaves by the roll's own way out",
+          "via": [
+            "gather/BreakableLoot",
+            "gather/BreakableDone",
+            "gather/PieceLoot",
+            "gather/PieceNext",
+            "gather/SpawnLoot"
+          ],
+          "constants": [
+            "gather/breakable.item_sp",
+            "gather/breakable.amount_sp",
+            "gather/breakable.level_sp",
+            "gather/breakable.rng_bp"
+          ],
+          "at": "native/services/items/gather.cpp#put_pieces"
+        },
+        {
+          "what": "the item and count of fruit that grows back into a plant's own inventory; further items through the same AddItem",
+          "via": [
+            "gather/RegrowGive",
+            "gather/RegrowNext"
+          ],
+          "at": "native/services/items/gather.cpp#regrow"
+        }
+      ],
+      "api": [
+        "Kiln.Gathering"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_gather.h",
+        "native/services/items/gather.cpp#t_status"
+      ],
+      "confidence": "checked",
+      "note": "Published by kiln-items.dll next to kiln.items. A fresh reward from gathering, after the game's own bonuses and before delivery: listeners read and replace its lines."
     },
     "kiln.fishing": {
       "kind": "service",

@@ -884,7 +884,9 @@ public sealed class PlayerGaveUpEvent : KilnEvent, IEntityEvent
 /// <see cref="Filled"/>). Before a container fills, <see cref="LootLevel"/>, <see cref="LootNode"/> and
 /// <see cref="LootTier"/> change what it fills with (since 0.2.0-dev.32.37).</summary>
 /// <remarks>The game spawns loot from the creature's death sequence, which only runs near a player: a creature killed
-/// where no player is has no loot (and no game EntityDiedEvent) until one comes near.</remarks>
+/// where no player is has no loot (and no game EntityDiedEvent) until one comes near. This event is for what a dead creature
+/// leaves. What is gathered (a crop, a tree, a rock, dug ground, a broken barrel) is Kiln.Items' <c>Gathering.OnReward</c>:
+/// it has the items themselves in a list, before they exist.</remarks>
 public sealed class EntityDropsEvent : CancelableEvent, IEntityEvent
 {
     /// <summary>For event filters (<see cref="EventFilter"/>): the victim, the container or the killer. Since 0.2.0-dev.27.</summary>

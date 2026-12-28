@@ -109,7 +109,7 @@ void through_listeners() {
     }, nullptr, &b, fine);
     all.listen(3, 0, [](KilnGatherReward* r, void*) {
         order += 'c';
-        order += r->count == 2 && r->lines[0].amount == 10 && r->causer == 7 ? '+' : '-';
+        order += r->count == 2 && r->lines[0].amount == 10 && r->causer == 7 && r->game_count == 1 && r->game[0].amount == 5 ? '+' : '-';
         r->set(r, nullptr, 0);
         throw 1;
     }, nullptr, &c, fine);
@@ -120,7 +120,7 @@ void through_listeners() {
     std::vector<Line> out;
     std::atomic<uint64_t> faults{0};
     const bool changed = run(head, game, *all.read(), call, &out, &faults);
-    check(order == "bac+", "higher priority first, then in the order they came; each sees the lines before it, nobody else's scribbles");
+    check(order == "bac+", "higher priority first, then in the order they came; each sees the lines before it and the game's own, nobody else's scribbles");
     check(changed && out.size() == 2 && out[0].amount == 10 && out[1].item == kResin && faults == 1, "one that faults leaves the others' work as it was");
     all.unlisten(a), all.unlisten(b), all.unlisten(c);
     check(all.empty() && all.unlisten(a) == KILN_ERR_NOT_FOUND, "gone is gone");

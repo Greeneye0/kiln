@@ -384,3 +384,49 @@ static Kiln.ItemSelector.Parse(string! json) -> Kiln.ItemSelector!
 static Kiln.ItemSelector.Where(string! field, object! value, string! id = "*") -> Kiln.ItemSelector!
 static Kiln.ItemSelector.Where(System.Collections.Generic.IReadOnlyDictionary<string!, object!>? where, string! id = "*", System.Collections.Generic.IEnumerable<string!>? has = null, System.Collections.Generic.IEnumerable<string!>? hasNot = null) -> Kiln.ItemSelector!
 static readonly Kiln.ItemSelector.All -> Kiln.ItemSelector!
+Kiln.Gathering
+Kiln.GatherLine
+Kiln.GatherLine.Added.get -> bool
+Kiln.GatherLine.Amount.get -> int
+Kiln.GatherLine.Amount.set -> void
+Kiln.GatherLine.DisplayName.get -> string!
+Kiln.GatherLine.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GatherLine.GameAmount.get -> int
+Kiln.GatherLine.GameItem.get -> Kiln.ItemId
+Kiln.GatherLine.Item.get -> Kiln.ItemId
+Kiln.GatherLine.Item.set -> void
+Kiln.GatherLine.Level.get -> int
+Kiln.GatherReward
+Kiln.GatherReward.Add(Kiln.ItemId item, int amount) -> Kiln.GatherLine!
+Kiln.GatherReward.Causer.get -> Kiln.EntityId
+Kiln.GatherReward.Clear() -> void
+Kiln.GatherReward.DisplayName.get -> string!
+Kiln.GatherReward.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GatherReward.Entity.get -> Kiln.EntityId
+Kiln.GatherReward.Id.get -> ulong
+Kiln.GatherReward.Last.get -> bool
+Kiln.GatherReward.Lines.get -> System.Collections.Generic.IReadOnlyList<Kiln.GatherLine!>!
+Kiln.GatherReward.Planted.get -> bool?
+Kiln.GatherReward.Player.get -> Kiln.EntityId
+Kiln.GatherReward.Position.get -> Kiln.WorldPosition?
+Kiln.GatherReward.Remove(Kiln.GatherLine! line) -> bool
+Kiln.GatherReward.Source.get -> Kiln.GatherSource
+Kiln.GatherReward.Template.get -> System.Guid
+Kiln.GatherReward.ToBag.get -> bool
+Kiln.GatherSource
+Kiln.GatherSource.Breakable = 4 -> Kiln.GatherSource
+Kiln.GatherSource.Fishing = 6 -> Kiln.GatherSource
+Kiln.GatherSource.Node = 2 -> Kiln.GatherSource
+Kiln.GatherSource.None = 0 -> Kiln.GatherSource
+Kiln.GatherSource.Plant = 1 -> Kiln.GatherSource
+Kiln.GatherSource.Regrowth = 5 -> Kiln.GatherSource
+Kiln.GatherSource.Terrain = 3 -> Kiln.GatherSource
+Kiln.ItemsReceivedEvent.Fresh.get -> bool
+Kiln.ItemsReceivedEvent.RewardFromGround.get -> bool
+Kiln.ItemsReceivedEvent.RewardId.get -> ulong
+Kiln.ItemsReceivedEvent.RewardSource.get -> Kiln.GatherSource
+override Kiln.GatherLine.ToString() -> string!
+override Kiln.GatherReward.ToString() -> string!
+static Kiln.Gathering.Available.get -> bool
+static Kiln.Gathering.OnReward(System.Action<Kiln.GatherReward!>! handler, int priority = 0) -> System.IDisposable!
+static Kiln.Items.FreshRewardsAvailable.get -> bool

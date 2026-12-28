@@ -87,6 +87,10 @@ typedef struct KilnGatherReward {
      * or AMOUNT line whose origin is no line of the game's, an amount for item 0. An item this server does not know is not
      * given: the game's own line goes out in its place, an added line is left out, and kiln.log says so once. */
     KilnResult(KILN_CALL* set)(struct KilnGatherReward* reward, const KilnGatherLine* lines, uint32_t count); /* 88 */
+    const KilnGatherLine* game; /* 96: the game's own lines, whatever the listeners before this one did; a line's origin is an
+                                   index into them. Valid during the call */
+    uint32_t game_count;       /* 104 */
+    uint32_t reserved;         /* 108: 0 */
 } KilnGatherReward;
 
 typedef void(KILN_CALL* KilnGatherFn)(KilnGatherReward* reward, void* user);
@@ -116,9 +120,9 @@ typedef struct KilnGatherApi {
 }
 static_assert(sizeof(KilnGatherLine) == 40 && offsetof(KilnGatherLine, item) == 16 && offsetof(KilnGatherLine, level) == 32,
               "KilnGatherLine layout (managed mirror: Kiln.Items/Gathering.cs)");
-static_assert(sizeof(void*) != 8 || (sizeof(KilnGatherReward) == 96 && offsetof(KilnGatherReward, template_guid) == 32 &&
+static_assert(sizeof(void*) != 8 || (sizeof(KilnGatherReward) == 112 && offsetof(KilnGatherReward, template_guid) == 32 &&
                                      offsetof(KilnGatherReward, position) == 48 && offsetof(KilnGatherReward, lines) == 72 &&
-                                     offsetof(KilnGatherReward, set) == 88),
+                                     offsetof(KilnGatherReward, set) == 88 && offsetof(KilnGatherReward, game) == 96),
               "KilnGatherReward layout");
 static_assert(sizeof(KilnGatherStatus) == 168 && offsetof(KilnGatherStatus, rewards) == 16 && offsetof(KilnGatherStatus, reason) == 40,
               "KilnGatherStatus layout");

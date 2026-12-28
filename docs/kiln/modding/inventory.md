@@ -90,6 +90,12 @@ source, the popup, the knowledge. Slots, rules, ledger and statuses are the plai
 nothing. To see every item that enters a player's inventories, whoever moved it, subscribe to `ItemsReceivedEvent` instead
 ([services/items.md](../services/items.md#items-received-since-020-dev3211)).
 
+### More, fewer or other items from gathering (since 1.0)
+`Gathering.OnReward` hands your mod every fresh reward before it is delivered: a crop, a blow on a tree or a rock, dug ground, a
+broken barrel. Change the amounts, the items, or add one. Don't do this afterwards with `Items.Give`: a reward that lies on the
+ground can be picked up by anybody, dropped and picked up again. The table of who gets what and when, and the examples, are in
+[services/items.md](../services/items.md#gathering-who-gets-what-and-when-since-10).
+
 ### Replacing an item so other mods can follow it (since 0.2.0-dev.32.11)
 A mod that swaps an item for another (a leveller's copy at the player's level, the next tier, a re-rolled piece) used to take
 the old one and give the new one: two transactions, and to every other mod the new piece is just something `Created` that

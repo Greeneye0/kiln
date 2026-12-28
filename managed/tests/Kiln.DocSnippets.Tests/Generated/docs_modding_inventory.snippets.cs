@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_inventory_2
     {
         public override void OnLoad()
         {
-#line 100 "docs/kiln/modding/inventory.md"
+#line 106 "docs/kiln/modding/inventory.md"
 // the replacing mod: when a piece of gear arrives, give a levelled copy in its place
 Events.On<ItemsReceivedEvent>(e =>
 {
@@ -41,7 +41,7 @@ namespace DocSnippets.docs_modding_inventory_3
     {
         public async Task Run()
         {
-#line 135 "docs/kiln/modding/inventory.md"
+#line 141 "docs/kiln/modding/inventory.md"
 if (Items.StackReplacesAvailable && Items.Read(player) is { } inventory)
     foreach (var s in inventory.Slots)
         if (s.Item == freshMeat)
@@ -64,7 +64,7 @@ namespace DocSnippets.docs_modding_inventory_4
     {
         public async Task Run()
         {
-#line 159 "docs/kiln/modding/inventory.md"
+#line 165 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
 var seen = Items.Read(player)!.Slots.First(s => s.Item == flint);   // what the player dragged
 var spot = Items.Read(chest)!.Slots.First(s => s.IsEmpty);          // where they dropped it
@@ -89,7 +89,7 @@ namespace DocSnippets.docs_modding_inventory_5
     {
         public async Task Run()
         {
-#line 196 "docs/kiln/modding/inventory.md"
+#line 202 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Capabilities.Is(Items.InventoryKindsCapability)) return;
 if (!Capabilities.Is("items.move")) return;
 var access = Items.MayAccessChest(actor, chest, checkLocks: true);
@@ -117,7 +117,7 @@ namespace DocSnippets.docs_modding_inventory_6
     {
         public async Task Run()
         {
-#line 223 "docs/kiln/modding/inventory.md"
+#line 229 "docs/kiln/modding/inventory.md"
 if (!Items.Available || !Items.MovesWithinAvailable) return;    // kiln.items, and moves within one owner on this Kiln
 var bag = Items.Read(player)!.Slots;
 var dragged = bag.First(s => s.Item == flint);                    // what the player dragged in the mod's grid
@@ -135,7 +135,7 @@ namespace DocSnippets.docs_modding_inventory_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 321 "docs/kiln/modding/inventory.md"
+#line 327 "docs/kiln/modding/inventory.md"
 private void MakeFoodChest(EntityId chest)
 {
     var change = Containers.SetAccepts(chest, ItemSelector.Where("category", "food"));
@@ -152,7 +152,7 @@ namespace DocSnippets.docs_modding_inventory_14
 {
     public sealed partial class Snippet : Mod
     {
-#line 578 "docs/kiln/modding/inventory.md"
+#line 584 "docs/kiln/modding/inventory.md"
 public sealed class Upgrades { public Dictionary<ItemUid, int> Levels { get; set; } = []; }
 
 void Upgrade(ItemInstanceRef sword)                              // on the server, tick thread

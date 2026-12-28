@@ -236,6 +236,8 @@ bool run(const KilnGatherReward& head, const std::vector<Line>& game, const List
         before = call.lines;
         call.view = head;  // what a listener wrote into its copy reaches nobody
         call.view.set = &set_lines;
+        call.view.game = game.data();
+        call.view.game_count = static_cast<uint32_t>(game.size());
         call.show();
         call.open = true;
         const bool fine = guarded(*l, &call.view);

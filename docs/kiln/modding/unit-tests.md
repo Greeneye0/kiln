@@ -931,6 +931,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.gameplay.hammer | unavailable | `kiln.gameplay.hammer` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gameplay.protect | unavailable | `kiln.gameplay.protect` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gate.actions | unavailable | `kiln.gate.actions` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.gather | unavailable | `kiln.gather` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.hooks | unavailable | `kiln.hooks` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.item_costs | unavailable | `kiln.item_costs` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.items.layout | unavailable | `kiln.items.layout` | no fake: the service finds no native table, so its own Available is false and its row says offline |
