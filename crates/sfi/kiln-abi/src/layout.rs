@@ -1635,7 +1635,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorPresetTile, reserved) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorPresetTile, image_key) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorPresetTile, name) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 136);
     assert!(core::mem::align_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, status) == 8);
@@ -1653,6 +1653,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, set_presets) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, mark_preset) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, draft_preset) == 120);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, supply_png) == 128);
     assert!(core::mem::size_of::<crate::services::kiln_chat::KilnChatPlayer>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_chat::KilnChatPlayer>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatPlayer, size) == 0);

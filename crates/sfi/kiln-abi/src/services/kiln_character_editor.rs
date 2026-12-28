@@ -219,4 +219,5 @@ pub struct KilnCharacterEditorApi {
     pub set_presets: Option<unsafe extern "C" fn(KilnOwner, *const KilnCharEditorPresetTile, u32) -> KilnResult>,
     pub mark_preset: Option<unsafe extern "C" fn(u64, u64, u32) -> KilnResult>,
     pub draft_preset: Option<unsafe extern "C" fn(*const u8, u64) -> KilnResult>,
+    pub supply_png: Option<unsafe extern "C" fn(KilnOwner, u64, *const core::ffi::c_void, u64, u32, u32) -> KilnResult>,
 }

@@ -13,7 +13,7 @@
 namespace kiln::chareditor {
 namespace {
 
-constexpr uint32_t kGround = 0x18;  // behind a picture with see-through parts: the page's dark
+constexpr uint32_t kGround = 0x18;  // kiln-game-value: not a game value: the dark Kiln puts behind see-through parts
 
 struct Span {
     uint32_t from = 0, to = 0;
