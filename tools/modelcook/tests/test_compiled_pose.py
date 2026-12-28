@@ -43,9 +43,7 @@ class Models(CM.Both):
         nodes = copy.deepcopy(rest)
         for node in nodes:
             if rnd.random() < .8:
-                node["rotation"] = [a + rnd.uniform(-.6, .6) for a in node.get("rotation", (0, 0, 0, 1))]
-                size = sum(x * x for x in node["rotation"]) ** .5
-                node["rotation"] = [x / size for x in node["rotation"]]
+                node["rotation"] = L.rotation([a + rnd.uniform(-.6, .6) for a in node.get("rotation", (0, 0, 0, 1))])
             if rnd.random() < .3:
                 node["translation"] = [x + rnd.uniform(-.1, .1) for x in node["translation"]]
             if not clean and rnd.random() < .3:

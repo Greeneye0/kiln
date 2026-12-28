@@ -4,6 +4,7 @@
     python3 -m unittest discover -s tools/modelcook/tests -p test_compiled_lines.py
 """
 import json
+import math
 import os
 import random
 import shutil
@@ -27,14 +28,19 @@ from cook import cache as CA, gltf as G, recipe, shared, steps  # noqa: E402
 needs_kiln = skipUnless(CM.EXE, "set KILN_TEST_MODELS to kiln")
 
 
+def rotation(q):
+    """Generate identical inputs across Python versions and platforms, independent of sum and pow rounding."""
+    size = math.sqrt(math.fsum(x * x for x in q))
+    return [x / size for x in q]
+
+
 def tree(rnd, plain, lines):
     """Nodes of `plain` joints that stay and the lines [how many joints], with their first and last names."""
     nodes = [dict(name="p0", children=[], translation=[0, 1, 0])]
 
     def hang(name, under):
         q = [rnd.uniform(-1, 1) for _ in range(4)]
-        n = sum(x * x for x in q) ** .5
-        nodes.append(dict(name=name, children=[], translation=[rnd.uniform(-.2, .2) for _ in range(3)], rotation=[x / n for x in q]))
+        nodes.append(dict(name=name, children=[], translation=[rnd.uniform(-.2, .2) for _ in range(3)], rotation=rotation(q)))
         nodes[under]["children"].append(len(nodes) - 1)
         return len(nodes) - 1
     order = [("plain", 0)] * (plain - 1) + [("line", n) for n in lines]
