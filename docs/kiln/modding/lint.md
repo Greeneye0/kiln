@@ -445,18 +445,28 @@ Fix: declare `"clients": "mod"` (quick fix), or use one of the game's VFX.
 ### KL212 locale-key
 Warning (a hint for a stray key). The files of `locales/` (`<language>.json`, the mod's texts for `Mod.Text`, see
 [lifecycle.md](lifecycle.md#mod-texts-locales)) against the English one. A player whose language lacks a key reads
-English for it, so a gap is a warning. Three findings share the code:
+English for it, so a gap is a warning. Four findings share the code:
 - a translation lacks keys `en.json` has (warning, at the file's first line);
 - a translation has a key `en.json` lacks (hint, at the key; with "did you mean" for a typo);
-- the folder has files but no `en.json` (warning).
+- the folder has files but no `en.json` (warning);
+- a settings text (`config.<path>.name`, `.description` or `.options.<Option>`) names a setting, section or option the mod's code
+  never names (hint, at the key): most likely a typo in the path.
 
 A regional file (`pt-BR.json`) beside its main language's (`pt.json`) only has to hold what differs, so keys of `pt.json` count as its own. Files in
 `en-*` are not compared. Nested objects count as dotted keys (`{ "shop": { "buy": "" } }` is `shop.buy`).
 Keys under `config.` ([settings in the player's language](../config.md#settings-in-the-players-language)) do not trigger the stray-key hint when omitted from `en.json`, and a `locales/` folder holding only `config.` keys does not warn about a missing `en.json`; `config.` keys listed in `en.json` are still checked for missing translations. A text for a setting in every section
 (`config.*.enabled.name`) counts for the sections' own keys (`config.red.enabled.name`), and the other way round.
+
+Lint has no list of a mod's settings (they exist once the mod runs), so the settings-text hint goes by the words of the mod's code: each part
+of the path, and the option, must appear in its C# (F#, VB) sources or its assemblies as a member's name or a `[ConfigKey]`, compared
+without case, `-` and `_`. `*` (any section), the file part before `/` and a config's caption (`config.<file>/name`) are not checked, and
+other keys under `config.` (a mod's own texts) are left alone. A folder without code, or a project that also compiles code from elsewhere
+(`<Compile Include>`, a `<ProjectReference>` other than Kiln's) without an assembly beside it, gets no hint. The exact check is the line
+Kiln logs when the mod runs.
 ```text
 locales/de.json:1:1: warning KL212: de.json has no text for 5 key(s) that en.json has: shop.sell, shop.close, count, tip, extra; a player in this language reads English for them
 locales/de.json:5:3: hint KL212: "shop.sel": en.json has no such key (a typo, or the English text is missing); did you mean "shop.sell"?
+locales/de.json:9:7: hint KL212: "config.limits.yourLimt.name": the mod's code has no setting, section or option called "yourLimt" (a member or a [ConfigKey], case aside), so this text shows nowhere; a typo in the path? When the mod runs, Kiln logs the keys that match no setting
 ```
 Fix: add the texts (or leave them to English on purpose and turn the rule off with `--off locale-key`), or correct the key.
 
