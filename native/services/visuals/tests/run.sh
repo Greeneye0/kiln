@@ -97,6 +97,9 @@ done
     -I"$abi" -I"$here/.." "$here/body_scale_test.cpp" -o "$out/body-scale-tsan"
 "$out/body-scale-tsan" --threads-only
 
+# The soles of a shaped body against the ground (body_feet_test.sh)
+KILN_OUT=$KILN_OUT bash "$here/body_feet_test.sh"
+
 # Body physics (char-1b2-body, kiln.internal.body_physics + body_physics_core.h): C11 ABI, colliders/step/camera math,
 # reset-pending lifecycle, and proven-interleaving lock-free concurrency under ASan/UBSan and TSan
 "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I"$abi" "$here/body_physics_abi_test.c" -o "$out/body-physics-abi-test"

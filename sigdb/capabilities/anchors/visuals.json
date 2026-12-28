@@ -118,6 +118,12 @@
     "native/services/visuals/body_attach_core.h#fix_slot_world": [
       "std::memcpy(wt + orient"
     ],
+    "native/services/visuals/body_feet_core.h#LongerNormals": [
+      "class LongerNormals {"
+    ],
+    "native/services/visuals/body_feet_core.h#feet_factor": [
+      "inline float feet_factor"
+    ],
     "native/services/visuals/body_masks.cpp": [
       "} // namespace\n"
     ],
@@ -192,6 +198,15 @@
     ],
     "native/services/visuals/body_regions.cpp#regions_ready": [
       "void regions_ready(const"
+    ],
+    "native/services/visuals/body_scale.cpp#arm_feet": [
+      "void arm_feet(bool want"
+    ],
+    "native/services/visuals/body_scale.cpp#hk_feet_planes": [
+      "void KILN_CALL hk_feet_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);"
+    ],
+    "native/services/visuals/body_scale.cpp#hk_paw_planes": [
+      "void KILN_CALL hk_paw_planes(void* const* eval, void* node, const void* settings, uint8_t* ground, const void* run);"
     ],
     "native/services/visuals/body_scale.cpp#labels_update": [
       "void KILN_CALL labels_update"

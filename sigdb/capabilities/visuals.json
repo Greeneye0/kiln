@@ -503,6 +503,72 @@
       "confidence": "checked",
       "note": "char-1b-body / char-1b2-body (0.2.0-dev.33.18): AFTER wraps (systems.wraps.client) on the client world's render_transform, render_transform_with_teleport and render_transform_init programs, installed from the first shaped entity on; rows come from kiln:bodies (server to Kiln clients) or a host's own table. The game's CurrentTransform stays untouched. Host tests only (native/services/visuals/tests/body_scale_test.cpp); not seen in a real client."
     },
+    "visuals.body_feet": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.hooks",
+          "visuals.body_scale"
+        ],
+        "constants": [
+          "anim/instance.kind",
+          "anim/instance.entity",
+          "anim/instance.client_kind"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/FeetPlanes",
+          "mode": "steer",
+          "at": "native/services/visuals/body_scale.cpp#hk_feet_planes"
+        },
+        {
+          "symbol": "anim/PawPlanes",
+          "mode": "steer",
+          "at": "native/services/visuals/body_scale.cpp#hk_paw_planes"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the ground normals in a shaped body's foot ray results (the collider's and each foot's), times the shape's height while the game brings them into the character's space, then the game's own values again to the bit",
+          "via": [
+            "anim/FeetPlanes",
+            "anim/PawPlanes"
+          ],
+          "constants": [
+            "anim/feet.ground",
+            "anim/feet.left",
+            "anim/feet.right",
+            "anim/paws.ground",
+            "anim/paws.list",
+            "anim/paws.stride",
+            "anim/paws.normal",
+            "anim/paws.count"
+          ],
+          "at": "native/services/visuals/body_feet_core.h#LongerNormals"
+        }
+      ],
+      "api": [
+        "CharacterBody.Set",
+        "BodyShape",
+        "KilnVisualsApi.body_shapes"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/body-feet.json",
+        "native/services/visuals/body_feet_core.h#feet_factor",
+        "native/services/visuals/body_scale.cpp#arm_feet",
+        "native/services/visuals/tests/body_feet_sigdb_test.py",
+        "docs/re/character-editor-body.md#1-answers"
+      ],
+      "confidence": "checked",
+      "note": "0.2.0-dev.33.42: the feet of a body with a shape stand on the ground as at the game's own size, players and creatures. Two direct kiln.hooks links, in only while a shape is drawn. Measured by calling the game's own functions outside the game (27410447); resolves offline on every client build from 26404966. Not seen in a running game."
+    },
     "visuals.body_places": {
       "kind": "service-row",
       "sides": [
