@@ -517,7 +517,11 @@ public string? ShowPlace(SceneMesh pane, WorldPosition eye, Quaternion look)
 {
     if (_view is { } old && old.Read().State != RenderViewState.Ended) return old.Move(eye, look);
     _view?.Dispose();
-    _view = Render.CreateView(eye, look, new() { Width = 1024, Height = 768, DisplayName = "Cellar window" });
+    _view = Render.CreateView(eye, look, new()
+    {
+        Width = 1024, Height = 768, DisplayName = "Cellar window",
+        Content = new() { MaxObjects = 80, ObjectRange = 40, MaxActors = 12, ActorRange = 30 }
+    });
     return pane.SetTexture(_view.Texture);
 }
 
@@ -528,6 +532,12 @@ public void Look(bool inSight)
     view.Hidden = !inSight;     // hidden costs no frame time
     var now = view.Read();
     if (now.State != RenderViewState.Live) Log.Info($"{view.DisplayName}: {now.DisplayName} {now.Detail}");
+    else if (inSight)
+    {
+        var cost = view.ReadCost();
+        Log.Info($"Frame {cost.ContentFrame} shows {cost.Objects.Shown} objects and {cost.Actors.Shown} actors. " +
+                 $"{cost.Actors.Waiting} actors waiting ({cost.Actors.Reasons}).");
+    }
 }
 
 public void EndView() => _view?.Dispose();
@@ -549,7 +559,9 @@ public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
 
 - **The place has to be loaded** in the player's own game: near them, or kept there by the server. The first picture needs some
   seconds, because the terrain of the place loads first. Keep a still picture on the model until `Read().Drawings` is above zero.
-- **What you don't see in it:** creatures, players, effects and flames.
+- **The room fills in over several drawings.** Furniture, props and plants come with `Content.Objects`. Players, villagers
+  and creatures come with `Content.Actors`. Both start on. Set `Content.LocalPlayer` to false to leave yourself out.
+  The cellar example looks only a short way for models. Effects and flames are still absent.
 - **Cheap first.** Kiln's own settings aim at 1.5 ms of graphics time a frame on average and make the picture smaller or rarer to
   keep to it. `Every`, `Scale`, `BudgetMilliseconds` and everything in `Quality` are yours to change
   ([the table](../render.md#a-second-view-of-the-world-since-10)). `ReadCost` says what a drawing took.
