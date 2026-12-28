@@ -1,0 +1,10 @@
+{
+  "id": "crowd-settings-8",
+  "name": "Crowd Settings 8",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "CrowdSettings8.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: one of many mods with settings and a program"
+}

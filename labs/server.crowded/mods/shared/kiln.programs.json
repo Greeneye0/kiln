@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "programs": {
+    "crowd": {
+      "flags": [
+        "system",
+        "hostOnly"
+      ],
+      "read": [
+        "Health"
+      ]
+    }
+  }
+}
