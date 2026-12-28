@@ -40,6 +40,9 @@ double expected_x;
 bool break_cloth;
 Id new_group(void* scene, const Guid* guid) {
     CHECK(uintptr_t(scene) == own->scene.at());
+    own->scene.set(0x3c0, target->page.at());
+    own->scene.set(0x3c8, uint64_t(1));
+    own->scene.set(0x8c0, target->joints.at());
     for (unsigned i = 0; i < 4; ++i) {
         if (!(target->entries.get<Id>(i * 0x98) >> 31)) continue;
         return target->add(i, guid->high, 0, 0, 0, 0, ++made);
@@ -100,9 +103,23 @@ void actors() {
     a.row[3].visibility[0] = 99;
     src.joints.set(8 * 48, 78u);
     expected_x = 2;
+    // An empty scene allocates its first page with its first group.
+    b.scene.set(0x3c0, Address{});
+    b.scene.set(0x3c8, uint64_t{});
+    b.scene.set(0x8c0, Address{});
     draw();
     CHECK(posed == 1 && b.live == 3 && sync.cost.actors.shown == 1 && sync.cost.actors.waiting == 1);
     CHECK(!b.row[0].visibility[0] && current() && dst.joints.get<unsigned>(0) == 78);
+    model(body, 78);
+    CHECK(!current());
+    model(body, 77);
+    a.row[3].meshes = 0;
+    CHECK(!current());
+    a.row[3].meshes = 1;
+    skeleton.set(0, Guid{9, skeleton.at()});
+    CHECK(!current());
+    skeleton.set(0, Guid{8, skeleton.at()});
+    CHECK(current());
     expected_x = 3;
     a.row[3].transform.point[0] = fixed(3);
     src.joints.set(8 * 48, 81u);
@@ -203,6 +220,22 @@ void actors() {
     opt.omit = KILN_RENDER_VIEW_NO_SELF;
     draw();
     CHECK(!b.live && sync.cost.actors.reasons & KILN_RENDER_VIEW_LOCAL);
+    // The actual player handle, independent of the original camera's fade.
+    static KilnClientApi client{};
+    client.header.size = sizeof client;
+    client.state = [](KilnClientState* state) -> KilnResult {
+        state->local_player = 42;
+        state->generation = 9;
+        return KILN_OK;
+    };
+    KilnApi api{};
+    api.service = [](KilnStr key, uint32_t) -> const void* {
+        return std::string_view(key.ptr, key.len) == KILN_CLIENT_SERVICE ? &client : nullptr;
+    };
+    sync.services = &api;
+    sync.local = {7u << 16 | 2u, 42, 9, 0};
+    draw();
+    CHECK(!b.live && sync.cost.actors.reasons == KILN_RENDER_VIEW_LOCAL);
     opt.omit = 0;
     draw();
     CHECK(b.live);

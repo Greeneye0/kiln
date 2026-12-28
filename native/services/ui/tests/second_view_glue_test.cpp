@@ -504,12 +504,16 @@ void nobody_asks() {
 }
 
 void a_life() {
-    const KilnHandle h = set(asked());
+    auto original = asked();
+    original.size = offsetof(KilnRenderView, content);
+    original.content.omit = UINT32_MAX;  // not in this caller's record
+    const KilnHandle h = set(original);
     CHECK(g_links.size() == 7);
     const std::string first = frame();
     CHECK(first == "TcD");  // made after the player's step, nothing of it drawn yet
     CHECK(state(h).state == KILN_RENDER_VIEW_MAKING && g_leases == 1 && g_memory_links == 2 && scenes().counts().active == 1);
     live(h);
+    CHECK(!table_reads);  // no model work while the terrain settles
     frame(3);  // its texture gets the first drawing after the terrain stood still
     CHECK(g->lights == 1 && g_fed.count(h) && g_posed && g_scopes == g_posed);
     // the finer walls wait for the tree, and the mesher is back after each of those drawings
@@ -534,6 +538,13 @@ void a_life() {
     CHECK(g->eye.position[0] == fixed(100) && g->eye.position[2] == fixed(200) && std::fabs(g->eye.fov - 1) < 1e-3f && !g->cut);
     CHECK(s.near_plane == g->eye.near_plane && s.far_plane == g->eye.far_plane && !g->lens_x && !g->lens_y);
 
+    auto switched = asked();
+    switched.content = {KILN_RENDER_VIEW_NO_OBJECTS | KILN_RENDER_VIEW_NO_ACTORS, 300, 101, 30, 175, 135};
+    set(switched, h);
+    const auto off = table_reads;
+    frame(6);
+    CHECK(table_reads == off && state(h).content.actors.reasons == KILN_RENDER_VIEW_DISABLED);
+    CHECK(state(h).content.objects.reasons == KILN_RENDER_VIEW_DISABLED && state(h).content.plants.reasons == KILN_RENDER_VIEW_DISABLED);
     // Half the size: the player's own scale stays what the game chose (frame() looks).
     auto v = asked();
     v.flags = KILN_RENDER_VIEW_FIXED;

@@ -20,7 +20,7 @@ struct Groups {
     Address locals{};
     bool load(Mem& m, Address scene) {
         // kiln-game-value: sigdb @items/PosePages, @items/Joints
-        return pages.load(m, scene + 0x3c0) && m.get(scene + 0x8c0, &locals) && range(locals, 48);
+        return pages.load(m, scene + 0x3c0) && m.get(scene + 0x8c0, &locals) && (!pages.count || range(locals, 48));
     }
     Address entry(Mem& m, Id id) const {
         // kiln-game-value: sigdb @items/PoseEntry, anim/scene.entry_pose
@@ -29,7 +29,7 @@ struct Groups {
     bool read(Mem& m, Id id, Pose& p, Guid& guid) const {
         const auto e = entry(m, id);
         return e && m.get(e + 8, &p) && p.allocation && p.count && p.count <= 1024 &&
-               p.start <= UINT32_MAX - p.count && range(locals, (size_t(p.start) + p.count) * 48) &&
+               p.start <= capacity * 1024 - p.count && range(locals, (size_t(p.start) + p.count) * 48) &&
                range(p.skeleton, sizeof guid) && m.get(p.skeleton, &guid) && bool(guid);
     }
 };
@@ -145,7 +145,7 @@ struct Actors {
         a.pose = p;
         return 0;
     }
-    uint32_t create(Step& s, const Groups& from, const Groups& to, Actor& a, Limit limit) {
+    uint32_t create(Step& s, const Groups& from, Groups& to, Actor& a, Limit limit) {
         Guid model;
         Pose p;
         if (!from.read(s.m, a.group.source, p, a.group.guid)) return KILN_RENDER_VIEW_POSE;
@@ -164,8 +164,11 @@ struct Actors {
         }
         if (ids.empty() || !from.entry(s.m, a.group.source)) return KILN_RENDER_VIEW_INVALID;
         a.group.own = s.call.make_group(s.scene(), &a.group.guid);
+        // The first group can allocate the first page. A later one can move the page list.
         Pose check;
-        if (!valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
+        if (!a.group.own) return KILN_RENDER_VIEW_ALLOCATION;
+        if (!to.load(s.m, s.to.scene) || to.pages.pages == from.pages.pages || to.locals == from.locals ||
+            !valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
         for (auto& id : ids) {
             Instance x, y;
             if (limit.spent()) return KILN_RENDER_VIEW_BUDGET;
@@ -221,6 +224,9 @@ struct Actors {
     }
     // Compact surviving groups and parts together. There is no per-part allocation, even on rollback.
     void update(Step& s, Groups& from, Groups& to, Limit limit, Count& c, Id local) {
+        if (q.begin(s.shot, s.opt.actor_range, page)) page = 0;
+        // Leave the last fifth for the final handle/cloth check between the step and recording.
+        limit.stop *= 0.8;
         uint32_t n = 0, write = 0;
         for (auto& a : live) {
             const auto reason = a.group.source == local ? uint32_t(KILN_RENDER_VIEW_LOCAL) :
@@ -234,7 +240,7 @@ struct Actors {
                 ++c.removed;
                 continue;
             }
-            std::memmove(parts.data() + write, parts.data() + a.start, a.count * sizeof(Twin));
+            if (write != a.start) std::memmove(parts.data() + write, parts.data() + a.start, a.count * sizeof(Twin));
             a.start = write;
             write += a.count;
             live[n++] = a;

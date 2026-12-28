@@ -287,6 +287,7 @@ struct Game final : Machine {
         Slot& s = slots[slot];
         Parts own, players;
         int64_t told = 0;
+        bool prepared = false;
         {
             const work_time::Own time(work_time::Part::views);
             if (const char* what = separate(s, own, players)) return *why = what, Did::wrong;
@@ -301,7 +302,8 @@ struct Game final : Machine {
             const auto can_copy = render::sceneReady::call(g_owner, reinterpret_cast<void*>(own.scene));
             if (!finished(can_copy, render::sceneReady::kId)) return Did::wrong;
             s.content.cost = {};
-            if (can_copy.value && !content::guarded([&] {
+            prepared = can_copy.value != 0;
+            if (prepared && !content::guarded([&] {
                     return s.content.update(g_mem, {ticks, milliseconds}, GetTickCount64(), players.scene, own.scene, shot, v.content);
                 }, faulted_call)) return *why = "the second scene changed its models", Did::wrong;
             if (!g_mem.get(uintptr_t(description), &told)) return Did::wrong;
@@ -312,7 +314,7 @@ struct Game final : Machine {
         if (!finished(stepped_, render::sceneTick::kId)) return *why = "the game could not step its scene", Did::wrong;
         // The game advances the clock even when this check then tells it to skip the rest of the step.
         const auto ready = render::sceneReady::call(g_owner, reinterpret_cast<void*>(own.scene));
-        return finished(ready, render::sceneReady::kId) && ready.value ? Did::yes : Did::later;
+        return finished(ready, render::sceneReady::kId) && ready.value && prepared ? Did::yes : Did::later;
     }
     void touch(uint32_t slot, const Shot& shot, const KilnRenderView& v) override {
         const work_time::Own time(work_time::Part::views);

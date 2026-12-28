@@ -149,7 +149,20 @@ struct Queue {
     std::vector<Candidate> near;
     uint32_t cursor = 0;
     bool ready = false;
+    double origin[3]{};
+    float radius = 0;
+    // A move to another place or a range change invalidates the distance ordering of deferred work.
+    bool begin(const Shot& shot, float metres, uint32_t page = 0) {
+        double distance = 0;
+        for (unsigned i = 0; i < 3; ++i) distance += squared(shot.position[i] - origin[i]);
+        if (radius == metres && distance <= squared(8.) && (page || cursor || ready || !near.empty())) return false;
+        reset();
+        std::memcpy(origin, shot.position, sizeof origin);
+        radius = metres;
+        return true;
+    }
     void push(Candidate c) {
+        if (near.size() >= capacity) return;
         near.push_back(c);
         std::push_heap(near.begin(), near.end());
     }
@@ -177,7 +190,7 @@ struct Objects {
     Objects() { queue.near.reserve(capacity); shown.reserve(capacity); }
     bool has(Id id) const {
         const auto i = where[Table::index(id)];
-        return i < shown.size() && shown[i].twin.source == id;
+        return i < shown.size() && Table::index(shown[i].twin.source) == Table::index(id);
     }
 };
 
@@ -262,12 +275,16 @@ struct Step {
             while (!live.empty()) erase(o, uint32_t(live.size() - 1), c);
             return;
         }
+        q.begin(shot, opt.object_range);
+        // Reserve time for discovery even when a mod has requested many thousands of models.
+        Limit refresh = limit;
+        refresh.stop *= 0.8;
         // A change of model or generation retires the old handle before the new one can be admitted.
         Instance a;
         Guid guid;
         double d;
         for (uint32_t n = uint32_t(live.size()); n && !live.empty(); --n) {
-            if (limit.spent()) { c.waiting += n; c.reasons |= KILN_RENDER_VIEW_BUDGET; break; }
+            if (refresh.spent()) { c.waiting += n; c.reasons |= KILN_RENDER_VIEW_BUDGET; break; }
             if (o.cursor >= live.size()) o.cursor = 0;
             auto& e = live[o.cursor];
             if (live.size() > max || !object(e.twin.source, a, guid, radius, e.distance, c) ||
@@ -283,9 +300,18 @@ struct Step {
             while (word) {
                 const auto i = base + std::countr_zero(word);
                 if (i >= from.size) break;
-                const Id id = from.id_at(m, i);
                 ++c.scanned;
-                if (id && !o.has(id) && object(id, a, guid, radius, d, c)) q.push({d, id});
+                // Most active models are outside the radius. Read just their position before the full row.
+                int64_t point[3];
+                if (!o.has(i) && m.get(from.at(i) + offsetof(Instance, transform), &point)) {
+                    d = 0;
+                    for (unsigned axis = 0; axis < 3; ++axis) d += squared(double(point[axis]) / 4294967296.0 - shot.position[axis]);
+                    if (d > radius) omit(c, KILN_RENDER_VIEW_DISTANCE);
+                    else {
+                        const Id id = from.id_at(m, i);
+                        if (id && object(id, a, guid, radius, d, c)) q.push({d, id});
+                    }
+                }
                 q.cursor = i + 1;
                 word &= word - 1;
                 if (word && (c.scanned & 15) == 0 && limit.spent()) break;

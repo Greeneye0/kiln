@@ -701,7 +701,10 @@ private:
         if (m_.faulted_call) return;
         i.touched = steps_;
         const int64_t begun = m_.clock_ns();
-        const Did did = m_.tick(i.slot, i.seen, i.want, elapsed, &why);
+        // The game also steps the terrain to settle it. Only synchronize the models for a publishable drawing.
+        auto drawing = i.want;
+        if (!i.fed || !i.settling.shows(now)) drawing.content.omit |= KILN_RENDER_VIEW_NO_OBJECTS | KILN_RENDER_VIEW_NO_ACTORS;
+        const Did did = m_.tick(i.slot, i.seen, drawing, elapsed, &why);
         if (m_.faulted_call) return;
         i.step_ms = since(begun);
         if (did == Did::wrong) {

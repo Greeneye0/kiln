@@ -12,7 +12,7 @@ struct Pages {
     bool load(Mem& m, Address base) {
         return range(base, 64) && m.get(base, &pages) && m.get(base + 8, &count) && count <= 256 &&
                m.get(base + 40, &shift) && shift <= 16 && m.get(base + 56, &mask) &&
-               mask == (uint64_t(1) << shift) - 1 && count <= (capacity >> shift) && range(pages, count * 64);
+               mask == (uint64_t(1) << shift) - 1 && count <= (capacity >> shift) && (!count || range(pages, count * 64));
     }
     bool page(Mem& m, uint32_t n, Address& rows, uint64_t& size) const {
         const Address p = pages + n * 64;
@@ -80,10 +80,13 @@ struct Plants {
     Id source = 0, destination = 0;
     uint32_t matched = 0, last = 0;
 
+    void reset() {
+        cell = bit = matched = last = 0;
+        sent = next = 0;
+    }
     void update(Step& s, uint64_t now, Limit limit, Count& c) {
         if (s.opt.omit & KILN_RENDER_VIEW_NO_OBJECTS) {
-            cell = bit = matched = last = 0;
-            sent = next = 0;
+            reset();
             c.reasons = KILN_RENDER_VIEW_DISABLED;
             return;
         }

@@ -72,7 +72,7 @@ struct Local {
         ref.size = sizeof ref;
         uint8_t data[4096];
         const auto hash = world->component_hash({"AnimationGraphComponent2", 24});
-        if (!hash || world->entity_open(owner, 1, KILN_WORLD_CLIENT, 0, state.local_player, &ref) != KILN_OK ||
+        if (!hash || world->entity_open(owner, owner, KILN_WORLD_CLIENT, 0, state.local_player, &ref) != KILN_OK ||
             world->ecs_snapshot(owner, &ref, hash, data, sizeof data, &size) != KILN_OK || size > sizeof data ||
             at > size || size - at < sizeof(Id)) return 0;
         Id id;
@@ -132,7 +132,7 @@ struct Sync {
         if (disabled || !tables || !from.load(s.m, s.from.scene)) {
             actors->clear(s, to, c);
             c.reasons = disabled ? KILN_RENDER_VIEW_DISABLED : KILN_RENDER_VIEW_INVALID;
-        } else if (from.pages.pages == to.pages.pages || from.locals == to.locals) {
+        } else if (to.pages.count && (from.pages.pages == to.pages.pages || from.locals == to.locals)) {
             c.reasons = KILN_RENDER_VIEW_INVALID;
             return actors->live.empty();
         } else {
@@ -153,6 +153,14 @@ struct Sync {
         cost = {};
         auto& a = cost.objects;
         auto& p = cost.plants;
+        constexpr auto off = KILN_RENDER_VIEW_NO_OBJECTS | KILN_RENDER_VIEW_NO_ACTORS;
+        if ((opt.omit & off) == off && (!objects || objects->shown.empty()) && (!actors || actors->live.empty())) {
+            a.reasons = p.reasons = cost.actors.reasons = KILN_RENDER_VIEW_DISABLED;
+            if (objects) objects->queue.reset();
+            if (actors) { actors->q.reset(); actors->page = 0; }
+            if (plants) plants->reset();
+            return true;
+        }
         Limit all{clock, clock.now()};
         Step s{m, calls, {}, {}, shot, opt};
         s.from.scene = player;
@@ -160,7 +168,9 @@ struct Sync {
         const bool source = (objects || actors) && s.from.load(m, player);
         const bool dest = (objects || actors) && s.to.load(m, owned);
         const bool tables = source && dest && s.from.away(s.to);
-        if (!tables && (!dest || source) && ((objects && !objects->shown.empty()) || (actors && !actors->live.empty()))) return false;
+        if (!tables && (!dest || source || s.from.rows == s.to.rows || s.from.generations == s.to.generations ||
+                        s.from.active == s.to.active) &&
+            ((objects && !objects->shown.empty()) || (actors && !actors->live.empty()))) return false;
         if (objects) {
             if (!tables) {
                 a.reasons = KILN_RENDER_VIEW_INVALID;
@@ -195,8 +205,10 @@ struct Sync {
             for (uint32_t i = 0; i < a.count; ++i) {
                 const auto& t = actors->parts[a.start + i];
                 Instance x, y;
+                Guid guid;
                 if (at != s.from.at(t.source) || !s.from.read(m, t.source, x) || x.group != a.group.source ||
-                    !s.same(t, x, y) || y.group != a.group.own || !sound(m, y)) return false;
+                    !s.model(x, guid) || guid != t.guid || !s.same(t, x, y) || y.group != a.group.own ||
+                    !y.meshes || !sound(m, y)) return false;
                 at = x.next;
             }
             if (at) return false;
