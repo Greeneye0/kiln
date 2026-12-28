@@ -122,6 +122,22 @@ fn only_the_games_own_programs_are_fingerprinted() {
 }
 
 #[test]
+#[cfg(windows)]
+fn the_game_program_keeps_one_cache_key_across_a_windows_publication() {
+    let dir = Dir::new();
+    dir.file("Enshrouded_Server.EXE", b"server");
+    dir.file("enshrouded_server.kfc.bak", b"backup");
+    dir.file("loader.exe", b"loader");
+    let mut run = prints(&dir);
+    let mut before = FileStateCache::default();
+    before.track_game_inputs(&dir.0, "enshrouded_server", 0, &mut run);
+    let mut after = FileStateCache::default();
+    after.track_game_files(&dir.0, &mut run);
+    assert_eq!(after.files.len(), 2);
+    assert!(before.diff(&after.only_game_inputs(&dir.0, "enshrouded_server", 0)).is_none());
+}
+
+#[test]
 fn the_fast_crc_computes_the_same_values() {
     use super::prints::CRC64;
     let reference = crc::Crc::<u64>::new(&crc::CRC_64_ECMA_182);

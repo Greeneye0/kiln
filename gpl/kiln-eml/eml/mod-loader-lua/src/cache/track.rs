@@ -98,9 +98,11 @@ impl FileStateCache {
 
             if let Some(ext) = extension {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                if matches!(ext, "dat" | "kfc" | "kfc_resources" | "bak" | "integrity")
-                    || GAME_PROGRAMS.iter().any(|own| name.eq_ignore_ascii_case(own))
-                    || name == "eml.json" {
+                if let Some(own) = GAME_PROGRAMS.iter().find(|own| name.eq_ignore_ascii_case(own)) {
+                    // The input barriers use the lower-case executable stem. Windows listings
+                    // preserve case, but the same program needs the same cache key at every step.
+                    paths.push(if cfg!(windows) { game_dir.join(own) } else { path });
+                } else if matches!(ext, "dat" | "kfc" | "kfc_resources" | "bak" | "integrity") || name == "eml.json" {
                     paths.push(path);
                 }
             }
