@@ -22,8 +22,17 @@ internal static partial class Compiler
         if (m.Replaces != null && !Guid.TryParse(m.Replaces, out _)) throw new BlockError(ctx.Block, "replaces", $"\"{m.Replaces}\" is not the GUID of one of the game's materials");
         if (m.Replaces != null && m.Was != null) throw new BlockError(ctx.Block, "replaces", "a material that replaces one of the game's has that one's id: \"was\" has no meaning here");
         // A replacement is served under this mod's lifetime by kiln.vfx: the mod's owner (passed with the definition) unloading takes it off.
-        var guid = m.Replaces != null ? Guid.Parse(m.Replaces) : BlockIds.Derive(mod, "material", m.Was ?? name);
         var definition = MaterialDefinition(m);
+        if (m.Edits != null)
+        {
+            if (!Guid.TryParseExact(m.Edits, "D", out _) || m.Edits.Length != 36) throw new BlockError(ctx.Block, "edits", "expected the GUID of one of the game's materials");
+            if (m.Subsurface == null) throw new BlockError(ctx.Block, "edits", "say what to change with subsurface");
+            foreach (var field in definition)
+                if (field.Key is not ("edits" or "subsurface" or "comment"))
+                    throw new BlockError(ctx.Block, field.Key, "edits takes only subsurface and comment");
+        }
+        var target = m.Edits ?? m.Replaces;
+        var guid = target != null ? Guid.Parse(target) : BlockIds.Derive(mod, "material", m.Was ?? name);
         low.Json["material"] = guid.ToString();
         low.Json["definition"] = definition.DeepClone();
 
@@ -31,7 +40,7 @@ internal static partial class Compiler
         // from a data file: the bytes the boot build read, so an unchanged block is known to be the same one
         ctx.Mod.VfxRaw.Remove(name, out var raw);
         handle.Status = BuildMaterial(ctx, low, name, raw ?? definition.ToJsonString(), guid);
-        if (m.Replaces != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
+        if (target != null && handle.Status == VfxBlockStatus.Registered) Reskins.Registered(mod);
         return handle;
     }
 
@@ -165,6 +174,26 @@ internal static partial class Compiler
             }
             WarnRange("dissolve.noiseTiling", d.NoiseTiling, 0, 0, VfxHuge);
             WarnRange("dissolve.noiseBlend", d.NoiseBlend, 0, 0, 1);
+        }
+        if (m.Subsurface is { } s)
+        {
+            if (s.Color is { } color && (color.Length != 7 || color[0] != '#' || !color[1..].All(char.IsAsciiHexDigit)))
+                Fail("subsurface.color", "expected #rrggbb");
+            Png("subsurface.mask", s.Mask);
+            Png("subsurface.thickness", s.Thickness);
+            void Range(string field, double? number, double min, double max)
+            {
+                if (number is not { } value) return;
+                if (!double.IsFinite(value)) Fail(field, "expected a finite number");
+                if (value != 0 && (value < min || value > max))
+                    ctx.Warn(field, $"{value} is outside {min}..{max}, using {Math.Clamp(value, min, max)}");
+            }
+            Range("subsurface.radius", s.Radius, 0.5, 64);
+            Range("subsurface.strength", s.Strength, 0, 1);
+            if (s.Radius == 0) ctx.Warn("subsurface.radius", "0 gives no scattering, using the game's light");
+            else if (s.Strength is { } strength && (float)strength * 31 + 0.5f < 1) ctx.Warn("subsurface.strength", "zero at the material's precision, using the game's light");
+            else if (s.Color == "#000000") ctx.Warn("subsurface.color", "#000000 gives no scattering, using the game's light");
+            else if (s.Thickness != null && m.Translucent != null) ctx.Warn("translucent", "subsurface.thickness sets how much light comes through, ignoring translucent");
         }
         if (m.UvScale is { } uv)
         {

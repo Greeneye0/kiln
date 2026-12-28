@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "vfxcook.h"
+#include "subsurface_bc4.h"
 
 namespace kvb {
 
@@ -66,7 +67,7 @@ Image half(const Image& s, bool srgb) {
     return d;
 }
 
-void encode_level(const Image& img, uint8_t* dst, uint8_t format = kFormatBc7Srgb) {
+void encode_level(const Image& img, uint8_t* dst, uint8_t format = kFormatBc7Srgb, bool scattering = false) {
     static std::once_flag once;
     std::call_once(once, [] {
         bc7enc_compress_block_init();
@@ -90,6 +91,7 @@ void encode_level(const Image& img, uint8_t* dst, uint8_t format = kFormatBc7Srg
                     }
                 uint8_t* out = dst + (size_t{by} * bw + bx) * block_bytes;
                 if (format == kFormatBc1Unorm || format == kFormatBc1Srgb) rgbcx::encode_bc1(10, out, block, false, false);
+                else if (format == kFormatBc4Unorm && scattering) encode_subsurface_bc4(out, block);
                 else if (format == kFormatBc4Unorm) rgbcx::encode_bc4(out, block, 4);
                 else if (format == kFormatBc5Unorm) rgbcx::encode_bc5(out, block, 0, 1, 4);
                 else bc7enc_compress_block(out, block, &params);
@@ -246,7 +248,7 @@ EncodedChain encode_chain(const RawImage& image, uint8_t format, const TextureCa
     const std::vector<uint32_t> sizes = chain_levels(image.w, image.h, format, &total);
     c.levels = static_cast<uint32_t>(sizes.size());
     const ContentHash pixels = content_hash(image.px.data(), image.px.size());
-    const std::string key = chain_cache_key(pixels, image.w, image.h, format);
+    const std::string key = chain_cache_key(pixels, image.w, image.h, format) + (image.subsurface ? kSubsurfaceEncoder : "");
     c.cache_key = key;
     if (!cache.get || !cache.get(key, &c.data) || c.data.size() != total) {
         c.data.assign(total, 0);
@@ -256,7 +258,7 @@ EncodedChain encode_chain(const RawImage& image, uint8_t format, const TextureCa
         img.px = image.px;
         size_t at = 0;
         for (size_t level = 0; level < sizes.size(); ++level) {
-            encode_level(img, c.data.data() + at, format);
+            encode_level(img, c.data.data() + at, format, image.subsurface);
             at += sizes[level];
             if (level + 1 < sizes.size()) img = half(img, format_srgb(format));
         }

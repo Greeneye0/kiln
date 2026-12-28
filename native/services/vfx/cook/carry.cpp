@@ -80,7 +80,9 @@ bool key_ok(const std::string& key, uint32_t w, uint32_t h, uint8_t format) {
         if (key[at] == '-') ++dashes;
     if (dashes != 4) return false;
     ContentHash pixels;
-    return parse_hash(key.substr(0, at - 1), &pixels) && chain_cache_key(pixels, w, h, format) == key;
+    if (!parse_hash(key.substr(0, at - 1), &pixels)) return false;
+    const std::string base = chain_cache_key(pixels, w, h, format);
+    return key == base || (format == kFormatBc4Unorm && key == base + kSubsurfaceEncoder);
 }
 
 bool what_ok(const std::string& w) { return w == "emissive" || w == "albedo" || w == "normal" || w == "material"; }
@@ -98,9 +100,12 @@ bool record_ok(const MaterialRecord& r) {
         return false;
     for (const auto& [rel, hash] : r.files)
         if (rel.empty() || rel.size() > kMaxPath || !safe_relative_path(rel)) return false;
-    for (const MaterialRecord::Map& m : r.maps)
-        if (m.slot > 64 || !what_ok(m.what) || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
+    for (const MaterialRecord::Map& m : r.maps) {
+        const bool slot_ok = m.slot == kPbrTranslucencyMap ? m.what == "subsurface" && m.format == kFormatBc4Unorm
+                                                          : m.slot <= 64 && what_ok(m.what);
+        if (!slot_ok || !side_ok(m.width) || !side_ok(m.height) || !format_ok(m.format) || !key_ok(m.key, m.width, m.height, m.format))
             return false;
+    }
     return true;
 }
 
@@ -172,7 +177,7 @@ const char* read_record(const json& o, MaterialRecord* r) {
     for (const json& m : maps) {
         MaterialRecord::Map map;
         uint64_t slot = 0, w = 0, h = 0, fmt = 0;
-        if (!m.is_object() || !only(m, {"slot", "what", "width", "height", "format", "key"}) || !num(m, "slot", 64, &slot) || !str(m, "what", 16, &map.what) ||
+        if (!m.is_object() || !only(m, {"slot", "what", "width", "height", "format", "key"}) || !num(m, "slot", kPbrTranslucencyMap, &slot) || !str(m, "what", 16, &map.what) ||
             !num(m, "width", 1u << 15, &w) || !num(m, "height", 1u << 15, &h) || !num(m, "format", 255, &fmt) || !str(m, "key", kMaxKey, &map.key))
             return shape;
         map.slot = static_cast<uint32_t>(slot);

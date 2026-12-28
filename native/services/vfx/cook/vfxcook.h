@@ -20,6 +20,7 @@
 #include "../data_store.h"
 #include "../texture_pool.h"
 #include "contenthash.h"
+#include "subsurface.h"
 #include "nlohmann/json.hpp"
 
 namespace kvb {
@@ -354,6 +355,7 @@ constexpr uint32_t kPbrAlbedoMap = 0x14, kPbrNormalMap = 0x1c, kPbrEmissiveMap =
                    kPbrLayerFeedback = 0x64, kPbrHeightBlendingRange = 0x8c, kPbrEmissiveSwizzle = 0x94, kPbrAlbedoSwizzle = 0x98, kPbrAoSwizzle = 0x9c,
                    kPbrTranslucencyStrength = 0xa0, kPbrEmissiveShaderData = 0xa8, kPbrDissolveColor = 0xd0, kPbrDissolveWidthInv = 0xdc, kPbrDissolveParam = 0xe0,
                    kPbrDissolveNoiseMap = 0xe4, kPbrDissolveNoiseTiling = 0xe8, kPbrDissolveFadeRange = 0xec, kPbrFlags = 0xf0;
+constexpr uint32_t kPbrTranslucencyMap = 0xa4;
 constexpr uint32_t kSwizzleNone = 255;        // a vertex colour channel: none
 constexpr uint32_t kDissolveNoiseMap = 2;     // the entry of g_renderNoiseMaps nearly all of the game's dissolving materials use
 constexpr uint32_t kCategoryMaterialChain = 1840640251u, kCategoryMipTail = 1185060183u;  // content.category and mipTailContent.category on all 13,207 images
@@ -412,6 +414,7 @@ bool read_material(const uint8_t* p, size_t n, RenderMaterial* out, std::string*
 struct RawImage {
     uint32_t w = 0, h = 0;
     Bytes px;
+    bool subsurface = false;  // BC4 must preserve the boundary between full strength and thin
 };
 
 // A plain host file reader by default; boot.cpp supplies one that handles wide paths.
@@ -425,6 +428,12 @@ inline constexpr const char* kNotInMod =
 struct TextureCache {
     std::function<bool(const std::string& key, Bytes* out)> get;
     std::function<void(const std::string& key, const Bytes& data)> put;
+};
+
+struct SubsurfaceDef {
+    subsurface::Params params;
+    std::string thickness, mask;
+    bool has_map() const { return !thickness.empty() || !mask.empty(); }
 };
 
 // One block of the "materials" section. Everything a kind sets is in `kind_defaults`, so a field written in the block always wins.
@@ -455,6 +464,8 @@ struct MaterialDef {
     float dissolve_width = 0.05f, dissolve_tiling = 0.5f, dissolve_fade = 0.3f;
     float uv_scale[2] = {1, 1};
     std::string shader;                     // a ShaderBlock's name, for when surface shaders exist. Today: refused by name
+    std::optional<SubsurfaceDef> scattering;
+    bool edits = false;  // the GUID in replaces keeps its own material, with just this edit
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
 // "6f…-…" (.NET Guid text) -> the game's byte order. false: not a GUID.
@@ -481,6 +492,7 @@ struct EncodedChain {
     size_t tail_start = 0;  // where the first level no range starts at begins
     std::string cache_key;  // the TextureCache key it is kept under (chain_cache_key); empty for a chain no cache saw
 };
+inline constexpr const char* kSubsurfaceEncoder = "-skin2";
 inline constexpr const char* kEncoderVersion = "bc7-1";  // part of every texture cache key, and of the carry-over index
 // The code that turns a material's definition and PNGs into the pixels of its maps. Part of the carry-over index and of the cache's
 // bindings: a start after a Kiln update takes its materials from the cache only while this number is the one they were made with.
@@ -509,7 +521,7 @@ using ImageLoader = std::function<bool(const std::string& rel, RawImage* out, st
 // One map of a material, with everything that goes into its pixels and nothing else: two materials of one mod with equal keys have the
 // same map (kiln-vfx's build makes it once).
 struct MapRecipe {
-    enum class Kind { emissive, albedo, normal, params, packed };
+    enum class Kind { emissive, albedo, normal, params, packed, subsurface = 6 };  // 5 is taken by tint_mask in 1.0
     Kind kind = Kind::albedo;
     uint32_t slot = 0;  // kPbr*Map
     const char* what = "";
@@ -540,9 +552,18 @@ struct MaterialPlan {
 MaterialPlan material_plan(const MaterialDef& d);
 // The rule every path a block names must pass before a file is opened: relative, inside the mod's folder (pack.cpp).
 bool safe_relative_path(const std::string& rel);
+// The game has not loaded its resources when we cook. Only this small part comes from the mod.
+struct MaterialEdit {
+    uint32_t word = 0;
+    std::optional<MaterialImage> image;
+};
+// At resources-ready. A false result leaves the original in place. Either result can have a warning.
+bool apply_material_edit(const Bytes& original, const MaterialEdit& edit, Bytes* out, std::string* warning);
+
 struct BuiltMaterial {
     Guid guid;
     Bytes resource;
+    std::optional<MaterialEdit> edit;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
 };
@@ -563,6 +584,7 @@ struct ServedResource {
     bool override = false;  // replaces a game resource of this GUID (a material's "replaces"): served as an override, not a new key
     std::string mod;        // originating mod. Material overrides use its owner; VFX retain it for admission failures
     bool standby = false;   // with override: an earlier mod in the load order replaces the same material; this one draws only if that one unloads
+    std::optional<MaterialEdit> edit = {};  // boot only: data waits for the game's bytes
 };
 
 struct BuiltTexture {
@@ -642,6 +664,7 @@ struct BuiltMaterialBlock {
     uint64_t definition = 0;
     bool replaces = false;  // built under a game material's GUID, served as an override
     bool subsurface = false;
+    bool edits = false;
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the

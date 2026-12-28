@@ -123,6 +123,7 @@ private:
         }
         Item& item = items_[i];
         item.recipes = material_recipes(w.block->def);
+        if (item.recipes.empty()) return assemble(i);  // edits can use only the game's textures
         std::lock_guard lk(graph_.mu);
         for (const MapRecipe& r : item.recipes) {
             std::unique_ptr<MapJob>& slot = graph_.jobs[w.mod->dir + '\0' + r.key()];
@@ -250,6 +251,7 @@ private:
                 rec.guid = out.built.guid;
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
+                rec.subsurface = w.block->def.scattering.has_value();
                 rec.textures = static_cast<uint32_t>(out.maps.size());
                 rec.chains = out.chains;
                 rec.definition_text = w.block->definition_text;
@@ -351,6 +353,7 @@ private:
                 rec.guid = out.built.guid;
                 rec.render_flags = out.built.render_flags;
                 rec.block_flags = out.built.block_flags;
+                rec.subsurface = w.block->def.scattering.has_value();
                 rec.textures = static_cast<uint32_t>(out.maps.size());
                 rec.chains = out.chains;
                 rec.definition = w.block->definition;  // the index keeps the text; define_json's records go by this hash

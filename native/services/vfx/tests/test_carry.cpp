@@ -858,6 +858,21 @@ int main(int argc, char** argv) {
     write_png(dir / "tex/a.png", 64, 64, 1);
     write_png(dir / "tex/b.png", 32, 32, 2);
     write_png(dir / "tex/c.png", 64, 64, 3);
+    {
+        kvb::ModInput skin;
+        skin.id = "test-mod";
+        skin.dir = dir.string();
+        skin.documents.emplace_back("skin", R"({"materials":{
+            "one":{"subsurface":{"mask":"tex/a.png","thickness":"tex/b.png"}},
+            "two":{"edits":"39745562-5d58-4749-bc64-582e5630324a","subsurface":{"mask":"tex/a.png","thickness":"tex/b.png"}}
+        }})");
+        std::string index;
+        case_("subsurface map shared with an edit", skin, cache, nullptr, 0, 2, &index);
+        case_("both subsurface maps from disk", skin, cache, &index, 2, 0);
+        const auto warm = start(skin, cache, &index);
+        CHECK(warm.r.errors.empty() && warm.r.used_materials == 1 && warm.r.used_streamed_textures == 4);
+        CHECK(warm.r.materials.size() == 2 && warm.r.materials[0].subsurface && warm.r.materials[1].subsurface);
+    }
     ojson mats = ojson::object();
     mats["m1"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "roughness": 0.5})");
     mats["m2"] = kvb::parse_relaxed(R"({"albedo": "tex/b.png", "normal": {"map": "tex/a.png", "strength": 2}, "metallic": 1})");

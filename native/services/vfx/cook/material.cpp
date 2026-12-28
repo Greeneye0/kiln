@@ -219,7 +219,11 @@ void material_flags(const MaterialDef& d, uint8_t* render, uint32_t* block) {
         r |= kMatCanDissolve;
         b |= kPbrDissolve;
     }
-    if (d.translucent > 0) {
+    if (d.scattering) {
+        b |= subsurface::kMaterialFlag;
+        if (d.scattering->has_map()) r |= kMatTranslucent;
+    }
+    if (d.translucent > 0 && !(d.scattering && d.scattering->has_map())) {
         r |= kMatTranslucent;
         b |= kPbrFoliageTranslucency;
     }
@@ -268,12 +272,63 @@ Bytes pbr_block(const MaterialDef& d, uint32_t flags) {
         set_f(b, kPbrDissolveNoiseTiling, d.dissolve_tiling);
         set_f(b, kPbrDissolveFadeRange, d.dissolve_fade);
     }
+    if (d.scattering) {
+        const bool map = d.scattering->has_map();
+        set_u(b, subsurface::kMaterialWordOffset, subsurface::material_word(d.scattering->params, map));
+        if (map) set_f(b, kPbrTranslucencyStrength, subsurface::kMapStrength);
+    }
     set_u(b, kPbrFlags, flags);
     return b;
 }
 
 uint32_t first_guid_field(const Guid& g);
 }  // namespace
+
+bool apply_material_edit(const Bytes& original, const MaterialEdit& edit, Bytes* out, std::string* warning) {
+    RenderMaterial m;
+    if (!read_material(original.data(), original.size(), &m, warning)) return false;
+    if (m.effect != kEffectPbr) {
+        *warning = "this material does not use the Pbr shader and keeps the game's light";
+        return false;
+    }
+    size_t data = 0;
+    uint32_t size = 0;
+    if (m.signature != kPbrSignature || !array_at(original.data(), original.size(), 4, 1, &data, &size) || data < kMaterialSize || size != kPbrBlockSize) {
+        *warning = "the game's material layout has changed";
+        return false;
+    }
+    const uint32_t flags = rd32(m.data.data() + kPbrFlags);
+    constexpr uint32_t anisotropic = 1u << 6, legacy = 1u << 13;
+    if ((flags & (anisotropic | legacy)) || std::any_of(m.images.begin(), m.images.end(), [](const MaterialImage& i) {
+            return i.data_offset == kPbrEmissiveMap || i.data_offset == kPbrEmissiveMap + 4;
+        }))
+        *warning = "glowing pixels, brushed metal and old translucency keep the game's light";
+
+    if (!edit.image) {
+        // No array changes. Preserve even padding or extra bytes in the resource.
+        *out = original;
+        set_u(*out, data + kPbrFlags, flags | subsurface::kMaterialFlag);
+        set_u(*out, data + subsurface::kMaterialWordOffset, edit.word);
+        return true;
+    }
+    // Inserting an image moves the remaining arrays and changes their relative offsets.
+    // Only rewrite a layout our writer reproduces exactly, including the original feedback lists.
+    if (write_material(m) != original) {
+        *warning = "cannot add a map without changing other bytes of this material";
+        return false;
+    }
+    set_u(m.data, kPbrFlags, flags | subsurface::kMaterialFlag);
+    set_u(m.data, subsurface::kMaterialWordOffset, edit.word);
+    set_f(m.data, kPbrTranslucencyStrength, subsurface::kMapStrength);
+    set_u(m.data, kPbrTranslucencyMap, 0);
+    auto slot = std::find_if(m.images.begin(), m.images.end(), [](const MaterialImage& i) { return i.data_offset == kPbrTranslucencyMap; });
+    const size_t index = static_cast<size_t>(slot - m.images.begin());
+    if (slot == m.images.end()) m.images.push_back(*edit.image);
+    else *slot = *edit.image;
+    m.images[index].texture.content.sort = index;
+    *out = write_material(m);
+    return true;
+}
 
 Guid material_guid(const MaterialDef& d, const std::string& mod) { return d.replaces ? *d.replaces : block_id(mod, "material", d.id_name); }
 
@@ -304,6 +359,17 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.file[at] = file;
         r.field[at] = field;
     };
+    const auto add_scattering = [&] {
+        if (!d.scattering || !d.scattering->has_map()) return;
+        MapRecipe& r = add(MapRecipe::Kind::subsurface, kPbrTranslucencyMap, "subsurface", kFormatBc4Unorm);
+        read(r, 0, d.scattering->mask, "subsurface.mask");
+        read(r, 1, d.scattering->thickness, "subsurface.thickness");
+        if (d.scattering->thickness.empty()) r.value[0] = d.translucent;
+    };
+    if (d.edits) {
+        add_scattering();
+        return out;
+    }
     // Emissive first: the game's order. A shader without one skips it.
     if (d.has_emissive) {
         MapRecipe& r = add(MapRecipe::Kind::emissive, kPbrEmissiveMap, "emissive", kFormatBc7Srgb);
@@ -345,6 +411,7 @@ std::vector<MapRecipe> material_recipes(const MaterialDef& d) {
         r.value[0] = metal;
         r.value[1] = rough;
     }
+    add_scattering();
     return out;
 }
 
@@ -375,6 +442,25 @@ bool map_pixels(const MapRecipe& r, const ImageLoader& load, RawImage* out, std:
     RawImage& img = *out;
     const float* v = r.value;
     switch (r.kind) {
+        case MapRecipe::Kind::subsurface: {
+            RawImage mask, thickness;
+            if (!r.file[0].empty() && !read(0, &mask)) return false;
+            if (!r.file[1].empty() && !read(1, &thickness)) return false;
+            img.w = std::max(mask.w, thickness.w);
+            img.h = std::max(mask.h, thickness.h);
+            for (RawImage* src : {&mask, &thickness})
+                if (!src->px.empty() && (src->w != img.w || src->h != img.h)) *src = resize_image(*src, img.w, img.h);
+            img.subsurface = true;
+            img.px.resize(size_t{img.w} * img.h * 4);
+            for (size_t i = 0; i < img.px.size(); i += 4) {
+                const float part = mask.px.empty() ? 1.0f : mask.px[i] / 255.0f;
+                const float thin = thickness.px.empty() ? v[0] : 1.0f - thickness.px[i] / 255.0f;
+                img.px[i] = unit_byte(subsurface::map_value(part, thin));
+                img.px[i + 1] = img.px[i + 2] = 0;
+                img.px[i + 3] = 255;
+            }
+            return true;
+        }
         case MapRecipe::Kind::emissive: {
             if (!r.file[0].empty()) {
                 if (!read(0, &img)) return false;
@@ -489,9 +575,19 @@ bool build_material(const MaterialDef& d, const std::string& mod, const std::vec
         t.tail.bundle = 0;
         t.tail.sort = t.tail.hash.h2;
         t.debug_name = "Material_" + mod + "_" + d.name + "_" + map.what + "_map_0";
-        feedback.push_back(static_cast<uint32_t>(m.images.size()));
+        // The game's translucency map is last and belongs to neither layer's feedback list.
+        if (map.slot != kPbrTranslucencyMap) feedback.push_back(static_cast<uint32_t>(m.images.size()));
         m.images.push_back(std::move(image));
         ++sort;
+    }
+    if (d.edits) {
+        out->guid = guid;
+        if (d.scattering) {
+            MaterialEdit& edit = out->edit.emplace();
+            edit.word = subsurface::material_word(d.scattering->params, !m.images.empty());
+            if (!m.images.empty()) edit.image = std::move(m.images.front());
+        }
+        return true;
     }
     if (feedback.size() > kMaxFeedbackImages) {
         *why = "uses " + std::to_string(feedback.size()) + " textures: the game's limit for one surface is " + std::to_string(kMaxFeedbackImages);
