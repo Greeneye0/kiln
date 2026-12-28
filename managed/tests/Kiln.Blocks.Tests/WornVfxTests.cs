@@ -73,6 +73,20 @@ public sealed class WornVfxTests
         return mod;
     }
 
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(1u)]
+    [InlineData(8u)]
+    [InlineData(16u)]
+    [InlineData(27u)]
+    public void A_joined_client_tries_every_player_id_once_and_its_own_first(uint local)
+    {
+        var ids = WornViewer.JoinedPlayers(new EntityId(local), stackalloc EntityId[17]).ToArray();
+        Assert.Equal(local > 16 ? 17 : 16, ids.Length);
+        if (local != 0) Assert.Equal(new EntityId(local), ids[0]);
+        for (uint id = 1; id <= 16; id++) Assert.Single(ids, who => who.Value == id);
+    }
+
     [Fact]
     public void An_unused_look_and_a_plain_item_need_no_viewer()
     {

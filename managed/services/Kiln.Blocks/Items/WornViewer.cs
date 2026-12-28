@@ -134,6 +134,16 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         EndWorld();
     }
 
+    // 33.x has no remote player list on a joined client. Only bodies in this client's world will open.
+    internal static ReadOnlySpan<EntityId> JoinedPlayers(EntityId local, Span<EntityId> players)
+    {
+        var count = 0;
+        if (!local.IsNone) players[count++] = local;
+        for (var id = 1u; id <= 16; id++)
+            if (id != local.Value) players[count++] = new EntityId(id);
+        return players[..count];
+    }
+
     public void Read(ulong owner, ulong step, Dictionary<(EntityId, CosmeticSlot), uint> visible)
     {
         if (!GameTypes.Available || !PlayerStates.Available || (_layout ??= Layout.Equipment()) is not { } layout) return;
@@ -159,9 +169,7 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         }
         else
         {
-            Visit(local);
-            // The engine keeps ids 1 to 16 for players (docs/kiln/services/players.md). One not in this client's world doesn't open.
-            for (var id = 1u; id <= 16; id++) Visit(new EntityId(id));
+            foreach (var who in JoinedPlayers(local, stackalloc EntityId[17])) Visit(who);
         }
         if (_equipment.Count > _seen.Count || _equipment.Keys.Any(id => !_seen.Contains(id)))
             foreach (var id in _equipment.Keys.ToArray())
