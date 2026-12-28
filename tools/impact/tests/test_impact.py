@@ -336,6 +336,31 @@ class PatchTests(unittest.TestCase):
         self.p = asm.assemble(SRC, CAT)
         self.new = "1a2b3c4d-0000-4000-8000-00000000abcd"
 
+    def test_legacy_snippet_end_beyond_base(self):
+        # 33.41 accepted the snippet's end as the first instruction after the insert.
+        findings = []
+        q = patch.clone(self.p, CAT, self.new, [
+            {"insert": "br @3\nrvm", "before": {"section": "shutdown", "pc": 0}},
+        ], findings=findings)
+        self.assertEqual([f.code for f in findings], ["W_LOCAL_PC"])
+        self.assertEqual(q.shutdown, [8, 3, 28, 30])
+        self.assertTrue(lint.lint(q, CAT).ok)
+        with self.assertRaisesRegex(patch.PatchError, "99"):
+            patch.clone(self.p, CAT, self.new, [
+                {"insert": "br @99", "before": {"section": "shutdown", "pc": 0}},
+            ])
+
+    def test_legacy_call_with_a_branch_to_the_call_itself(self):
+        # An earlier path supplies its own argument and skips the adjacent push.
+        call = next(i for i in ops.decode(self.p.code) if i.code == ops.ECALL and CAT.native(i.args[1]).name == "getSelf")
+        self.p.shutdown = [11, ops.handle(2), 8, 6, 11, ops.handle(2), ops.ECALL, *call.args, 27, 30]
+        self.assertTrue(lint.lint(self.p, CAT).ok, [str(f) for f in lint.lint(self.p, CAT).errors])
+        anchor = {"section": "shutdown", "native": "getSelf"}
+        for edit, tail in (({"remove": anchor}, [30]), ({"replace": anchor, "code": "rvm"}, [28, 30])):
+            q = patch.clone(self.p, CAT, self.new, [edit])
+            self.assertEqual(q.shutdown, [11, ops.handle(2), 8, 4] + tail)
+            self.assertTrue(lint.lint(q, CAT).ok)
+
     def test_clone_resites(self):
         q = patch.clone(self.p, CAT, self.new)
         self.assertEqual(q.id, P.program_id(self.new))

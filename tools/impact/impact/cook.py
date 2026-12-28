@@ -140,6 +140,7 @@ def run(path, g, update_manifest=False):
     for i, st in enumerate(doc.get("steps", [])):
         s = {"step": i, "op": st["op"], "stem": st["stem"], "ok": False}
         try:
+            findings = []
             if st["op"] == "assemble":
                 src = base / st["src"]
                 prog = asm.assemble(src.read_text(), cat, src=str(src.relative_to(base)))
@@ -151,13 +152,14 @@ def run(path, g, update_manifest=False):
                 if not st.get("guid"):
                     raise RecipeError("clone needs a new fixed guid")
                 prog = patch.clone(inputs[st["base"]], cat, st["guid"], st.get("edits", []),
-                                   keep_sites=bool(st.get("keepSites")), base_dir=base)
+                                   keep_sites=bool(st.get("keepSites")), base_dir=base, findings=findings)
             mode = st.get("mode") or ("override" if g.has_program(prog.guid) else "new")
             if mode == "new" and g.has_program(prog.guid):
                 raise RecipeError(f"mode new: {prog.guid} is a vanilla program")
             if mode == "override" and not g.has_program(prog.guid):
                 raise RecipeError(f"mode override: {prog.guid} is not a vanilla program")
             rep = L.lint(prog, cat)
+            rep.findings.extend(findings)
             s.update({"guid": prog.guid, "id": f"0x{prog.id:08x}", "mode": mode, "lint": rep.to_json()})
             if not rep.ok:
                 raise RecipeError(f"lint: {len(rep.errors)} error(s): " + "; ".join(str(f) for f in rep.errors[:4]))

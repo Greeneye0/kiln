@@ -215,10 +215,13 @@ player's own copy. Edits (in `cook.json` `clone` steps, or `impact.py clone --gu
 - **Snippets:** inserted or replaced code uses the program's `$variables` (the names `dis` shows), its own local
   labels, base pcs written as `@<pc>` (since 0.2.0-dev.33.42: for example `br @221` or `brt @103`, relocated like the base
   program's own jumps), and named labels placed by a `label` edit (in either edit order). A local label on the last
-  line means "the code after the insert".
+  line means "the code after the insert". When a number names both a base instruction and a snippet instruction,
+  the base wins. If only the snippet has that target, the cook keeps the 33.41 jump and warns (`W_LOCAL_PC`).
+  Give snippet targets local labels to keep them stable across game updates.
 - **Checks (since 0.2.0-dev.33.42):** `clone` refuses a jump into the middle of an instruction, a jump into a removed or replaced
   range, or an edit whose control flow leaves the stack unbalanced, underflowing or overflowing on some path (naming
-  the pc and path).
+  the pc and path). Existing jumps into a call edited with a `native` anchor still enter the replacement or the
+  instruction after the removed call. Explicit ranges require a single entry.
 
 ## Kiln natives (the contract with kiln.abilities)
 kiln.abilities states the same contract from the runtime side in docs/kiln/services/abilities.md.
