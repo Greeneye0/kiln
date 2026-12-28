@@ -263,7 +263,7 @@ internal static partial class Compiler
         plan.Refused = Program(i.OnRefused, "onRefused");
         if (i.Upgrade is { } up)
         {
-            plan.Upgrade = UpgradeStations.StationOf(up, ctx.Mod.Id, ctx.Block, i.Prompt ?? "Rarity upgrade", ModContext.CurrentMod);
+            plan.Upgrade = UpgradeStations.StationOf(up, ctx.Mod.Id, ctx.Block, i.Prompt ?? "Rarity upgrade", null);  // its mod: Register
             json["upgrade"] = new JsonObject { ["rule"] = plan.Upgrade.Rule, ["target"] = up.Target == UpgradeTarget.Choose ? "choose" : "held", ["range"] = up.Range };
             // the rule is a block too, maybe of another mod or of a data file compiled later: looked up once the mods' pass is over
             var (rule, block, mod) = (plan.Upgrade.Rule, ctx.Block, ctx.Mod);

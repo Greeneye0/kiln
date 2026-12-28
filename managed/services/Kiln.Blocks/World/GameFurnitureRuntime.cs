@@ -164,7 +164,9 @@ internal static partial class GameFurnitureRuntime
     /// <summary>A block compiled: the mod's from now on. The same name again replaces it, and is the latest.</summary>
     internal static void Register(GameFurniturePlan plan)
     {
-        plan.Live = ModContext.CurrentMod is { } c && c.Info.Id == plan.Mod ? c : Mods.Get(plan.Mod)?.Info is { } info ? ModContext.FindLive(info) : null;
+        if (!ModContext.TryCaller("Blocks.Define", out var caller)) return;
+        plan.Live = caller?.Info.Id == plan.Mod ? caller : Mods.Get(plan.Mod)?.Info is { } info ? ModContext.FindLive(info) : null;
+        if (plan.Upgrade is { } upgrade) plan.Upgrade = upgrade with { Context = plan.Live };
         lock (Gate)
         {
             if (plan.Live is { } live && !Watch(live, plan.Mod)) return;
