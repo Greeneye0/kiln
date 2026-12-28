@@ -984,6 +984,9 @@ bool image_native(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerLoan>& l
 
 #ifdef KEMF_WINDOWS_TEST
 // the conformance cases' hooks (tests/conformance/test_api_windows.cpp): no picture at all, and how many frames one holds
+bool windows_test_ui_available() {
+    return std::unique_lock(g_ui_mutex, std::try_to_lock).owns_lock();
+}
 uint64_t windows_test_bytes() {
     std::lock_guard lock(g_img_mutex);
     return g_image_bytes;
@@ -1075,10 +1078,15 @@ void windows_shutdown() {
     // Close callbacks have now run. Remove marker records borrowing our images before freeing any frame.
     markers_shutdown();
     if (S.ui) {
-        std::lock_guard ui_lock(g_ui_mutex);
-        if (g_frame) S.ui->unsubscribe(g_frame);
-        if (g_key) S.ui->unsubscribe(g_key);
-        g_frame = g_key = 0;
+        KilnHandle frame, key;
+        {
+            std::lock_guard ui_lock(g_ui_mutex);
+            frame = std::exchange(g_frame, 0);
+            key = std::exchange(g_key, 0);
+        }
+        // Unsubscribe drains callbacks. A close callback may reenter ensure_ui, which takes g_ui_mutex.
+        if (frame) S.ui->unsubscribe(frame);
+        if (key) S.ui->unsubscribe(key);
         std::lock_guard image_lock(g_img_mutex);
         for (const auto& im : g_images) for (auto h : im.frames) S.ui->image_free(h);
         g_images.clear();

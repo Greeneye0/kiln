@@ -96,6 +96,7 @@ static void run_io() {
     }
 }
 #ifdef KEMF_WINDOWS_TEST
+bool windows_test_ui_available();
 uint64_t windows_test_bytes();
 void windows_test_forget_images();              // api_windows.cpp: every picture forgotten, its frames freed
 size_t windows_test_frames(uint32_t handle);    // how many frames a handle holds now (no side effects)
@@ -972,6 +973,26 @@ TEST_CASE("image_load: making room for bytes also counts the slots still retirin
     CHECK(has_frames(extra));
     CHECK(g_live.size() == 64);
     CHECK(windows_test_bytes() == v26::kMaxImageBytes);
+}
+
+TEST_CASE("image_load: shutdown drains frame and key callbacks without holding their subscription mutex") {
+    Fixture f;
+    Pictures pics("drain");
+    Def d;
+    REQUIRE(f.table.window_open(&d.def));
+    static int drained;
+    drained = 0;
+    const auto previous = g_ui.unsubscribe;
+    g_ui.unsubscribe = [](KilnHandle) -> KilnResult {
+        // A frame callback closing a window can reenter window_open (ensure_ui) while unsubscribe waits for it.
+        std::thread callback([] { if (windows_test_ui_available()) ++drained; });
+        callback.join();
+        return KILN_OK;
+    };
+    windows_shutdown();
+    g_ui.unsubscribe = previous;
+    CHECK(drained == 2);
+    windows_test_forget_images();
 }
 
 TEST_CASE("image_load: overlapping calls for one path reserve and upload just once") {
