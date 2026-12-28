@@ -284,10 +284,20 @@ public:
         if (thread_.joinable()) thread_.detach();
     }
     bool run_inline = false;  // host tests: each look on the caller's thread
+    // A command can load the first mod even in a game that started without one. Until someone makes a folder
+    // in kiln/control, no console worker or repeating directory scan is needed. Arm before testing for the folder.
+    void watch_empty_start() {
+        change_ = FindFirstChangeNotificationW(g_control.c_str(), FALSE, FILE_NOTIFY_CHANGE_DIR_NAME);
+        if (change_ == INVALID_HANDLE_VALUE) return;  // no notifications here: use regular looks
+        std::error_code ec;
+        waiting_ = !std::filesystem::exists(g_control / "set", ec) && !ec;
+    }
     void ask() {
+        std::unique_lock lock(mu_);
+        if (stop_ || !g_running) return;
+        if (waiting_ && WaitForSingleObject(change_, 0) == WAIT_TIMEOUT) return;
+        waiting_ = false;
         if (!run_inline) {
-            std::lock_guard lock(mu_);
-            if (stop_ || !g_running) return;
             asked_ = true;
             cv_.notify_all();
             if (thread_.joinable()) return;
@@ -298,12 +308,21 @@ public:
                 asked_ = false;
             }
         }
+        lock.unlock();
         poll_console();
     }
     // Leave a stalled worker stopped as soon as it comes back. Kiln keeps the DLL mapped for the life of
     // the process. Its exit handler has three seconds for all work, including Lua shutdown.
     void stop() {
         std::unique_lock lock(mu_);
+        if (change_ != INVALID_HANDLE_VALUE) {
+            const HANDLE change = change_;
+            change_ = INVALID_HANDLE_VALUE;
+            waiting_ = false;
+            lock.unlock();
+            FindCloseChangeNotification(change);
+            lock.lock();
+        }
         if (!thread_.joinable()) return;
         stop_ = true;
         cv_.notify_all();
@@ -332,6 +351,8 @@ private:
         }
     }
     std::mutex mu_;
+    HANDLE change_ = INVALID_HANDLE_VALUE;
+    bool waiting_ = false;
     std::condition_variable cv_;
     bool asked_ = false, stop_ = false, done_ = false;
     std::thread thread_;
@@ -502,6 +523,7 @@ void KILN_CALL on_ready(void*) {
     rt::setFeature("overlay", ui, !client ? "Dedicated server: No overlay" : "kiln.ui is not running");
     std::error_code ec;
     const bool has_dir = std::filesystem::is_directory(mods, ec);
+    if (!installed && a == KILN_OK && b == KILN_OK) g_console.watch_empty_start();
     g_running = a == KILN_OK && b == KILN_OK;
     if (!g_running) write_state("failed", "kiln-set could not subscribe to the game's ticks", {});
     else if (!has_dir) write_state("idle", "no shrouded_engine_tweaks/mods folder: no SET mods", {});

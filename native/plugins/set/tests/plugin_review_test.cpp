@@ -849,6 +849,19 @@ int main(int argc, char** argv) {
     }
     {
         const auto dir = root / "control/set";
+        std::filesystem::remove_all(dir);
+        on_ready(nullptr);
+        // The host shim withholds the folder notification until the second poll.
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "late.lua") << "reload()\n";
+        loader_test::now_ms += console_ms;
+        maybe_poll_console();
+        check(std::filesystem::exists(dir / "late.lua"), "console: no folder when starting, no scan until it changes");
+        loader_test::folder_changed = true;
+        loader_test::now_ms += console_ms;
+        maybe_poll_console();
+        check(!std::filesystem::exists(dir / "late.lua"), "console: a new folder starts the console even without mods");
+        on_unload(nullptr);
         std::filesystem::create_directories(dir / "notes.lua");
         const auto a = dir / "a.lua";
         std::ofstream writer(a);
