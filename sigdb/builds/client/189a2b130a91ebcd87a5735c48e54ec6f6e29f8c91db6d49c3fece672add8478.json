@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2839,
-    "constants": 3072,
-    "features": 590
+    "symbols": 2842,
+    "constants": 3074,
+    "features": 591
   },
   "features": {
     "abilities.attributes": true,
@@ -108,6 +108,7 @@
     "abilities.sequences": true,
     "abilities.special_full": true,
     "assets.content": true,
+    "assets.resource_room": true,
     "assets.resources": true,
     "assets.ui_icons": true,
     "audio.game_sounds": true,
@@ -2508,6 +2509,8 @@
     "anim/transition.count": "0x8",
     "anim/transition.order": "0x25",
     "anim/transition.stride": "0x28",
+    "assets/init.area": "0x8",
+    "assets/init.kfc": "0x20",
     "assets/svc.by_key": "0x7d8",
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
@@ -5714,7 +5717,10 @@
       "date": "2026-12-15",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@assets/ResourceInit.area": "static",
         "@assets/ResourceInit.io": "static",
+        "@assets/ResourceInit.settings": "static",
+        "@assets/ResourceInit.unchecked_sum": "static",
         "@assets/ResourceService.slots": "static",
         "@assets/ResourceService.wrappers": "static",
         "@assets/UiTexturePopulate.fields": "static",
@@ -5730,6 +5736,8 @@
         "assets/UiTexturePopulate": "static"
       },
       "constants": {
+        "assets/init.area": "static",
+        "assets/init.kfc": "static",
         "assets/svc.by_key": "static",
         "assets/svc.by_type": "static",
         "assets/svc.data": "static",
@@ -5743,6 +5751,7 @@
       },
       "features": {
         "assets.content": "static",
+        "assets.resource_room": "static",
         "assets.resources": "static",
         "assets.ui_icons": "static",
         "mods.boot": "static"

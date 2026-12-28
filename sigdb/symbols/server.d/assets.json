@@ -69,6 +69,27 @@
         }
       ]
     },
+    "@assets/ResourceInit.settings": {
+      "find": [
+        {
+          "pattern": "4C 8B 39 48 8D 5A {assets/init.kfc:d8} 4C 8B F2 48 8B F1 4C 8B C3 48 8D 4D ?? 49 8B D7 E8"
+        }
+      ]
+    },
+    "@assets/ResourceInit.area": {
+      "find": [
+        {
+          "pattern": "41 0F 10 46 {assets/init.area:d8} 48 8B F8 0F 11 46 18 48 8B 56 30 48 85 D2"
+        }
+      ]
+    },
+    "@assets/ResourceInit.unchecked_sum": {
+      "find": [
+        {
+          "pattern": "48 8B 4E 18 4D 8D 76 10 48 8B 56 30 49 03 CC FF C3 4C 8B 00 49 C1 E8 20 4A 89 4C 32 F0 4D 03 E0 4E 89 44 32 F8 41 3B DD 72"
+        }
+      ]
+    },
     "@assets/ResourceInit.io": {
       "find": [
         {
@@ -94,6 +115,12 @@
       "min_votes": 1
     },
     "assets/svc.reader": {
+      "min_votes": 1
+    },
+    "assets/init.area": {
+      "min_votes": 1
+    },
+    "assets/init.kfc": {
       "min_votes": 1
     }
   },
@@ -122,6 +149,16 @@
       "constants": [
         "assets/svc.submit",
         "assets/svc.reader"
+      ]
+    },
+    "assets.resource_room": {
+      "symbols": [
+        "assets/ResourceInit",
+        "@assets/ResourceInit.unchecked_sum"
+      ],
+      "constants": [
+        "assets/init.area",
+        "assets/init.kfc"
       ]
     },
     "mods.boot": {

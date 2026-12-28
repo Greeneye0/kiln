@@ -294,6 +294,11 @@ t_svc_reader() {
 python3 -I "$here/svc_reader_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
 }
 par svc_reader t_svc_reader
+t_resource_room_sigdb() {
+# The same for the area and the path in ResourceInit's settings (assets/init.area, assets/init.kfc).
+python3 -I "$here/resource_room_sigdb_test.py" ${KILN_SERVER_EXE:+--exe "$KILN_SERVER_EXE"} ${KILN_CLIENT_EXE:+--exe "$KILN_CLIENT_EXE"}
+}
+par resource_room_sigdb t_resource_room_sigdb
 
 # Production map publication, with a reader closed during the last external call.
 sed -n '/^struct MapView {/,/^\/\/ ---- content: the async IO queue/p' "$here/../hooks.cpp" > "$out/disk_map.inc"

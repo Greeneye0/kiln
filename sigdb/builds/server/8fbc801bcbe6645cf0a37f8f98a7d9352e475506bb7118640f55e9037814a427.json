@@ -49,9 +49,9 @@
     }
   },
   "declared": {
-    "symbols": 1476,
-    "constants": 1587,
-    "features": 349
+    "symbols": 1479,
+    "constants": 1589,
+    "features": 350
   },
   "features": {
     "abilities.attributes": true,
@@ -63,6 +63,7 @@
     "abilities.sequences": true,
     "abilities.special_full": true,
     "assets.content": true,
+    "assets.resource_room": true,
     "assets.resources": true,
     "body.collider_scale": true,
     "body.graph_inputs": true,
@@ -1368,6 +1369,8 @@
     "anim/transition.count": "0x8",
     "anim/transition.order": "0x25",
     "anim/transition.stride": "0x28",
+    "assets/init.area": "0x8",
+    "assets/init.kfc": "0x20",
     "assets/svc.by_key": "0x7d8",
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
@@ -3090,7 +3093,10 @@
       "date": "2026-12-15",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@assets/ResourceInit.area": "static",
         "@assets/ResourceInit.io": "static",
+        "@assets/ResourceInit.settings": "static",
+        "@assets/ResourceInit.unchecked_sum": "static",
         "@assets/ResourceService.slots": "static",
         "@assets/ResourceService.wrappers": "static",
         "assets/AsyncIoCreate": "static",
@@ -3103,6 +3109,8 @@
         "assets/ResourcesByType": "static"
       },
       "constants": {
+        "assets/init.area": "static",
+        "assets/init.kfc": "static",
         "assets/svc.by_key": "static",
         "assets/svc.by_type": "static",
         "assets/svc.data": "static",
@@ -3112,6 +3120,7 @@
       },
       "features": {
         "assets.content": "static",
+        "assets.resource_room": "static",
         "assets.resources": "static",
         "mods.boot": "static"
       }
