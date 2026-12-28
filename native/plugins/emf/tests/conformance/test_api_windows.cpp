@@ -72,7 +72,12 @@ static bool g_fault = false;  // a callback that "faults" sets it; guarded() the
 static uint64_t g_now = 1000;
 uint64_t now_ms() { return g_now; }
 static std::deque<std::function<void()>> g_io;
-void io_post(const char*, std::function<void()> job) { g_io.push_back(std::move(job)); }
+static bool g_threaded = true;
+bool io_threaded() { return g_threaded; }
+void io_post(const char*, std::function<void()> job) {
+    if (g_threaded) g_io.push_back(std::move(job));
+    else job();
+}
 static void run_io() {
     while (!g_io.empty()) {
         auto job = std::move(g_io.front());
@@ -923,6 +928,26 @@ TEST_CASE("image_load: shared marker icons survive failed edits and leave after 
     CHECK_FALSE(has_frames(a));
     CHECK(g_live.count(canvas) == 1);
     markers_shutdown();
+}
+
+TEST_CASE("image_load: without a disk thread there is no eviction or decode during a draw") {
+    Fixture f;
+    Pictures pics("no-worker");
+    pics.add("first", png(8, 8));
+    pics.add("second", png(8, 8));
+    g_room = 1;
+    g_threaded = false;
+    const auto a = f.table.image_load("first");
+    const auto b = f.table.image_load("second");
+    CHECK(b == 0);
+    CHECK(has_frames(a));
+    Shows w(a);
+    REQUIRE(f.table.window_open(&w.def));
+    g_now += 100;
+    frame();
+    CHECK(g_shown.size() == 1);
+    CHECK(g_freed.empty());
+    g_threaded = true;
 }
 
 TEST_CASE("image_load [kiln#498]: past the 64 MB the picture used longest ago is let go, its handle stays and loads again when drawn, extra case") {

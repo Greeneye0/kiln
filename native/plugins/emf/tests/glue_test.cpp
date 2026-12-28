@@ -41,6 +41,7 @@ void note_call(const char*) {}
 void mark_status_dirty() {}
 static uint64_t glue_now = 100;
 uint64_t now_ms() { return glue_now; }
+bool io_threaded() { return true; }
 void io_post(const char *, std::function<void()> job) { job(); }  // kiln-emf's disk thread: at once here
 std::vector<std::string> mod_lines;  // every mod_logf line, for the window log checks
 void mod_logf(const Mod *, int, const char *fmt, ...) {

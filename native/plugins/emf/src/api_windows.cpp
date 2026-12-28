@@ -97,6 +97,7 @@ uint64_t g_image_use = 0;               // counts every use: which picture was u
 std::atomic<uint64_t> g_overlay_frame{0};  // the overlay frame on_frame drew last
 uint32_t g_room_freed = 0;              // frames let go for kiln.ui's room recently (their places come back a little later)
 uint64_t g_room_freed_ms = 0;
+std::atomic<bool> g_reload_pending{false};
 std::vector<uint32_t> g_reload_wanted;  // pictures to load again, posted to the disk thread once g_img_mutex is unlocked
 
 // window log lines (see the top of the file)
@@ -204,18 +205,21 @@ void want_reload_locked(uint32_t handle, uint64_t now) {
     Image& im = g_images[handle - 1];
     if (g_shutdown || !im.released || im.loading || im.gave_up || im.file.empty() || now < im.retry_at) return;
     if (im.last_try && now - im.last_try > v26::kImageIdleMs) im.room_since = 0;  // not asked for a while: a new round of tries
-    im.loading = true;
     g_reload_wanted.push_back(handle);
+    im.loading = true;
+    g_reload_pending = true;
 }
 
 void reload_image(uint32_t handle);
 
-// Posts the loads wanted while g_img_mutex was held. Without the disk thread (it could not start) they run at once.
+// Skip the lock on ordinary frames. Without a disk thread we keep the old limits and never queue a reload.
 void post_reloads() {
+    if (!g_reload_pending.load()) return;
     std::vector<uint32_t> todo;
     {
         std::lock_guard lock(g_img_mutex);
         todo.swap(g_reload_wanted);
+        g_reload_pending = false;
     }
     for (uint32_t h : todo) io_post("loading an EMF picture again", [h] { reload_image(h); });
 }
@@ -614,6 +618,7 @@ std::vector<v26::ImageUse> uses_locked(uint32_t self) {
 // Lets go of the pictures used longest ago until `bytes` more fit in the 64 MB and kiln.ui has places for `frames` more.
 // False, and nothing let go, when those that may go are not enough. g_img_mutex held.
 bool make_room_locked(uint64_t bytes, uint32_t frames, uint32_t self, uint32_t* freed_frames = nullptr) {
+    if (!io_threaded()) return false;  // io_post would read and decode on the render or tick thread
     const auto victims = v26::images_to_release(uses_locked(self), bytes, frames);
     if (victims.empty()) return false;
     for (uint32_t h : victims) {
@@ -789,17 +794,21 @@ void resolve_portraits() {
         if (ok) im.want_bytes = d.bytes;
         if (reserved) {  // kiln.ui had no room: the handle stays and loads a little later, when drawn
             g_image_bytes -= std::min(g_image_bytes, d.bytes);
-            no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), handle);
-            wait_for_room_locked(im);
-            continue;
+            if (io_threaded()) {
+                no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), handle);
+                wait_for_room_locked(im);
+                continue;
+            }
+            why = "kiln.ui has no room and the disk thread did not start";
         }
-        if (ok) {
+        if (ok && io_threaded()) {
             // the pictures on the screen or lent hold the 64 MB: the handle stays and tries again when drawn, so the mod
             // does not get a new handle (one of the 128) on every image_load
             im.released = true;
             im.retry_at = now_ms() + v26::kImageIdleMs;
             why = "the 64 MB for pictures are used up";
         } else {
+            if (ok && !reserved) why = "the 64 MB for pictures are used up";
             // The handle stays valid and draws nothing. A later image_load of the key tries again with a new handle.
             g_image_keys.erase("portrait:" + key);
         }
@@ -901,6 +910,7 @@ uint32_t api_image_load(const char* path) {
         loaded_locked(im, std::move(frames), d.bytes);
     } else {
         g_image_bytes -= std::min(g_image_bytes, d.bytes);
+        if (!io_threaded()) return refused("kiln.ui has no room and the disk thread did not start");
         no_room_locked(static_cast<uint32_t>(d.frames.size() - placed), 0);
         im.used = ++g_image_use;
         wait_for_room_locked(im);
@@ -939,7 +949,7 @@ static bool borrow_image(uint32_t icon, KilnHandle* out, std::shared_ptr<MarkerL
         }
         if (!again) return lend_locked(im);
     }
-    post_reloads();  // without the disk thread (it could not start) the picture loads at once and is handed out now
+    post_reloads();
     std::lock_guard lock(g_img_mutex);
     if (g_shutdown || icon > g_images.size()) return false;
     return lend_locked(g_images[icon - 1]);

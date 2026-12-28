@@ -497,6 +497,7 @@ bool run_builtin_or_mod_command(EmfWorld* w, const std::shared_ptr<CommandRun>& 
 // ---------------------------------------------------------------------------------------------- disk thread -----
 // io.cpp (io_worker.h): the tick never waits for the disk (0.2.0-dev.29.17). io_start in on_ready; io_stop in on_unload.
 void io_start();
+bool io_threaded();  // false when io_post would run on the caller
 void io_write(const std::filesystem::path& p, std::string text);  // atomic; a newer text of a waiting file replaces it
 void io_post(const char* what, std::function<void()> job);       // in order with the writes, on the disk thread
 void io_stop(uint64_t timeout_ms);
