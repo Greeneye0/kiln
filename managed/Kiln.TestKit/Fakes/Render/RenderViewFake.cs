@@ -76,7 +76,8 @@ internal static unsafe class RenderViewFake
         try
         {
             if (result != null) *result = 0;
-            if (owner == 0 || v == null || result == null || v->Size < (uint)sizeof(RenderNative.View)) return FakeTables.InvalidArgument;
+            const int original = 232;
+            if (owner == 0 || v == null || result == null || v->Size < original) return FakeTables.InvalidArgument;
             if (State is not { } st || FakeTables.Off(Render.SecondViewCapability)) return FakeTables.Unavailable;
             if (!TextureLives(st.Textures, v->Texture)) return FakeTables.NotFound;
             lock (st.Views.Lock)
@@ -88,7 +89,9 @@ internal static unsafe class RenderViewFake
                     view = new() { Handle = st.Views.NextHandle++, Owner = owner, Reason = (uint)ViewRoomReason.NoWorld, Detail = "waiting for a world" };
                     st.Views.All.Add(view);
                 }
-                view.Wish = *v;
+                RenderNative.View wish = default;
+                Buffer.MemoryCopy(v, &wish, sizeof(RenderNative.View), v->Size >= sizeof(RenderNative.View) ? sizeof(RenderNative.View) : original);
+                view.Wish = wish;
                 *result = view.Handle;
             }
             return FakeTables.Ok;
@@ -101,20 +104,25 @@ internal static unsafe class RenderViewFake
     {
         try
         {
-            if (o != null && o->Size < (uint)sizeof(RenderNative.ViewState)) return FakeTables.InvalidArgument;
+            const int original = 360;
+            if (o != null && o->Size < original) return FakeTables.InvalidArgument;
             if (State is not { } st) return FakeTables.NotFound;
             lock (st.Views.Lock)
             {
                 if (st.Views.All.Find(x => x.Handle == handle && x.Owner == owner) is not { } v) return FakeTables.NotFound;
                 if (o == null) return st.Views.All.Remove(v) ? FakeTables.Ok : FakeTables.NotFound;
                 var d = v.Drawn;
-                *o = new()
+                RenderNative.ViewState state = new()
                 {
-                    Size = (uint)sizeof(RenderNative.ViewState), State = v.State, Reason = v.Reason, Flags = v.Wish.Flags, Texture = v.Wish.Texture,
+                    Size = o->Size, State = v.State, Reason = v.Reason, Flags = v.Wish.Flags, Texture = v.Wish.Texture,
+                    ContentFrame = v.DrawnAt,
                     Drawn = v.Drawings, Age = v.Drawings == 0 ? ulong.MaxValue : st.Views.Steps - v.DrawnAt, Every = v.Wish.Every,
                     Scale = v.Wish.Scale, Fov = d.Fov, NearPlane = d.NearPlane, FarPlane = d.FarPlane, DrawingMs = -1, AverageMs = -1,
                     Features = v.Made == 0 ? 0 : v.Wish.Features, Made = v.Made,
                 };
+                if ((d.Omit & 1) != 0) state.Objects.Reasons = state.Plants.Reasons = (uint)RenderViewOmission.Disabled;
+                if ((d.Omit & 2) != 0) state.Actors.Reasons = (uint)RenderViewOmission.Disabled;
+                Buffer.MemoryCopy(&state, o, o->Size, o->Size >= sizeof(RenderNative.ViewState) ? sizeof(RenderNative.ViewState) : original);
                 for (var i = 0; i < 3; i++) o->Position[i] = d.Position[i];
                 for (var i = 0; i < 4; i++) o->Rotation[i] = d.Rotation[i];
                 RenderTextureFake.Text(o->Detail, 200, v.Detail);
