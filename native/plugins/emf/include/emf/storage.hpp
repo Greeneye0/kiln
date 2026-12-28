@@ -46,6 +46,23 @@ public:
     void set_clock(uint64_t (*clock)()) { clock_ = clock; }
     // The folder for the files (default <game>\emf\config\<mod>). Call before attach, e.g. in tests.
     void set_dir(std::wstring dir) { dir_ = std::move(dir); }
+    // What writes a file (default write_file); tests pass their own.
+    void set_write(bool (*write)(const std::wstring& file, const std::string& text)) { write_ = write; }
+
+    // For a host that writes the files on a thread of its own, so that the world's step never waits for the disk (Kiln's
+    // Lua host sets one). None by default: a mod's WorldFile writes here, at once, and save answers whether it did.
+    struct Later {
+        virtual ~Later() = default;
+        // Takes `text` over as the newest of `file`, to be written soon. False: it cannot; it is written here.
+        virtual bool put(const std::string& mod, const std::wstring& file, const std::string& text) = 0;
+        // The newest text of `file` while it is not on the disk yet; false: the file has it.
+        virtual bool waiting(const std::wstring& file, std::string& text) = 0;
+        // The last write of `file` failed; its newest text is kept and tried again.
+        virtual bool failing(const std::wstring& file) = 0;
+    };
+    // `later` must outlive this. With one, save and save_player answer true once the text is taken over, and false
+    // while the file's last write failed.
+    void set_later(Later* later) { later_ = later; }
 
     // Call once from emf_mod_load, after emf::init: listens for the host's world loads. `with` = the EmfApi to use
     // (default: the one emf::init was given; a script host passes its own).
@@ -76,7 +93,8 @@ public:
         if (loaded_session_ != session || (file_session_ == session && read_loads_ == loads) || !slot) return false;
         std::string text;
         const std::wstring file = file_of(slot);
-        if (!read_into(file, text)) {  // there, but another program holds it: never handed over as "" (no file)
+        const bool newer = later_ && later_->waiting(file, text);  // not on the disk yet: the file is the old one
+        if (!newer && !read_into(file, text)) {  // there, but another program holds it: never handed over as "" (no file)
             // nothing of this world is read: the last world's text and slot are not this one's
             file_slot_ = 0;
             written_.clear();
@@ -114,10 +132,10 @@ public:
     // Writes `text` when it differs from what the file holds. False when not ready() or on a write error (logged).
     bool save(const std::string& text) {
         if (!ready()) return false;
-        if (text == written_) return true;
-        if (!write_whole(path(), text, failed_path_)) return false;
+        if (text == written_) return world_fine();
+        if (!taken_over(path(), text) && !write_whole(path(), text, failed_path_)) return false;
         written_ = text;
-        return true;
+        return world_fine();
     }
 
     // ---- a text per player in the same world ----
@@ -148,28 +166,26 @@ public:
             return false;
         }
         const auto have = players_.find(account);
-        if (text.empty() ? have == players_.end() : have != players_.end() && have->second == text) return true;
+        if (text.empty() ? have == players_.end() : have != players_.end() && have->second == text) return players_fine();
         std::map<uint64_t, std::string> next = players_;
         if (text.empty()) next.erase(account);
         else next[account] = text;
-        if (next == players_) return true;
+        if (next == players_) return players_fine();
         const std::string all = players_text(next);
         if (all.size() > kMaxPlayersFile) {
             say_once(full_said_, "player data was not saved: %ls would pass %u bytes", players_path().c_str(),
                      static_cast<unsigned>(kMaxPlayersFile));
             return false;
         }
-        if (!write_whole(players_path(), all, failed_players_path_)) return false;
+        if (!taken_over(players_path(), all) && !write_whole(players_path(), all, failed_players_path_)) return false;
         players_ = std::move(next);
-        return true;
+        return players_fine();
     }
 
-private:
     // `text` into `file` whole: a temporary file renamed over it (a crash leaves the old file or the new one).
-    // `failed`: the file of this kind whose write failure was logged (each kind logs once, not on every save).
-    bool write_whole(const std::wstring& file, const std::string& text, std::wstring& failed) {
-        CreateDirectoryW(parent(dir_).c_str(), nullptr);
-        CreateDirectoryW(dir_.c_str(), nullptr);
+    static bool write_file(const std::wstring& file, const std::string& text) {
+        CreateDirectoryW(parent(parent(file)).c_str(), nullptr);
+        CreateDirectoryW(parent(file).c_str(), nullptr);
         const std::wstring tmp = file + L".tmp";
         FILE* f = nullptr;
         bool ok = _wfopen_s(&f, tmp.c_str(), L"wb") == 0 && f;
@@ -178,8 +194,20 @@ private:
             ok = fclose(f) == 0 && ok;
         }
         ok = ok && MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        if (!ok) {
-            DeleteFileW(tmp.c_str());
+        if (!ok) DeleteFileW(tmp.c_str());
+        return ok;
+    }
+
+private:
+    bool taken_over(const std::wstring& file, const std::string& text) {
+        return later_ && later_->put(mod_, file, text);
+    }
+    bool world_fine() const { return !later_ || !later_->failing(path()); }
+    bool players_fine() const { return !later_ || !later_->failing(players_path()); }
+    // write_file, and the log line when it fails.
+    // `failed`: the file of this kind whose write failure was logged (each kind logs once, not on every save).
+    bool write_whole(const std::wstring& file, const std::string& text, std::wstring& failed) {
+        if (!write_(file, text)) {
             if (failed != file) {  // once per file, not on every save
                 failed = file;
                 if (api_->log)
@@ -195,6 +223,10 @@ private:
     void load_players() {
         const std::wstring file = players_path();
         std::string text;
+        if (later_ && later_->waiting(file, text)) {  // newer than the file
+            players_state_ = parse_players(text, players_) ? PlayersState::Ok : PlayersState::Bad;
+            return;
+        }
         FILE* f = nullptr;
         const errno_t e = _wfopen_s(&f, file.c_str(), L"rb");
         bool unreadable = e != 0 || !f;
@@ -310,6 +342,8 @@ private:
     std::wstring dir_;
     const EmfApi* api_ = nullptr;
     uint64_t (*clock_)() = &GetTickCount64;
+    bool (*write_)(const std::wstring&, const std::string&) = &write_file;
+    Later* later_ = nullptr;
     static constexpr uint64_t kLiveMs = 2000;  // poll from the server world's tick runs 60 times a second
     uint64_t last_poll_ms_ = 0;
     std::atomic<uint16_t> slot_{0};

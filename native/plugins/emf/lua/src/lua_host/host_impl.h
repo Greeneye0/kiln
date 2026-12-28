@@ -20,6 +20,7 @@
 #include "emf/storage.hpp"
 #include "host.h"
 #include "library_bindings.h"
+#include "save_writer.h"
 // Lua is compiled as C++ (CMakeLists.txt): its functions have C++ linkage and errors are exceptions.
 #include "lauxlib.h"
 #include "lua.h"
@@ -167,6 +168,17 @@ struct MapActionSlot {
     std::string script, full;
 };
 
+// The scripts' WorldFiles on the save thread (Host::start_saves).
+struct SaveLater final : emf::WorldFile::Later {
+    SaveWriter& writer;
+    explicit SaveLater(SaveWriter& w) : writer(w) {}
+    bool put(const std::string& mod, const std::wstring& file, const std::string& text) override {
+        return writer.put(mod, file, text);
+    }
+    bool waiting(const std::wstring& file, std::string& text) override { return writer.waiting(file, text); }
+    bool failing(const std::wstring& file) override { return writer.failing(file); }
+};
+
 struct Host::Impl {
     LibraryExchange libraries;
     LibraryApi library_api = libraries.api();
@@ -217,6 +229,9 @@ struct Host::Impl {
     std::atomic<int> moves{0};                           // emf.move requests in flight (each holds one place in the item queue)
     std::function<uint64_t()> now_ms;                    // the clock of the time limit (tests replace it)
     uint64_t (*file_clock)() = nullptr;                  // the world-data files' clock (nullptr: GetTickCount64)
+    bool (*file_write)(const std::wstring&, const std::string&) = nullptr;  // what writes them (nullptr: WorldFile's)
+    std::mutex disk_m;                                   // disk_said, disk_skipped
+    uint64_t disk_said = 0, disk_skipped = 0;            // the last "disk:" line (GetTickCount64), those left out since
     // lua 1.14 offers: to the core every script is one owner, so the host keeps which script offered which entity
     std::map<uint32_t, void*> offer_slots;               // entity -> its OfferSlot (bindings.cpp)
     std::map<std::string, void*> net_slots;              // "<script>/<name>" -> its NetSlot (bindings.cpp; kept)
@@ -230,6 +245,10 @@ struct Host::Impl {
     void drop_bus(const std::string& id);       // discard this mod's queued outgoing publications (unload, pause)
     // Stops scripts whose mod the core no longer lists as a script mod (a dependency failed after the host loaded).
     void recheck();
+
+    // Last: the thread ends before anything above goes (the game never destroys a host, the tests do).
+    SaveWriter saves;
+    SaveLater saves_later{saves};
 };
 
 Script* script_of(lua_State* L);

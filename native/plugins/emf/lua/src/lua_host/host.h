@@ -17,6 +17,8 @@
 
 namespace emf::lua {
 
+struct SaveHooks;  // save_writer.h
+
 // What one script's Lua state may allocate; past it the call fails with "not enough memory" and the script pauses.
 constexpr size_t kMemoryLimit = 256u << 20;
 
@@ -47,6 +49,15 @@ public:
     // The clock (ms) the scripts' world-data files tell by that the server world still steps (save_world_data works
     // only within 2 s of its last step; default GetTickCount64; tests that step a fake world pass its time).
     void set_file_clock(uint64_t (*now_ms)());
+    // After load_all: from now on a thread of the host's own writes the scripts' world and player data (save_writer.h),
+    // so that no world step waits for the disk. Who starts it flushes it: flush_saves when the server world stops,
+    // stop_saves before the process ends. Both wait at most timeout_ms and give the number of files still not on the
+    // disk. False: the thread did not start, and every save is written at once, as without this call.
+    bool start_saves(const SaveHooks* tests = nullptr);
+    size_t flush_saves(uint32_t timeout_ms);
+    size_t stop_saves(uint32_t timeout_ms);
+    // What writes one of those files, at once or on the thread (default emf::WorldFile::write_file; tests use their own).
+    void set_file_write(bool (*write)(const std::wstring& file, const std::string& text));
     // Each script mod's time per world step (its world data, bus messages, keys and on_tick callbacks) and the
     // reload check's, since the last call (perf_lines: "<id> (server): 0.42 ms a step (600 steps), worst ..."),
     // largest first; then counted again. `seconds` gets the time they cover. A script step over 25 ms is logged

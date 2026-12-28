@@ -1081,9 +1081,17 @@ emf.save_world_data("kills=" .. kills)
 - `fn` runs once per world load, in the game that hosts the world (yours, or the dedicated server), on the server
   world's step, and again after your mod reloads. Registered later (say in a command, after the world loaded), it gets
   the world's current text on the next server step.
-- `save_world_data` returns true when saved; false before a world has loaded, in someone else's game (also after you
-  hosted a world earlier), and after your mod reloads until `fn` has run again, so nothing is ever written into the
-  wrong world's file or over its data. It writes only when the text changed.
+- `save_world_data` returns true when Kiln has taken your text; false before a world has loaded, in someone else's game
+  (also after you hosted a world earlier), and after your mod reloads until `fn` has run again, so nothing is ever
+  written into the wrong world's file or over its data. It writes only when the text changed.
+- The game does not wait for the disk (since 0.2.0-dev.33.41): a thread of its own writes the file right after the call.
+  Save as often as your data changes: while the disk is busy only your newest text waits. `on_world_data` always gives
+  the newest text, also when it is not in the file yet. Kiln waits for the file when the world closes (up to 5 seconds
+  on a disk that stands still). Only a crash or a killed game can lose the last text: normally that of the last moment,
+  on a disk that stands still that of the last seconds. The file itself stays whole, with the text before it.
+- When the file cannot be written (the disk is full, another program holds it), your newest text is kept and tried again
+  until it works, and the log says so once. Meanwhile `save_world_data` answers false, starting with the first call after
+  the write failed. You don't have to save again, and it answers true again once the file is written.
 - The data is text; choose your own format. It is kept in `emf\config\<your mod id>\<world slot>.txt`, as for C++
   mods (`emf/storage.hpp`).
 
@@ -1102,8 +1110,8 @@ end)
 - `emf.player_data(account)` gives the player's text, "" when none, and nil before the world's data came (the same
   moment `on_world_data` runs), where no world of yours runs, and while the world's players file cannot be read (not
   EMF's format: the log says so; another program had it open: it is read again). `emf.save_player_data(account, text)` saves it
-  (`""` removes the player) under the same rules as `save_world_data`; it returns false over 16 KiB for one player or
-  2 MiB for the world's file.
+  (`""` removes the player) under the same rules as `save_world_data`, on the same thread; it returns false over 16 KiB for
+  one player or 2 MiB for the world's file.
 - An account is `"0x"` and up to 16 hex digits, as `world:account` gives it; anything else is an error. The all-zero
   account (the console's `emf.sender()`, the host's own `emf.net` messages) gives nil and false: use
   `world:account(emf.local_player())` for the host.
@@ -1117,6 +1125,9 @@ local f = io.open(emf.dir .. "\\scores.txt", "w")
 f:write(kills, "\n")
 f:close()
 ```
+
+The game waits while your script reads or writes a file of its own like this, and on a busy disk that can take seconds. In
+play, keep what changes in the world's data (above), which it does not wait for.
 
 Use `emf.dir`: a path without a folder lands in the game's folder. File names are UTF-8 text (as `emf.dir` is), so
 folders and files with letters such as æ, ø or å work in `io.open`, `require`, `loadfile` and `os.remove`. Give data

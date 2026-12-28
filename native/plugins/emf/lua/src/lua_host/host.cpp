@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 #include "emf/keys.hpp"
 #include "lua_host/lua_json.h"
@@ -665,8 +666,9 @@ int l_on_world_data(lua_State* L) {
     return 0;
 }
 
-// emf.save_world_data(text): true when written (or unchanged); false before this load of the script got the running
-// world's data (a reloaded script would otherwise save its fresh defaults over it) or while no hosted world runs.
+// emf.save_world_data(text): true when the save thread took it over (written, without that thread) or it is unchanged;
+// false before this load of the script got the running world's data (a reloaded script would otherwise save its fresh
+// defaults over it), while no hosted world runs, and while the file's last write failed.
 int l_save_world_data(lua_State* L) {
     Script* s = script_of(L);
     size_t n = 0;
@@ -1136,6 +1138,7 @@ void Host::load_all() {
         s->file = std::make_unique<emf::WorldFile>(s->id);
         s->file->set_dir(config + std::wstring(s->id.begin(), s->id.end()));
         if (h.file_clock) s->file->set_clock(h.file_clock);
+        if (h.file_write) s->file->set_write(h.file_write);
         s->file->attach(h.api);  // false without on_load: save_world_data then always answers false
     }
     for (auto& s : h.scripts) {
@@ -1376,6 +1379,48 @@ void Host::set_file_clock(uint64_t (*now_ms)()) {
     for (auto& s : impl_->scripts)
         if (s->file) s->file->set_clock(now_ms ? now_ms : &GetTickCount64);
 }
+
+void Host::set_file_write(bool (*write)(const std::wstring&, const std::string&)) {
+    impl_->file_write = write;
+    for (auto& s : impl_->scripts)
+        if (s->file) s->file->set_write(write ? write : &emf::WorldFile::write_file);
+}
+
+bool Host::start_saves(const SaveHooks* tests) {
+    Impl& h = *impl_;
+    SaveHooks hooks = tests ? *tests : SaveHooks{};
+    if (!hooks.write) hooks.write = h.file_write ? h.file_write : &emf::WorldFile::write_file;
+    hooks.failed = [&h](const std::string& mod, const std::wstring& file) {
+        h.api->log(mod.c_str(), "could not write %s: its newest data is kept and tried again (further failures for it are not logged)",
+                   utf8(file).c_str());
+    };
+    hooks.slow = [&h](const std::string& mod, const std::wstring& file, double ms, bool waited) {
+        const uint64_t now = GetTickCount64();
+        uint64_t skipped = 0;
+        {
+            std::lock_guard<std::mutex> l(h.disk_m);
+            if (h.disk_said && now - h.disk_said < 60000) {
+                ++h.disk_skipped;
+                return;
+            }
+            h.disk_said = now;
+            skipped = std::exchange(h.disk_skipped, 0);
+        }
+        const std::string more = skipped ? "; " + std::to_string(skipped) + " more since the last line" : "";
+        h.api->log("lua", "disk: writing %s's %s took %.0f ms on the Lua host's own thread (the disk is slow%s)%s", mod.c_str(),
+                   utf8(file.substr(file.find_last_of(L"\\/") + 1)).c_str(), ms, waited ? "" : "; the game did not wait", more.c_str());
+    };
+    if (!h.saves.start(std::move(hooks))) return false;
+    for (auto& s : h.scripts) {
+        std::lock_guard<std::recursive_mutex> l(s->m);
+        if (s->file) s->file->set_later(&h.saves_later);
+    }
+    return true;
+}
+
+size_t Host::flush_saves(uint32_t timeout_ms) { return impl_->saves.flush(timeout_ms); }
+
+size_t Host::stop_saves(uint32_t timeout_ms) { return impl_->saves.stop(timeout_ms); }
 
 size_t Host::script_count() const { return impl_->scripts.size(); }
 
