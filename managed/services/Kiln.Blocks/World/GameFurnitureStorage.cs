@@ -43,7 +43,7 @@ internal static partial class GameFurnitureRuntime
     internal static void BeforeRead(LoadingSave save)
     {
         if (!_storeDirty) return;
-        if (World.NamesReady) StoreRules(World);
+        if (World.NamesReady || ClearingStorage()) StoreRules(World);
         else if (World.Dedicated) _unready = save;
         else TooEarly(save);
     }
@@ -60,7 +60,12 @@ internal static partial class GameFurnitureRuntime
             _unready = null;
             TooEarly(save);
         }
-        if (w.Hosts && w.NamesReady) StoreRules(w);
+        if (w.Hosts && (w.NamesReady || ClearingStorage())) StoreRules(w);
+    }
+
+    private static bool ClearingStorage()
+    {
+        lock (Gate) return _storeUsed && !Plans.Values.Any(p => p.Slots != null);
     }
 
     /// <summary>Tells kiln.saves which pieces hold items: all of them, each time.</summary>
@@ -73,7 +78,7 @@ internal static partial class GameFurnitureRuntime
             plans = [.. Plans.Values.OrderBy(p => p.Order)];
         }
         _unready = null;
-        _storeNames = w.NameCount;
+        _storeNames = w.NamesReady ? w.NameCount : -1;
         _notStored.Clear();
         _stored.Clear();  // a refused update must never authorize storage from the preceding rules
         var pieces = new List<SavedFurniture>();
@@ -145,11 +150,17 @@ internal static partial class GameFurnitureRuntime
         if (!Watch(w, p)) return Refuse(p, "the game could not protect this piece from undo");
         if (!Offers.World.Has(p.Entity, GameFurnitureParts.Inventory))
         {
-            if (p.Asked == AllParts) return ++p.Waited > LandSteps ? Refuse(p, "its storage did not land: the game did not take it") : Later(p, 1);
+            if (p.Asked == AllParts)
+            {
+                if (++p.Waited <= LandSteps) return Later(p, 1);
+                if (++p.Tries >= MaxTries) return Refuse(p, "its storage did not land: the game did not take it");
+            }
             if (w.Chest(want.Slots!.Value, out var why) is not { } parts) return Refuse(p, why);
+            // A queued change may still fail in the game's command buffer. At a retry, check
+            // each prerequisite on the actual piece again before asking for the setup.
+            p.Asked = 0;
             for (var i = 0; i < parts.Parts.Count; i++)
             {
-                if ((p.Asked & (1 << i)) != 0) continue;
                 var (kind, bytes) = parts.Parts[i];
                 if (!Offers.World.Has(p.Entity, kind))
                 {

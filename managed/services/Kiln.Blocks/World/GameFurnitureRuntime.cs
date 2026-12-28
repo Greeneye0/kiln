@@ -478,6 +478,7 @@ internal static partial class GameFurnitureRuntime
     // It stays as the game made it: a place to sit without a prompt goes again.
     private static bool Refuse(Piece p, string why)
     {
+        if (p.Watched && !Offers.World.Has(p.Entity, GameFurnitureParts.Inventory)) Unwatch(p);
         if (p.SeatOurs && Offers.World.Has(p.Entity, GameFurnitureParts.Place)) Offers.World.Change(0, p.Entity, GameFurnitureParts.Place, null, false);
         if (p.On is { } on) Note($"refused|{on.Id}|{p.Item}|{why}", $"game furniture: {on.Id}: {DisplayNames.Item(p.Item, null).Name}: {why}");
         (p.On, p.Phase, p.SeatOurs) = (null, Phase.None, false);
@@ -644,6 +645,7 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
 
     public string? Keep(IReadOnlyList<SavedFurniture> pieces)
     {
+        if (pieces.Count == 0) return SavesFurnitureNative.Set(pieces, []);  // forget the rules even when registries are gone
         var boxes = new List<(Guid, int)>();
         foreach (var (item, slots) in GameFurnitureParts.Boxes)
             if (ItemOf(item) is { } id && TemplateOf(id) is { } template) boxes.Add((template, slots));

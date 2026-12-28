@@ -602,6 +602,33 @@ public sealed class GameFurnitureTests : IDisposable
         Run(200);
         Assert.False(_room.Has(2000, GameFurnitureParts.Inventory));
         Assert.Equal(GameFurnitureStatus.Refused, Info(2000).Status);
+        Assert.Empty(_room.Watched);
+    }
+
+    [Fact]
+    public void A_partial_queue_does_not_skip_a_failed_prerequisite_on_the_next_step()
+    {
+        _room.Capacity = 1;
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(1);
+        Assert.True(_room.Entities[2000].Remove(GameFurnitureParts.InventoryState));  // refused at dispatch
+        _room.Capacity = 256;
+        Run(100);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);
+        Assert.True(_room.Has(2000, GameFurnitureParts.InventoryState));
+    }
+
+    [Fact]
+    public void The_last_storage_rule_can_go_while_item_names_are_unavailable()
+    {
+        Define("cabinets", Pantry);
+        Run(5);
+        Assert.NotEmpty(Assert.Single(_room.Told));
+        _room.NamesReady = false;
+        GameFurnitureRuntime.Forget("furn-test");
+        Run(5);
+        Assert.Empty(_room.Told[^1]);
     }
 
     [Fact]
