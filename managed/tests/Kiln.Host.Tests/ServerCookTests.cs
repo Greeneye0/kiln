@@ -724,6 +724,10 @@ public sealed class ServerCookTests : IDisposable
         Assert.Equal(0, s2.DueCount);
         Assert.False(s2.RanCook);
 
+        // Optional cross-language check: point KILN_TEST_KILNCTL at a built CLI on Linux.
+        if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("KILN_TEST_KILNCTL") is { } cli)
+            CheckLauncherInterop(cli, game, modDir, py, outDir, envOv, budget, ct);
+
         // Start 3 reports the broken recipe and keeps the previous outputs.
         var brokenPath = Path.Combine(modDir, "assets", "cook.json");
         File.WriteAllText(brokenPath, "{ broken json");
@@ -734,6 +738,85 @@ public sealed class ServerCookTests : IDisposable
         Assert.True(File.Exists(Path.Combine(modDir, "assets", "cooked", "v.bin")), "a failed cook must preserve prior cooked files");
     }
 
+
+    private void CheckLauncherInterop(string cli, string game, string folder, string python, string output,
+        ServerCookPython.EnvironmentOverrides env, ServerCookPool.Budget budget, CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var kiln = Path.Combine(game, "kiln");
+        var data = Path.Combine(kiln, "data");
+        var mods = Path.Combine(kiln, "mods");
+        var package = Path.Combine(mods, "packed.kiln");
+        using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
+        {
+            foreach (var path in Directory.EnumerateFiles(Path.Combine(folder, "assets"), "*", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(folder, path);
+                if (!rel.StartsWith("assets/cooked/", StringComparison.Ordinal)) zip.CreateEntryFromFile(path, rel);
+            }
+            using var manifest = new StreamWriter(zip.CreateEntry("kiln.mod.json").Open());
+            manifest.Write(File.ReadAllText(Path.Combine(folder, "kiln.mod.json")).Replace("fake-server-mod", "packed", StringComparison.Ordinal));
+        }
+        var hash = ServerCookHash.Sha256File(package).Hex;
+        var unpacked = Path.Combine(data, "packed", ".kiln-content", hash);
+        var instances = Directory.CreateDirectory(Path.Combine(_root, "kiln", "instances")).FullName;
+        var bin = Directory.CreateDirectory(Path.Combine(_root, "wine", "bin")).FullName;
+        foreach (var tool in new[] { "wine", "wineserver" })
+        {
+            var path = Path.Combine(bin, tool);
+            File.WriteAllText(path, "#!/bin/sh\nexit 0\n");
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+        File.WriteAllText(Path.Combine(game, "dinput8.dll"), "proxy");
+        File.WriteAllText(Path.Combine(kiln, "kiln-core.dll"), "core");
+        File.WriteAllText(Path.Combine(instances, "test.toml"), $"dir = \"{game}\"\nwine = \"{bin}/wine\"\n");
+        void Prepare(int count)
+        {
+            var vars = new Dictionary<string, string?> {
+                ["HOME"] = _root, ["XDG_CONFIG_HOME"] = _root, ["XDG_STATE_HOME"] = _root,
+                ["KILN_DATA_DIR"] = Path.Combine(_root, "launcher"), ["KILN_OUT"] = output,
+                ["KILN_PYTHON"] = python, ["KILN_COOK_PLACES"] = budget.PlacesDir, ["KILN_REPO"] = null,
+            };
+            var result = ServerCookJobRunner.RunProcess(cli, ["run", "test"], _root, vars,
+                TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(60), 0, null, ct);
+            Assert.True(result.Succeeded, result.Tail);
+            Assert.DoesNotContain("warning: could not cook", result.Tail);
+            Assert.True(Regex.Matches(result.Tail, "cooking mod ").Count == count, result.Tail);
+            Console.WriteLine($"Pre-launch cook count: {count}. {result.Tail}");
+        }
+        void Host(int count)
+        {
+            var host = new TestHost();
+            using var manager = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+            var result = ServerCookPreflight.Run(game, data, Path.Combine(kiln, "config"), "1.0.0", manager, host.Log,
+                ct: ct, envOverrides: env, budgetOverride: budget);
+            var log = string.Join(" | ", host.Logs.Select(x => x.Text));
+            Assert.True(result.DueCount == count && result.CookedCount == count && result.RanCook == (count != 0), log);
+            Assert.Empty(result.CookWarnings);
+            Console.WriteLine($"Server preflight due {result.DueCount}, cooked {result.CookedCount}. {log}");
+        }
+        void CheckFiles()
+        {
+            Assert.Equal(hash, ServerCookHash.Sha256File(package).Hex);
+            foreach (var mod in new[] { folder, unpacked })
+            {
+                var (listed, intact) = ServerCookHash.CheckReceipts(game, mod);
+                Assert.True(listed > 0 && intact, mod);
+                Assert.True(File.Exists(Path.Combine(mod, "assets", "cooked", "clip_idle.bin")), mod);
+                Console.WriteLine($"{Path.GetFileName(mod)}: {listed} receipt entries intact");
+            }
+        }
+        File.Delete(Path.Combine(folder, "assets", "cooked", "clip_idle.bin"));
+        Prepare(2);
+        CheckFiles();
+        Host(0);
+        CheckFiles();
+        foreach (var mod in new[] { folder, unpacked }) File.Delete(Path.Combine(mod, "assets", "cooked", "clip_idle.bin"));
+        Host(2);
+        CheckFiles();
+        Prepare(0);
+        CheckFiles();
+    }
 
     [Fact]
     public void Restart_Retries_Only_The_Interrupted_Mod_After_An_Earlier_Publication()
