@@ -771,6 +771,10 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
         return Err(e);
     }
     let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    if verify_with(&tmp, None, progress)? != manifest {
+        return Err(err(ErrorCode::HashMismatch, "the server pack changed during the build"));
+    }
+    if progress.canceled() { return Err(err(ErrorCode::Canceled, "pack build canceled")); }
     crate::util::rename_replace(&tmp, &file)?;
     let built = BuiltModpack { file, sha256, size, manifest };
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", built.file.display(), built.manifest.mods.len(), built.size));
@@ -964,11 +968,8 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
             return Err(err(ErrorCode::HashMismatch, format!("{}: sha256 {have}, expected {want}", zip_file.display())));
         }
     }
-    crate::quick::preflight(zip_file, None, progress, false)?;
-    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
+    let (mut a, limit) = crate::quick::checked_server_zip(zip_file)?;
     let zerr = |e: zip::result::ZipError| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display()));
-    let limit = crate::mod_size::expanded(f.metadata()?.len());
-    let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
     let manifest: ModpackManifest = {
         let e = a.by_name(MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {MANIFEST}", zip_file.display())))?;
         let b = read_manifest(e)?;
@@ -1011,9 +1012,11 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
         if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err(err(ErrorCode::Refused, format!("{}: entry {name} is a symlink", zip_file.display())));
         }
-        if e.is_dir() || name == MANIFEST {
+        if e.is_dir() {
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Checking pack")?;
             continue;
         }
+        if name == MANIFEST { continue; }
         let owner = manifest.mods.iter().find(|m| if m.kind == ModKind::Plugin { name == m.path } else { name.starts_with(&format!("{}/", m.path)) });
         let Some(owner) = owner else {
             return Err(err(ErrorCode::Refused, format!("{}: entry {name} belongs to no listed mod", zip_file.display())));
@@ -1086,7 +1089,7 @@ pub(crate) fn extract_with(zip_file: &Path, manifest: &ModpackManifest, staging:
     // The staging folder is the managed root: it and everything below it must be real folders.
     crate::engine_mods::refuse_symlink_path(staging, staging)?;
     std::fs::create_dir_all(staging).map_err(crate::util::io_at(staging, "creating"))?;
-    let unpacked = crate::library::unpack_with(zip_file, staging, progress)?;
+    let unpacked = crate::library::unpack_server_pack(zip_file, staging, progress)?;
     for m in &manifest.mods {
         let to = staging.join(&m.path);
         crate::engine_mods::refuse_symlink_path(staging, &to)?;
@@ -1365,6 +1368,35 @@ mod tests {
         put("hud-none", r#","clients":"none""#);
         let ids: Vec<String> = client_mods(&s).unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["hud-only", "isle-icons", "fps"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pack_review_server_pack_checks_the_result_before_replacing() {
+        let s = server();
+        let out = temp("readback");
+        let a = build(&s, &out, "Ember Isles", "3", &mut crate::task::NoProgress).unwrap();
+        let good = std::fs::read(&a.file).unwrap();
+        std::fs::write(s.join("kiln/mods/isle-icons/icons/COM1.png"), b"reserved").unwrap();
+        assert!(build(&s, &out, "Ember Isles", "3", &mut crate::task::NoProgress).is_err());
+        assert_eq!(std::fs::read(&a.file).unwrap(), good);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pack_review_server_container_can_exceed_one_members_limit() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pack-sparse").unwrap();
+        let path = dir.path().join("bundle.zip");
+        let mut f = std::fs::File::create(&path).unwrap();
+        f.seek(SeekFrom::Start(crate::mod_size::FILE + 1)).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        w.start_file(MANIFEST, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(br#"{"format":1,"name":"Test","version":"1","server":{"id":"isles"},"mods":[]}"#).unwrap();
+        drop(w.finish().unwrap());
+        assert!(crate::quick::preflight_import_path(&path).is_err());
+        let manifest = verify(&path, None).unwrap();
+        assert!(extract(&path, &manifest, &dir.path().join("stage")).unwrap().is_empty());
     }
 
     #[test]

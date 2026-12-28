@@ -642,14 +642,14 @@ pub(super) fn missing_mod(id: &str) -> Error {
 /// carry is checked as always.
 #[cfg(feature = "zip")]
 pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
-    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, &mut crate::task::NoProgress, false)
+    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, &mut crate::task::NoProgress, None)
 }
 
 /// [`read_partial`] that unpacks (into `extract_to`) only the files of the mods `extract` names and the layer's: every
 /// entry is still checked and hashed as always. An update unpacks only what the Library lacks.
 #[cfg(feature = "zip")]
 fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
-    progress: &mut dyn Progress, importing: bool) -> Result<ReadPack> {
+    progress: &mut dyn Progress, importing: Option<&DataDirs>) -> Result<ReadPack> {
     use std::io::{Read, Write};
     if std::fs::metadata(zip_file)?.len() > MAX_EXPANDED {
         return Err(err(ErrorCode::Refused, format!("The pack is larger than {} GiB.", MAX_EXPANDED >> 30)));
@@ -690,7 +690,17 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         }
     }
     if let Some(dir) = extract_to {
-        crate::mod_size::room(dir, if importing { selected } else { 0 }, selected, false, a.len() as u64)?;
+        let files = a.len() as u64;
+        let mut copies = 1;
+        if let Some(dirs) = importing {
+            let library = dirs.library();
+            if crate::fetch::same_volume(dirs, dir, &library) {
+                copies = 2;
+            } else {
+                crate::mod_size::room(&library, selected, 0, false, files)?;
+            }
+        }
+        crate::mod_size::room(dir, selected * copies, 0, false, files * copies)?;
         crate::engine_mods::refuse_symlink_path(dir, dir)?;
         std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     }
@@ -846,7 +856,7 @@ pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&P
 
 #[cfg(not(feature = "zip"))]
 fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
-    progress: &mut dyn Progress, importing: bool) -> Result<ReadPack> {
+    progress: &mut dyn Progress, importing: Option<&DataDirs>) -> Result<ReadPack> {
     let _ = (extract, progress, importing);
     read_partial(zip_file, sha256, extract_to, absent_ok)
 }
@@ -1446,7 +1456,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     drop(asked);
     drop(stage);
     progress.report(Some(0.96), "checking the pack");
-    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, false)
+    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, None)
         .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", file.display(), checked.index.mods.len(), checked.size));
@@ -1791,7 +1801,7 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    let checked = read_inner(&tmp, None, None, skip, &|_| true, progress, false)
+    let checked = read_inner(&tmp, None, None, skip, &|_| true, progress, None)
         .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     if checked.index != *ix {
         let _ = std::fs::remove_file(&tmp);
@@ -1990,7 +2000,7 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
     let staging = staging.path();
     (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
-        let r = read_inner(zip_file, sha256, Some(staging), &|m| !use_mod(m), use_mod, progress, true)?;
+        let r = read_inner(zip_file, sha256, Some(staging), &|m| !use_mod(m), use_mod, progress, Some(dirs))?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
         for m in r.index.mods.iter().filter(|m| use_mod(m)) {
@@ -2056,7 +2066,7 @@ fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: 
         }
         w
     };
-    let read = read_inner(zip_file, sha256, Some(dir.path()), &|m| client_skips(m) || may_lack(m), &want, progress, true)?;
+    let read = read_inner(zip_file, sha256, Some(dir.path()), &|m| client_skips(m) || may_lack(m), &want, progress, Some(dirs))?;
     let unpacked = unpacked.into_inner();
     // a mod the Library lacks must have come out of the file (by its own path: two kinds of mod may share an id)
     if let Some(m) = read.index.mods.iter().find(|m| unpacked.contains(&(m.kind, m.id.clone())) && !dir.path().join(&m.path).exists()) {

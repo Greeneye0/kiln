@@ -2491,11 +2491,6 @@ pub fn unpack_to_temp(zip: &Path, parent: &Path) -> Result<TempDir> {
     unpack_for(zip, parent, 1, &mut crate::task::NoProgress)
 }
 
-pub(crate) fn unpack_with(zip: &Path, parent: &Path, progress: &mut dyn Progress) -> Result<TempDir> {
-    // Scratch coexists with the Library's staged copies. A preview only needs the scratch tree.
-    unpack_for(zip, parent, 2, progress)
-}
-
 fn unpack_for(zip: &Path, parent: &Path, copies: u64, progress: &mut dyn Progress) -> Result<TempDir> {
     // This is shared by direct Library callers and modpack installation, which do not necessarily go
     // through quick::add. Bound the central directory and expanded bytes before creating any output.
@@ -2513,7 +2508,21 @@ fn unpack_for(zip: &Path, parent: &Path, copies: u64, progress: &mut dyn Progres
 
 #[cfg(feature = "zip")]
 fn unpack(zip: &Path, dest: &Path, copies: u64, progress: &mut dyn Progress) -> Result<()> {
-    let (mut a, total) = crate::quick::checked_zip(zip)?;
+    unpack_checked(zip, dest, copies, progress, crate::quick::checked_zip(zip)?)
+}
+
+#[cfg(feature = "zip")]
+pub(crate) fn unpack_server_pack(zip: &Path, parent: &Path, progress: &mut dyn Progress) -> Result<TempDir> {
+    let checked = crate::quick::checked_server_zip(zip)?;
+    let tmp = TempDir::scratch(parent, UNPACK_TAG)?;
+    unpack_checked(zip, tmp.path(), 2, progress, checked)?;
+    crate::quick::preflight(tmp.path(), None, progress, false)?;
+    Ok(tmp)
+}
+
+#[cfg(feature = "zip")]
+fn unpack_checked(zip: &Path, dest: &Path, copies: u64, progress: &mut dyn Progress,
+    (mut a, total): (zip::ZipArchive<std::fs::File>, u64)) -> Result<()> {
     crate::mod_size::room(dest, 0, copies * total, false, copies * a.len() as u64)?;
     for i in 0..a.len() {
         let e = a.by_index(i).map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display())))?;

@@ -226,7 +226,7 @@ pub(crate) fn copy_zip_entry(mut reader: impl std::io::Read, mut writer: impl st
     let mut buf = [0; 64 << 10];
     let mut done = 0u64;
     loop {
-        let want = (declared - done + 1).min(buf.len() as u64) as usize;
+        let want = (declared - done).saturating_add(1).min(buf.len() as u64) as usize;
         let n = match reader.read(&mut buf[..want]) {
             Ok(0) if done == declared => return Ok(()),
             Ok(n) if n == 0 || n as u64 > declared - done => return Err(zip_mismatch()),
@@ -244,13 +244,30 @@ pub(crate) fn copy_zip_entry(mut reader: impl std::io::Read, mut writer: impl st
 /// Check the complete central directory on the same open file that will be unpacked.
 #[cfg(feature = "zip")]
 pub(crate) fn checked_zip(path: &Path) -> Result<(zip::ZipArchive<std::fs::File>, u64)> {
+    checked_zip_with_limit(path, MAX_IMPORT_FILE)
+}
+
+/// A server pack may hold several 64 GiB mods. Only the outer container gets the pack limit.
+#[cfg(feature = "zip")]
+pub(crate) fn checked_server_zip(path: &Path) -> Result<(zip::ZipArchive<std::fs::File>, u64)> {
+    let m = std::fs::symlink_metadata(path).map_err(crate::util::io_at(path, "reading"))?;
+    if path.to_str().is_none() || import_is_link(&m) || !m.is_file() {
+        return Err(Error::invalid("The modpack must be a regular file with a valid UTF-8 path."));
+    }
+    checked_zip_with_limit(path, crate::modpack::MAX_DOWNLOAD)
+}
+
+#[cfg(feature = "zip")]
+fn checked_zip_with_limit(path: &Path, max_packed: u64) -> Result<(zip::ZipArchive<std::fs::File>, u64)> {
     let entries = || limit_error("zipEntries", "Too many files in this zip (limit: 10,000 entries).");
     if crate::modpack::check::claimed_entries(path).is_some_and(|n| n > MAX_IMPORT_ENTRIES as u64) {
         return Err(entries());
     }
     let file = std::fs::File::open(path)?;
     let packed = file.metadata()?.len();
-    check_file_size(packed)?;
+    if packed > max_packed {
+        return Err(if max_packed == MAX_IMPORT_FILE { mod_size_error() } else { download_limit(max_packed) });
+    }
     let limit = crate::mod_size::expanded(packed);
     let mut a = zip::ZipArchive::new(file)
         .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
