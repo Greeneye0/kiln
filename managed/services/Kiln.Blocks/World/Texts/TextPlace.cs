@@ -54,7 +54,7 @@ public sealed record TextPlace
     public float? LetterSize { get; init; }
     /// <summary>The smallest letters, in metres. A long text shrinks to this before it is cut with "…". Default 0.02.</summary>
     public float SmallestLetters { get; init; } = 0.02f;
-    /// <summary>How many lines there can be, wrapped ones included, 1 to 1000. A player types at most this many. Default 3.</summary>
+    /// <summary>How many lines there can be, wrapped ones included, 1 to 65,535. Default 3.</summary>
     public int Lines { get; init; } = 3;
     /// <summary>How many letters a text can have, 1 to 16,000. The server cuts what is longer. Default 80. Above 500 is not
     /// tried: Kiln says so in the log.</summary>
@@ -65,12 +65,12 @@ public sealed record TextPlace
     public TextAlign Align { get; init; } = TextAlign.Center;
     /// <summary>The text shines by itself, also at night. False (the default): it is as light or dark as what it stands on.</summary>
     public bool Glows { get; init; }
-    /// <summary>How bright its surface is in daylight, 0.06 to 1: what Kiln divides by to tell the light from the wood's own
+    /// <summary>How bright its surface is in daylight, 0.0625 to 1: what Kiln divides by to tell the light from the wood's own
     /// colour. Default 0.45, brown wood; 0.8 for white plaster. Not used with <see cref="Glows"/>.</summary>
     public float SurfaceBrightness { get; init; } = 0.45f;
-    /// <summary>Metres from which players see it, 1 or more. It fades over the last fifth. Default 24. Above 64 is not tried.</summary>
+    /// <summary>Metres from which players see it, above 0. It fades over the last fifth. Default 24. Above 64 is not tried.</summary>
     public float SeenFrom { get; init; } = 24;
-    /// <summary>Metres that rough wood may stick out in front of the rectangle and still not hide the text, 0 to 1.
+    /// <summary>Metres that rough wood may stick out in front of the rectangle and still not hide the text, 0 to 1000.
     /// Default 0.05.</summary>
     public float DepthBias { get; init; } = 0.05f;
     /// <summary>Who may write in the text window by default.</summary>
@@ -83,22 +83,22 @@ public sealed record TextPlace
     {
         if (Name is not { Length: > 0 and <= 32 } || !Name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_'))
             return ("name", $"\"{Name}\": small letters, digits, - and _, at most 32");
-        if (!Finite(At) || At.Length() > 100) return ("at", "metres from the model's origin, within 100");
-        if (!(Width is > 0 and <= 100)) return ("width", $"{Width} is not above 0 and at most 100 metres");
-        if (!(Height is > 0 and <= 100)) return ("height", $"{Height} is not above 0 and at most 100 metres");
-        if (!Finite(Facing) || Facing.Length() < 1e-3f) return ("facing", "a direction is not 0");
-        if (!Finite(Up) || Up.Length() < 1e-3f || Vector3.Cross(Vector3.Normalize(Facing), Vector3.Normalize(Up)).Length() < 1e-2f)
+        if (!Finite(At) || At.Length() > 1e9f) return ("at", "outside the scene surface coordinate range");
+        if (!(Width is > 0 and <= 65536)) return ("width", $"{Width} is not above 0 and at most 65536 metres");
+        if (!(Height is > 0 and <= 65536)) return ("height", $"{Height} is not above 0 and at most 65536 metres");
+        if (!Finite(Facing) || !(Facing.Length() is > 0 and < float.PositiveInfinity)) return ("facing", "a direction must have a finite, nonzero length");
+        if (!Finite(Up) || !(Up.Length() is > 0 and < float.PositiveInfinity) || Vector3.Cross(Vector3.Normalize(Facing), Vector3.Normalize(Up)).Length() < 1e-2f)
             return ("up", "the top of the letters cannot point where the text faces");
         if (!Enum.IsDefined(Font)) return ("font", $"{(int)Font} is no font");
         if (Color is not null && PlacedTextColor.Parse(Color) is null) return ("color", $"\"{Color}\" is not #rrggbb or #rrggbbaa");
-        if (LetterSize is { } l && !(l is > 0 and <= 100)) return ("letterSize", $"{l} is not above 0 and at most 100 metres");
-        if (!(SmallestLetters is > 0 and <= 100)) return ("smallestLetters", $"{SmallestLetters} is not above 0 and at most 100 metres");
-        if (Lines is < 1 or > 1000) return ("lines", $"{Lines} is not 1 to 1000");
+        if (LetterSize is { } l && !(l is > 0 and <= 65536)) return ("letterSize", $"{l} is not above 0 and at most 65536 metres");
+        if (!(SmallestLetters is > 0 and <= 65536)) return ("smallestLetters", $"{SmallestLetters} is not above 0 and at most 65536 metres");
+        if (Lines is < 1 or > ushort.MaxValue) return ("lines", $"{Lines} is not 1 to 65535");
         if (MaxLetters is < 1 or > 16000) return ("maxLetters", $"{MaxLetters} is not 1 to 16000: a text goes to a player in one message");
         if (!Enum.IsDefined(Align)) return ("align", $"{(int)Align} is not left, center or right");
         if (!(SurfaceBrightness is >= 0.0625f and <= 1)) return ("surfaceBrightness", $"{SurfaceBrightness} is not 0.0625 to 1");
-        if (!(SeenFrom is >= 1 and <= 10000)) return ("seenFrom", $"{SeenFrom} is not 1 to 10000 metres");
-        if (!(DepthBias is >= 0 and <= 1)) return ("depthBias", $"{DepthBias} is not 0 to 1 metre");
+        if (!(SeenFrom > 0 && float.IsFinite(SeenFrom))) return ("seenFrom", $"{SeenFrom} is not a positive distance");
+        if (!(DepthBias is >= 0 and <= 1000)) return ("depthBias", $"{DepthBias} is not 0 to 1000 metres");
         if (!Enum.IsDefined(Writers)) return ("writers", $"{(int)Writers} is not builders or everyone");
         return null;
     }

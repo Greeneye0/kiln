@@ -57,14 +57,14 @@ Props, stations, containers, doors, beds and seats can all have texts. `Write` r
 | `Facing`, `Up` | (0, 0, 1), (0, 1, 0) | Where the text looks, and where the top of a letter points. For the back of a sign `Facing = (0, 0, -1)`; flat on a table `Facing = (0, 1, 0)`, `Up = (0, 0, -1)` |
 | `Font` | `Game` | The game's font, regular, bold, italic or both; `Default` is the font of the player's Kiln windows |
 | `Color` | `#2a1a10` | The paint. `#rrggbbaa` for thin paint |
-| `Lines` | 3 | How many lines there can be, wrapped ones too |
-| `MaxLetters` | 80 | How many letters a player can type. The server cuts what is longer |
+| `Lines` | 3 | How many lines there can be, wrapped ones too (1 to 65,535) |
+| `MaxLetters` | 80 | How many letters a player can type (1 to 16,000 per message). The server cuts what is longer |
 | `LetterSize` | as `Lines` fit the height | The largest letters, in metres |
 | `SmallestLetters` | 0.02 | A long text shrinks to this, then ends in "…" |
 | `Wrap` | true | Too long a line goes on in the next. False: it shrinks |
 | `Align` | `Center` | `Left`, `Center`, `Right` |
 | `Glows` | false | It shines by itself, also at night: neon, magic runes |
-| `SurfaceBrightness` | 0.45 | How bright the board is in daylight (brown wood). 0.8 for white plaster, 0.2 for black iron. Text too bright at noon and pale at dusk: raise it |
+| `SurfaceBrightness` | 0.45 | How bright the board is in daylight (0.0625 to 1). Try 0.8 for white plaster, 0.2 for black iron. Raise it if the text looks too bright |
 | `SeenFrom` | 24 | Metres. It fades over the last fifth |
 | `DepthBias` | 0.05 | Metres that rough wood may stick out and still not hide the text |
 | `Writers` | `Builders` | Who may type: whoever may build there, or `Everyone` |
@@ -200,4 +200,6 @@ world and `kiln.PlacedTexts.Type(player, "Smithy")` types on it. Rights, limits 
   water between the player and the sign lie on the board but not on the letters. Choose `SeenFrom` so that this does not show.
 - A lid or a door leaf that moves does not take the text along: the rectangle stays with the thing's origin.
 - A place much wider than its letters (more than about 300 letters in one line) is less sharp close up.
-- Above 500 letters on one thing, or `SeenFrom` above 64 m, nothing was tried: Kiln says so in the log and does it.
+- Kiln warns above 500 letters, 64 m of viewing distance, 100 m of size or offset, 1,000 lines or 1 m of depth bias.
+  Check the result on the actual model. Each drawn side must still fit the scene limit of 65,536 m after scaling.
+  Large depth bias (up to 1,000 m) can make text show through walls.

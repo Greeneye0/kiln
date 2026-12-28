@@ -41,9 +41,11 @@ internal sealed record TextStyleRow(uint Id, Vector3 At, float Width, float Heig
         r.Single(), r.Single(), r.UInt16(), r.Bool(), (TextAlign)r.Byte(), r.Bool(), r.Single(), r.Single(), r.Single());
 
     /// <summary>A server is not trusted either: numbers that would break the drawing are left out.</summary>
-    internal bool Sound => Finite(At) && Finite(Facing) && Finite(Up) && Facing.Length() > 0.5f && Vector3.Cross(Facing, Up).Length() > 1e-3f &&
-        Width is > 0 and <= 100 && Height is > 0 and <= 100 && LetterSize is >= 0 and <= 100 && Smallest is > 0 and <= 100 && Lines is >= 1 and <= 1000 &&
-        SurfaceBrightness is >= 0.0625f and <= 1 && SeenFrom is >= 1 and <= 10000 && DepthBias is >= 0 and <= 1 && Enum.IsDefined(Font) && Enum.IsDefined(Align);
+    internal bool Sound => At.Length() <= 1e9f && Facing.Length() is > 0.5f and < 2 && Up.Length() is > 0.5f and < 2 &&
+        Vector3.Cross(Facing, Up).Length() > 1e-3f && Width is > 0 and <= 65536 && Height is > 0 and <= 65536 &&
+        LetterSize is >= 0 and <= 65536 && Smallest is > 0 and <= 65536 && Lines >= 1 &&
+        SurfaceBrightness is >= 0.0625f and <= 1 && SeenFrom > 0 && float.IsFinite(SeenFrom) &&
+        DepthBias is >= 0 and <= 1000 && Enum.IsDefined(Font) && Enum.IsDefined(Align);
 
     internal static bool Finite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
     internal static void V(NetWriter w, Vector3 v) => w.Single(v.X).Single(v.Y).Single(v.Z);
@@ -107,7 +109,7 @@ internal sealed record TextAsk(uint Token, string Title, string Text, int Letter
 {
     public const ushort Id = 2;
     public static void Encode(TextAsk m, NetWriter w) => w.UInt32(m.Token).String(Wire.Cut(m.Title, 512)).String(m.Text).UInt16((ushort)m.Letters).UInt16((ushort)m.Lines);
-    public static TextAsk Decode(ref NetReader r) => new(r.UInt32(), r.String(512), r.String(PlacedTextRow.MaxText), Math.Clamp((int)r.UInt16(), 1, 16000), Math.Clamp((int)r.UInt16(), 1, 1000));
+    public static TextAsk Decode(ref NetReader r) => new(r.UInt32(), r.String(512), r.String(PlacedTextRow.MaxText), Math.Clamp((int)r.UInt16(), 1, 16000), Math.Max((int)r.UInt16(), 1));
 }
 
 /// <summary>Server to client: a confirmed text was taken (<paramref name="Token"/>'s window closes), or why not.</summary>

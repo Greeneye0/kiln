@@ -34,6 +34,9 @@ internal static partial class Compiler
             if (!names.Add(place.Name)) throw new BlockError(ctx.Block, $"{at}.name", $"two text places are called \"{place.Name}\": the second needs a name of its own");
             if (place.MaxLetters > TextTriedLetters) ctx.Warn($"{at}.maxLetters", $"{place.MaxLetters} letters on one thing: up to {TextTriedLetters} is what was tried");
             if (place.SeenFrom > TextTriedMetres) ctx.Warn($"{at}.seenFrom", $"seen from {place.SeenFrom} m: up to {TextTriedMetres} is what was tried, and the game may draw the thing itself only nearer");
+            if (place.At.Length() > 100 || place.Width > 100 || place.Height > 100 || place.LetterSize > 100 || place.SmallestLetters > 100 ||
+                place.Lines > 1000 || place.DepthBias > 1)
+                ctx.Warn(at, "outside the usual size, offset, line count or depth range: check the text on the placed model, including through a wall");
         }
         return [.. texts];
     }

@@ -293,6 +293,86 @@ public sealed class PlacedTextTests : IDisposable
     }
 
 
+    [Fact]
+    public void A_refused_window_asks_its_mod_only_once_and_sends_no_private_reason()
+    {
+        Mod();
+        var asked = 0;
+        var options = new TextWriteOptions { MayWrite = _ => ++asked > 1 };
+        Assert.False(PlacedTextRules.Ask(Player, A, "text", options, "m").Ok);
+        Assert.Equal(1, asked);
+        Assert.Equal(TextTexts.NotAllowed.For("de"), Assert.Single(_game.Answers).Text);
+        PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, "m");
+        _game.Changing = e => { e.Reason = "private details"; e.Cancel(); };
+        Assert.False(PlacedTextRules.Written(Player, new(_game.Windows.Single().Ask.Token, "x")).Ok);
+        Assert.Equal(TextTexts.Canceled.For("de"), _game.Answers.Last().Text);
+    }
+
+    [Fact]
+    public void The_server_and_client_accept_sizes_the_surface_and_message_can_hold()
+    {
+        var p = Board() with { Width = 125, Height = 110, At = new(101, 0, 0), LetterSize = 120,
+            DepthBias = 1.5f, Lines = 1200, SeenFrom = 0.75f };
+        Lower(Prop(null, p));
+        Assert.True(TextStyleRow.Of(1, p).Sound);
+        Assert.True(TextStyleRow.Of(1, p with { SeenFrom = 12500 }).Sound);
+        Assert.False((TextStyleRow.Of(1, p) with { At = new(float.MaxValue, 0, 0) }).Sound);
+        var w = new NetWriter();
+        var ask = new TextAsk(1, "Sign", "", p.MaxLetters, p.Lines);
+        TextAsk.Encode(ask, w);
+        var r = new NetReader(w.WrittenSpan);
+        Assert.Equal(ask, TextAsk.Decode(ref r));
+    }
+
+    [Fact]
+    public void The_last_player_to_confirm_wins_and_the_first_sees_the_same_sign()
+    {
+        Mod();
+        var second = new EntityId(4);
+        PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, "m");
+        PlacedTextRules.Ask(second, A, "text", TextWriteOptions.Default, "m");
+        Assert.True(PlacedTextRules.Written(Player, new(_game.Windows[0].Ask.Token, "first")).Ok);
+        Assert.True(PlacedTextRules.Written(second, new(_game.Windows[1].Ask.Token, "second")).Ok);
+        Assert.Equal(["second"], _screens.Texts);
+        Assert.Equal(2, _game.Answers.Count);
+    }
+
+    [Fact]
+    public void Shrinking_a_block_preserves_hidden_places_and_the_uncut_record()
+    {
+        Mod(Board(), Board("back"));
+        Write(A, "front words");
+        Write(A, "back words", "back");
+        Mod(Board(letters: 5));
+        Ticks();
+        Assert.Equal(["front"], _screens.Texts);
+        Restart();
+        Mod(Board(), Board("back"));
+        Ticks();
+        Assert.Equal(["back words", "front words"], _screens.Texts.Order());
+    }
+
+    [Fact]
+    public void A_paste_targets_its_new_prop_and_unknown_values_round_trip()
+    {
+        Mod();
+        var prop = new SchematicProp(Sign, "Sign", Vector3.One, Quaternion.Identity, SignItem)
+        {
+            Values = """{"other:mod":{"code":[1,true,"x"]},"kiln:texts":{"text":"copied","unknown":"?"}}""",
+        };
+        using var file = new MemoryStream();
+        new Schematic(1, 1, 1, [Voxel.Air], [prop]).Write(file);
+        file.Position = 0;
+        var back = Schematic.Read(file).Props.Single();
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(prop.Values), JsonNode.Parse(back.Values!)));
+        PropValues.Apply(A, back.Values, Player, Grave, new(1, 2, 3));
+        PropValues.Apply(B, back.Values, Player, Sign, new(4, 2, 3));
+        Ticks();
+        Assert.Null(PlacedTextRules.Get(A, "text"));
+        Assert.Equal("copied", PlacedTextRules.Get(B, "text"));
+    }
+
+
     // ---- the block ----
 
     private static ModBlocks Blocks(string id) => new(id, 1) { ManifestClients = "kiln" };

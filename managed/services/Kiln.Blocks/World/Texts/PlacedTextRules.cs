@@ -333,7 +333,7 @@ internal static class PlacedTextRules
             var item = (string?)o["item"] is { } hex && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var i) ? i : 0;
             var texts = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (place, text) in o["texts"] as JsonObject ?? [])
-                if (PlainText.Of((string?)text, 16000, 1000) is { Length: > 0 } plain) texts[place] = plain;
+                if (PlainText.Of((string?)text, 16000, ushort.MaxValue) is { Length: > 0 } plain) texts[place] = plain;
             return ((string?)o["mod"] ?? "", item, texts);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; }
@@ -460,25 +460,31 @@ internal static class PlacedTextRules
         };
     }
 
-    internal static PlacedTextChange CanWrite(EntityId player, EntityId entity, string place, TextWriteOptions options)
+    internal static PlacedTextChange CanWrite(EntityId player, EntityId entity, string place, TextWriteOptions options) =>
+        Check(player, entity, place, options, out _);
+
+    private static PlacedTextChange Check(EntityId player, EntityId entity, string place, TextWriteOptions options, out UiText? refusal)
     {
+        refusal = null;
         if (!World.Running) return new(PlacedTextOutcome.NoWorld, null, false, "no server world runs here");
         Enter();
         if (entity.IsNone || !World.Exists(entity)) return new(PlacedTextOutcome.Gone, null, false, $"no entity {entity} in the world now");
         if (PlaceOf(KindOf(entity), place) is not { } at) return new(PlacedTextOutcome.NoPlace, null, false, $"entity {entity} has no text place \"{place}\"");
-        var text = Get(entity, place) ?? "";
-        return Refusal(player, entity, at, options.Range, options.MayWrite) is { } no
-            ? new(no.Outcome, text, false, no.Why) : new(PlacedTextOutcome.Done, text, false, "may write");
+        if (Refusal(player, entity, at, options.Range, options.MayWrite) is { } no)
+        {
+            refusal = no.Told;
+            return new(no.Outcome, null, false, no.Why);
+        }
+        return new(PlacedTextOutcome.Done, Get(entity, place) ?? "", false, "may write");
     }
 
     /// <summary>Opens the text window for a player. The player reads why when they may not.</summary>
     internal static PlacedTextChange Ask(EntityId player, EntityId entity, string place, TextWriteOptions options, string? mod)
     {
-        var can = CanWrite(player, entity, place, options);
+        var can = Check(player, entity, place, options, out var refusal);
         if (can.Outcome != PlacedTextOutcome.Done)
         {
-            if (can.Outcome is not (PlacedTextOutcome.NoWorld or PlacedTextOutcome.NoPlace) && PlaceOf(KindOf(entity), place) is { } p &&
-                Refusal(player, entity, p, options.Range, options.MayWrite)?.Told is { } told) Say(player, told);
+            if (refusal is not null) Say(player, refusal);
             return can;
         }
         if (!World.CanType(player))
@@ -563,7 +569,7 @@ internal static class PlacedTextRules
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, text) in o)
             if (name.Length is > 0 and <= 32 && text is JsonValue v && v.TryGetValue<string>(out var raw) &&
-                PlainText.Of(raw, 16000, 1000) is { Length: > 0 } plain) texts[name] = plain;
+                PlainText.Of(raw, 16000, ushort.MaxValue) is { Length: > 0 } plain) texts[name] = plain;
         if (texts.Count == 0) return;
         EnsureTick();
         Enter();
