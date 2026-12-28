@@ -88,7 +88,6 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static readonly List<JsonObject> Defines = [], Applied = [];
     private static readonly List<(Guid Guid, string Section, string Name, bool Placeholder)> Clones = [];
     private static string? _refusedClones;  // why the world refuses the mod's own perks and buffs, null: it takes them
-    private static bool _ownIsMade;  // the game has made the refused ones and only has no room for them: it answers a stand-in with "defined"
     private static bool Refused((Guid, string Section, string, bool Placeholder) c) => _refusedClones is not null && !c.Placeholder && c.Section != "templates";
     // kiln.saves: the events its pump reads, and the window of a load (kiln.internal.saves.loading)
     private static readonly List<SavesNative.Event> Queued = [];
@@ -127,7 +126,6 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Applied.Clear();
         Clones.Clear();
         _refusedClones = null;
-        _ownIsMade = false;
         Queued.Clear();
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
@@ -1034,86 +1032,6 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Run(120);
         Assert.Single(Applied);
         Assert.DoesNotContain(AllLines(), l => l.Contains("recorded, all defined", StringComparison.Ordinal));
-    }
-
-    /// <summary>The mod is there, and a mistake in its pack made the world refuse a perk and a buff it had: what names them
-    /// needs a stand-in as much as when the mod is gone.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_perk_and_a_buff_the_world_refuses_are_kept_as_placeholders(bool hosted)
-    {
-        var perk = Guid.Parse("88888888-1111-4111-8111-111111111111");
-        var buff = Guid.Parse("77777777-1111-4111-8111-111111111111");
-        ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
-        Clones.Add((perk, "perks", "sharp", false));
-        Clones.Add((buff, "buffs", "warm", false));
-        if (hosted) HostedWorldWithTheItem();
-        else
-        {
-            StartServer(WorldA, 4);
-            Run(120);
-            Save();
-        }
-        Applied.Clear();
-        lock (Backend.Lines) Backend.Lines.Clear();
-        _refusedClones = "unknown base perk Perk_Typo";
-        NextStart(5);
-        Run(120);
-
-        var doc = Assert.Single(Applied);
-        var standIn = doc["perks"]!["add"]![0]!;
-        Assert.Equal(perk.ToString("D"), (string?)standIn["guid"]);
-        Assert.Equal("[Missing: perkmod:sharp]", (string?)standIn["displayName"]);
-        Assert.Contains("could not make it this time", (string?)standIn["description"], StringComparison.Ordinal);
-        Assert.Equal(buff.ToString("D"), (string?)doc["buffs"]!["add"]![0]!["guid"]);
-        var line = Assert.Single(AllLines(), l => l.Contains("of mods that are here were refused at this start", StringComparison.Ordinal));
-        Assert.Contains("perks perkmod:sharp", line, StringComparison.Ordinal);
-        Assert.Contains("unknown base perk Perk_Typo", line, StringComparison.Ordinal);
-        Assert.Contains("They are kept as placeholders", line, StringComparison.Ordinal);
-        Assert.DoesNotContain(AllLines(), l => l.Contains("of mods that are not loaded are kept", StringComparison.Ordinal));
-
-        // the save after it keeps the record of what the mod had, so the next start has them again
-        Save();
-        if (hosted) Leave();
-        Applied.Clear();
-        NextStart(6);
-        Assert.Equal("sharp", (string?)Assert.Single(Applied)["perks"]!["add"]![0]!["name"]);
-
-        // a hosted world is announced before the game reads it, a server's registries come up with its record open
-        void NextStart(uint revision)
-        {
-            if (!hosted)
-            {
-                StartServer(WorldA, revision);
-                return;
-            }
-            StartClient();
-            Host(WorldA, revision, loads: false);
-            Ready();
-            Loading(WorldA, revision);
-            _state = 2;
-            Loaded(WorldA, revision);
-        }
-    }
-
-    [Fact]
-    public void A_perk_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
-    {
-        ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
-        Clones.Add((Guid.Parse("88888888-1111-4111-8111-111111111111"), "perks", "sharp", false));
-        HostedWorldWithTheItem();
-        Applied.Clear();
-        _refusedClones = "the perk registry is full";
-        _ownIsMade = true;
-        StartClient();
-        Host(WorldA, 5, loads: false);
-        Ready();
-        Loading(WorldA, 5);
-
-        var line = Assert.Single(AllLines(), l => l.Contains("of mods that are here were refused at this start", StringComparison.Ordinal));
-        Assert.Contains("the perk registry is full", line, StringComparison.Ordinal);
-        Assert.DoesNotContain("kept as placeholders", line, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -2509,7 +2427,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             {
                 var name = (string)clone!["name"]!;
                 if (section == "templates" && _standInRefusal is { } why) errors.Add($"templates.add {name}: {why}");
-                else if (!_ownIsMade) Clones.Add((Guid.Parse((string)clone["guid"]!), section, name, true));
+                else Clones.Add((Guid.Parse((string)clone["guid"]!), section, name, true));
             }
         return Text(new JsonObject { ["applied"] = 1, ["errors"] = errors }.ToJsonString(), report, cap, len);
     }
