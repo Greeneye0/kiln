@@ -76,6 +76,28 @@ internal static unsafe class EquipmentScenes
     /// <summary>The cosmetic glider's slot alone, as with one mod that has such a piece.</summary>
     internal static EquipmentSheet GliderAlone(bool filled) => GliderSheet(filled) with { Slots = [GliderSheet(filled).Slots[0]] };
 
+    // a chest piece the game calls a cloak is the picture of the empty slot (Kiln.Visuals, CloakSlots.cs)
+    private const uint WornCloak = 203, PackCloak = 303;
+    private static readonly uint EmptyCloak = ItemCatalog.ShippedDebugNames().First(static i => i.Debug == "Vanity_TX_PactSun_Chest").Id;
+
+    /// <summary>What a player has whose server runs a mod with a cloak, one with a cosmetic glider and one with a lantern.</summary>
+    internal static EquipmentSheet CloakSheet(bool filled) => GliderSheet(filled) with
+    {
+        Slots = [GliderSheet(filled).Slots[0], Cloak(filled), GliderSheet(filled).Slots[1]],
+        Pack = [new(new(PackCloak), 1, 0, 2)],
+    };
+
+    /// <summary>The cloak's slot alone, as with one mod that has a cloak.</summary>
+    internal static EquipmentSheet CloakAlone(bool filled) => CloakSheet(filled) with { Slots = [Cloak(filled)] };
+
+    private static ExtraEquipmentSlotView Cloak(bool filled) =>
+        new(CloakSlot.FullId, CloakSlot.Name, CloakSlot.Group, new(EmptyCloak), filled ? new(WornCloak) : default, filled ? 1 : 0, 0);
+
+    /// <summary>The page with Kiln's slot for a cloak (1.0), a cloak in it or empty.</summary>
+    public static void Cloak(PlateRun r, bool filled) => Page(r, CloakSheet(filled), CloakSlot.FullId,
+        id => id.Value == WornCloak ? "Wool Cloak" : id.Value == PackCloak ? "Travelling Cloak" : id.Value == WornGlider ? "Owl Glider" : "Copper Lantern",
+        "Thick wool against the wind of the Nomad Highlands.", "+12 Physical Armor Points\n+60 Health");
+
     internal static EquipmentSheet Sample(int slots, bool fits)
     {
         var all = new ExtraEquipmentSlotView[slots];
