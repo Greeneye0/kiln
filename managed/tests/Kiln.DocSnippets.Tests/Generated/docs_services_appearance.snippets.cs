@@ -140,7 +140,7 @@ namespace DocSnippets.docs_services_appearance_7
     {
         public async Task Run()
         {
-#line 347 "docs/kiln/services/appearance.md"
+#line 348 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
@@ -168,7 +168,7 @@ namespace DocSnippets.docs_services_appearance_8
     {
         public async Task Run()
         {
-#line 396 "docs/kiln/services/appearance.md"
+#line 397 "docs/kiln/services/appearance.md"
 if (!Capabilities.Is(Client.RangedWeaponCapability) || !Capabilities.Is(BodyPlaces.Capability)) return;
 if (BodyPlaces.FindPart("my-mod:bow") is not { } bow) return;
 void UpdateBow(EntityId who, RangedWeapon hand)
