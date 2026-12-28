@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "programs": {
+    "attacks": {
+      "flags": ["system", "hostOnly"],
+      "eventsIn": ["EnemyAttackStartedEvent"]
+    }
+  }
+}
