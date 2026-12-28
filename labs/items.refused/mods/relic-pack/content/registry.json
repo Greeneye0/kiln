@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "registry": {
+    "add": [
+      { "registry": "items", "entry": "add", "id": "relic-pack:warm_chest", "like": "game:armor_t4_ranger_adventurer_chest_loot", "name": "Warm Chest" },
+      { "registry": "items", "entry": "add", "id": "relic-pack:dark_gem", "like": "game:t1_gem_gemofbleeding", "name": "Dark Gem", "fields": { "debuff": "game:buff_5f425faf" } },
+      { "registry": "items", "entry": "add", "id": "relic-pack:plain_gem", "like": "game:t1_gem_gemofbleeding", "name": "Plain Gem" }
+    ]
+  }
+}

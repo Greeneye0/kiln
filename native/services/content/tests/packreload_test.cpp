@@ -428,10 +428,16 @@ void refs_reset() {}
 std::string refs_info_json(const Schema&, const std::vector<uintptr_t>&) { return {}; }
 const registry::Schema& registry_schema();
 namespace registry {
-bool lower_section(const json&, const std::string&, const std::string&, const std::string&, const Schema&, std::vector<Batch>*,
-                   std::vector<Refusal>*, std::string* err) {
-    *err = "no registry stage in this test";
-    return false;
+// (a section with an "add" list: the one rule of the real reader pack_own_ids() needs, a mod adds under its own id only)
+bool lower_section(const json& section, const std::string& mod, const std::string&, const std::string&, const Schema&, std::vector<Batch>*,
+                   std::vector<Refusal>* refused, std::string* err) {
+    if (!section.contains("add")) {
+        *err = "no registry stage in this test";
+        return false;
+    }
+    for (const json& e : section["add"])
+        if (const std::string id = e["id"].get<std::string>(); id.rfind(mod + ":", 0) != 0) refused->push_back({mod, "", Stage::Alter, 0, id});
+    return true;
 }
 Schema generated_schema() { return {}; }
 // the IR reader, as far as these cases need it: a mod built for the Gate's data pack sections, lowered (pack_lowering.cpp), arrive
@@ -1017,6 +1023,27 @@ void modified_follows_registry_layers() {
     fs::remove_all(g_root);
 }
 
+// 33.41: the items a pack adds through its registry section carry its mod's id: the pack's report counts none of them as refused,
+// and still counts one that is another mod's.
+void pack_own_ids() {
+    setup();
+    manifest("gems", "gems", "1.0.0");
+    pack("gems", "gems.json", R"({"format": 1, "registry": {"add": [{"registry": "items", "entry": "add", "id": "gems:ruby", "like": "game:stone"},
+                                   {"registry": "items", "entry": "add", "id": "gems:opal", "like": "game:stone"}]}})");
+    pack_mods(R"(["gems"])");
+    fake::lines.clear();
+    world_load();
+    check(!logged("edit(s) refused") && g_report.find("edit(s) refused") == std::string::npos, "own ids: nothing a mod adds under its own id is said to be refused");
+    pack("gems", "gems.json", R"({"format": 1, "registry": {"add": [{"registry": "items", "entry": "add", "id": "gems:ruby", "like": "game:stone"},
+                                   {"registry": "items", "entry": "add", "id": "stones:opal", "like": "game:stone"}]}})");
+    reloaded("gems", "was reloaded");
+    step();
+    check(g_report.find("1 edit(s) refused") != std::string::npos, "own ids: an id of another mod is, once");
+    world_reset(true, "is stopping");
+    reg(KILN_CONTENT_ITEMS) = Registry{};
+    fs::remove_all(g_root);
+}
+
 // The Gate (lane G4): a mod built for the Gate ("gate": 1 in its kiln.mod.json) gives its pack's sections to the registry as its
 // edits, and its rules are not applied here; a mod built before it applies its pack here exactly as before; a rule of a Gate mod
 // with no registry form (a selector by the game's number) stays a rule here, said in the pack's report.
@@ -1408,6 +1435,7 @@ void gate_reads_wait() {
 int main() {
     level_guard_cases();
     modified_follows_registry_layers();
+    pack_own_ids();
     gate_packs();
     gate_own_adds();
     gate_invalid_own_adds();

@@ -40,6 +40,7 @@ internal static class ContentNames
     private static Task? _reading;
     private static string? _lastListing;
     private static int _unchanged;    // reads in a row that found the same listing (or none)
+    private static bool _moved;       // a definition changed since the last read began (Moved)
     private static long _defines;        // items registered through NewContent.Define since the start (Defined)
     private static long _listedDefines;  // _defines when the read of the published listing began: older reads never replace it
     // the items registered since the published listing's read began (id -> its registration's _defines): only a miss for one of them
@@ -51,6 +52,13 @@ internal static class ContentNames
     internal static void Defined(uint id)
     {
         lock (Gate) Fresh[id] = ++_defines;
+    }
+
+    /// <summary>The list of definitions changed: a stand-in shows in an item's place, or the item is itself again. The next ask for a
+    /// name reads it again in the background, also when it has an answer: that one can be the other's name.</summary>
+    internal static void Moved()
+    {
+        lock (Gate) _moved = true;
     }
 
     /// <summary>How long a miss waits before the listing is read again: 2 s after a read that found something new, then
@@ -74,7 +82,8 @@ internal static class ContentNames
             _defs.TryGetValue(id, out var d);
             if (d is not null || !Fresh.ContainsKey(id))
             {
-                if (d is null || refresh) RefreshIfDue(Stale);
+                if (d is not null && _moved) RefreshIfDue(0);
+                else if (d is null || refresh) RefreshIfDue(Stale);
                 return d;
             }
             // a miss for an item registered since the listing was read: read now, on this thread (a background read under way may
@@ -98,7 +107,9 @@ internal static class ContentNames
     // Gate held. One background read supplies names, icons and live item references.
     private static void RefreshIfDue(long age)
     {
-        if (_reading == null && (_readAt == 0 || Clock() - _readAt >= age)) _reading = Task.Run(Read);
+        if (_reading != null || (_readAt != 0 && Clock() - _readAt < age)) return;
+        _moved = false;
+        _reading = Task.Run(Read);
     }
 
     /// <summary>The last successful listing's live reference for this item. A failed read leaves names usable
@@ -183,6 +194,7 @@ internal static class ContentNames
             _reading = null;
             _lastListing = null;
             _unchanged = 0;
+            _moved = false;
             _defines = 0;
             _listedDefines = 0;
             Fresh.Clear();

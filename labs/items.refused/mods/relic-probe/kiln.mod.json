@@ -1,0 +1,11 @@
+{
+  "id": "relic-probe",
+  "name": "relic probe (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "RelicProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Puts relic-pack's items into chests, a station, a player's bag and equipment and an extra storage, keeps a value with each, and says what is there."
+}

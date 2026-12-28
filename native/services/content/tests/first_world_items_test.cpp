@@ -313,19 +313,10 @@ void case_words() {
 }
 }  // namespace
 
-int main() {
-    const std::pair<const char*, void (*)()> cases[] = {
-        {"first world of a server: the like item has a config", &case_config_first_world},
-        {"first world of a client: the like item has a config", &case_config_client_first_world},
-        {"a later world: the like item has a config", &case_config_second_world},
-        {"first world: the like item has a tooltip row", &case_row_first_world},
-        {"first world: a debuff of its own", &case_debuff_first_world},
-        {"a later world: a debuff of its own", &case_debuff_later_world},
-        {"first world: the like item has no config", &case_plain_first_world},
-        {"the words before the world's lists are read", &case_words},
-    };
+int run_cases(const char* test, const std::pair<const char*, void (*)()>* cases, size_t n) {
     std::string failed;
-    for (const auto& [name, fn] : cases) {
+    for (size_t i = 0; i < n; ++i) {
+        const auto& [name, fn] = cases[i];
         std::printf("== %s\n", name);
         std::fflush(stdout);
         const pid_t pid = fork();
@@ -341,7 +332,23 @@ int main() {
             failed += std::string(failed.empty() ? "" : ", ") + name;
         }
     }
-    if (!failed.empty()) return std::printf("first-world-items-test: FAILED: %s\n", failed.c_str()), 1;
-    std::printf("first-world-items-test: ok\n");
+    if (!failed.empty()) return std::printf("%s: FAILED: %s\n", test, failed.c_str()), 1;
+    std::printf("%s: ok\n", test);
     return 0;
 }
+
+#ifndef REFUSED_ITEMS_TEST  // refused_items_test.cpp has its own cases over this game
+int main() {
+    const std::pair<const char*, void (*)()> cases[] = {
+        {"first world of a server: the like item has a config", &case_config_first_world},
+        {"first world of a client: the like item has a config", &case_config_client_first_world},
+        {"a later world: the like item has a config", &case_config_second_world},
+        {"first world: the like item has a tooltip row", &case_row_first_world},
+        {"first world: a debuff of its own", &case_debuff_first_world},
+        {"a later world: a debuff of its own", &case_debuff_later_world},
+        {"first world: the like item has no config", &case_plain_first_world},
+        {"the words before the world's lists are read", &case_words},
+    };
+    return run_cases("first-world-items-test", cases, std::size(cases));
+}
+#endif
