@@ -470,6 +470,7 @@ A bed: the game's sleep and rest. Starts from the game's wooden bed; visual.like
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `skipsNight` | boolean |  | When every player in the world sleeps at night in such beds, the morning comes. Kiln's, on the server. |
 | `spawnPoint` | boolean |  | A player who dies comes back at the last of these beds they slept in. Kiln's, on the server. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -855,6 +856,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `slots` | integer |  | Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's. min -2147483648 max 2147483647 |
 | `stockUpgrade` | object |  | What players pay in the storage window to make this one container their base's crafting stock. The piece stays what it is. Not on a container that is crafting stock from the start. Default: no such button. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `upgrade` | object |  | Players can use the storage window to upgrade this container to another one with at least as many slots. It keeps the items. A smaller target is omitted with a warning. Omit for no button. |
@@ -1034,6 +1036,7 @@ A door. Starts from the game's wooden door; visual.like names another.
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sides` | `"both"` \| `"front"` \| `"back"` |  | Which side a player can use it from (default both). A player on the other side is declined, as Kiln's other checks decline. Kiln's, on the server. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1262,6 +1265,7 @@ What happens when a player uses a placed thing. A field left out is what its sta
 | `toggle` | object |  | Two states, and each use flips it, as a door's: the guest's sequence flips it. A prompt left out is its starter's. |
 | `upgrade` | [upgradeAction](#upgradeaction) |  | The use raises an item's rarity by one step of a rarity upgrade (rarityUpgrades), on the server once the game has accepted it: the item in the player's hand, or the one they pick in a window on a Kiln player's game. Without plays the player plays the hand on it (toggle), which replaces what the starter's own use did. |
 | `verb` | `"open"` \| `"close"` \| `"use"` \| `"activate"` \| `"deactivate"` \| `"flip"` \| `"read"` \| `"sit"` \| `"sleep"` \| `"search"` \| `"inspect"` \| `"talk"` \| `"craft"` \| `"collect"` \| `"harvest"` \| `"drink"` |  | The prompt's word: one of the game's, so every language has it. |
+| `write` | string |  | The use opens the text window with the text of this place (a name in the block's texts; one without a name is "text"). Not with toggle or upgrade. Since 1.0. min length 1 Pattern `\S`. |
 
 ## interactionRef
 
@@ -1796,6 +1800,7 @@ Something placed that stands there: furniture, a banner, a lamp.
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) | yes | Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves). |
@@ -2230,6 +2235,7 @@ A seat: the game's sitting. Starts from the game's wooden chair; visual.like nam
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sits` | [spot](#spot) |  | Where the player sits. Default: the starter's spot. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2319,6 +2325,7 @@ A station a player builds: a prop that makes things. With processing it works on
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `recipes` | array of [recipe](#recipe) |  | What it makes, each with output. |
+| `texts` | [textPlaces](#textplaces) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2551,6 +2558,40 @@ A new terrain material: it starts from a game terrain material and looks like on
 | `mode` | `"remove"` \| `"add"` | yes |  |
 | `removeMaterials` | array of integer |  |  |
 | `terrainOnly` | `true` |  |  |
+
+## textPlace
+
+A rectangle on a placed thing where text stands, flat on its surface (TextPlace). Kiln keeps the text with the world and shows it to every player with Kiln 1.0.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `align` | `"left"` \| `"center"` \| `"right"` |  | Where the lines stand (default center). |
+| `at` | array of number | yes | The rectangle's centre in metres from the model's origin: x right, y up, z to its front. min items 3 max items 3 |
+| `color` | string |  | The paint, #rrggbb or #rrggbbaa (default: by surfaceBrightness, #2a1a10, a dark brown, or below 0.35 #e8dcc0, a light cream). Pattern `^#([0-9a-fA-F]{6}\|[0-9a-fA-F]{8})$`. |
+| `depthBias` | number |  | Metres rough wood may stick out in front of the rectangle without hiding the text (default 0.05). min 0 max 1000 |
+| `facing` | array of number |  | The direction the text faces, to its reader (default [0, 0, 1], the model's front). min items 3 max items 3 |
+| `font` | `"default"` \| `"game"` \| `"gameBold"` \| `"gameItalic"` \| `"gameBoldItalic"` |  | The letters (default game). |
+| `formatting` | boolean |  | Players and mods can format the text with tags: [b], [i], [color=#rrggbb], and [left], [center] or [right] at the start of a line (default true); false: tags are letters like any other. |
+| `glows` | boolean |  | It shines by itself, also at night (default false: as light or dark as what it stands on). |
+| `height` | number | yes | Metres from top to bottom. max 65536 |
+| `letterSize` | number |  | The largest letters, in metres (default: as large as the lines fit in the height). max 65536 |
+| `lines` | integer |  | How many lines there can be (default 3). min 1 max 65535 |
+| `maxLetters` | integer |  | How many letters a text can have, tags not counted (default 80; tried up to 500). min 1 max 16000 |
+| `name` | string |  | Its name in this block (default "text"); the world's save keeps the text under it. Pattern `^[a-z0-9_-]{1,32}$`. |
+| `nightBrightness` | number |  | How bright the letters stay in the dark so that they can still be read (default 0.35; 0: as dark as what they stand on). min 0 max 1 |
+| `seenFrom` | number |  | Metres from which players see it (default 24; tried up to 64). |
+| `smallestLetters` | number |  | The smallest letters, in metres: a long text shrinks to this before it is cut (default 0.02). max 65536 |
+| `surfaceBrightness` | number |  | How bright its surface is in daylight (default 0.45, brown wood; 0.8 for white plaster). min 0.0625 max 1 |
+| `up` | array of number |  | Where the top of a letter points (default [0, 1, 0]). min items 3 max items 3 |
+| `width` | number | yes | Metres across. max 65536 |
+| `wrap` | boolean |  | A line too long goes on in the next (default true); false: it shrinks. |
+| `writers` | `"builders"` \| `"everyone"` |  | Who may write in the text window (default builders: whoever may build there). |
+
+## textPlaces
+
+Places on it where text stands that players or the mod write while the game runs (since 1.0).
+
+Type: array of [textPlace](#textplace)
 
 ## texts
 
