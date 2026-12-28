@@ -193,7 +193,30 @@ namespace DocSnippets.docs_modding_scene_textures_and_surfaces_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 261 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 258 "docs/kiln/modding/scene-textures-and-surfaces.md"
+private RenderTexture? _live;
+
+public string? ShowTheWorld(SceneMesh pane)
+{
+    _live ??= Render.CreateTexture(1024, 512, "Live picture");
+    var queued = _live.CaptureWorldEvery(System.TimeSpan.FromMilliseconds(50));
+    return queued == RenderTextureReason.None ? pane.SetTexture(_live) : queued.DisplayName();
+}
+
+public string WhatItShows(SceneMesh pane)
+{
+    var now = pane.ReadTexture();
+    return now.State == MeshTextureState.Shown ? $"frame {now.Frame}, {now.Width} x {now.Height}" : now.Detail;
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 293 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _photo;
 
 public PhotoState TakePhoto()
@@ -208,12 +231,12 @@ public void CancelPhoto() => _photo?.CancelPhoto();
     }
 }
 
-namespace DocSnippets.docs_modding_scene_textures_and_surfaces_8
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
 {
     using System.Numerics;
     public sealed partial class Snippet : Mod
     {
-#line 299 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 331 "docs/kiln/modding/scene-textures-and-surfaces.md"
 
 public TerrainRegion Watch(Vector3 at) => Render.WatchTerrain(at - new Vector3(12), at + new Vector3(12));
 public SceneMesh? DrawCorner(TerrainRegion watch)
@@ -234,11 +257,11 @@ public SceneMesh? DrawCorner(TerrainRegion watch)
     }
 }
 
-namespace DocSnippets.docs_modding_scene_textures_and_surfaces_9
+namespace DocSnippets.docs_modding_scene_textures_and_surfaces_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 355 "docs/kiln/modding/scene-textures-and-surfaces.md"
+#line 387 "docs/kiln/modding/scene-textures-and-surfaces.md"
 private RenderTexture? _portrait;
 private ulong _taking;
 

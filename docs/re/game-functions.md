@@ -10182,7 +10182,7 @@ Drops a pipeline or pipeline layout reference under the graphics lock and clears
 
 ### `render.frameStampsReset`
 
-Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadWork.
+Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadFrameCost.
 
 - Stable id: `0x003603fe`
 - Symbol: `render/FrameStampsReset` (client, render, win64)

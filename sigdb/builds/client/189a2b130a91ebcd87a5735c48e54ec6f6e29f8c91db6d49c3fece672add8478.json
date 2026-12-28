@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3391,
-    "constants": 3264,
-    "features": 650
+    "symbols": 3398,
+    "constants": 3279,
+    "features": 653
   },
   "features": {
     "abilities.attributes": true,
@@ -479,8 +479,11 @@
     "render.night_fog_glow": true,
     "render.night_light": true,
     "render.primary_frame": true,
+    "render.scene_picture": true,
     "render.terrain_refresh": true,
     "render.terrain_region": true,
+    "render.view_target": true,
+    "render.work_time": true,
     "repl.client": true,
     "repl.filter": true,
     "repl.messages.client": true,
@@ -1831,6 +1834,7 @@
     "render/FogModelLoad": "0x1d2310",
     "render/FogModelUpdate": "0x1d33c0",
     "render/FogTilesCreate": "0x1bb9e0",
+    "render/FrameStampsReset": "0x1031590",
     "render/GlowPre": "0xa63d00",
     "render/GraphClose": "0x1056630",
     "render/GraphFrameView": "0x867a90",
@@ -2765,6 +2769,7 @@
     "upscale/client.Fsr3DispatchCall": "0x11c6a6",
     "upscale/client.FsrColorUseCall": "0x11c406",
     "upscale/client.FsrDepthUseCall": "0x11c459",
+    "upscale/client.FsrOutputUseCall": "0x11c4c5",
     "upscale/client.PassRecord": "0x11bf60",
     "upscale/client.ResolveHandle": "0x10586a0",
     "vfx/CreateInstance": "0x19a0f0",
@@ -4816,6 +4821,8 @@
     "region/pool": "0x378",
     "region/source": "0x3c8",
     "region/stride": "0x78",
+    "render/backend.device": "0x798",
+    "render/backend.tick": "0xd10",
     "render/client.cam.obj": "0x5c8",
     "render/client.cpi.aspect": "0x50",
     "render/client.cpi.camera": "0x20",
@@ -4829,9 +4836,20 @@
     "render/device.frame_next": "0x570",
     "render/device.frame_submitted": "0x578",
     "render/device.frames_in_flight": "0x440",
+    "render/device.stamp_pool": "0xc38",
     "render/device.upload_heap": "0x5d8",
+    "render/frame.number": "0x18",
+    "render/frame.stamp_pairs": "0x274",
     "render/heap.limit": "0x10",
     "render/renderer.graph_owner": "0xe50",
+    "render/scene_image.format_depth": "0x64",
+    "render/scene_image.usage": "0x44",
+    "render/stamp_pool.handle": "0x18",
+    "render/stamps.pairs": "0x100",
+    "render/view_target.depth_format": "0x7e",
+    "render/view_target.depth_start": "0x104",
+    "render/view_target.depth_start_at": "0x2d",
+    "render/view_target.depth_usage": "0x14",
     "repl/ctx.player_pool": "0x8da20",
     "repl/ctx.state_map": "0x858",
     "repl/ctx.unchanged": "0x8db78",
@@ -5981,6 +5999,8 @@
     "upscale/client.fsr.color_use": "0x8490",
     "upscale/client.fsr.input_kind": "0x7",
     "upscale/client.fsr.input_use": "0x8490",
+    "upscale/client.fsr.output_kind": "0x1",
+    "upscale/client.fsr.output_use": "0x20000000",
     "upscale/client.handle.table": "0x178",
     "upscale/client.in.color": "0x10",
     "upscale/client.in.depth": "0x20",
@@ -9586,6 +9606,30 @@
         "render.frame_stages": "static"
       }
     },
+    "frame-stamps": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@render/FrameStamp": "static",
+        "@render/FrameStampsReset.call": "static",
+        "@render/StampTick": "static",
+        "@render/StampValues": "static",
+        "render/FrameStampsReset": "static"
+      },
+      "constants": {
+        "render/backend.device": "static",
+        "render/backend.tick": "static",
+        "render/device.stamp_pool": "static",
+        "render/frame.number": "static",
+        "render/frame.stamp_pairs": "static",
+        "render/stamp_pool.handle": "static",
+        "render/stamps.pairs": "static"
+      },
+      "features": {
+        "render.work_time": "static"
+      }
+    },
     "gamedata": {
       "level": "static",
       "date": "2026-12-15",
@@ -13056,6 +13100,23 @@
         "render.capture_world": "static"
       }
     },
+    "scene-picture": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "upscale/client.FsrOutputUseCall": "static"
+      },
+      "constants": {
+        "render/scene_image.format_depth": "static",
+        "render/scene_image.usage": "static",
+        "upscale/client.fsr.output_kind": "static",
+        "upscale/client.fsr.output_use": "static"
+      },
+      "features": {
+        "render.scene_picture": "static"
+      }
+    },
     "set": {
       "level": "static",
       "date": "2026-12-15",
@@ -15383,6 +15444,23 @@
         "vfx.texture_memory": "static",
         "vfx.texture_pool": "static",
         "vfx.usage": "static"
+      }
+    },
+    "view-target": {
+      "level": "static",
+      "date": "2026-12-27",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@render/SceneDepthDesc": "static"
+      },
+      "constants": {
+        "render/view_target.depth_format": "static",
+        "render/view_target.depth_start": "static",
+        "render/view_target.depth_start_at": "static",
+        "render/view_target.depth_usage": "static"
+      },
+      "features": {
+        "render.view_target": "static"
       }
     },
     "visual-attachments": {
