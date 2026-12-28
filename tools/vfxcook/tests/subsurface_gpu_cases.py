@@ -131,9 +131,11 @@ def scene(r, seed, debug=0):
     t = m[..., 2] > 0
     pos = np.indices(shape)[::-1].transpose(1, 2, 0)
     pos = np.dstack(((pos+.5-(w/2, h/2)) / (focal, -focal), -np.ones(shape))) * (.1/np.maximum(depth, .001))[..., None]
-    facing = (n * ((.2, .15, .15) - pos)).sum(axis=-1) > 0
     if decals:
-        facing = (unit(n*.64 + unit(np.array([.2, -.2, np.sqrt(.92)]))*.36) * ((.2, .15, .15)-pos)).sum(axis=-1) > 0
+        # Reconstruct the normal after the decal's depth fade, before the light tests.
+        opacity = .45*.8*(1-abs(pos[..., 2:3]+1)**8)
+        n = unit(n*(1-opacity) + np.array([.2, -.2, np.sqrt(.92)])*opacity)
+    facing = (n * ((.2, .15, .15) - pos)).sum(axis=-1) > 0
     near = np.zeros_like(mark)
     near[:, 1:] |= mark[:, :-1]
     near[:, :-1] |= mark[:, 1:]
@@ -164,6 +166,13 @@ def check(r, differences, controls):
             mask, actual = scene(r, seed, debug)
             counts.update(actual)
             a, b = r.draw(game), r.draw(game if controls else other)
+            if controls and seed == debug == 0:
+                # Flip a stored bit in each readback, even in the two zero-valued
+                # outputs of an unlit pixel. The comparison must see every one.
+                corrupt = {key: value.copy() for key, value in b.items()}
+                for value in corrupt.values():
+                    value.view(np.uint8).flat[0] ^= 1
+                assert differences(a, corrupt, mask).keys() == a.keys()
             if actual["decal"]:
                 assert a["feedback"].any(), "no feedback from decal"
             diff = differences(a, b, mask)
@@ -180,6 +189,10 @@ def check(r, differences, controls):
                 else:
                     changed += int(((b["sceneColor"] != a["sceneColor"]).any(-1) & ~mask).sum())
         print(f"v{v} {len(cases)} frames, wrong={caught}, changed marked={changed}, hits={dict(counts)}", flush=True)
+        assert all(counts[k] for k in ("sky", "unlit", "brushed", "legacy", "glow", "T0", "T+", "sunlit",
+                                        "shadowed", "below", "decal", "beside", "no_marks", "marked", "point",
+                                        "shadow", "spot", "picture", "many", "water+", "water-", "fog+", "fog-",
+                                        "ao+", "ao-", "ambient+", "ambient-"))
         assert controls or changed, "no effect on any marked pixel"
     if failures:
         raise AssertionError(f"{len(failures)} differing frames, first three {failures[:3]}")

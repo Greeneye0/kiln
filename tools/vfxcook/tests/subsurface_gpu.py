@@ -3,8 +3,18 @@
 """Headless DeferredLighting, both variants, from KILN_GAME (read only).
 
 Set KILN_OUT outside the checkout. Run with python3 -IB, numpy, a C++17 compiler
-and Vulkan. 'controls' needs no patcher. 'compare' takes --cli PATH to the
-subsurface_lighting_cli. No app, swapchain or game process.
+and Vulkan. No app, swapchain or game process. Use a separate output folder
+per job. Supply --cli PATH to subsurface_lighting_cli and have spirv-val on PATH.
+
+  controls     identity and deliberate shader error (no --cli needed)
+  compare      unmarked equality across all outputs (default)
+  reference    marked pixels against the independent calculation
+  payloads     finite output for every word (use --variant 0 or 1 for shorter runs)
+  noise        compare a sphere to 256 neighbours at --size
+  time         median GPU timestamps at --size
+  portraits    side, back and lamp lighting, plus highlight isolation (needs Pillow)
+
+Use --validate for the Khronos synchronization layer, except when measuring time.
 """
 import argparse
 import ctypes
@@ -201,8 +211,8 @@ def differences(a, b, mask):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("mode", choices=("controls", "compare", "reference", "noise", "payloads", "time", "portraits"))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("mode", nargs="?", default="compare", choices=("controls", "compare", "reference", "noise", "payloads", "time", "portraits"))
     ap.add_argument("--size", choices=("2560x1440", "800x440"), default="2560x1440")
     ap.add_argument("--device", default="NVIDIA")
     ap.add_argument("--variant", type=int, choices=(0, 1))
@@ -221,12 +231,14 @@ def main():
     out = Path(os.environ["KILN_OUT"]).resolve()
     if any(out.is_relative_to(p) for p in (ROOT, Path(os.environ["KILN_GAME"]).resolve())):
         ap.error("KILN_OUT must be outside the checkout and game")
-    if args.mode != "controls" and args.cli is None:
-        ap.error("supply --cli PATH")
     global np
     import numpy as np
     dev = device(args, out)
     try:
+        if args.mode != "controls":
+            if args.cli is None or not args.cli.is_file():
+                ap.error("supply --cli PATH to subsurface_lighting_cli")
+            args.cli = args.cli.resolve()
         renderer = Renderer(dev, args, out)
         w, h = map(int, args.size.split("x"))
         if args.mode in ("controls", "compare"):
