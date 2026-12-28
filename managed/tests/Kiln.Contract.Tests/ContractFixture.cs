@@ -74,6 +74,8 @@ public abstract class ContractTest : IDisposable
 
     public virtual void Dispose()
     {
+        // The runner's threads are the pool's: a mod left on this one would be the caller of a later test's Task.Run.
+        HostAccess.Current = null;
         if (ReferenceEquals(Kiln.Backend.Current, Backend)) Kiln.Backend.Current = _previous;
     }
 
