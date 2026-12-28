@@ -203,11 +203,10 @@ match, `KILN_ERR_BUFFER_TOO_SMALL` past `capacity` (the first `capacity` rows wr
   `KilnItemsRequest.unlock` (1..5, 255 = all), `KILN_ITEMS_GEM_SLOT`. Lab: "all upgrades: perks 4/4, level 34 (asked 30 +
   4)", "the weapon has a gem slot". A save and a restart keep all of it (lab, three weapons in a chest, autosaved,
   restarted, read back): "level 6, perks 4/4, gem slot True", "level 4, perks 2/4", "level 2, perks 0/4".
-  Up to 0.2.0-dev.33.40 the unlocked count did not raise the level of gear whose type has one level (all crafted gear): the
-  game cuts a level to the item's own maximum, a new item's maximum is its type's highest level, and only the level was
-  raised. The perks were unlocked, the level stayed 11 where the workbench's three upgrades give 14. Since 0.2.0-dev.33.41
-  the maximum goes up with it, as at the workbench (lab 2026-12-27); gear given before keeps the level it has. The game sets
-  every new item, given or loaded, to at most its highest item level (55): a weapon given at 55 with two perks unlocked is 55.
+  Since 0.2.0-dev.33.41 each newly unlocked perk can raise the level past the type's maximum, even on a type with a
+  range. Earlier versions cut the increase off there. For example, gear with a single level of 11 and three unlocked
+  perks now starts at 14. A give leaves existing gear alone. The game still limits every new or loaded item to its
+  balancing table's item level cap (currently 55). Seen on a dedicated server, not yet seen in a real game with players.
 - `GiveRecipeResult(target, recipeId, count = 1, GiveOptions)` → `Task<ItemsResult>`: the game's recipe function (feature
   `items.recipe`, C flag `KILN_ITEMS_RECIPE`). Inputs are not taken and a station's requirements count as met. For tests and
   for mods that hand out what a recipe makes. `Notify`, `NoMerge`, `DryRun`. All outputs fit or nothing changes (`NoRoom`).

@@ -408,23 +408,21 @@ item id and the fingerprint of the save record: a stable part (item id, level, p
 and level, dye) and a volatile part (durability and fuel, compared as ratios within 0.002, because a load rebuilds them
 from ratios). After a load or a join, per holder:
 
-**The level** in the fingerprint is not always the one the item shows: a load moves a level whose base (the level without the
-unlocked perks) lies outside its type's level range. Kiln compares the unlocked perks plus the base clamped into the range,
-the same number before the save and after the load. The range comes from the item list and, while there is none yet (about
-three seconds after a world has loaded, in which its chests are matched), from the game's own registry, read through the
-item, since 0.2.0-dev.33.41. Before, "no list yet" counted as "a type without a range": gear given with unlocked perks
-(`Gear.Unlocked`) of a type with one level, and a level set below the range (`AnyLevel`), was saved under one number and
-looked for under another in every holder matched in those seconds (chests, stations, creatures, Kiln's player storages). Its
-records waited (`NoCandidate`) from every start on, a mod's values and Kiln's own (changed perks, power) alike. Records that
-wait since then take part in the next start's matching like any other: the only item of its kind in the holder gets its data
-back by rule 2; for several alike nobody followed which is which, so rule 3 sets them aside for `Claim`. The records on disk
-kept their form. Seen on a real server without a player (2026-12-27); not yet seen in a real game with players.
+**The level** in the fingerprint is the base level (shown level minus unlocked perks), limited to the item's type range,
+plus the unlocked perks. A save and a load can show different levels and still give the same fingerprint. Since
+0.2.0-dev.33.41 Kiln asks the game's server registry when the type is missing from the item list. This includes the first
+few seconds of a world, when Kiln matches chests. If neither source gives a usable range, Kiln keeps the level it reads.
+A removed type or a changed range can still leave a record waiting.
 
-A load also sets every item above the game's highest item level (55, `itemLevelCap` of its balancing table) down to it, inside
-its type's range too, which counts without the perks: a weapon found at level 55 and upgraded twice is 57 in play and 55 after a
-restart. Since 0.2.0-dev.33.41 a level above it, saved or read, is compared as that level; on disk it stays what it was, since
-a game update can raise the highest level. Before, the data of such gear waited (`NoCandidate`) from every start on (chests,
-seen on a server 2026-12-27; by the game's code a character's own gear is set down the same way at a join, not seen).
+The game also lowers newly loaded items to its item level cap (currently 55). A weapon upgraded from 55 to 57 comes
+back at 55. Since 0.2.0-dev.33.41 Kiln compares the saved levels at the current world's cap. It keeps the original
+fingerprints on disk so a higher cap can work too. If Kiln cannot read `itemLevelCap`, it warns and tries again on a
+later match. Different levels stay distinct and a possible mix-up can leave data set aside. For a partly read player
+inventory, an optional `blindCap` records which cap a check for look-alikes covered. Older readers ignore it.
+
+Older versions could leave gear data waiting (`NoCandidate`) on every restart. An item that can still be identified
+should get its data back at the next match. If several items could be the one that waited, the record is set aside for
+`InstanceData.Claim`. Seen in chests on a dedicated server without players, not yet seen in a real game with players.
 
 Every record needs its **witness**, the holder's list at the save that placed it. A record without one (saved before
 any save could read its holder, for example an item a player got and left with before the next autosave) is set aside:
