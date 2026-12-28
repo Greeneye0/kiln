@@ -5,7 +5,10 @@ use std::path::Path;
 pub(crate) const FILE: u64 = 64 << 30;
 pub(crate) const PACK: u64 = 2 * FILE;
 #[cfg(all(feature = "zip", feature = "http"))]
-pub(crate) const SITE_UPLOAD: u64 = 2 << 30;
+pub(crate) const SITE_UPLOAD: u64 = 4 << 30;
+/// What Crucible takes from somebody who is not signed in: a file, and a pack.
+#[cfg(all(feature = "zip", feature = "http"))]
+pub(crate) const SITE_ANONYMOUS: (u64, u64) = (256 << 20, 512 << 20);
 pub(crate) const INSPECT: u64 = 512 << 20;
 
 /// Keep at least the former allowances for plain imports (1 GiB), downloads (2 GiB) and packs (4 GiB),

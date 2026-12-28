@@ -126,7 +126,7 @@ pub fn publish(dirs: &DataDirs, c: &Crucible, dir: &Path, req: &PublishRequest, 
                 // gone without a trace (expired, purged): a new pack
                 Err(e) if e.code == ErrorCode::NotFound => (create()?, None),
                 // deleted or taken down: never quietly a new pack; the creator chooses "Publish as a new pack" (fresh)
-                Err(e) if e.code == ErrorCode::Refused => {
+                Err(e) if e.code == ErrorCode::Refused && !super::is_over_limit(&e) => {
                     return Err(err(ErrorCode::Refused, format!("{} (Publish as a new pack to put it on Crucible again.)", e.message)).with_detail(json!({ "gone": true, "service": e.detail })));
                 }
                 Err(e) => return Err(e),
