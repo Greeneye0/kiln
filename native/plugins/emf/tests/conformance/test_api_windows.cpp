@@ -930,6 +930,29 @@ TEST_CASE("image_load: shared marker icons survive failed edits and leave after 
     markers_shutdown();
 }
 
+TEST_CASE("image_load: making room for bytes also counts the slots still retiring in kiln.ui") {
+    Fixture f;
+    Pictures pics("two-limits");
+    const std::string big = png(512, 512);
+    for (int i = 0; i < 64; ++i) pics.add(std::to_string(i), big);
+    g_room = 64;
+    for (int i = 0; i < 64; ++i) REQUIRE(f.table.image_load(std::to_string(i).c_str()) != 0);
+    g_linger = 2;
+    pics.add("extra", big);
+    const auto extra = f.table.image_load("extra");
+    REQUIRE(extra != 0);
+    CHECK(g_freed.size() == 1);
+    CHECK(windows_test_bytes() == 63ull * 1024 * 1024);
+    Shows w(extra);
+    REQUIRE(f.table.window_open(&w.def));
+    g_now += 100;
+    frame();
+    run_io();
+    CHECK(has_frames(extra));
+    CHECK(g_live.size() == 64);
+    CHECK(windows_test_bytes() == v26::kMaxImageBytes);
+}
+
 TEST_CASE("image_load: without a disk thread there is no eviction or decode during a draw") {
     Fixture f;
     Pictures pics("no-worker");

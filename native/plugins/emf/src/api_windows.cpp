@@ -617,12 +617,16 @@ std::vector<v26::ImageUse> uses_locked(uint32_t self) {
 
 // Lets go of the pictures used longest ago until `bytes` more fit in the 64 MB and kiln.ui has places for `frames` more.
 // False, and nothing let go, when those that may go are not enough. g_img_mutex held.
-bool make_room_locked(uint64_t bytes, uint32_t frames, uint32_t self, uint32_t* freed_frames = nullptr) {
+bool make_room_locked(uint64_t bytes, uint32_t frames, uint32_t self) {
     if (!io_threaded()) return false;  // io_post would read and decode on the render or tick thread
     const auto victims = v26::images_to_release(uses_locked(self), bytes, frames);
     if (victims.empty()) return false;
+    // Even a picture freed for bytes can still occupy its slots until the last GPU draw finishes.
+    const uint64_t now = now_ms();
+    if (now - g_room_freed_ms >= v26::kImageIdleMs) g_room_freed = 0;
+    g_room_freed_ms = now;
     for (uint32_t h : victims) {
-        if (freed_frames) *freed_frames += static_cast<uint32_t>(g_images[h - 1].frames.size());
+        g_room_freed += static_cast<uint32_t>(g_images[h - 1].frames.size());
         release_locked(h);
     }
     return true;
@@ -647,11 +651,7 @@ bool could_fit_locked(uint64_t bytes, uint32_t self) {
 void no_room_locked(uint32_t need, uint32_t self) {
     const uint64_t now = now_ms();
     const uint32_t recent = now - g_room_freed_ms < v26::kImageIdleMs ? g_room_freed : 0;
-    if (recent >= need) return;
-    uint32_t freed = 0;
-    make_room_locked(0, need - recent, self, &freed);
-    g_room_freed = recent + freed;
-    g_room_freed_ms = now;
+    if (recent < need) make_room_locked(0, need - recent, self);
 }
 
 // The picture's frames are in kiln.ui. g_img_mutex held.
