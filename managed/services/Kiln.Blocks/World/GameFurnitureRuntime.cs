@@ -2,7 +2,7 @@
 // Placed pieces of GameFurnitureBlocks on the server world (a dedicated server, or the hosting player's game).
 //  - Which pieces: a block's names resolve to items (the selector rarity rolls use), an item to the template it places. A piece is one a player placed, which its
 //    UsedItem says: the world's own scenery has none and is left alone.
-//  - Finding them: one look over the world when the blocks resolve, and a second one half a minute's steps later to be sure; from then on the entities
+//  - Finding them: one look over the world when the blocks resolve, and a second one ten seconds' steps later to be sure; from then on the entities
 //    kiln.gameplay reports as they come and go (EntitySeen: every path that makes one, the save's load too). No search per step. On a build without those reports
 //    the look is repeated about every ten seconds.
 //  - What a piece gets, a few pieces a step: the place to sit (GameFurnitureParts) and the prompt (Offers, as the block's mod). Both live on the entity only: the
@@ -73,6 +73,8 @@ internal interface IFurnitureWorld
     GameFurnitureParts.Storage? Chest(int slots, out string why);
     /// <summary>These pieces are saved with what they hold from now on. Null, or why none may hold anything.</summary>
     string? Keep(IReadOnlyList<SavedFurniture> pieces);
+    /// <summary>Why no further piece may get storage although it was promised (kiln.saves failed in a save since), or null.</summary>
+    string? Stopped { get; }
     /// <summary>The game has set the piece's inventory up.</summary>
     bool StorageReady(EntityId piece);
     /// <summary>It holds nothing; null: not known.</summary>
@@ -640,6 +642,7 @@ internal sealed class GameFurnitureWorld : IFurnitureWorld
 
     public bool StorageReady(EntityId piece) => Flag(piece, "InventorySetup", static p => p.ReadyAt) == true && Items.Read(piece) is { AvailableSlots: > 0 };
     public bool? Empty(EntityId piece) => Flag(piece, "InventoryEmptyState", static p => p.EmptyAt);
+    public string? Stopped => SavesFurnitureNative.Off();
     public void Watch(EntityId piece, bool on) => SavesFurnitureNative.Track(piece.Value, on);
 
     private GameFurnitureParts.Storage? _layout;

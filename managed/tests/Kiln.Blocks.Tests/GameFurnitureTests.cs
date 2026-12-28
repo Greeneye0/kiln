@@ -87,6 +87,7 @@ public sealed class GameFurnitureTests : IDisposable
         public readonly List<(uint Entity, string Block, string? Before)> Settings = [];
         public readonly Dictionary<Guid, string> Shown = [];
         public string? KeepsNothing;
+        public string? Stopped { get; set; }
         public bool SetsUp = true;
         public bool Hosts { get; set; } = true;
         public bool NamesReady { get; set; } = true;
@@ -583,6 +584,22 @@ public sealed class GameFurnitureTests : IDisposable
         Run(50);
         Assert.Equal((GameFurnitureStatus.Refused, "no such save here"), (Info(2000).Status, Info(2000).Why));
         Assert.Empty(_room.Entities[2000]);
+    }
+
+    [Fact]
+    public void No_further_piece_gets_storage_once_the_save_failed()
+    {
+        _room.Put(2000, Cabinet);
+        Define("cabinets", Pantry);
+        Run(20);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);
+        _room.Stopped = "it failed";
+        _room.Put(2001, Cabinet);
+        EntitySeen.Tell(true, new EntityId(2001), Room.TemplateGuid(Cabinet), EntityCategories.Prop);
+        Run(20);
+        Assert.Equal((GameFurnitureStatus.Refused, "it failed"), (Info(2001).Status, Info(2001).Why));
+        Assert.Empty(_room.Entities[2001]);
+        Assert.Equal(GameFurnitureStatus.Ready, Info(2000).Status);  // what is there stays open
     }
 
     [Fact]

@@ -129,6 +129,7 @@ internal static partial class GameFurnitureRuntime
         if (!Offers.World.Has(p.Entity, GameFurnitureParts.Inventory))
         {
             if (!_stored.Contains(p.Item)) return Refuse(p, _storeOff ?? _notStored.GetValueOrDefault(p.Item) ?? NotKept);
+            if (p.Asked == 0 && w.Stopped is { } stopped) return Refuse(p, stopped);
             if (p.Asked == AllParts) return ++p.Waited > LandSteps ? Refuse(p, "its storage did not land: the game did not take it") : Later(p, 1);
             if (w.Chest(want.Slots!.Value, out var why) is not { } parts) return Refuse(p, why);
             for (var i = 0; i < parts.Parts.Count; i++)
