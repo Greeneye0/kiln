@@ -1,0 +1,11 @@
+{
+  "id": "unlocked-gear-probe",
+  "name": "unlocked gear probe (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "UnlockedGearProbe.dll",
+  "side": "server",
+  "clients": "none",
+  "license": "MIT",
+  "description": "Lab only. Puts gear with unlocked perks, a level outside its type's range and an ordinary upgrade into two chests, keeps a value and a changed perk with each, and says at every start what came back."
+}
