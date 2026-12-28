@@ -1406,6 +1406,10 @@
     },
     "eternalMul": { "type": "object", "required": ["mul"], "properties": { "mul": { "type": "number", "exclusiveMinimum": 0, "description": "The spell's value times this." }, "comment": {} }, "additionalProperties": false },
     "eternalValue": { "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/eternalMul" }], "description": "A number of the eternal twin's own, or { \"mul\": factor }: the spell's times a factor." },
+    "itemClass": {
+      "enum": ["none", "warrior", "mage", "ranger"],
+      "description": "The class the item is for. It changes no number and stops nobody from using it. Not given: the class of the game item this one is made from."
+    },
     "rarity": { "enum": ["common", "uncommon", "rare", "epic", "legendary"], "description": "What a made item is: its colour, and how many enhancements it can have (one more than the rank)." },
     "level": { "type": "integer", "minimum": 1, "maximum": 55, "description": "The tooltip's level; a made item has exactly this." },
     "itemRef": { "type": "string", "minLength": 1, "description": "An item: a game item (Material_T1_Twigs), an item of this mod by its block name, or \"other-mod:name\"." },
@@ -1559,6 +1563,7 @@
         "onKill": { "$ref": "#/$defs/hits", "description": "What a hit that kills does to what it killed, while it is in hand." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" },
         "moves": { "$ref": "#/$defs/weaponMoves" }
       },
@@ -1654,6 +1659,7 @@
         "onKill": { "$ref": "#/$defs/hits" },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
       "additionalProperties": false
@@ -1728,6 +1734,7 @@
         "onHitTaken": { "$ref": "#/$defs/hits", "description": "What every hit the wearer takes does to whoever dealt it, while it is worn, with no unlock." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
       "additionalProperties": false
@@ -2106,6 +2113,7 @@
         "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
         "loot": { "$ref": "#/$defs/loot" },
+        "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
       "additionalProperties": false

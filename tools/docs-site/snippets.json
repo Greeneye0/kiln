@@ -581,6 +581,16 @@
       "2": { "wrap": "method", "stubs": ["EntityId player", "int stage"] }
     } },
     "docs/kiln/modding/held-weapon-glow.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
+    "docs/kiln/modding/worn-effects.md": {
+      "cover": "all",
+      "fences": {
+        "1": { "wrap": "file" },
+        "2": { "wrap": "method", "stubs": ["EntityId player"] },
+        "3": { "wrap": "method", "stubs": ["Player player"] },
+        "4": { "wrap": "file" },
+        "5": { "wrap": "test", "types": ["public sealed class WornEffects : Mod { }"] }
+      }
+    },
     "docs/kiln/services/appearance.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method", "stubs": ["Player player"] },

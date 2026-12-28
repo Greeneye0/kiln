@@ -537,6 +537,7 @@ internal static unsafe partial class VisualsRuntime
         InvisibleOutlines.StopServer();
         CharacterEditorOpenNet.Reset();
         HeldTints.Stop();
+        SeenGearWatch.Reset();
         ResetModelColors();
     }
 
@@ -2097,6 +2098,7 @@ internal static unsafe partial class VisualsRuntime
         if (changes is null || changes.Count == 0) return;
         for (var i = 0; i < changes.Count; i++)
             if (changes[i].Slot == VisualSlot.Cloak) DrawCloak(changes[i].Entity);
+        SeenGearWatch.Hurry();
         ChangedHandler[] handlers;
         lock (StateLock) handlers = _effectiveChanged;
         if (handlers.Length == 0) return;

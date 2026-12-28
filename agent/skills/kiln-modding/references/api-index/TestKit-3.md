@@ -176,9 +176,14 @@ enum: AddBackpackMaterials, Everything, NoTombstone
 - `ActiveEntryCount { get; } -> int` — Number of raw override entries across all owners and layers in the fake table.
 - `Calls { get; } -> IReadOnlyList<TestKit.FakeVisualsCall>` — Every call that reached the fake `kiln.visuals` table, in order.
 - `ClearCalls() -> void` — Clears the recorded `HarnessVisuals.Calls` history without modifying active overrides.
+- `CloseWing(EntityId player) -> void` `1.0.0` — The wing is gone, with its entity.
 - `Effective(EntityId entity, VisualSlot slot) -> VisualOverride?` — Returns the current winning override for `slot` on `entity`, or null when none is active.
 - `EffectiveOf(EntityId entity) -> IReadOnlyDictionary<VisualSlot, VisualOverride>` — Returns all active winning overrides on `entity`, keyed by `VisualSlot`.
+- `OpenWing(EntityId player, ItemId glider) -> EntityId` `1.0.0` — The player's glider is open from now on: a wing of its own hangs over them until `HarnessVisuals.CloseWing`.
 - `SetLocalPlayer(EntityId player) -> void` — Sets the simulated local client player entity used by `Visuals.SetLocalPreview` offline.
+- `SetReadable(EntityId player, bool readable) -> void` `1.0.0` — With false nothing of the player can be read, as when they are too far away for a client: `SeenGearState.Unknown`.
+- `TakeOff(EntityId player, VisualSlot slot) -> void` `1.0.0` — The slot is empty from now on; a weapon's or shield's entity goes.
+- `Wear(EntityId player, VisualSlot slot, ItemId item) -> EntityId` `1.0.0` — The player is seen in `item` from now on, as `Visuals.Seen` and `SeenGearChangedEvent` tell it at the next steps.
 
 ## TestKit.HarnessVoxelMaterials `0.2.22` — The voxel materials of a harness (`KilnHarness.VoxelMaterials`): rows as the game's terraforming registry, world table and items would give them.
 - `Add(int cellId, string name, ItemId lootItem = default(ItemId), int? exchangeRate = null, IReadOnlyList<ItemId>? placingItems = null, string? hardness = null, int healthPoints = 0, Guid guid = default(Guid)) -> TestKit.HarnessVoxelMaterials` — Adds (or replaces) the material of `cellId` (1..127 terrain, 128..255 building).

@@ -160,6 +160,42 @@ internal static partial class PlayerModels
         catch (Exception ex) when (Unavailable(ex)) { return default; }
     }
 
+    /// <summary>The template of a glider item's wing; empty when the item has none or can't be read. Since 1.0.</summary>
+    internal static Guid WingOf(ItemId glider)
+    {
+        lock (Gate) return Model(new(0, glider.Value, 0, 0, 0, 0, Quaternion.Identity, default, 0, 0, 0, 0));
+    }
+
+    private static readonly Dictionary<Guid, ItemId> Gliders = [];
+    private static int _glidersOf;
+
+    /// <summary>A glider item that opens this wing; None when no item does, or the items can't be listed here (a joined
+    /// client). Since 1.0.</summary>
+    internal static ItemId GliderOf(Guid wing)
+    {
+        if (wing == default) return default;
+        try
+        {
+            var all = Items.All;
+            lock (Gate)
+            {
+                if (all.Count != _glidersOf && all.Count != 0 && GameTypes.Find("keen::EquipmentSlotType") is { } slots)
+                {
+                    _glidersOf = all.Count;
+                    Gliders.Clear();
+                    foreach (var (name, value) in slots.EnumValues)
+                    {
+                        if (name != "Glider") continue;
+                        foreach (var item in all)
+                            if (item.EquipSlot == (byte)value && WingOf(item.Id) is var its && its != default) Gliders.TryAdd(its, item.Id);
+                    }
+                }
+                return Gliders.GetValueOrDefault(wing);
+            }
+        }
+        catch (Exception ex) when (Unavailable(ex)) { return default; }
+    }
+
     private static PlayerModelRow Resolve(Key key, Choice choice)
     {
         if (choice.Part is not { } a)

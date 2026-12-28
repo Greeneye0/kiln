@@ -145,7 +145,7 @@ look a type up here before you guess its entry.
 | `Camera` | `Camera`, `CameraLease`, `CameraBlend` (leases on the camera) |
 | `Chat` | `Chat`, `Commands`, `Arg`, `Selectors` |
 | `Client` | `Client`, `BuildingInput`, `SteamGuard`, `GameInput`, `Crosshair` |
-| `Combat` | `Combat`, `Attributes`, `ActionSpeed`, `WeaponCategory`, `DamageCalculation`, `DamageVector`, `DamageAmounts`, `DamageType`, `GameComboSpeed`, `PlayerHostility`, `EntityHurtEvent`, `EntityDamagedEvent`, `EntityHealEvent`, `PendingHitEvent` |
+| `Combat` | `Combat`, `Attributes`, `ActionSpeed`, `WeaponCategory`, `DamageCalculation`, `DamageVector`, `DamageAmounts`, `DamageType`, `GameComboSpeed`, `PlayerHostility`, `EntityHurtEvent`, `EntityDamagedEvent`, `EntityHealEvent`, `PendingHitEvent`; since 1.0 `HitBlockedEvent`, `AttackParriedEvent`, `HitMaterial` (`Combat.BodyMaterial`) |
 | `Content` | `Content`, `Texts`, `ItemDefinition`, `RecipeDefinition`, `ContentEntry`, `GearStats`, `CraftingGroups`, `CraftingGroupRef`, `GameDataClone`, `GameDataArrayGrow` (dev.32.30) |
 | `CreatureControl` | `CreatureControl` |
 | `Creatures` | `Creatures`, `CreatureVariants`, `Arsenals`, `Villagers`; the plain members of `Is` and `Act`, `Animals`, `VillagerCombat`, `VillagerAttacks` |
@@ -153,7 +153,7 @@ look a type up here before you guess its entry.
 | `Gameplay` | `Gameplay`, `Offers`, `RideSeats`, `GrappleAnchors` |
 | `Gate` | `Gate`, `GateField<T>`, `GateTransaction`, `GateActions` |
 | `Hooks` | `Hooks`, `Symbols`, `Memory`, `OriginalCode`, `Keep`; `GameFunctions` (32.36+), `LibraryGameAdapter` (33.8+) |
-| `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`, `EquipOptions`, `PlayerStorageAmmoOptions`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt` |
+| `Items` | `Items`, `Gear`, `ItemInfo`, `ItemRarity`, `ItemCategory`, `EquipmentSlot`, `InventorySlot`, `GearState`, `GearResult`, `RarityUpgradeRule`, `UpgradeResult`, `EquipOptions`, `PlayerStorageAmmoOptions`; since dev.32 `ItemCosts`, `ItemSelection`, `CostReceipt`; since 1.0 `ItemClass` (`ItemInfo.Class`) |
 | `Map` | `Map`, `MapMenu`, `MapActions`, `MapGameMenu`, `MapFog`, `MapGameMarkers` |
 | `Markers` | `Markers`, `MarkerIcon`, `MarkerAnchor` (map markers, the compass, world labels) |
 | `ModValues` | `ModValues`, `ModValueDefinition`, `ModValueKey` (per-character counters and currencies) |
@@ -178,7 +178,7 @@ look a type up here before you guess its entry.
 | `Tools` | `TerrainToolAction`, `TerrainToolMode`, `ToolMaterials`, `ToolMaterialSnapshot` |
 | `Ui` | `Ui` (`Ui.Menus`, `Ui.Screens`, `Ui.Crafting`, `Ui.Inventory`, `Ui.Tooltip`, `Ui.Values`, `Ui.World`, `Ui.DamageNumbers`, `Ui.EnemyBars`), `DamageNumberEvent`, `DamageNumberSnapshot` (dev.32.30), `EnemyBarKind`, `EnemyBarSnapshot` (dev.32.34), `UiCharacterPreview`, `Render`, `Hud`, `KeyBindings`, `KeyInput`, `KeyChord`, `UiText`, `UiDraw`, `StatusLines`, `Color`, `SlotMark`, `ToolInput` (dev.32.16); experimental (`KILNX033`): `UiKit`, `ModIcons`, `UiGameArt`, `UiGameLook` |
 | `Vfx` | `Vfx`, `ScreenEffects`, `NightLight` |
-| `Visuals` | `Visuals`, `VisualSlot`, `VisualOverride`, `VisualOverrideFlags` (dev.32.30), `CreatureAttachments`, `CreatureModels`; `Appearance`, `CharacterBody`, `CharacterEditor` (`KILNX037`) |
+| `Visuals` | `Visuals`, `VisualSlot`, `VisualOverride`, `VisualOverrideFlags` (dev.32.30), `CreatureAttachments`, `CreatureModels`; `Appearance`, `CharacterBody`, `CharacterEditor` (`KILNX037`); since 1.0 `SeenGear`, `SeenGearState`, `SeenGearChangedEvent` |
 | `World` | `World`, `WorldConcurrent`, `ComponentChanges`, `Teleport`, `Nearby`, `Attachments`, `CreatureVisibilityRange`, `VisibilityRangeSource`, `RelevanceRangeStatus` (since 1.0) |
 | `Testing` | namespace `Kiln.Testing`: `KilnTestAttribute`, `Assert`, `Tests`, `ClientCheckAttribute`, `ClientChecks`; `Kiln.TestKit` (offline tests) is a package of its own ([testing.md](testing.md)) |
 

@@ -288,6 +288,8 @@ public sealed class RegistryReadsTests : IDisposable
         var none = ItemCatalog.RegistryIds([a, b], plain);
         Assert.Empty(none);  // which of the two holds game:twin is the registry's ids table's: neither takes the row
         Assert.Equal(5, ItemCatalog.WithRegistry(a, rows.Entry("items", "game:twin~bbbbbbbb")!).MaxStack);
-        Assert.Equal(a, ItemCatalog.WithRegistry(a, new Dictionary<string, JsonNode?> { ["rarity"] = "mythic", ["maxStack"] = "x" }));
+        Assert.Equal(a, ItemCatalog.WithRegistry(a, new Dictionary<string, JsonNode?> { ["rarity"] = "mythic", ["maxStack"] = "x", ["itemClass"] = "bard" }));
+        Assert.Equal(ItemClass.Ranger, ItemCatalog.WithRegistry(a, new Dictionary<string, JsonNode?> { ["itemClass"] = "ranger" }).Class);
+        Assert.Equal(ItemClass.None, ItemCatalog.WithRegistry(a with { Class = ItemClass.Mage }, new Dictionary<string, JsonNode?> { ["itemClass"] = "none" }).Class);
     }
 }

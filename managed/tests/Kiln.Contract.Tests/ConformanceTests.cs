@@ -101,6 +101,7 @@ public sealed class ConformanceTests : ContractTest
         ["saves.instance_data"] = "Kiln.Saves (InstanceData), at its start (Visuals.SetItemColors, ClearItemColors and ItemColors in Kiln.Visuals name it, since 0.2.0-dev.32.35: the item colours are Kiln's own instance data; the store is kiln.saves')",
         ["items.inventory_kinds"] = "Kiln.Items at its start (Kiln.Blocks' Bases.Chests reads Items.FindInventoryOwners)",
         ["items.tool_wear_debit"] = "Kiln.Items, with its other rows (ToolBlock.WearPerDebit in Kiln.Blocks names it; the rule is Kiln.Items')",
+        ["world.resend"] = "Kiln.World, with its other rows (Players.ResendWorld in Kiln.Players names it, since 1.0; the send is kiln.world's)",
         ["queries.voxel_ray"] = "Kiln.Queries at its start (Players.AimPoint in Kiln.Players names it, since 0.2.0-dev.32.37; the view ray is Kiln.Queries')",
         ["queries.water_lakes"] = "Kiln.Queries handles the lake feature at startup. Kiln.Build exposes the lake operations through Water.",
         ["queries.ground"] = "Kiln.Queries reports its downward voxel ray at startup. Players.GroundAimPoint uses it when the view ray misses.",

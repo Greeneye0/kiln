@@ -614,3 +614,11 @@ Kiln.CosmeticSlot.Cloak = 6 -> Kiln.CosmeticSlot
 Kiln.ArmorSet.Cloak.get -> Kiln.ArmorLook?
 Kiln.ArmorSet.Cloak.init -> void
 static readonly Kiln.ArmorSlot.Cloak -> Kiln.ArmorSlot!
+Kiln.ArmorBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.ArmorBlock.ItemClass.init -> void
+Kiln.CosmeticBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.CosmeticBlock.ItemClass.init -> void
+Kiln.WandBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WandBlock.ItemClass.init -> void
+Kiln.WeaponBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WeaponBlock.ItemClass.init -> void

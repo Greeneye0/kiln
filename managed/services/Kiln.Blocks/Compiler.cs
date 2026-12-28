@@ -239,6 +239,7 @@ internal static partial class Compiler
             CharacterPresetBlock p => DefineCharacterPreset(ctx, low, name, p),
             _ => DefineItemBlock(ctx, low, name, block) ?? DefineAbilityBlock(ctx, low, name, block) ?? DefineScreenBlock(ctx, low, name, block) ?? DefineNpcBlock(ctx, low, name, block) ?? DefineQuestBlock(ctx, low, name, block) ?? DefineUiBlock(ctx, low, name, block) ?? DefinePetBlock(ctx, low, name, block) ?? DefineTamingBlock(ctx, low, name, block) ?? DefineBoneBlock(ctx, low, name, block) ?? throw new BlockError(label, null, $"{typeof(T).Name} is not a block Kiln can compile yet"),
         };
+        NameItemClass(ctx, low, handle.GameName, block);
         if (block is ITweakable { Tweak.Count: > 0 } tweak)
         {
             var section = block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items";

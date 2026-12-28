@@ -385,3 +385,19 @@ static Kiln.ItemSelector.Parse(string! json) -> Kiln.ItemSelector!
 static Kiln.ItemSelector.Where(string! field, object! value, string! id = "*") -> Kiln.ItemSelector!
 static Kiln.ItemSelector.Where(System.Collections.Generic.IReadOnlyDictionary<string!, object!>? where, string! id = "*", System.Collections.Generic.IEnumerable<string!>? has = null, System.Collections.Generic.IEnumerable<string!>? hasNot = null) -> Kiln.ItemSelector!
 static readonly Kiln.ItemSelector.All -> Kiln.ItemSelector!
+Kiln.ItemClass
+Kiln.ItemClass.Mage = 2 -> Kiln.ItemClass
+Kiln.ItemClass.None = 0 -> Kiln.ItemClass
+Kiln.ItemClass.Ranger = 3 -> Kiln.ItemClass
+Kiln.ItemClass.Warrior = 1 -> Kiln.ItemClass
+Kiln.ItemClassNames
+Kiln.ItemInfo.Class.get -> Kiln.ItemClass
+Kiln.ItemInfo.Class.init -> void
+static Kiln.ItemClassNames.DisplayName(this Kiln.ItemClass itemClass) -> string!
+static Kiln.ItemClassNames.FromSkillNode(int classAlignment) -> Kiln.ItemClass
+Kiln.ItemMatches
+static Kiln.ItemMatches.Is(this Kiln.ItemId item, string! nameOrId) -> bool
+static Kiln.ItemMatches.Is(this Kiln.PlayerItem item, string! nameOrId) -> bool
+static Kiln.Items.ClassOf(Kiln.ItemId item) -> Kiln.ItemClass?
+static Kiln.Items.IdsOf(string! nameOrId) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+static Kiln.Items.NameOf(Kiln.ItemId item) -> string!
