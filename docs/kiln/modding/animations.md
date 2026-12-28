@@ -1480,11 +1480,10 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   states. What is past that, in the machines' order in the graph and then by mod id and state name, is refused, each state
   with its reason.
 - **Every state costs memory, once per player.** The game keeps the animation of all players, villagers and creatures in one
-  block of a fixed size: 25 MB on a client and 44 MB on a server, 8 MB of either taken from the start. When it is full, the
-  game can stop with "Out of memory". A player takes about 0.7 MB of it without mods. 250 mod states add about 0.04 MB to
-  every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700 add 2 MB (worked out from the game's code, not measured). Kiln
-  doesn't refuse a state for this, so keep thousands of states to small groups: with 2,000, sixteen players close together
-  are too many for a client.
+  block of a fixed size: 25 MiB on a client and 44 MiB on a server, 8 MB of either taken from the start. A player takes about
+  0.6 MB of it without mods. 250 mod states add about 0.04 MB to every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700
+  add 2 MB (worked out from the game's code, not measured). Since 1.0 Kiln adds memory when the block is full:
+  [Room for animated bodies](#room-for-animated-bodies-since-10).
 - **More states can move others** to another nested machine at a later start. State ids stay, and nothing needs doing. A
   nested state's own `blendIn` counts when the state before it sits in the same nested machine; coming from anywhere else,
   the fade takes the length of the way in of one neighbour: the `like` of the first state in the machine it goes into, not
@@ -1499,6 +1498,68 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   `Attack_Unarmed_01` goes on to `Attack_Unarmed_02` but not straight on to `Attack_Unarmed_01`.
 - **Game updates.** A neighbour the game renames or removes refuses the states that name it; a format the merge cannot prove
   on a new game build turns all player states off, and the game's own graph stays.
+
+### Room for animated bodies (since 1.0)
+
+Each world keeps the bodies it animates (players, creatures, villagers near a player) in one block of memory. On its own the
+game stops animating a body that finds no room: it stands still for as long as it is there. How many player-size bodies fit in
+the game's own block (worked out from the game's code, not measured):
+
+| States of mods in the player's graph | One player's body | On a server (44 MiB) | On a player's screen (25 MiB) |
+|---|---|---|---|
+| none | 0.60 MB | 63 | 30 |
+| 480 | 0.83 MB | 45 | 21 |
+| 2,000 | 1.38 MB | 27 | 12 |
+
+A creature costs what its own graph and skeleton need, so ask instead of guessing (below).
+
+**What Kiln does.** When a mod brings player states, villager states or an animation graph, Kiln adds memory the moment a block
+is full: 32 MiB first, then 64, 128 and 256. It takes nothing ahead, leaves the machine a reserve, and gives everything back
+when the world closes. Without such a mod Kiln leaves the block alone and doesn't look at it. A server, a player's game and a
+hosting player's game each do this for themselves, so every player needs 1.0 for the room on their own screen; a player on 33.x
+can join and has the game's 25 MiB. It works on client 27410447 and server 27410843. On an older game version it stays off, and
+`AnimatedBodies.OffReason` says so.
+
+**When a mod only spawns many of the game's own creatures,** nothing asks by itself. Ask with the
+[limits registry](registries/limits.md): `animatedBodyMemory` in bytes, and `animatedBodies` for more than 2,048 bodies in one
+world.
+
+**Read it.** `AnimatedBodies.Read` gives one world's room, and `AnimatedBodies.Kinds` what one body of each kind costs:
+
+```csharp
+[Command("bodies", Description = "Room for animated bodies on this server")]
+public void Bodies(CommandContext ctx)
+{
+    if (AnimatedBodies.Read(WorldKind.Server) is not { } store)
+    {
+        ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
+            ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
+            : "The game's own room, unread: no mod here needs more");
+        return;
+    }
+    ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} refused");
+    foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
+        ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
+    foreach (var source in AnimatedBodies.Sources())
+        ctx.Reply($"{source.Mod} brings {source.What}");
+}
+```
+
+`WorldKind.Server` answers on a server and in a hosting player's game, `WorldKind.Client` and `WorldKind.Prediction` in a
+player's own game. A read counts what is in use: ask now and then, not each frame. `Read` answers null while Kiln doesn't watch
+the block (`AnimatedBodies.Room` is not `Grows`).
+
+**What `kiln.log` says.** Once per world at 85 % of the game's own block, with the bodies by graph and the mods whose states are
+in it; each time Kiln adds memory; and when it couldn't, because the machine has none to spare. Then that one body isn't animated
+and the game goes on. A small list the game can't do without gets its few bytes out of the reserve. Only when Windows has no
+memory left at all can the game still end here.
+
+**What comes after it.** A world has 2,048 places for bodies (`limits.animatedBodies` raises them, up to 16,384); the body after
+the last place isn't animated. A player's graphics card has 8 MiB for the joints of all skinned models in view, about 1,700
+models with the player's 102 joints; one without room isn't drawn, and Kiln doesn't make that larger.
+
+Tests only: nobody has seen a full block grow in a running game yet.
 
 ### Status
 

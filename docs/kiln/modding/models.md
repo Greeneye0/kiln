@@ -339,6 +339,9 @@ refused most of the second table.
 | Swinging chain joint with child bones, clip animation, chain collider, or cloth weights | none of those on a swinging joint | the game simulates swinging joints instead of playing their clip channels, while child bones, collider spheres and cloth simulation skin still follow the animated pose |
 | Cloth and chain tuning numbers | the known-to-work ranges in [Physics](#physics) | written as asked; extreme values may freeze, collapse or destabilize the solver |
 
+How many animated bodies a world holds is another limit, by their graphs and skeletons:
+[Room for animated bodies](animations.md#room-for-animated-bodies-since-10).
+
 A coarser LOD may use fewer materials (101 of the game's models do) and any joints of the skeleton. Primitives with identical vertices share a vertex group, as the game's LODs do.
 
 Not written: sleeves, card clusters, and a skinned tree. None of them is needed for a creature. Cloth and bone chains are written when a mod asks for

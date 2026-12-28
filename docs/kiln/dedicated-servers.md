@@ -292,6 +292,11 @@ record, in bytes, without a mod's name (a start that ends sooner leaves the earl
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
 2.5 GB instead (a `clr:` line in `kiln.log` says so): raise the limit to get the 16 GB.
 
+**Animated bodies (since 1.0).** With mods that bring player states or animation graphs, the server takes more memory when many
+players and creatures stand close together: 32 MiB at first, and only when the game's own 44 MiB are full. `kiln.log` says when,
+and for which mods. On a server with little memory you can turn it off with `"bodyStoreDynamic": false` in
+`kiln/config/build.json`; bodies past the game's own room then stand still, as without Kiln. Not yet seen in a real game.
+
 ## Mods on the server
 
 | Mod type | Where it goes |
