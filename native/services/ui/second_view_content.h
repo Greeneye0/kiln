@@ -146,7 +146,7 @@ struct Candidate {
     bool operator<(const Candidate& b) const { return d != b.d ? d > b.d : id > b.id; }
 };
 struct Queue {
-    std::vector<Candidate> near;
+    std::vector<Candidate> candidates;
     uint32_t cursor = 0;
     bool ready = false;
     double origin[3]{};
@@ -155,28 +155,28 @@ struct Queue {
     bool begin(const Shot& shot, float metres, uint32_t page = 0) {
         double distance = 0;
         for (unsigned i = 0; i < 3; ++i) distance += squared(shot.position[i] - origin[i]);
-        if (radius == metres && distance <= squared(8.) && (page || cursor || ready || !near.empty())) return false;
+        if (radius == metres && distance <= squared(8.) && (page || cursor || ready || !candidates.empty())) return false;
         reset();
         std::memcpy(origin, shot.position, sizeof origin);
         radius = metres;
         return true;
     }
     void push(Candidate c) {
-        if (near.size() >= capacity) return;
-        near.push_back(c);
-        std::push_heap(near.begin(), near.end());
+        if (candidates.size() >= capacity) return;
+        candidates.push_back(c);
+        std::push_heap(candidates.begin(), candidates.end());
     }
     Id pop() {
-        std::pop_heap(near.begin(), near.end());
-        const Id id = near.back().id;
-        near.pop_back();
+        std::pop_heap(candidates.begin(), candidates.end());
+        const Id id = candidates.back().id;
+        candidates.pop_back();
         return id;
     }
-    void reset() { near.clear(); cursor = 0; ready = false; }
+    void reset() { candidates.clear(); cursor = 0; ready = false; }
     void report(Count& c) {
         if (!ready) c.reasons |= KILN_RENDER_VIEW_SCANNING;
-        if (near.empty() && ready) return reset();
-        c.waiting += uint32_t(near.size());
+        if (candidates.empty() && ready) return reset();
+        c.waiting += uint32_t(candidates.size());
         c.reasons |= KILN_RENDER_VIEW_BUDGET;
     }
 };
@@ -187,7 +187,7 @@ struct Objects {
     // Sparse membership. An index is meaningful only if its dense entry points back at it.
     std::array<uint32_t, capacity> where{};
     uint32_t cursor = 0;
-    Objects() { queue.near.reserve(capacity); shown.reserve(capacity); }
+    Objects() { queue.candidates.reserve(capacity); shown.reserve(capacity); }
     bool has(Id id) const {
         const auto i = where[Table::index(id)];
         return i < shown.size() && Table::index(shown[i].twin.source) == Table::index(id);
@@ -322,13 +322,13 @@ struct Step {
             else if (base + std::countr_zero(word) >= from.size) q.cursor = base + 64;
         }
         q.ready = q.cursor >= from.size;
-        for (unsigned n = 0; q.ready && !q.near.empty() && n < 8 && !limit.spent();) {
+        for (unsigned n = 0; q.ready && !q.candidates.empty() && n < 8 && !limit.spent();) {
             const Id id = q.pop();
             if (o.has(id) || !object(id, a, guid, radius, d, c)) continue;
             if (live.size() >= max) {
                 const auto last = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.distance < y.distance; });
                 if (last == live.end() || last->distance <= d) {
-                    omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.near.size() + 1));
+                    omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.candidates.size() + 1));
                     q.reset();
                     q.ready = true;
                     break;

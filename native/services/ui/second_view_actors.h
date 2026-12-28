@@ -65,14 +65,14 @@ struct Actors {
         live.reserve(capacity);
         parts.reserve(capacity);
         ids.reserve(capacity);
-        q.near.reserve(capacity);
+        q.candidates.reserve(capacity);
     }
     static Id handle(Step& s, Address at) {
         if (at < s.from.rows || at - s.from.rows >= s.from.size * sizeof(Instance)) return 0;
         const auto index = uint32_t((at - s.from.rows) / sizeof(Instance));
         return s.from.at(index) == at ? s.from.id_at(s.m, index) : 0;
     }
-    static bool near(Step& s, const Pose& p, double& d, double metres) {
+    static bool within_range(Step& s, const Pose& p, double& d, double metres) {
         Instance part;
         if (!s.from.read(s.m, handle(s, p.first), part)) return false;
         d = part.transform.distance(s.shot);
@@ -158,7 +158,7 @@ struct Actors {
         Guid model;
         Pose p;
         if (!from.read(s.m, a.group.source, p, a.group.guid)) return KILN_RENDER_VIEW_POSE;
-        if (!near(s, p, a.d, s.opt.actor_range)) return KILN_RENDER_VIEW_DISTANCE;
+        if (!within_range(s, p, a.d, s.opt.actor_range)) return KILN_RENDER_VIEW_DISTANCE;
         // Validate the complete chain before making anything. The count bounds even a cycle of non-drawable rows.
         ids.clear();
         for (auto at = p.first; at;) {
@@ -226,7 +226,7 @@ struct Actors {
                     if (id && present[index] != id && from.read(s.m, id, p, guid) && p.first) {
                         if (id == local) omit(c, KILN_RENDER_VIEW_LOCAL);
                         else if (banned(s, id)) omit(c, KILN_RENDER_VIEW_CLOTH);
-                        else if (near(s, p, d, s.opt.actor_range)) q.push({d, id});
+                        else if (within_range(s, p, d, s.opt.actor_range)) q.push({d, id});
                         else omit(c, KILN_RENDER_VIEW_DISTANCE);
                     }
                 }
@@ -264,25 +264,25 @@ struct Actors {
         live.resize(n);
         if (!q.ready) discover(s, from, limit, c, local);
         // The nearest new group gets one attempt. Leave the rest in distance order for the next drawing.
-        while (q.ready && !q.near.empty() && !limit.spent()) {
+        while (q.ready && !q.candidates.empty() && !limit.spent()) {
             Actor a{};
             a.group.source = q.pop();
             if (a.group.source == local || present[a.group.source & 65535] || banned(s, a.group.source)) continue;
             if (live.size() >= s.opt.actors) {
-                auto far = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.d < y.d; });
+                auto farthest = std::max_element(live.begin(), live.end(), [](auto& x, auto& y) { return x.d < y.d; });
                 Pose p;
                 Guid guid;
-                if (!from.read(s.m, a.group.source, p, guid) || !near(s, p, a.d, s.opt.actor_range)) continue;
-                if (far == live.end() || far->d <= a.d) {
-                    omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.near.size() + 1));
-                    q.near.clear();
+                if (!from.read(s.m, a.group.source, p, guid) || !within_range(s, p, a.d, s.opt.actor_range)) continue;
+                if (farthest == live.end() || farthest->d <= a.d) {
+                    omit(c, KILN_RENDER_VIEW_FULL, uint32_t(q.candidates.size() + 1));
+                    q.candidates.clear();
                     break;
                 }
-                drop(s, to, *far);
+                drop(s, to, *farthest);
                 ++c.removed;
-                parts.erase(parts.begin() + far->start, parts.begin() + far->start + far->count);
-                for (auto i = far + 1; i != live.end(); ++i) i->start -= far->count;
-                live.erase(far);
+                parts.erase(parts.begin() + farthest->start, parts.begin() + farthest->start + farthest->count);
+                for (auto i = farthest + 1; i != live.end(); ++i) i->start -= farthest->count;
+                live.erase(farthest);
             }
             a.start = uint32_t(parts.size());
             const auto why = create(s, from, to, a, limit);
@@ -299,7 +299,7 @@ struct Actors {
         }
         c.shown = uint32_t(live.size());
         q.report(c);
-        if (!q.ready && !q.cursor && q.near.empty() && page >= from.pages.count) page = 0;
+        if (!q.ready && !q.cursor && q.candidates.empty() && page >= from.pages.count) page = 0;
     }
 };
 }  // namespace kui::wview::content
