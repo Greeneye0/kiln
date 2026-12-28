@@ -136,6 +136,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined '-D__d
 # Room for a second view of the world, made while the game starts: the start nobody asked anything of first of all.
 bash "$here/view_reserve_test.sh"
 PYTHONDONTWRITEBYTECODE=1 python3 -I "$here/view_reserve_sigdb_test.py" ${KILN_CLIENT_EXE:+"$KILN_CLIENT_EXE"} ${KILN_SERVER_EXE:+"$KILN_SERVER_EXE"}
+# ... and its memory: the terrain tree's own allocator, the second try for a full pool, both counted (ASan/UBSan, TSan).
+bash "$here/scene_memory_test.sh"
 # Demand-driven view wrappers and the complete draw packet over fake game graphics.
 bash "$here/frame_stages_test.sh"
 bash "$here/terrain_region_test.sh"
