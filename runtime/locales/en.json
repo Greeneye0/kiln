@@ -4,6 +4,7 @@
   },
   "equipment_manager": {
     "cosmetic_glider": "Cosmetic glider",
+    "cloak": "Cloak",
     "appearance": "Appearance",
     "no_answer": "The server didn't answer. Try again.",
     "loading": "Loading your equipment…",
@@ -1915,6 +1916,11 @@
     "render_off_slow": "{mod}: a render handler was turned off (too slow)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln could not save some mod data; kiln.log says which."
   },
   "modstart": {
@@ -2590,6 +2596,12 @@
       }
     },
     "saved": "Saved in kiln/kiln.json (the launcher's Settings page has them too)."
+  },
+  "colorcode": {
+    "tip": "Type or paste a colour: #1E90FF, or 30, 144, 255",
+    "tip_alpha": "Type or paste a colour: #1E90FF, or 30, 144, 255. Two more digits or a fourth number set how solid it is: #1E90FF80",
+    "wrong": "Not a colour. Write it like #1E90FF, or 30, 144, 255.",
+    "wrong_alpha": "Not a colour. Write it like #1E90FF, #1E90FF80, or 30, 144, 255."
   },
   "letterboard": {
     "capitals": "Shift",

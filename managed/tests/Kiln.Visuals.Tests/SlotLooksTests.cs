@@ -290,7 +290,7 @@ public sealed class SlotLooksTests : IDisposable
         var own = Visuals.GliderSlot!;
         As(_a, () => Visuals.SetSlotLook(own, VisualSlot.Head));
         Assert.Equal(VisualSlot.Glider, Visuals.SlotLookOf(own)!.Shown);
-        Assert.Equal(1, Warnings("Kiln's own glider slot"));
+        Assert.Equal(1, Warnings("Kiln's own slot kiln:glider"));
     }
 
     [Fact]
@@ -323,7 +323,8 @@ public sealed class SlotLooksTests : IDisposable
         _kit.Run(VisualsRuntime.EnsureStarted);
         var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
         var storage = typeof(PlayerStorageRuntime).GetField("Gate", flags)!.GetValue(null)!;
-        var slot = typeof(GliderSlots).GetField("Gate", flags)!.GetValue(null)!;
+        var shared = typeof(GliderSlots).GetField("Shared", flags)!.GetValue(null)!;
+        var slot = typeof(SharedSlot).GetField("_gate", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shared)!;
         Exception? error = null;
         var opener = new Thread(() =>
         {

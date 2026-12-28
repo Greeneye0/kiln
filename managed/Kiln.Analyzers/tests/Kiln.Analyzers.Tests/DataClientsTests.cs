@@ -107,6 +107,8 @@ public sealed class DataClientsTests
         { "wornLooks", """{ "like": "Armor_Hat", "icon": "hat.png" }""", "kiln" },
         { "armorSets", """{ "head": { "icon": "helm.png" }, "feet": { "like": "Armor_Boots", "icon": "boots.png" } }""", "kiln" },
         { "armorSets", """{ "head": { "icon": "helm.png" }, "feet": { "model": "boots.glb", "icon": "boots.png" } }""", "mod" },
+        { "armorSets", """{ "cloak": { "like": "Vanity_TX_PactSun_Chest", "icon": "cloak.png" } }""", "kiln" },
+        { "armorSets", """{ "cloak": { "model": "cloak.glb", "icon": "cloak.png" } }""", "mod" },
         { "items", $$"""{ "name": "Gem", "visual": { "model": "{{Guid1}}" } }""", "mod" },
         { "items", """{ "name": "Gem", "visual": { "model": "item:Ember_Sword", "icon": "item:Ember_Sword" } }""", "kiln" },
         { "wands", """{ "name": "Wand", "primary": { "cast": { "manaCost": 5 } } }""", "kiln" },
@@ -208,6 +210,7 @@ public sealed class DataClientsTests
         { "npcMotions", """{ "bindings": [ { "role": "sit", "variant": 0, "state": "sit-enter" } ], "optionalFallback": "Idle" }""", null },
         { "rarityRolls", """{ "items": [ "Weapon_*" ], "sources": "craft, loot", "weights": { "common": 50, "rare": 10, "legendary": 1 } }""", null },
         { "rarityUpgrades", """{ "items": [ "Weapon_*" ], "steps": { "uncommon": { "cost": { "Material_T1_Metal_Scraps": 10 } } } }""", null },
+        { "gameFurniture", """{ "pieces": [ "Prop_Decoration_*Mirror*" ], "onInteract": { "prompt": "Look closer" } }""", null },
         // mod: every player's game builds it from the mod's own files
         { "vfx", """{ "particles": [] }""", "mod" },
         { "materials", """{ "texture": "glow.png" }""", "mod" },

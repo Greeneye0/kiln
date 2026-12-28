@@ -37,16 +37,19 @@
 #include "game_functions/content.g.h"
 #include "game_functions/gamedata.g.h"
 #include "game_functions/gameplay.g.h"
+#include "game_functions/npcai.g.h"
 #include "game_functions/players.g.h"
 #include "game_functions/world.g.h"
 #include "gear_visibility.h"
 #include "held_inputs.h"
 #include "kiln_playerstate.h"
+#include "near_enemies.h"
 #include "player_input.h"
 #include "playerstate.h"
 #include "services/kiln_build.h"
 #include "services/kiln_client.h"
 #include "services/kiln_players.h"
+#include "services/kiln_world.h"
 
 namespace kiln::playerstate {
 namespace {
@@ -1251,6 +1254,90 @@ KilnResult KILN_CALL t_updraft(KilnEntity e, uint32_t end, uint32_t* lifts, uint
     return !end || guarded_reset(const_cast<uint8_t*>(actor)) ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
+// "Enemies nearby" (near_enemies.h): the creatures of one world, asked of the game.
+struct NearGame {
+    uintptr_t world;
+    uint32_t faction_hash, enemy_hash;
+    bool position(KilnEntity e, double at[3]) const { return position_of(world, e, at); }
+    bool faction(KilnEntity e, uint8_t* out) const {
+        alignas(16) uint8_t slice[48] = {};
+        if (!gf::world::getComponent::call(g_owner, slice, reinterpret_cast<void*>(world), faction_hash, e).ok()) return false;
+        PtrSize ps;
+        std::memcpy(&ps, slice, sizeof ps);
+        return ps.p && ps.size >= 1 && seh_copy(ps.p, out, 1);
+    }
+    bool enemy(KilnEntity e) const {
+        const auto r = gf::world::getTemplateComponent::call(g_owner, reinterpret_cast<void*>(world), enemy_hash, e);
+        return r.ok() && r.value;
+    }
+    int hostile(uint8_t faction) const {
+        const auto r = gf::npcai::factionHostileValue::call(g_owner, near_enemies::kPlayerFaction, faction);
+        return r.ok() ? (r.value ? 1 : 0) : -1;
+    }
+};
+
+// Everyone with a Faction: on the server all of them (kiln.world's find), on a client those near the player (its find is
+// the server world's alone; the bounded query reads the client world).
+KilnResult creatures_near(const KilnWorldApi* world, bool client, uint32_t faction_hash, const double at[3], double radius,
+                          std::vector<KilnEntity>* out) {
+    uint32_t n = 0;
+    out->resize(512);
+    if (!client) {
+        KilnResult rc = world->find(faction_hash, out->data(), static_cast<uint32_t>(out->size()), &n);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+            out->resize(n);
+            rc = world->find(faction_hash, out->data(), n, &n);
+        }
+        out->resize(rc == KILN_OK ? n : 0);
+        return rc;
+    }
+    std::vector<KilnObjectRef> refs(64);
+    KilnEcsQueryRequest q{};
+    q.size = sizeof q;
+    q.world_kind = KILN_WORLD_CLIENT;
+    q.flags = KILN_ECS_QUERY_BOUNDS;
+    q.component_count = 1;
+    q.components = &faction_hash;
+    q.center = {at[0], at[1], at[2]};
+    q.radius = radius;
+    KilnResult rc = KILN_ERR_UNAVAILABLE;
+    for (int attempt = 0; attempt < 3; ++attempt) {  // short buffer, or somebody came or went during the walk
+        rc = world->ecs_query(g_owner, &q, refs.data(), static_cast<uint32_t>(refs.size()), &n, nullptr);
+        if (rc == KILN_ERR_BUFFER_TOO_SMALL) refs.resize(n + 16);
+        else if (rc != KILN_WORLD_ERR_CHANGED) break;
+    }
+    out->clear();
+    if (rc != KILN_OK) return rc;
+    for (uint32_t i = 0; i < n; ++i) out->push_back(refs[i].entity);
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL t_enemies_near(KilnEntity player, double reach, KilnNearEnemy* out, uint32_t capacity, uint32_t* count) {
+    if (count) *count = 0;
+    if (!player || !count || (capacity && !out) || !std::isfinite(reach) || reach <= 0 || reach > 1e6) return KILN_ERR_INVALID_ARGUMENT;
+    const Worlds w = worlds_here();
+    const uintptr_t world = w.server ? w.server : w.client;
+    if (!world)
+        return g_api->on_world_thread(KILN_WORLD_SERVER) || g_api->on_world_thread(KILN_WORLD_CLIENT) ? KILN_ERR_UNAVAILABLE
+                                                                                                    : KILN_ERR_WRONG_THREAD;
+    if (!F.get_component || !F.get_transform || !gf::world::getTemplateComponent::is_resolved() ||
+        !gf::npcai::factionHostileValue::is_resolved())
+        return KILN_ERR_UNAVAILABLE;
+    const auto* world_api = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), KILN_WORLD_VERSION));
+    if (!world_api || world_api->header.size < offsetof(KilnWorldApi, ecs_query) + sizeof(world_api->ecs_query)) return KILN_ERR_UNAVAILABLE;
+    double at[3];
+    const bool predicted = !w.server && player == w.local && w.prediction && position_of(w.prediction, player, at);
+    if (!predicted && !position_of(world, player, at)) return KILN_ERR_NOT_FOUND;
+    NearGame game{world, fnv1a("keen::ecs::Faction"), fnv1a("keen::ecs::Enemy01BehaviorState")};
+    std::vector<KilnEntity> ids;
+    if (creatures_near(world_api, !w.server, game.faction_hash, at, near_enemies::ball(reach), &ids) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+    if (!near_enemies::collect(game, ids.data(), static_cast<uint32_t>(ids.size()), player, at, reach, out, capacity, count)) {
+        *count = 0;
+        return KILN_ERR_UNAVAILABLE;
+    }
+    return *count > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
 bool guarded_trigger(void* out, void* ai, const EntityTime* who, uint32_t seq, uint16_t trigger, uint8_t input) {
     return F.trigger && gf::abilities::triggerSequence::call(g_owner, out, ai, const_cast<EntityTime*>(who), seq, trigger, input).ok();
 }
@@ -1543,6 +1630,7 @@ KilnResult KILN_CALL t_attributes_bytes(KilnEntity e, void* out, uint32_t capaci
 }
 
 static_assert(sizeof(KilnPlayerAim) == 64);
+static_assert(sizeof(KilnNearEnemy) == 40 && offsetof(KilnNearEnemy, position) == 8 && offsetof(KilnNearEnemy, distance) == 32);
 static_assert(sizeof(KilnPlayerAttributeField) == 80);
 static_assert(sizeof(KilnPlayerInputSession) == 32 && sizeof(KilnPlayerInputSample) == 64);
 static_assert(sizeof(KilnPlayerGearVisibility) == 16 && sizeof(KilnPlayerGearWriteResult) == 56);
@@ -1584,6 +1672,7 @@ const KilnPlayerStateApi kTable = {
     &gear::auto_collect,        // since 1.0
     &gear::set_auto_collect,
     &t_updraft,                 // since 1.0
+    &t_enemies_near,            // since 1.0
 };
 
 void constant(const char* name, int64_t* out) {

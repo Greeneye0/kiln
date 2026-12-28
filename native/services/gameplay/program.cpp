@@ -41,10 +41,21 @@ std::vector<Change> g_changes;  // under g_mu
 // that owner added through component_change (never the game's own offer, never another mod's). Under g_mu.
 struct Owned { KilnOwner owner; bool pending; };
 std::unordered_map<uint64_t, Owned> g_owned;
-constexpr size_t kMaxOwned = 4096;
-// component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers).
+// One record per component on an entity. A block over the game's own furniture (Kiln.Blocks' GameFurnitureBlock) puts a
+// prompt on every such piece of every base, three or four components each.
+constexpr size_t kFirstPrune = 65536;
+size_t g_prune_at = kFirstPrune;
+// component_change is limited to the three run-time components of an interaction offer (Kiln.Gameplay Offers), and for
+// Kiln.Blocks' GameFurnitureBlock the place a guest sits and the three of an inventory.
 constexpr uint32_t kOfferComponents[] = {0x78EE0F23u /* InteractionOfferRuntime */, 0x8598AD86u /* ClientInteractionOffer */,
-                                         0x50311280u /* CheckPlayerInRange */};
+                                         0x50311280u /* CheckPlayerInRange */, 0xB5E29B48u /* InteractionAttachment */,
+                                         0xC24DF82Au /* InventorySetup */, 0xB4AD5EC0u /* InventorySetupInit */,
+                                         0x37C4CFE7u /* InventoryEmptyState */};
+// An inventory's pages are entities of their own, which would stay behind with everything in them: never taken off again.
+constexpr uint32_t kStays[] = {0xC24DF82Au, 0xB4AD5EC0u, 0x37C4CFE7u};
+bool permanent(uint32_t hash) {
+    return std::find(std::begin(kStays), std::end(kStays), hash) != std::end(kStays);
+}
 uint32_t g_player_input = 0;  // hash of PlayerInput: players are refused
 
 // The component's size as kiln.types reflects it from the game's type table; 0 = unknown (no kiln.types, an older
@@ -116,18 +127,23 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* iter, KilnEntity, void*) {
         c.swap(g_changes);
     }
     for (auto& r : q) emit_one(ctx, iter, r);
+    // State and init must both land before setup. On a failed command suppress subsequent inventory
+    // commands for that entity, including interleaved ones. Leave successful permanent parts in place.
+    std::vector<KilnEntity> failed;
     for (auto& ch : c) {
-        const KilnResult rc = ch.op == KILN_GAMEPLAY_COMPONENT_ADD
+        const bool skip = permanent(ch.hash) && std::find(failed.begin(), failed.end(), ch.entity) != failed.end();
+        const KilnResult rc = skip ? KILN_ERR_UNAVAILABLE : ch.op == KILN_GAMEPLAY_COMPONENT_ADD
                                   ? g_world_api->queue_add(ctx, ch.entity, ch.hash, ch.data.data(),
                                                            static_cast<uint32_t>(ch.data.size()))
                                   : g_world_api->queue_remove(ctx, ch.entity, ch.hash);
+        if (!skip && rc != KILN_OK && permanent(ch.hash)) failed.push_back(ch.entity);
         {
             std::lock_guard lock(g_mu);
             const uint64_t key = (static_cast<uint64_t>(ch.entity) << 32) | ch.hash;
             const auto it = g_owned.find(key);
             if (it != g_owned.end() && it->second.owner == ch.owner) {
                 // An add only owns what reached the engine queue; a failed remove must remain retryable.
-                if ((ch.op == KILN_GAMEPLAY_COMPONENT_ADD && rc != KILN_OK) ||
+                if (permanent(ch.hash) || (ch.op == KILN_GAMEPLAY_COMPONENT_ADD && rc != KILN_OK) ||
                     (ch.op == KILN_GAMEPLAY_COMPONENT_REMOVE && rc == KILN_OK)) g_owned.erase(it);
                 else it->second.pending = false;
             }
@@ -199,9 +215,13 @@ KilnResult component_change(KilnOwner owner, KilnEntity e, uint32_t hash, const 
     if (op == KILN_GAMEPLAY_COMPONENT_ADD && (!data || size == 0 || size > 256)) return KILN_ERR_INVALID_ARGUMENT;
     if (std::find(std::begin(kOfferComponents), std::end(kOfferComponents), hash) == std::end(kOfferComponents))
         return KILN_ERR_INVALID_ARGUMENT;
+    // These four parts belong to Kiln.Blocks. A mod's offer may never create storage that the save does not know about.
+    const bool furniture = permanent(hash) || hash == 0xB5E29B48u;
+    if ((furniture && owner != 0) || (op == KILN_GAMEPLAY_COMPONENT_REMOVE && permanent(hash))) return KILN_ERR_INVALID_ARGUMENT;
     if (op == KILN_GAMEPLAY_COMPONENT_ADD) {
         // the engine copies the component's full size from `data`: a shorter or longer payload is a caller bug
         const uint32_t want = reflected_size(hash);
+        if (furniture && !want) return KILN_ERR_UNAVAILABLE;
         if (want && size != want) {
             static std::atomic<bool> warned{false};
             if (!warned.exchange(true))
@@ -228,14 +248,15 @@ KilnResult component_change(KilnOwner owner, KilnEntity e, uint32_t hash, const 
         // Already there (the game's, or another owner's): the engine would keep the old data, and the caller must not
         // gain the right to remove it. Absent: any record left for it is stale (the entity id was reused).
         if (has) return KILN_ERR_INVALID_ARGUMENT;
-        if (g_owned.size() >= kMaxOwned && !g_owned.count(key)) {
+        if (g_owned.size() >= g_prune_at && !g_owned.count(key)) {
             for (auto it = g_owned.begin(); it != g_owned.end();) {  // prune records whose component is gone
                 uint32_t s2 = 0;
                 const auto ent = static_cast<KilnEntity>(it->first >> 32);
                 it = it->second.pending || g_world_api->component(ent, static_cast<uint32_t>(it->first), &s2)
                          ? std::next(it) : g_owned.erase(it);
             }
-            if (g_owned.size() >= kMaxOwned) return KILN_ERR_BUFFER_TOO_SMALL;
+            // A world full of live prompts must not scan every one again on every add and every retry.
+            g_prune_at = std::max(kFirstPrune, g_owned.size() + g_owned.size() / 2);
         }
         g_owned[key] = {owner, true};
     } else {
@@ -252,6 +273,7 @@ void program_world_reset() {
     g_queue.clear();
     g_changes.clear();
     g_owned.clear();
+    g_prune_at = kFirstPrune;
 }
 
 }  // namespace kg

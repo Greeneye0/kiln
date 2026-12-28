@@ -413,6 +413,10 @@ void equip_impl(const Access& a, KilnEntity p, const KilnItemsEquipRequest& r, u
             }
         }
         if (!s || is_empty(*s)) return fail(res, KILN_ITEMS_SLOT_CHANGED, "nothing is equipped in that slot of player %u", p);
+        // The player's own action can replace the piece before this queued request runs, even in the same cell.
+        if ((r.flags & KILN_ITEMS_EQUIP_CHECK_WORN) &&
+            (from != r.slot || pide_of(*s) != r.pide || (r.pide ? stamp_for(r.pide, s->item) : s->item) != r.reserved2))
+            return fail(res, KILN_ITEMS_SLOT_CHANGED, "the worn item changed before it could be taken off");
         src = *s;
     } else {
         from = r.slot;

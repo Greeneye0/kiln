@@ -48,6 +48,7 @@ native/services/items/client_stations.cpp	symbol_lookup 2
 native/services/items/deposit.cpp	raw_hook 2, symbol_lookup 2
 native/services/items/dyes.cpp	fn_cast 1, symbol_lookup 1
 native/services/items/fishing.cpp	raw_hook 1, symbol_lookup 5
+native/services/items/gather.cpp	raw_hook 1, symbol_lookup 6
 native/services/items/gems.cpp	symbol_lookup 1
 native/services/items/item_configs.cpp	fn_cast 1, raw_hook 1, symbol_lookup 1
 native/services/items/items.cpp	symbol_lookup 1
@@ -81,6 +82,7 @@ native/services/rules/rules.cpp	symbol_lookup 2
 native/services/rules/steer.cpp	symbol_lookup 2
 native/services/rules/updraft.cpp	raw_hook 1, symbol_lookup 1
 native/services/rules/view_ranges.cpp	symbol_lookup 1
+native/services/saves/furniture.cpp	raw_hook 2, symbol_lookup 1
 native/services/saves/saves.cpp	symbol_lookup 4
 native/services/skills/canvas.cpp	symbol_lookup 2
 native/services/skills/look.cpp	raw_hook 3, symbol_lookup 8

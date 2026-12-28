@@ -131,6 +131,10 @@ kiln pack
 `kiln pack` leaves `assets/cooked` out: each player's game cooks its own ([cooking.md](cooking.md)). A creature with a
 model of its own needs the mod on every player's game; the build works that out from the blocks.
 
+Many of your creatures close together? Each takes a share of the game's fixed memory for animated bodies, by the size of its
+graph and skeleton. With a graph of your own Kiln adds room when that is full; `AnimatedBodies.Kinds` says what one of them costs
+([Room for animated bodies](animations.md#room-for-animated-bodies-since-10), since 1.0).
+
 ## When a piece is missing
 
 | The cook says | What to do |

@@ -130,6 +130,23 @@ pub struct SaveArchive {
     /// old format, which goes back there and nowhere else. Worked out from `source_subdir` when listed, never written.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_old_copies: bool,
+    /// (1.0.0) The world's or character's own name, read from the archived save when listed, never written. `None` when
+    /// it can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+/// (1.0.0) A world or character inside a save backup ([`backup_slots`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSlot {
+    pub kind: ArchiveKind,
+    pub format: SlotFormat,
+    pub slot_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_index: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +184,9 @@ pub struct SlotOccupancy {
     pub occupied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub existing_file: Option<String>,
+    /// (1.0.0) The own name of the world or character in an occupied slot, when it can be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub existing_name: Option<String>,
     pub is_original: bool,
     pub recommended: bool,
     pub target_dir_label: String,
@@ -359,6 +379,15 @@ fn read_character_display_name(path: &Path) -> Option<String> {
 #[cfg(not(feature = "saves"))]
 fn read_character_display_name(_path: &Path) -> Option<String> {
     None
+}
+
+/// The own name of the world or character saved in `path`, for the formats that carry one Kiln can read.
+fn read_display_name(kind: ArchiveKind, format: SlotFormat, path: &Path) -> Option<String> {
+    match (kind, format) {
+        (ArchiveKind::World, SlotFormat::Ksd) => super::voxel_envelope::world_name(path),
+        (ArchiveKind::Character, SlotFormat::Ksd) => read_character_display_name(path),
+        _ => None,
+    }
 }
 
 fn split_rel(rel: &str) -> (&str, &str) {
@@ -632,11 +661,7 @@ fn scan_grouped_slots(saves: &[SaveDir], old: bool) -> Result<Vec<GroupedSlot>> 
 fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSaveSlot> {
     let primary = &g.files[0];
     let entity_guid = read_sv2c_guid(&primary.2);
-    let display_name = if g.id.kind == ArchiveKind::Character && g.id.format == SlotFormat::Ksd {
-        read_character_display_name(&primary.2)
-    } else {
-        None
-    };
+    let display_name = read_display_name(g.id.kind, g.id.format, &primary.2);
     let sidecars = collect_kiln_sidecars(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
     let world_files = collect_world_files_for_slot(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
     let kiln_total = sidecars.len() + world_files.len();
@@ -952,6 +977,38 @@ pub fn verify_archive(dirs: &DataDirs, install: &GameInstall, archive_id: &str) 
     verify_archive_dir(&dir)
 }
 
+/// The own name of what an archive holds, from its copy of the save.
+fn archived_display_name(dir: &Path, m: &ArchiveManifest) -> Option<String> {
+    let entry = m.entries.iter().find(|e| {
+        e.role == "slot" && classify_save_file(split_rel(&e.rel).1).is_some_and(|id| id.is_primary)
+    })?;
+    let copy = restore_path(&restore_path(dir, &entry.dir).ok()?, &entry.rel).ok()?;
+    read_display_name(m.archive.kind, m.archive.slot_format, &copy)
+}
+
+/// (1.0.0) The worlds and characters inside a save backup, with their own names, worlds first and by slot. A slot that
+/// was in Steam's folder and in the local one is there once for each different name.
+pub fn backup_slots(dirs: &DataDirs, install: &GameInstall, backup_id: &str) -> Result<Vec<BackupSlot>> {
+    let (dir, m) = super::find_backup(dirs, install, backup_id)?;
+    let mut out: Vec<BackupSlot> = Vec::new();
+    for e in m.entries.iter().filter(|e| !is_kiln_dir_label(&e.dir) && !super::is_old_copy_entry(&e.dir, &e.rel)) {
+        let Some(id) = classify_save_file(split_rel(&e.rel).1).filter(|id| id.is_primary) else { continue };
+        let display_name = restore_path(&dir, &e.dir)
+            .and_then(|d| restore_path(&d, &e.rel))
+            .ok()
+            .and_then(|p| read_display_name(id.kind, id.format, &p));
+        let slot =
+            BackupSlot { kind: id.kind, format: id.format, slot_key: id.slot_key, slot_index: id.slot_index, display_name };
+        if !out.contains(&slot) {
+            out.push(slot);
+        }
+    }
+    out.sort_by(|a, b| {
+        (a.kind, a.slot_index.unwrap_or(u32::MAX), &a.slot_key).cmp(&(b.kind, b.slot_index.unwrap_or(u32::MAX), &b.slot_key))
+    });
+    Ok(out)
+}
+
 pub fn list_archives(dirs: &DataDirs, install: &GameInstall) -> Result<Vec<SaveArchive>> {
     crate::game::check_install_id(&install.id)?;
     let root = archives_root(dirs, install);
@@ -967,6 +1024,7 @@ pub fn list_archives(dirs: &DataDirs, install: &GameInstall) -> Result<Vec<SaveA
         let Ok(mut m) = read_manifest_from(&e.path()) else { continue };
         if m.archive.game_id == install.id && m.archive.id == name {
             m.archive.from_old_copies = is_old_copy_dir(&m.archive.source_subdir);
+            m.archive.display_name = archived_display_name(&e.path(), &m);
             out.push(m.archive);
         }
     }
@@ -1191,6 +1249,7 @@ pub fn archive_slot_in(
         bytes: entries.iter().map(|e| e.size).sum::<u64>() + wf_bytes,
         manifest_sha256,
         from_old_copies: false,
+        display_name: None,
     };
     let mut manifest = ArchiveManifest {
         format: 1,
@@ -1435,10 +1494,16 @@ pub fn slot_options_in(
 
     let mut out = Vec::new();
     for (slot_key, slot_index, file) in cands {
+        let mut existing_name = None;
         let existing = if is_old_copy_dir(&m.archive.source_subdir) {
             other_old_copy(target_dir, &m)?.into_iter().collect()
         } else {
-            existing_files_in_slot(target_dir, subdir, &slot_key)?.into_iter().map(|(f, _)| f).collect::<Vec<_>>()
+            let found = existing_files_in_slot(target_dir, subdir, &slot_key)?;
+            existing_name = found
+                .iter()
+                .find(|(f, _)| classify_save_file(f).is_some_and(|id| id.is_primary))
+                .and_then(|(_, path)| read_display_name(m.archive.kind, m.archive.slot_format, path));
+            found.into_iter().map(|(f, _)| f).collect::<Vec<_>>()
         };
         let is_original = slot_key.eq_ignore_ascii_case(&m.archive.original_slot);
         out.push(SlotOccupancy {
@@ -1447,6 +1512,7 @@ pub fn slot_options_in(
             file,
             occupied: !existing.is_empty(),
             existing_file: existing.into_iter().next(),
+            existing_name,
             is_original,
             recommended: false,
             target_dir_label: target_dir.label.clone(),

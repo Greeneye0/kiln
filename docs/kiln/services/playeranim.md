@@ -112,6 +112,9 @@ and serves it pinned. Capability `anim.villager_states`; the table's appended `v
 - The neighbours a state may be `like` are a fixed list (the modder's guide has it); anything else is refused by name.
 - Cost: the merge takes 50 to 90 ms of a boot when a mod has states (lab, a loaded machine: mean 80 ms, worst 167 ms
   over ten boots), nothing when none has.
+- Every state costs memory in each player's body. Since 1.0 the service tells `kiln.bodies` how many states a mod brings (a
+  villager merge and `kiln.assets`' animation graphs too), and Kiln then adds room when the game's own is full:
+  [Room for animated bodies](../modding/animations.md#room-for-animated-bodies-since-10). C#: `AnimatedBodies`.
 
 ## Server actor animation
 

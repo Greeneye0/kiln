@@ -8,7 +8,8 @@
 //
 // Layout: absolute at the top of Play's card, never in the hearth's flow, so it can't shrink, move or cover the arch.
 // It shows only where the card has room above the arch's crown (measured: full with its line of text, compact without,
-// else not at all; the line's whole text is its tooltip) and every slide has the same fixed height, so changing slides shifts nothing. One slide at a time;
+// else not at all; the line's whole text is its tooltip). Every slide but last played has that size's fixed height; last
+// played is one line in a box of its own height (LastPlayedLine). The box is out of the flow, so a change shifts nothing. One slide at a time;
 // it turns every `rotateSeconds` while motion is allowed (ui/motion.ts: not under reduced motion, not while a game runs or
 // the window is in the background), pauses on hover and focus, and its dots (arrow keys too) pick a slide.
 import { useQuery } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ import {
   useStatusFeedSnapshot,
 } from "../api/statusFeed";
 import { useUpdate } from "../api/update";
-import { useT } from "../i18n";
+import { rich, useT } from "../i18n";
 import { fmtAgo } from "../ui";
 import { motionAllowed } from "../ui/motion";
 import "./playWidgets.css";
@@ -252,11 +253,12 @@ function PlayWidgetsSlot({ gameId }: { gameId: string }) {
                 action={isSafeHttpsUrl(s.entry.notesUrl) ? { label: t("playWidgets.news.whatsNew"), external: true, url: s.entry.notesUrl, run: () => open(s.entry.notesUrl) } : null}
               />
             ) : s.kind === "lastPlayed" ? (
-              <SlideBody
-                kicker={t("playWidgets.last.kicker")}
-                title={s.world ? worldName(s.world, t) : serverName(s.server!)}
-                body={lastLine(s.world, s.server, t, nowMs)}
-                action={s.world ? { label: t("playWidgets.last.saves"), run: () => nav("/saves") } : null}
+              <LastPlayedLine
+                name={s.world ? worldName(s.world, t) : serverName(s.server!)}
+                date={fmtAgo(s.world ? s.world.modified : s.server!.written, nowMs)}
+                more={lastLine(s.world, s.server, t, nowMs)}
+                dots={shown.length}
+                saves={s.world ? { label: t("playWidgets.last.saves"), run: () => nav("/saves") } : null}
               />
             ) : s.kind === "sponsored" ? (
               <SponsoredSlide slide={s.slide} label={t("playWidgets.sponsored.label")} open={open} />
@@ -313,6 +315,54 @@ function SlideBody({ kicker, title, body, action }: {
       </div>
       {body && <p className="k-pw-body" title={typeof body === "string" ? body : undefined}>{body}</p>}
     </>
+  );
+}
+
+/** The least of a long name that still says which world it is: with less room than this the date goes. */
+const NAME_LEAST = 84;
+
+/** Last played in one line: "Last played: <world> - <date>" and Saves at the right. The name gives way first ("…", whole
+ *  in the tooltip, with the server joined last); the date goes when the name is whole without it, or would be shorter than
+ *  NAME_LEAST beside it. Label and Saves are never cut.
+ *  Both texts are in the page and CSS shows one, so the languages order the parts as they need. */
+function LastPlayedLine({ name, date, more, dots, saves }: {
+  name: string;
+  date: string;
+  more: string;
+  dots: number;
+  saves: { label: string; run: () => void } | null;
+}) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useIsoLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      // measured with the date in place; the line's own width never depends on which text shows (flex: 1 1 0)
+      el.removeAttribute("data-short");
+      const cut = (n: HTMLElement | null) => !!n && n.scrollWidth > n.clientWidth + 1;
+      const beside = el.querySelector<HTMLElement>(".k-pw-line-dated .k-pw-line-name");
+      if (!beside || el.clientWidth <= 0 || !cut(beside)) return;
+      const least = beside.clientWidth < NAME_LEAST;
+      el.setAttribute("data-short", "");
+      if (!least && cut(el.querySelector(".k-pw-line-short .k-pw-line-name"))) el.removeAttribute("data-short");
+    };
+    fit();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    // a font that arrives late changes the words' width, not the line's
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) fit(); });
+    return () => { live = false; ro?.disconnect(); };
+  });
+  const world = <span className="k-pw-line-name">{name}</span>;
+  return (
+    <div className="k-pw-one" style={dots > 1 ? { paddingInlineEnd: dots * 18 + 4 } : undefined}>
+      <p className="k-pw-line" ref={ref} title={`${name}\n${more}`}>
+        <span className="k-pw-line-dated">{rich("playWidgets.last.line", { world, date: <span className="k-pw-line-date">{date}</span> })}</span>
+        <span className="k-pw-line-short">{rich("playWidgets.last.lineShort", { world })}</span>
+      </p>
+      {saves && <button type="button" className="k-pw-action" onClick={saves.run}><span>{saves.label}</span></button>}
+    </div>
   );
 }
 
@@ -385,8 +435,12 @@ function useFitSize(rootRef: RefObject<HTMLElement>, active: boolean): WidgetSiz
       const top = card.getBoundingClientRect().top;
       const marks: number[] = [];
       card.querySelectorAll<HTMLElement>(".k-d6-arch").forEach((arch) => {
-        const r = (arch.querySelector(".k-arch-frame") ?? arch).getBoundingClientRect();
-        if (r.height > 0) marks.push(r.top + r.height * CROWN);
+        const frame = arch.querySelector(".k-arch-frame");
+        const r = (frame ?? arch).getBoundingClientRect();
+        // the arch grows in from 94%, on its foot (newLook-motion.css k-arch-reveal): its layout height, not the moment's,
+        // or a page just opened would find more room than there is
+        const height = (frame?.parentElement ?? arch).offsetHeight;
+        if (r.height > 0) marks.push(r.bottom - height * (1 - CROWN));
       });
       card.querySelectorAll<HTMLElement>(".k-d6-install-pick").forEach((pick) => {
         const r = pick.getBoundingClientRect();
@@ -399,12 +453,19 @@ function useFitSize(rootRef: RefObject<HTMLElement>, active: boolean): WidgetSiz
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     ro?.observe(card);
     card.querySelectorAll(".k-d6-hero, .k-d6-arch, .k-arch-frame").forEach((n) => ro?.observe(n));
+    // the blocks under the hearth too: a row that comes late (Memory, read after the page shows) moves the arch up
+    // without changing its size
+    const seen = new Set<Element>([el]);
+    const watchBlocks = () => { for (const n of card.children) if (!seen.has(n)) { seen.add(n); ro?.observe(n); } };
+    watchBlocks();
     // the game picker comes and goes inside the hero without resizing anything (a second install added from Play's own
     // menu): look again then, or the plaque (above the hero) would cover the picker until the next resize
     const mo = typeof MutationObserver === "function" ? new MutationObserver(measure) : null;
     card.querySelectorAll(".k-d6-hero").forEach((n) => mo?.observe(n, { childList: true }));
+    const blocks = typeof MutationObserver === "function" ? new MutationObserver(() => { watchBlocks(); measure(); }) : null;
+    blocks?.observe(card, { childList: true });
     window.addEventListener("resize", measure);
-    return () => { ro?.disconnect(); mo?.disconnect(); window.removeEventListener("resize", measure); };
+    return () => { ro?.disconnect(); mo?.disconnect(); blocks?.disconnect(); window.removeEventListener("resize", measure); };
   }, [active]);
   return size;
 }

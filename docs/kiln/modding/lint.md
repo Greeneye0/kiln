@@ -672,7 +672,7 @@ blocks/looks.json:8:69: warning KL316: block "club": its model shows lying on th
 
 ### KL317 container-slots
 
-Kiln rounds a chest's `slots` up to the next row of 8, with at least 8 and at most 128 slots. Use the suggested number to clear the warning.
+Kiln rounds the `slots` of a container, and of the game's furniture that `holds` items, up to the next row of 8, with at least 8 and at most 128 slots. Use the suggested number to clear the warning.
 A block defined in code gets a warning in `kiln.log`. In JSON, use a whole number that fits a signed 32-bit integer. For example, write `30` instead of `30.0`.
 
 ```

@@ -25,6 +25,7 @@
 #include "module_place.h"
 #include "hooks_patch_policy.h"
 #include "hooks_code.h"
+#include "hooks_fingerprint.h"
 #include "hooks_typed_result.h"
 
 #include <windows.h>
@@ -1375,6 +1376,36 @@ bool can_put_back(const Target& t, const Brought* brought) {
            std::memcmp(now, original.data(), original.size()) == 0;
 }
 
+// A jump of the function around `addr` into the `size` bytes a detour replaces there ("rva 0x2f421e jumps to +12"), "" for
+// none or when it cannot be told. Reads the exe file's code, in another module the live code.
+std::string jump_into(uintptr_t addr, size_t size, const Place& where) {
+    MEMORY_BASIC_INFORMATION m{};
+    if (!VirtualQuery(reinterpret_cast<void*>(addr), &m, sizeof m) || m.Type != MEM_IMAGE) return {};
+    auto base = reinterpret_cast<uintptr_t>(m.AllocationBase);
+    uint8_t head[0x400];  // kiln-game-value: not a game value: room for the PE headers
+    if (!read_guarded(base, head, sizeof head)) return {};
+    uint32_t nt = 0, image_size = 0;
+    std::memcpy(&nt, head + 0x3C, 4);  // kiln-game-value: not a game value: the PE format's e_lfanew
+    if (nt > sizeof head - 0x60) return {};  // kiln-game-value: not a game value: SizeOfImage below stays inside head
+    std::memcpy(&image_size, head + nt + 24 + 56, 4);  // SizeOfImage
+    fp::Pdata table;
+    if (!fp::pdata_init(&table, reinterpret_cast<const uint8_t*>(base), image_size)) return {};
+    const fp::CodeReader read = [](void* ctx, uint64_t rva, uint8_t* out, size_t n) {
+        const uintptr_t at = *static_cast<uintptr_t*>(ctx) + static_cast<uintptr_t>(rva);
+        const State& s = S();
+        return (!outside_exe(at) && s.env.file_bytes && s.env.file_bytes(at, out, n)) || read_guarded(at, out, n);
+    };
+    uint64_t from = 0, to = 0;
+    const fp::Inward found = fp::jumps_into(table, addr - base, size, read, &base, &from, &to);
+    if (found != fp::Inward::Jump && found != fp::Inward::Table) return {};
+    const uintptr_t at = base + static_cast<uintptr_t>(from);
+    return (outside_exe(at) ? where.module + "+" + hex(static_cast<uintptr_t>(from)) : "rva " + hex(rva_of(at))) +
+           (found == fp::Inward::Table ? ", a switch table, leads to +" : " jumps to +") + std::to_string(base + to - addr);
+}
+
+std::atomic<OwnOwner> g_own_owner{nullptr};
+std::string& entry_refusal_text();
+
 // g_mutex held. Finds or creates the target: entry stub, head cell, the one safetyhook inline detour. *refused_quietly
 // is set when the address was refused before with the same bytes (nothing allocated, nothing logged). A new target over
 // protected code is refused (`kind`, `owner` and its name `who` are the request's).
@@ -1529,11 +1560,41 @@ Target* target_for(uintptr_t addr, const Place& where, bool* refused_quietly, ui
         }
         t->hook = std::move(*hook);
         t->trampoline = t->hook.target_address() ? t->hook.trampoline().address() : 0;
+        // No memory near the target: the detour is the 14-byte jump, which reaches further into the function than the 5
+        // bytes its place was chosen for. Where the game jumps into those bytes it would run the middle of the jump.
+        const size_t size = t->hook.original_bytes().size();
+        PatchBytes patch;
+        if (size >= 14 && make_patch(*t, patch) && patch.b[0] == 0xFF) {
+            if (const std::string jump = jump_into(addr, size, where); !jump.empty()) {
+                const std::string text = "no memory is free within 2 GB of it, so the detour would replace " +
+                                         std::to_string(size) + " bytes, and the function around it jumps into them: " + jump;
+                because(text);
+                entry_refusal_text() = text;
+                static std::set<uintptr_t> logged;
+                if (logged.size() < kMaxTargets && logged.insert(addr).second) {
+                    const std::string symbol = s.env.symbol_at ? s.env.symbol_at(addr) : std::string();
+                    KLOG_W("hooks: %s hook on %s%s%s by %s refused, nothing written: %s", kind_name(kind), symbol.c_str(),
+                           symbol.empty() ? "" : ", ", where.text.c_str(), who.c_str(), text.c_str());
+                }
+                return fail(false);  // memory may be free later
+            }
+        }
     }
+    // A mod may hook where it likes; it is told when the game can run into the middle of its hook. Looked up before the
+    // detour is written: in another module the code is read live.
+    std::string jump;
+    if (const OwnOwner own = g_own_owner.load(std::memory_order_acquire);
+        kind == Kind::Mid && !brought && owner && own && !own(owner))
+        jump = jump_into(addr, t->hook.original_bytes().size(), where);
     end_in_call(*t);
     t->head->store(t->chain_end(), std::memory_order_release);
     // A failure below frees the trampoline or the brought instructions with the target: nothing was written.
     if (bool remember = false; !put_detour(*t, unchecked, no_world, kind, owner, who, why, &remember)) return fail(remember);
+
+    if (!jump.empty())
+        KLOG_W("hooks: mid hook on %s by %s: the function around it jumps into the %zu bytes it replaces (%s); the game can "
+               "crash there. Choose a place that nothing jumps into",
+               where.text.c_str(), who.c_str(), t->hook.original_bytes().size(), jump.c_str());
 
     Target* raw = t.release();
     s.targets.push_back(raw);
@@ -2266,6 +2327,7 @@ bool init(const Env& env) {
 bool ready() { return S().ready; }
 
 void set_entry_check(EntryCheck check) { g_entry_check.store(check, std::memory_order_release); }
+void set_own_owner(OwnOwner own) { g_own_owner.store(own, std::memory_order_release); }
 void set_site_check(EntryCheck check) { g_site_check.store(check, std::memory_order_release); }
 const std::string& entry_refusal() { return entry_refusal_text(); }
 

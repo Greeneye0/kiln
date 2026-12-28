@@ -13,6 +13,7 @@ add_executable(chat-layers-test
     ../ui/chat_log.cpp
     ../../core/src/services/hooks_chain.cpp
     ../../core/src/services/hooks_chain_asm.cpp
+    ../../core/src/services/hooks_fingerprint.cpp
     ../../core/src/services/hooks_seh.cpp
     ../../core/src/services/game_functions_core.cpp)
 target_include_directories(chat-layers-test PRIVATE

@@ -4059,6 +4059,10 @@ inline constexpr KilnSigArg kParams_Build_WaterDisplayCreate[] = {
     {{"parent", 6}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Build_AnimatedBodiesCreate[] = {
+    {{"params", 6}, KILN_SIG_PTR, 8u},
+};
+
 inline constexpr TapDesc kTaps_Visuals_BodyEquipmentWorker[] = {
     {"bodyColors", "looks/BodyColorsTap", "visuals.body_colors", KILN_GF_TAP_OBSERVE, true, KILN_GF_REG_R15 | KILN_GF_REG_RBP | KILN_GF_REG_RSP, 0ull},
     {"hairGradient", "looks/HairGradientTap", "visuals.hair_colors", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_R15 | KILN_GF_REG_RSP | KILN_GF_REG_RAX, KILN_GF_REG_RAX},
@@ -5642,6 +5646,13 @@ inline constexpr KilnSigArg kParams_Saves_Start[] = {
     {{"account", 7}, KILN_SIG_U64, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Saves_WritePiece[] = {
+    {{"out", 3}, KILN_SIG_PTR, 8u},
+    {{"piece", 5}, KILN_SIG_PTR, 8u},
+    {{"record", 6}, KILN_SIG_PTR, 8u},
+    {{"family", 6}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr KilnSigArg kParams_Build_TilePoll[] = {
     {{"output", 6}, KILN_SIG_PTR, 8u},
     {{"queue", 5}, KILN_SIG_PTR, 8u},
@@ -5777,6 +5788,16 @@ inline constexpr KilnSigArg kParams_World_RecordPart[] = {
 inline constexpr TapDesc kTaps_Gameplay_InventoryActions[] = {
     {"upgradeStorage", "items/UpgradeStorage", "items.container_upgrade", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RBP | KILN_GF_REG_RDI | KILN_GF_REG_R13 | KILN_GF_REG_RBX, KILN_GF_REG_RBX},
     {"upgradePaid", "items/UpgradePaid", "items.container_upgrade", KILN_GF_TAP_MODIFY, true, KILN_GF_REG_RBP | KILN_GF_REG_RDI, KILN_GF_REG_RDI},
+};
+
+inline constexpr KilnSigArg kParams_Items_SpawnRandomLoot[] = {
+    {{"args", 4}, KILN_SIG_PTR, 8u},
+    {{"item", 4}, KILN_SIG_PTR, 8u},
+    {{"level", 5}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_World_JobCommandBuffer[] = {
+    {{"ctx", 3}, KILN_SIG_PTR, 8u},
 };
 
 inline constexpr FuncDesc kFunctions[] = {
@@ -6441,6 +6462,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"build.waterHeapCreate", "Create Water Simulation", "build/WaterHeapCreate", "build.water_store_dynamic", 0x00360270u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"build.waterUsedBudget", "Get Used Water Budget", "build/WaterUsedBudget", "build.water_store_dynamic", 0x00360271u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_F32, 4u, false, nullptr, 0u},
     {"build.waterDisplayCreate", "Create Water Display", "build/WaterDisplayCreate", "build.water_display_dynamic", 0x00360272u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.animatedBodiesCreate", "Create Animated Bodies Store", "build/AnimatedBodiesCreate", "build.body_store_dynamic", 0x0036052bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"visuals.bodyEquipmentWorker", "Draw Character Body", "body/EquipmentWorker", "visuals.body_colors", 0x00360275u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Visuals_BodyEquipmentWorker, 2u},
     {"visuals.gradientLookup", "Colour Gradient Lookup", "body/GradientLookup", "visuals.hair_colors", 0x00360276u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"ui.customizationPage", "Character Customization Page", "ui/CustomizationPage", "ui.character_editor.native", 0x00360277u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 7u, 3u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -6717,6 +6739,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.shroudUpdate", "Update Shroud Mapping", "world/ShroudUpdate", "", 0x003604e3u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"saves.checkHeader", "Check Save Header", "saves/CheckHeader", "", 0x003604e4u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"saves.start", "Start Save", "saves/Start", "", 0x003604e5u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 6u, 2u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"saves.writePiece", "Write Placed Piece", "saves/WritePiece", "saves.furniture_layout", 0x00360503u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE, 4u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"build.tilePoll", "Poll Tile Read", "build/TilePoll", "", 0x003604e6u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 2u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"build.tileReads", "Finished Tile Reads", "build/TileReads", "", 0x003604e7u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Build_TileReads, 2u},
     {"render.fogUpdate", "Fog Update", "fog/client.FogUpdate", "", 0x003604ffu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u, nullptr, nullptr, 0, kCalls_Render_FogUpdate, 1u},
@@ -6745,6 +6768,8 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.recordTemplatePart", "Read a Record's Template Part", "world/RecordTemplatePart", "", 0x0036050du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"world.recordPart", "Read a Record's Part", "world/RecordPart", "", 0x0036050eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, 0u, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gameplay.inventoryActions", "Gameplay: Inventory Actions", "gameplay/InventoryActions", "", 0x0036050fu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Gameplay_InventoryActions, 2u},
+    {"items.spawnRandomLoot", "Put a Loose Item on the Ground", "gather/SpawnLoot", "items.gathering", 0x00360521u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"world.jobCommandBuffer", "Read a Program's Command Buffer", "world/JobCmdBuf", "", 0x00360522u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7411,6 +7436,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Build_WaterHeapCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Build_WaterUsedBudget, KILN_SIG_F32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Build_WaterDisplayCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Build_AnimatedBodiesCreate, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Visuals_GradientLookup, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 7u, kParams_Ui_CustomizationPage, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -7687,6 +7713,7 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 1u, kParams_World_ShroudUpdate, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 1u, kParams_Saves_CheckHeader, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 6u, kParams_Saves_Start, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Saves_WritePiece, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Build_TilePoll, KILN_SIG_BOOL, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
@@ -7715,6 +7742,8 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_World_RecordTemplatePart, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_World_RecordPart, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 0u, nullptr, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Items_SpawnRandomLoot, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_World_JobCommandBuffer, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

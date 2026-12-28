@@ -53,6 +53,9 @@ internal interface IJournalItems
     /// read. Asked only when <see cref="Read"/> cannot read a prop's items.</summary>
     bool? HoldsItems(Guid template);
 
+    /// <summary>Storage can be added to a placed entity even when its template has none.</summary>
+    bool? LiveInventory(EntityId entity) => false;
+
     /// <summary>What the item in <paramref name="slot"/> is (its item entity's values), or null when it cannot be read.</summary>
     JournalGear? Gear(InventorySlot slot);
 
@@ -82,6 +85,10 @@ internal static class JournalItems
     /// <summary>The items service; tests replace it.</summary>
     internal static IJournalItems IO = new GameJournalItems();
 
+    // Only used after an inventory read failed. A plain template alone says nothing about
+    // storage added by GameFurnitureBlock while the world was running.
+    internal static bool NoInventory(PlacedProp prop) => IO.HoldsItems(prop.Template) == false && IO.LiveInventory(prop.Entity) == false;
+
     /// <summary>Why a restore fell short, what the container held right after (null when unknown) and its serial at restore.</summary>
     internal sealed record Outcome(IReadOnlyList<string> Why, string? After, ulong Serial = 0);
 
@@ -92,9 +99,7 @@ internal static class JournalItems
         try { c = IO.Read(prop.Entity); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException)
         {
-            // A prop whose template has no inventory (game data) held nothing (a rock, a tree): nothing to keep, so its
-            // undo is complete and its redo is not held up. Any other is named (its items, if it held any, are not kept).
-            return IO.HoldsItems(prop.Template) == false ? null : new([], e.Message);
+            return NoInventory(prop) ? null : new([], e.Message);
         }
         if (c is null || !c.Initialized) return null;
         var stacks = new List<JournalStack>();
@@ -323,6 +328,15 @@ internal static class JournalItems
 internal sealed class GameJournalItems : IJournalItems
 {
     public InventoryContents? Read(EntityId entity) => Items.Read(entity);
+
+    public bool? LiveInventory(EntityId entity)
+    {
+        try { return World.Has(entity, "InventorySetup"); }
+        catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
 
     public ulong Serial(EntityId entity)
     {

@@ -1671,6 +1671,11 @@
     "render_off_slow": "{mod}: wyłączono obsługę renderowania (zbyt wolna)"
   },
   "saves": {
+    "stopped_title": "World saving stopped",
+    "stopped": "Saving this world stopped at {time}.\nAnything done since the last save will be lost.\nStop playing until the server or game is restarted.",
+    "incomplete": "A placed inventory could not be saved safely.",
+    "hook_failed": "A hook needed to protect the world save failed.",
+    "unsafe": "Kiln cannot safely write this world file.",
     "not_saved": "Kiln nie mógł zapisać części danych modów; kiln.log podaje, których."
   },
   "modstart": {

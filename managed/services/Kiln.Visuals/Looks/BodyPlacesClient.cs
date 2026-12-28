@@ -166,6 +166,30 @@ internal static class BodyPlacesClient
         Announce(entity, now);
     }
 
+    /// <summary>Whether a place is tried on for an entity, and with what (null: empty).</summary>
+    internal static bool TriedAt(uint entity, uint place, out PlacedRow? row)
+    {
+        lock (Gate)
+        {
+            row = null;
+            if (!Tried.TryGetValue(entity, out var places) || !places.TryGetValue(place, out var choices)) return false;
+            row = choices[^1].Row;
+            return true;
+        }
+    }
+
+    /// <summary>What the server sent for a place, or null.</summary>
+    internal static PlacedRow? SentAt(uint entity, uint place)
+    {
+        lock (Gate)
+        {
+            if (Server.TryGetValue(entity, out var draw))
+                foreach (var row in draw.Parts)
+                    if (row.Place == place) return row;
+            return null;
+        }
+    }
+
     /// <summary>The places tried on for an entity, by name (null: the place empty).</summary>
     internal static IReadOnlyDictionary<BodyPlaceRef, PlacedPart?> TriedOn(uint entity)
     {

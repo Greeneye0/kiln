@@ -30,7 +30,8 @@ namespace Kiln;
 /// <remarks>
 /// <para>Exposures are sampled before and after each step's simulation: leaving and coming back wholly between two
 /// samples is not seen. <see cref="Amount"/> is read only (changing it could destroy the whole drop after a partial
-/// grant); a partial grant changes the drop's amount, and the rest is a new exposure and a new decision.</para>
+/// grant); a partial grant changes the drop's amount, and the rest is a new exposure and a new decision. To give more or less
+/// of something gathered, change it before it lies there: Kiln.Items' <c>Gathering.OnReward</c>.</para>
 /// <para>Which pickups are held: those whose receiver or item a handler's filter names
 /// (<see cref="EventFilter.ForEntity(EntityId)"/>); a handler without a filter holds every walk-over pickup.</para>
 /// <para>Capability <c>events.pickup</c>: while it is off, <c>Events.On&lt;ItemPickingUpEvent&gt;</c> throws <see cref="KilnUnavailableException"/>
@@ -76,7 +77,9 @@ public sealed class ItemPickingUpEvent : CancelableEvent, IEntityEvent
     /// <summary>The item.</summary>
     public ItemId Item { get; }
 
-    /// <summary>The drop's raw amount (read only).</summary>
+    /// <summary>The drop's raw amount (read only: the game takes the whole drop away once it has given what it read, so another
+    /// number here would lose or double items). Kiln.Items' <c>Gathering.OnReward</c> changes how much a tree, a rock or a
+    /// broken thing drops, before the drop exists.</summary>
     public int Amount { get; }
 
     /// <summary>Where the drop was when the step began; null when it had no position then.</summary>

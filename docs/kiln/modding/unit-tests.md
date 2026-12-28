@@ -149,6 +149,10 @@ never a real game/server folder: a nonempty folder without the kit's `savegame/k
 refused before anything is written or removed. A reused test folder keeps its saved data and configs, but its
 `kiln/mods` is cleared so the test can load the mods again.
 
+Call `kiln.World.StopSaving(since)` with a `DateTimeOffset` or leave the time out. At the next `kiln.Step()`,
+your mod can see `Saves.SavingStopped` and receives `WorldSavingStoppedEvent` once. Later saves, including
+the shutdown save, fail. A new harness starts with saving working again.
+
 **A world of entities (since 0.2.0-dev.27).** `kiln.Entities` is a `FakeWorld`: entities with components laid out by
 Kiln.Game's types, under the real Kiln.World. A mod's `World.Has`, `TryRead`, `Find`, `Query`, `Position`,
 `Ecs.TryGet<T>` and `Reflected.Component` read it, and its tracked writes run on it with kiln.world's rules, so the
@@ -919,6 +923,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.attributes | unavailable | `kiln.attributes` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.base_rules | unavailable | `kiln.base_rules` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.bases.client | unavailable | `kiln.bases.client` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.bodies | unavailable | `kiln.bodies` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.build | unavailable | `kiln.build` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.caps | unavailable | `kiln.caps` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.character_editor | unavailable | `kiln.character_editor` | no fake: the service finds no native table, so its own Available is false and its row says offline |
@@ -951,6 +956,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.gameplay.hammer | unavailable | `kiln.gameplay.hammer` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gameplay.protect | unavailable | `kiln.gameplay.protect` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.gate.actions | unavailable | `kiln.gate.actions` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.gather | unavailable | `kiln.gather` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.hooks | unavailable | `kiln.hooks` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.item_costs | unavailable | `kiln.item_costs` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.items.layout | unavailable | `kiln.items.layout` | no fake: the service finds no native table, so its own Available is false and its row says offline |

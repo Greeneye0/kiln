@@ -327,6 +327,7 @@ internal static partial class Compiler
             onHit.Effects, onKill.Effects, onHitTaken.Effects,
             onHitTargets: onHit.Targets, onKillTargets: onKill.Targets, onHitTakenTargets: onHitTaken.Targets);
         low.Program(program, $"{key}.perk", blob, listing);
+        low.AfterCommit(() => CloakRuntime.AddPerk(ctx.Mod, game, program));
         if (ResistOverflow.Adds(p.Modifies)) low.AfterCommit(ResistOverflow.Need);  // resistances add up with a status's and a talent's
         var guid = BlockIds.Derive(mod, "perk", key);
         var description = p.Description ?? (p.Modifies.Count > 1 ? StatsText(p.Modifies) : null);

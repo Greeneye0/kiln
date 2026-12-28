@@ -213,6 +213,15 @@ internal static class BarColors
     /// (0 when it had none: the game's).</summary>
     public static uint From(Color c, uint? previous = null) => (uint)c.R << 24 | (uint)c.G << 16 | (uint)c.B << 8 | (previous ?? 0u) & 0xFF;
 
+    /// <summary>The colour the picker starts from: with the alpha <paramref name="rgba"/> has, solid where it has none (0: the
+    /// game's).</summary>
+    public static Color Shown(uint rgba) => ToColor(rgba) with { A = (rgba & 0xFF) == 0 ? (byte)255 : (byte)rgba };
+
+    /// <summary>What the picker made of <paramref name="shown"/>, as the editor stores it: an alpha the player did not touch
+    /// stays what <paramref name="previous"/> had, another one (typed into the code box) is the new one.</summary>
+    public static uint Picked(Color picked, Color shown, uint? previous) =>
+        picked.A == shown.A ? From(picked, previous) : From(picked, picked.A);
+
     /// <summary>The colours the swatch row offers besides the game's own (its default clears the field): the game's own looks.</summary>
     public static readonly Color[] Presets =
     [

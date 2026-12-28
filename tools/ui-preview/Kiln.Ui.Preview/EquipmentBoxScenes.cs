@@ -56,7 +56,7 @@ internal static unsafe class EquipmentBoxScenes
         if (EquipmentBoxes.Drawn == null) r.Notes.Add("no boxes drawn");
         else if (hover is { } at)
         {
-            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), sheet.Slots.Length, glider: EquipmentBoxes.Glider(sheet))[at].Box;
+            var box = EquipmentBoxes.Place(r.W, r.H, EquipmentBoxes.GameScale(), sheet.Slots.Length, glider: EquipmentBoxes.Glider(sheet), cloak: EquipmentBoxes.Cloak(sheet))[at].Box;
             Plates.Mouse(box.X + box.W / 2, box.Y + box.H / 2, 0);
             r.Settle(2);
         }

@@ -291,6 +291,11 @@ record, in bytes, without a mod's name (a start that ends sooner leaves the earl
 virtual memory limit (`ulimit -v`, `LimitAS=`) that would not leave the game 16 GB beside it, Kiln reserves 8, 4 or
 2.5 GB instead (a `clr:` line in `kiln.log` says so): raise the limit to get the 16 GB.
 
+**Animated bodies (since 1.0).** Mods that bring player or villager states, animation graphs or higher limits can request
+growth beyond the server's 44 MiB heap. The first step is normally 32 MiB. Extra places need memory at world creation.
+To keep the fixed heap, set `"bodyStoreDynamic": false` in `kiln/config/build.json`. A failed allocation can leave a
+body still or end the game. Growth has not been tested in a running game.
+
 ## Mods on the server
 
 | Mod type | Where it goes |

@@ -98,9 +98,12 @@ public static class Offers
     internal const uint InteractionOfferRuntime = 0x78EE0F23u, ClientInteractionOffer = 0x8598AD86u,
         CheckPlayerInRange = 0x50311280u;
     internal const int VerifySteps = 10, UpkeepSteps = 30;
+    /// <summary>More offers than this are looked after a part at a time, so that a world full of them has no slow step every
+    /// <see cref="UpkeepSteps"/> (GameFurniture puts one on every piece of a kind).</summary>
+    internal const int SpreadUpkeep = 512;
     private const byte DefaultRange = 32;
     private const int QueueFull = 5; // KILN_ERR_BUFFER_TOO_SMALL
-    private const string NoRoom = "changing components was refused: the change queue is full (kiln error 5)";
+    internal const string NoRoom = "changing components was refused: the change queue is full (kiln error 5)";
 
     internal sealed class Spec
     {
@@ -199,14 +202,15 @@ public static class Offers
         return TryAddAs(mod, entity, text, verb, handler, out reason, options);
     }
 
-    // TryAdd for a caller already named (also Kiln.Blocks' UpgradeStation.Offer).
+    // TryAdd for a caller already named (also Kiln.Blocks' UpgradeStation.Offer and GameFurniture). canAccept: false declines
+    // the press as the game does; asked for each one.
     internal static bool TryAddAs(ModContext? owner, EntityId entity, string? text, uint verb, Action<OfferAccepted> handler,
-        out string reason, OfferOptions? options)
+        out string reason, OfferOptions? options, Func<EntityId, bool>? canAccept = null)
     {
         Services.RequireTickThread("Offers.Add");
         ArgumentNullException.ThrowIfNull(handler);
         var spec = SpecOf(text, verb, options);
-        reason = Offer(entity.Value, spec, owner, handler);
+        reason = Offer(entity.Value, spec, owner, handler, canAccept: canAccept);
         return reason.Length == 0;
     }
 
@@ -473,9 +477,10 @@ public static class Offers
     private static string? RegisterText(Spec spec, Entry? leaving)
     {
         if (spec.Text is not { } text) return null;
-        var others = Entries.Values.Where(e => e != leaving && SameEntity(e)).Select(Shown).Where(s => s?.Spec.Text != null)
-            .Select(s => s!.Spec.Verb).ToHashSet();
-        if (!others.Contains(spec.Verb) && others.Count >= OfferTextSync.MaxActive)
+        // words another offer shows already need no count: thousands of pieces of furniture have the same ones
+        if (!Entries.Values.Any(e => e != leaving && Shown(e) is { Spec: { Text: not null } s } && s.Verb == spec.Verb && SameEntity(e)) &&
+            Entries.Values.Where(e => e != leaving && SameEntity(e)).Select(Shown).Where(s => s?.Spec.Text != null)
+                .Select(s => s!.Spec.Verb).Distinct().Count() >= OfferTextSync.MaxActive)
             return "the world's active custom offer-text limit has been reached";
         return OfferTextSync.Register(spec.Verb, text);
     }
@@ -564,7 +569,7 @@ public static class Offers
         Entries.Remove(e.Entity);
         if (e.Replacement is not { } next) return "";
         e.Replacement = null;
-        var why = Offer(e.Entity, next.Spec, next.Owner, next.Handler, id: e.LastId + 1);
+        var why = Offer(e.Entity, next.Spec, next.Owner, next.Handler, canAccept: next.CanAccept, id: e.LastId + 1);
         if (why != NoRoom) return why;
         // part of it was queued: that lands and comes off again first, and the offer follows that
         if (!Entries.TryGetValue(e.Entity, out var waits)) Entries[e.Entity] = waits = e;
@@ -595,11 +600,12 @@ public static class Offers
                 {
                     if (!ReferenceEquals(curRep.Owner, owner)) return $"another mod's offer is on it ({ModInvoke.Name(curRep.Owner)})";
                     if (!curRep.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
-                    curRep.Handler = handler;
+                    (curRep.Handler, curRep.CanAccept) = (handler, canAccept);
                     return "";
                 }
                 if (RegisterText(spec, e) is { } textErr) return textErr;
                 e.Replacement = EntryFor(entity, spec, owner, handler);
+                e.Replacement.CanAccept = canAccept;
                 Watch(owner);
                 EnsureTick();
                 if (e.Removing) return "";
@@ -614,7 +620,7 @@ public static class Offers
                 if (e.Replacement is { } next && ReferenceEquals(next.Owner, owner))  // Replace's offer, not on yet
                 {
                     if (!next.Spec.SameAs(spec)) return "its offer is there already: remove it first, then offer again";
-                    next.Handler = handler;
+                    (next.Handler, next.CanAccept) = (handler, canAccept);
                     return "";
                 }
                 if (e.Removing) return "an earlier offer is still being taken off it: try again in a moment";
@@ -763,10 +769,11 @@ public static class Offers
                 }
             }
         }
-        if (++_steps >= UpkeepSteps)
+        _steps = (_steps + 1) % UpkeepSteps;
+        var spread = Entries.Count > SpreadUpkeep;
+        if (_steps == 0 || spread)
         {
-            _steps = 0;
-            foreach (var e in Entries.Values.ToList())
+            foreach (var e in Entries.Values.Where(e => !spread || e.Entity % UpkeepSteps == _steps).ToList())
             {
                 if (e.Pending.Count > 0 || e.Removing || e.Lost) continue;
                 var here = w.Exists(e.Entity);

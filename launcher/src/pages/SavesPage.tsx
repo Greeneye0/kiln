@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import * as api from "../api/commands";
 import type { LogicalSaveSlot, SaveSlot } from "../api/commands";
 import { qk, useGame, useGameStatus } from "../api/hooks";
-import { ActionColumnSpacer, ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatSlotLabel } from "../components/SaveArchives";
+import { ActionColumnSpacer, ArchiveSlotModal, ProfileSavesCard, SaveArchivesCard, formatNamedSlot, formatSlotLabel } from "../components/SaveArchives";
 import { SaveBackups } from "../components/SaveBackups";
 import { SaveTransferCard } from "../components/SaveTransfer";
 import { useT, type TFunction } from "../i18n";
@@ -143,7 +143,7 @@ export default function SavesPage() {
             {t("saveArchives.freeSlot")}
           </Button>
           <Menu
-            label={t("saveArchives.more", { name: s.displayName ?? s.primaryFile })}
+            label={t("saveArchives.more", { name: s.displayName ? formatNamedSlot(s) : s.primaryFile })}
             icon={<MoreHorizontal />}
             items={[
               {

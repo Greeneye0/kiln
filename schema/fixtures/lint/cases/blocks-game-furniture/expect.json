@@ -1,0 +1,38 @@
+{
+  "catalog": true,
+  "description": "gameFurniture: pieces of the game that get a seat, a prompt or storage. A pattern that names pieces of the game and a piece another mod adds say nothing; no pieces, a misspelt field and slots that are rounded are findings.",
+  "diagnostics": [
+    {
+      "code": "KL108",
+      "col": 26,
+      "file": "blocks/furniture.json",
+      "line": 7,
+      "message": "an empty list: give at least one entry",
+      "severity": "error"
+    },
+    {
+      "code": "KL317",
+      "col": 85,
+      "file": "blocks/furniture.json",
+      "line": 8,
+      "message": "block \"too-many\" asks for 130 slots and gets 128 because a chest has at most 128 slots",
+      "severity": "warning"
+    },
+    {
+      "code": "KL104",
+      "col": 5,
+      "file": "blocks/furniture.json",
+      "line": 9,
+      "message": "missing \"holds\"",
+      "severity": "error"
+    },
+    {
+      "code": "KL102",
+      "col": 65,
+      "file": "blocks/furniture.json",
+      "line": 9,
+      "message": "\"hold\" is not allowed here; did you mean \"holds\"?",
+      "severity": "error"
+    }
+  ]
+}

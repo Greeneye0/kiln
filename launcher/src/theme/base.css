@@ -567,7 +567,16 @@ button.k-mod-name:focus-visible { outline: 2px solid var(--k-gold-400); outline-
 /* where the server's files are (ServerFolder.tsx): head, Overview */
 .k-srv-folder { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; color: var(--k-text-2); font-size: 14.5px; }
 .k-srv-folder .k-path { max-width: min(560px, 60vw); }
-.k-sov-folder { display: flex; min-width: 0; }
+.k-sov-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0; }
+/* (1.0.0) "Join at": each address and the port in a row that wraps, the words under them */
+.k-sjoin { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.k-sjoin dl { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.k-sjoin dl > div { padding: 6px 8px 6px 12px; border-radius: var(--k-radius-s); background: var(--k-bg-3); min-width: 0; }
+.k-sjoin dt { font-size: 14.5px; color: var(--k-text-2); }
+.k-sjoin dt small { font-size: inherit; overflow-wrap: anywhere; }
+.k-sjoin dd { margin: 0; display: flex; align-items: center; gap: 6px; color: var(--k-text-0); font-size: 16px; }
+.k-sjoin p { margin: 0; font-size: 14.5px; color: var(--k-text-2); max-width: 90ch; }
+.k-sjoin-error { margin: 0; }
 .k-rented-panes { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); min-height: 320px; }
 .k-rented-panes .k-srv-lib { max-height: 520px; }
 /* (0.2.0-dev.33.18, peter) a rented server's mods and backups: card rows (.k-list-item) as the Library's beside them. The

@@ -6,7 +6,7 @@ Cosmetic blocks and their models, materials and icons work from a folder or a `.
 
 For your own file reads, use [`Context.Files`](mod-files.md) (`Open`, `ReadAllBytes`, `Exists`, `Enumerate`). Use `Context.DataDirectory` (`kiln/data/<id>/`) for writable state; settings stay under `kiln/config/`. Kiln’s `.kiln-content/<sha256>/` subtree is host-owned and replaced on package updates, not a place for mod writes.
 
-The game has five vanity slots: head, upper body, arms, lower body and feet. A piece in one is drawn in place of the armour in the same slot, which keeps its stats. A `CosmeticBlock` makes such a piece, and a `WornLook` says what it looks like: a model of your own, or a game item's look. Since 1.0 a piece can also be a [glider that is only looked at](#a-cosmetic-glider).
+The game has five vanity slots: head, upper body, arms, lower body and feet. A piece in one is drawn in place of the armour in the same slot, which keeps its stats. A `CosmeticBlock` makes such a piece, and a `WornLook` says what it looks like: a model of your own, or a game item's look. Since 1.0 a piece can also be a [glider that is only looked at](#a-cosmetic-glider) or a [cloak](#a-cloak).
 
 ```csharp
 Blocks.Define("frost-hood", new CosmeticBlock
@@ -30,13 +30,13 @@ Blocks.Define("frost-hood", new CosmeticBlock
       "look": { "model": "models/frost-hood.gltf", "attach": "Head", "fits": "hood", "hides": [ "hair" ] },
       "recipe": { "needs": { "Material_T1_Plant_Fibre": 12 } } } } }
 ```
-Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in data, a look like a game item's, and a cosmetic glider. Its models are made by `make_models.py`, with no game data, and it has no recipe. Set `<KilnServices>Blocks</KilnServices>` in the project.
+Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in data, a look like a game item's, a cloak, and a cosmetic glider. Its models are made by `make_models.py`, with no game data, and it has no recipe. Set `<KilnServices>Blocks</KilnServices>` in the project.
 
 ## CosmeticBlock
 | Field | What |
 |---|---|
 | `Name`, `Description`, `Was` | As every block. Ids follow from the mod id and the name |
-| `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`. Since 1.0 also `Glider` ([a cosmetic glider](#a-cosmetic-glider)) |
+| `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`. Since 1.0 also `Glider` ([a cosmetic glider](#a-cosmetic-glider)) and `Cloak` ([a cloak](#a-cloak)) |
 | `Look` | A `WornLook`: inline, from `Blocks.Define`, by name, or `"other-mod:name"` |
 | `Dyes` | Takes the game's dyes. They change what a material has a tint mask for, so a game material. A material block has no mask yet |
 | `Recipe`, `Loot`, `Tweak` | As item blocks ([item-blocks.md](item-blocks.md)) |
@@ -122,6 +122,75 @@ Blocks.Define("owl-glider", new CosmeticBlock
 - A new piece shows from the next glide on. The wing that is open keeps its look.
 - To hear when a player puts one in or takes it out, use `ExtraEquipmentChangedEvent`. For the wing they are seen with, use `PlayerGlideEvent.ShownGlider`.
 - If the mod goes away, the shared slot can stay open for other mods. A piece already there stays retrievable while its item exists. On restore, Kiln can return a known stand-in (`[Missing: ...]`) to the backpack. Without an item definition the record stays parked. [Storage and recovery](../services/player-storage.md#saving-travel-removal-and-trust) explains the conditions.
+
+### A cloak
+
+Since 1.0. Tests only, not yet seen in the game. A cloak hangs on the back beside the chest piece, which stays as it is. The game has no slot for one: its own cloaks and capes are part of a chest piece's model. So Kiln adds a slot, one for all mods, right under the cosmetic glider's.
+
+A cloak that is only a look is a cosmetic. One with stats is armor:
+
+```csharp
+Blocks.Define("wool-cloak", new CosmeticBlock
+{
+    Name = "Wool Cloak", Slot = CosmeticSlot.Cloak,
+    Look = new WornLook { Model = "models/wool-cloak.glb" },     // weighted to the player's bones, so it moves with the body
+});
+Blocks.Define("storm-cloak", new ArmorBlock
+{
+    Name = "Storm Cloak", Slot = ArmorSlot.Cloak,
+    Look = new WornLook { Model = "models/storm-cloak.glb" },
+    Stats = new ArmorStats { Level = 10, Physical = 12, Rarity = Rarity.Rare, Bonus = new Dictionary<EquipBonus, double> { [EquipBonus.Health] = 40 } },
+});
+```
+```jsonc
+{ "format": 1,
+  "cosmetics": {
+    "wool-cloak": { "name": "Wool Cloak", "slot": "cloak", "look": { "model": "models/wool-cloak.glb" },
+      "recipe": { "needs": { "Material_T1_Plant_Fibre": 20 } } } },
+  "armor": {
+    "storm-cloak": { "name": "Storm Cloak", "slot": "cloak", "look": { "model": "models/storm-cloak.glb" },
+      "stats": { "level": 10, "physical": 12, "rarity": "rare", "bonus": { "health": 40 } } } } }
+```
+
+- **Its slot comes by itself.** Every player gets it on the Character page while a mod with a cloak is loaded. A mod without one can ask with [`Visuals.AddCloakSlot()`](inventory.md#extra-equipment-slots). Only mods' cloaks fit. The game refuses a cloak in its own slots, quick equip and the vanity slots too, and Kiln warns and ignores a `tweak` that would set `equipment.slot`.
+- **The look** takes what a [body part's](#body-parts-since-020-dev3318-experimental-kilnx037) does: `Model` on the player's skeleton or `Attach`ed to one joint, `Like`, `Female`, `Variants`, `Fits`, `Hides`, `Lods`, `Materials`, `Bones`, `Vfx` (on the chest) and `Icon`. `Like` a game item draws that item's whole worn model: of a chest piece with a cape you get the chest piece too.
+- **How it hangs.** Weights to the player's bones make it follow the body. For folds that swing on their own, weight it to [bones of your own](character-bones.md), or give it cloth when you [cook it](models.md#physics).
+- **A chest piece with a cape of its own** shows its cape as well, because the cape is in the chest piece's model. Your cloak can hide the whole chest piece with `Hides = [BodyPart.ArmorUpperBody]`. A cape alone can't be taken out of a game model.
+- **Colours.** Your model keeps its own. `VisualBlock.Tint` on armor, or an item's own dye and colours, colour what its material has a tint mask for. To show other colours from code, use `VisualOverride.Recolor(VisualSlot.Cloak, colors)`.
+- **What a worn cloak gives.** The game runs stats and perks only for its own slots, so Kiln runs them on the wearer: armour, resistances, every `Bonus`, `OnHitTaken`, [affixes](blocks.md#affixes) and unlocked perks that are a mod's own [`PerkBlock`](blocks.md#perks). A perk of the game is shown on it and does nothing, and a warning says so. The armour stays at the numbers you write. Enhancement levels don't raise it. Stats start and stop within a tenth of a second or so of the cloak going in or out.
+- **Who sees it.** Kiln 1.0 clients with the cloak's mod draw it in the world. A 33.x client with extra equipment support can use the English “Cloak” row on the Character panel but draws no cloak. Players without Kiln have no row. The server applies the stats in each case. The inventory figure doesn't show parts in [a place of a mod's own](#parts-in-places-of-your-own-since-020-dev3334). A cloak with a model of its own needs `clients: mod`, one like a game item `clients: kiln`.
+- **From code:** `Visuals.CloakSlot?.Equipped(player)` is the cloak a player wears, `Visuals.Seen(entity, VisualSlot.Cloak)` the one that is seen. `ExtraEquipmentChangedEvent` and [`SeenGearChangedEvent`](worn-effects.md) tell when either changes, also when a player joins with one on. `Visuals.Set` with `VisualOverride.Show(VisualSlot.Cloak, item)` puts one on anybody without an item, and `VisualOverride.Hide(VisualSlot.Cloak)` takes it from sight.
+- **If the mod goes away** the item stays retrievable, by the same rules as [the cosmetic glider's](#a-cosmetic-glider).
+
+#### A cloak that was a ring
+
+For an `ArmorBlock`, keep the mod id and block name (or preserve the original name with `Was`). Change `ArmorSlot.Ring` to `ArmorSlot.Cloak` and supply its `Look`. Check that both builds register the same item id and still support item instances. Removing the old item and giving a replacement can lose its level, rolls and affixes.
+
+Players who never take the ring off can keep wearing it in the old slot across joins. To move one on the server, wait for the cloak storage itself to be ready. The event fires once per storage key. This example moves the first **eligible cloak from any mod** because the slot is shared.
+
+```csharp
+public override void OnLoad() => Events.On<PlayerStorageRestoredEvent>(e =>
+{
+    if (e.Key == "kiln:_e1.cloak") _ = MoveOldCloak(e.Player);
+});
+
+private async Task MoveOldCloak(EntityId player)
+{
+    if (!Capabilities.Is("items.equip") || !Items.CheckedMovesAvailable) return;
+    if (Visuals.CloakSlot is not { } cloaks || !cloaks.Status(player).Restored) return;
+    foreach (var ring in new[] { EquipmentSlot.Ring0, EquipmentSlot.Ring1 })
+    {
+        var result = await cloaks.EquipWorn(player, ring);
+        if (result.Status is not (ItemsStatus.Filtered or ItemsStatus.SlotChanged)) return;
+    }
+}
+```
+
+`EquipWorn` checks that the piece fits and the slot is free. An ordinary ring stays on. The game puts the cloak in the backpack first, so leave one space free. With a full backpack or an occupied cloak slot the ring stays on. Free space and rejoin, or take it off by hand. If the second move fails, look in the backpack before retrying. Never grant another copy on failure.
+
+Only one cloak fits. Take a second one off by hand, and put the one you want in the cloak box. Once removed, a cloak cannot go back on a finger. Test on a copy of a save first, including a save and rejoin with the old ring still on. The load behaviour comes from reading server build 27410843 and still needs an in-game check.
+
+If you used an extra slot of your own for the cloak (`Items.RegisterEquipmentSlot`), just stop registering it: Kiln returns what is in it to the backpack.
 
 ## Hair and beards
 Hair styles and beards are items of the game's kind, drawn on the head from the character's choice. Their look is a `WornLook`, cooked like a cosmetic's.

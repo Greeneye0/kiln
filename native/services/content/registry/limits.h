@@ -15,6 +15,9 @@
 //   uiTextureBytes  client startup only. The original instruction must still reserve 128 MiB before a change.
 //   sceneViews  client startup only, and settled before the stage (scene_views.h): kiln.ui makes room for a second view of the
 //              world before the game's own code runs. Here the stage's answer is only compared with it. The game's own is 0.
+//   animatedBodyMemory, animatedBodies  room for a world's animated bodies (1.0): the values go to kiln.bodies, which grows the
+//              stores of the worlds made later (kiln.build's body_store.cpp has the hook). The base is the game's own size of
+//              this process's store (a server's world, a player's display) and its number of places.
 // The values are restart fields: the stage composes them at start and apply() takes them for the process (a later entry point
 // is RestartRequired, as for the boot back-end). Only altar and gift values are compared at join.
 // The pure parts (the answers, the game's value in Kiln units) are host-tested; the code reads and the hooks come through Env.
@@ -38,7 +41,8 @@ struct HookValue {
     const char* name;
     const char* kind;  // "int" or "float": the Kiln value
 };
-inline constexpr HookValue kValues[] = {{"altarCap", "int"}, {"giftRange", "float"}, {"uiTextureBytes", "int"}, {"sceneViews", "int"}};
+inline constexpr HookValue kValues[] = {{"altarCap", "int"}, {"giftRange", "float"}, {"uiTextureBytes", "int"},
+                                        {"sceneViews", "int"}, {"animatedBodyMemory", "int"}, {"animatedBodies", "int"}};
 bool known(const std::string& name);
 
 // ---- the answers (pure) ----
@@ -70,12 +74,17 @@ struct Env {
     std::function<void(int level, const std::string& line)> log;       // 0 info, 1 warn, 2 error
     std::function<bool(uintptr_t immediate, uint32_t bytes)> patch_budget; // client boot only
     std::function<bool()> draws;  // this process has a renderer (a client); unset: it has none
+    // kiln.bodies' ask with both values (0: the game's own); false + *why: that room is not to be had here
+    std::function<bool(uint64_t bytes, uint32_t places, std::string* why)> ask_bodies;
+    std::function<bool(const char* name)> feature;  // sigdb feature, "qualified/<name>" too
+    bool client = false;                            // the game client: a player's display is the store of the base value
 };
 void bind(Env env);
 void reset();  // host tests: forget the values, the answers and the hooks
 
 // The game's own value of a hook value, from its code (model::set_hook_values). false + *why: not found on this build.
 bool base_value(const std::string& name, json* out, std::string* why);
+void explain_body_refusals(std::vector<Refusal>& refused);
 
 // The answers the hooks give now (read by the hooks at each call, lock-free).
 struct Answers {

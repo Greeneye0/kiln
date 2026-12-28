@@ -886,3 +886,58 @@ fn profiles_with_their_own_characters_have_their_own_item_values() {
     assert_eq!(std::fs::read(&items).unwrap(), b"creative: kills 50");
     assert_eq!(std::fs::read(f.remote.join("character0.ksd")).unwrap(), c0);
 }
+
+/// A `world<N>.ksd` whose directory holds the game's `world_metadata` block with `name`.
+fn named_world(guid_seed: u8, name: &str) -> Vec<u8> {
+    let mut block = b"S2BH\x02\0\0\0\x0b\0\x03\0\0\0".to_vec();
+    block.extend([0; 57]);
+    block.extend((name.len() as u32).to_le_bytes());
+    block.extend(name.as_bytes());
+    let mut bytes = sv2c_bytes(guid_seed, &block).0;
+    let dir_off = bytes.len() as u32;
+    bytes[40..44].copy_from_slice(&(dir_off - 40).to_le_bytes());
+    bytes[44..48].copy_from_slice(&1u32.to_le_bytes());
+    for word in [20, 14, 48, block.len() as u32, 0] {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(b"world_metadata");
+    bytes
+}
+
+#[test]
+fn a_world_goes_by_its_own_name_in_the_list_an_archive_the_slot_picker_and_a_backup() {
+    let f = Fixture::new("world-names");
+    let w0 = f.remote.join("world0.ksd");
+    f.put(&w0, &named_world(0x10, "Mega Citadel"));
+    f.put(&f.remote.join("world3.ksd"), &sv2c_bytes(0x20, b"no name in here").0);
+    let names = |slots: Vec<archive::LogicalSaveSlot>| {
+        slots.into_iter().map(|s| (s.slot_index, s.display_name)).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(archive::list_slots_in(&f.install, &f.save_dirs()).unwrap()),
+        [(Some(0), Some("Mega Citadel".into())), (Some(3), None)]
+    );
+
+    let backup = saves::backup_from(&f.dirs, &f.install, &f.save_dirs(), BackupReason::Manual, None, None).unwrap();
+    let kept = archive::archive_slot_in(
+        &f.dirs, &f.install, &f.save_dirs(), w0.to_str().unwrap(), "World slot 1", None, true, &|| Ok(false),
+    ).unwrap().archive;
+    let listed = archive::list_archives(&f.dirs, &f.install).unwrap();
+    assert_eq!(listed[0].display_name.as_deref(), Some("Mega Citadel"));
+    let json = std::fs::read_to_string(archive::archive_dir(&f.dirs, &f.install, &kept.id).unwrap().join("archive.json")).unwrap();
+    assert!(!json.contains("displayName"), "the name is read, never written");
+
+    f.put(&w0, &named_world(0x30, "Winter Farm"));
+    let slots = archive::slot_options_in(&f.dirs, &f.install, &f.save_dirs(), &kept.id).unwrap();
+    assert_eq!(slots[0].existing_name.as_deref(), Some("Winter Farm"));
+    assert_eq!((slots[1].occupied, slots[1].existing_name.clone()), (false, None));
+    assert_eq!((slots[3].occupied, slots[3].existing_name.clone()), (true, None));
+
+    // the backup has the world of its day, not the one in the slot now
+    let inside = archive::backup_slots(&f.dirs, &f.install, &backup.id).unwrap();
+    assert_eq!(
+        inside.into_iter().map(|s| (s.slot_index, s.display_name)).collect::<Vec<_>>(),
+        [(Some(0), Some("Mega Citadel".into())), (Some(3), None)]
+    );
+    assert_eq!(archive::backup_slots(&f.dirs, &f.install, "nope").unwrap_err().code, ErrorCode::NotFound);
+}

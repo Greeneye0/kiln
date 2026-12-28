@@ -1306,6 +1306,121 @@
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.17. Client only: a dedicated server makes no display heap (each server exe holds an uncalled copy of the function). The same switch as build.water_store_dynamic (kiln/config/build.json waterStoreDynamic: true); waterStoreMaxMiB does not apply. Off with one line when the switch is off, or with one warning when the feature, the constant, the gate function or the shared registry is missing; a heap whose name or size differs is left alone. Checked on all six pinned client builds (water_display_dynamic_sigdb_test.py) and in host tests (ASan/UBSan, TSan); not seen in a game (the lab runs no client). A game-log watch (subscribe_log, no game symbol) says once in plain words when growth could not help, and when the game's fixed 6 MiB message buffer inside the heap is full (Kiln does not grow it)."
     },
+    "build.body_store_dynamic": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "constants": [
+          "build/bodies.params_type",
+          "build/bodies.params_count",
+          "build/bodies.records",
+          "build/bodies.records_data",
+          "build/bodies.records_count",
+          "build/bodies.records_slots",
+          "build/bodies.record_size",
+          "build/bodies.record_graph",
+          "build/bodies.server_heap",
+          "build/bodies.count",
+          "build/tlsf.heap",
+          "build/tlsf.parent_alloc",
+          "build/tlsf.spinlock",
+          "build/tlsf.primary_ptr",
+          "build/tlsf.primary_size",
+          "build/tlsf.control",
+          "build/tlsf.stats_live_count",
+          "build/tlsf.stats_used",
+          "build/tlsf.is_frozen",
+          "build/tlsf.flags",
+          "build/heap.name_ptr",
+          "build/heap.name_len",
+          "build/heap.pool_count",
+          "build/heap.peak_pools",
+          "build/heap.committed",
+          "build/heap.peak_committed",
+          "build/heap.capacity"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/AnimatedBodiesCreate",
+          "mode": "steer",
+          "at": "native/services/build/body_store.cpp#install"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "steer",
+          "at": "native/services/build/voxel_store_dynamic.cpp#store_growth_install"
+        },
+        {
+          "symbol": "build/TlsfAllocatorDestroy",
+          "mode": "observe",
+          "at": "native/services/build/voxel_store_dynamic.cpp#store_growth_install"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Only when a mod's player or villager states, a mod's own animation graph or a limits value ask (kiln.bodies): before the game makes a world's store of animated bodies, gives that world's TlsfAllocator (\"AnimationGraph_Server\" 44 MiB; a player's \"AnimationGraph_Client\" 25 MiB and \"AnimationGraph_Prediction\" 16 MiB with build.body_store_display) the shared dispatch vtable's alloc and free after a check of its name, size and 5-slot vtable; a full heap gets VirtualAlloc'd pools through tlsf_add_pool within the OS headroom guard, a call that can take null gets null when there is no memory to spare, one that cannot gets one piece of at most 4 MiB (or twice its size) out of the reserve; the heap's teardown releases the pools and restores the vtable. limits.animatedBodies raises the number of places in the creation's parameters for that call; the After-hook puts the game's number back.",
+          "via": [
+            "build/AnimatedBodiesCreate",
+            "build/TlsfAllocatorDestroy",
+            "build/TlsfAddPool",
+            "build/TlsfFree"
+          ],
+          "constants": [
+            "build/bodies.params_type",
+            "build/bodies.params_count",
+            "build/bodies.count",
+            "build/bodies.server_heap",
+            "build/tlsf.spinlock",
+            "build/tlsf.control",
+            "build/tlsf.primary_ptr",
+            "build/tlsf.primary_size",
+            "build/heap.capacity"
+          ],
+          "literals": [
+            "native/services/build/body_store.h#heap_name the three heaps' names (with their sizes, the only heaps Kiln attaches)",
+            "native/services/build/body_store.h#kMaxPlaces 16,384 places at most: the game's list of free places is 16 bits wide"
+          ],
+          "at": "native/services/build/body_store.cpp#before_create"
+        }
+      ],
+      "evidence": [
+        "native/services/build/body_store.h",
+        "native/services/build/body_store.cpp#install",
+        "sigdb/symbols/server.d/body-store.json",
+        "docs/re/build.md#20-the-heap-of-animated-bodies-10"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0. Measured on server 27410843 and client 27410447 only (the feature's qualification); every other build keeps the game's stores, with one kiln.log line when something asks. Nothing is hooked, read or written while nothing asks. Off with one line by kiln/config/build.json bodyStoreDynamic: false. Checked in host tests (ASan/UBSan, TSan) and against both exes; not seen in a game."
+    },
+    "build.body_store_display": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 1,
+      "inputs": {
+        "constants": [
+          "build/bodies.client_heap",
+          "build/bodies.prediction_heap"
+        ]
+      },
+      "hooks": [],
+      "writes": [],
+      "evidence": [
+        "native/services/build/body_store.cpp#install",
+        "sigdb/symbols/client.d/body-store.json",
+        "docs/re/build.md#20-the-heap-of-animated-bodies-10"
+      ],
+      "confidence": "checked",
+      "note": "Since 1.0. The sizes of a player's own two heaps of animated bodies, for build.body_store_dynamic on the game client, whose row has the hook and the writes. Measured on client 27410447 only."
+    },
     "build.fog_job_overflow": {
       "kind": "sigdb-feature",
       "sides": [

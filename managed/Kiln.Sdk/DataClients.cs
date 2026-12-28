@@ -37,6 +37,8 @@ internal static class DataClients
         ["tamings"] = None,
         // rarity at creation and rarity upgrades: the server's rules (kiln.items); the rarity they give is the game's own item state
         ["rarityRolls"] = None, ["rarityUpgrades"] = None,
+        // the game's own furniture made useful: the server puts the prompt and the place on each piece, as the game does for its own
+        ["gameFurniture"] = None,
         // a mod's named character colours and presets: Kiln's look layer on the server; a Kiln client draws a mod colour from the colour
         // sent with the look, and players without Kiln see each one's vanilla base
         ["characterColors"] = None, ["characterPresets"] = None,
@@ -57,7 +59,7 @@ internal static class DataClients
     /// <summary>The fields that hold an item's look (a VisualBlock or a WornLook, or an armor set's slot that takes either), and the sections whose blocks are one. A
     /// PNG <c>icon</c> there asks nothing: a player's game without the file draws the icon the item has without it. A PNG icon anywhere else (a status, a perk)
     /// asks mod.</summary>
-    public static readonly IReadOnlyCollection<string> LookFields = ["visual", "look", "head", "chest", "arms", "legs", "feet"], LookSections = ["looks", "wornLooks"];
+    public static readonly IReadOnlyCollection<string> LookFields = ["visual", "look", "head", "chest", "arms", "legs", "feet", "cloak"], LookSections = ["looks", "wornLooks"];
 
     public static string? Max(string? a, string? b) => Rank(a) >= Rank(b) ? a : b;
 

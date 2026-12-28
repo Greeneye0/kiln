@@ -1,0 +1,10 @@
+{
+  "id": "furniture-boxes-test",
+  "name": "furniture boxes lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "FurnitureBoxesTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: the game's own storage boxes with the item of a cabinet and with other numbers of slots than the game gives them, as Kiln saves furniture that holds items. Driven by drive.py beside it (docs/re/saves.md)."
+}

@@ -185,6 +185,7 @@ public sealed class TablesTests
         // boot resource copies (since mod API 0.2.80 (0.2.0-dev.33.37)): checks the native kiln.resource_copies service table directly (or a test stub), no row lookup
         ["P:Kiln.ResourceCopies.Available"] = "a native service lookup (kiln.resource_copies v1 or a test stub), no row lookup",
         // 1.0.0's containers that take only some items: the calls answer with a ContainerChange and never throw
+        ["P:Kiln.GameFurniture.Available"] = "the answer of Offers.Available: its code asks no row the scan can show",
         ["P:Kiln.Containers.FiltersAvailable"] = "kiln.items' filter entries asked directly (ContainerRules.FiltersAvailable: why they are off, or null), no row lookup",
     };
 

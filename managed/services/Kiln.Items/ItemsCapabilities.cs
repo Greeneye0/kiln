@@ -123,6 +123,10 @@ public static unsafe partial class Items
         /// (kiln.fishing, 1.0); kiln-items.dll lowers it when it cannot hook the handout, Kiln.Items when the table is not here.</summary>
         public const string CatchCount = Fishing.Capability;
 
+        /// <summary>sigdb: the places where the game hands a fresh reward out (<see cref="Gathering.OnReward"/>, kiln.gather, 1.0);
+        /// kiln-items.dll lowers it when it cannot hook them, Kiln.Items when the table is not here.</summary>
+        public const string Gather = Gathering.Capability;
+
         /// <summary>sigdb: what a player's automatic collecting leaves (<see cref="Loot.SetFilter"/>, kiln.items v9's loot
         /// members, 1.0); Kiln.Items lowers it when the table is older.</summary>
         public const string LootFilter = Loot.FilterCapability;
@@ -165,6 +169,7 @@ public static unsafe partial class Items
         ReportInventoryKinds();                     // so is kiln.items.inventory_kinds (0.2.0-dev.31)
         ReportReceived();                           // and kiln.items.received (0.2.0-dev.32.11)
         ReportCatchCount();                         // and kiln.fishing (1.0)
+        ReportGathering();                          // and kiln.gather (1.0)
         ReportLoot();                               // and the loot members of kiln.items v9 (1.0)
         ReportSalvage();                            // and the salvage members after them (1.0)
         if (DepositTable == null)
@@ -563,6 +568,20 @@ public static unsafe partial class Items
             Lower(Caps.CatchCount, CapabilityReason.ServiceOlder, "kiln.fishing is not loaded (an older kiln-items.dll; update Kiln)");
         else if (!table.Available())
             Off(Caps.CatchCount, "kiln.fishing cannot change the catch handout on this game build", Caps.Transaction);
+    }
+
+    // items.gathering is kiln.gather's row: lowered here when the table is missing or says its places are off
+    private static void ReportGathering()
+    {
+        if (T == null)
+        {
+            var (reason, text) = Cause(CapabilityReason.ServiceMissing, "kiln.items is not loaded", Caps.Service);
+            Lower(Caps.Gather, reason, text);
+        }
+        else if (GatherNative.StatusOf() is not { } status)
+            Lower(Caps.Gather, CapabilityReason.ServiceOlder, "kiln.gather is not loaded (an older kiln-items.dll; update Kiln)");
+        else if (!status.Available)
+            Off(Caps.Gather, status.Reason.Length > 0 ? status.Reason : "the game's reward places are not available here", Caps.Transaction);
     }
 
     // The loot rows are kiln-items.dll's, lowered here only when the table has no loot members. What a build's type data

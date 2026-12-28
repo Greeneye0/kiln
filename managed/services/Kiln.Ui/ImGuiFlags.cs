@@ -44,4 +44,5 @@ internal static class ImGuiFlags
 
     // ImGuiInputTextFlags_
     public const uint InputReadOnly = 1u << 9;
+    public const uint InputAutoSelectAll = 1u << 12;
 }

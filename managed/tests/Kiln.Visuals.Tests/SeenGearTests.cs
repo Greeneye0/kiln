@@ -71,6 +71,29 @@ public sealed class SeenGearTests : IDisposable
     }
 
     [Fact]
+    public void A_cloak_is_what_kiln_shows_on_the_back_and_its_change_is_told()
+    {
+        var wool = new ItemId(300);
+        var shown = VisualOverride.Show(VisualSlot.Cloak, wool);
+        Assert.Equal(new SeenGear(VisualSlot.Cloak, SeenGearState.OnBody, wool, Me, Me, Slot.Chest),
+            SeenGearWatch.Choose(VisualSlot.Cloak, Me, Facts(_ => { }), shown));
+        Assert.Equal(SeenGearState.Empty, SeenGearWatch.Choose(VisualSlot.Cloak, Me, Facts(_ => { }), null).State);
+        Assert.Equal(SeenGearState.Empty, SeenGearWatch.Choose(VisualSlot.Cloak, Me, Facts(f => f.Invisible = true), shown).State);
+        Assert.Equal(SeenGearState.Empty, SeenGearWatch.Choose(VisualSlot.Cloak, Me, Facts(_ => { }), VisualOverride.Hide(VisualSlot.Cloak)).State);
+
+        _host.Here.Add(Me);
+        Assert.Empty(SeenGearWatch.Look());
+        _host.Looks[(Me, VisualSlot.Cloak)] = shown;
+        var on = Assert.Single(SeenGearWatch.Look());
+        Assert.Equal((VisualSlot.Cloak, SeenGearState.Empty, wool), (on.Slot, on.Before.State, on.Now.Item));
+        Assert.Equal(on.Now, SeenGearWatch.Read(Me, VisualSlot.Cloak));
+        _host.Looks.Clear();
+        Assert.Equal(SeenGearState.Empty, Assert.Single(SeenGearWatch.Look()).Now.State);
+        // a body slot is still no gear
+        Assert.Equal(SeenGearState.Unknown, SeenGearWatch.Read(Me, VisualSlot.BodyHead).State);
+    }
+
+    [Fact]
     public void An_open_wing_is_the_entity_to_play_on_and_a_closed_one_is_empty_not_unknown()
     {
         var open = SeenGearWatch.Choose(VisualSlot.Glider, Me, Facts(f =>

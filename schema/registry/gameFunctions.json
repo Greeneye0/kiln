@@ -25829,6 +25829,30 @@
       "notes": "After-hook checks the display heap's stock size and name and installs the per-instance growing TLSF vtable."
     },
     {
+      "id": "build.animatedBodiesCreate",
+      "displayName": "Create Animated Bodies Store",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/AnimatedBodiesCreate",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before",
+        "after"
+      ],
+      "capability": "build.body_store_dynamic",
+      "doc": "Makes the store of the bodies a world animates (players, creatures, villagers) in that world's own TLSF heap: once for the server's world, once each for a player's display and prediction (native/services/build/body_store.cpp).",
+      "params": [
+        {
+          "name": "params",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Hooked only when a mod's states or graph or a limits value ask for more room. Before-hook checks the heap's name and stock size, gives it the per-instance growing TLSF vtable and may raise the number of places in the parameters; After-hook puts that number back."
+    },
+    {
       "id": "visuals.bodyEquipmentWorker",
       "displayName": "Draw Character Body",
       "side": "client",
@@ -34532,6 +34556,45 @@
       "returns": "opaquePtr"
     },
     {
+      "id": "saves.writePiece",
+      "displayName": "Write Placed Piece",
+      "side": "both",
+      "thread": "any",
+      "symbol": "saves/WritePiece",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "override"
+      ],
+      "capability": "saves.furniture_layout",
+      "doc": "Writes one placed thing into the save being built. Its template's family picks the writer.",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "piece",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "record",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "family",
+          "type": "u8",
+          "reg": "r9"
+        }
+      ],
+      "returns": "opaquePtr",
+      "notes": "Overridden by native/services/saves/furniture.cpp once a mod gives storage to furniture the game has: a filled piece goes to the chests' writer (docs/re/saves.md)."
+    },
+    {
       "id": "build.tilePoll",
       "displayName": "Poll Tile Read",
       "side": "both",
@@ -35313,6 +35376,60 @@
           "notes": "The recipe's items are in the transaction (paid 1) and nothing is committed yet. Setting paid to 0 leaves the container in place and calls InventoryRollback. Never commit here. Even an empty rollback needs the program context that commit clears."
         }
       ]
+    },
+    {
+      "id": "items.spawnRandomLoot",
+      "displayName": "Put a Loose Item on the Ground",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "gather/SpawnLoot",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "items.gathering",
+      "doc": "Puts one loose item on the ground beside a destroyed entity, thrown up a little, as the game does for a barrel's loot. The amount is one byte.",
+      "params": [
+        {
+          "name": "args",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "item",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "level",
+          "type": "u32",
+          "reg": "r8d"
+        }
+      ],
+      "returns": "void",
+      "notes": "args: { command buffer, random state pointer, item registry, WorldTransform (0x38), source entity }. item: { u32 item, u8 amount at +4 }. Kiln's own way for a mod: Gathering.OnReward and Spawn.Item."
+    },
+    {
+      "id": "world.jobCommandBuffer",
+      "displayName": "Read a Program's Command Buffer",
+      "side": "both",
+      "thread": "jobWorker",
+      "symbol": "world/JobCmdBuf",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Returns the command buffer the running program puts its spawns and events into.",
+      "params": [
+        {
+          "name": "ctx",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

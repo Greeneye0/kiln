@@ -592,6 +592,7 @@ internal static partial class KilnApis
         "M:Kiln.Explosions.Explode(Kiln.WorldPosition,Kiln.ExplosionSpec)", // Explosions.Explode(WorldPosition, ExplosionSpec): via Explosions.RequireService(string)
         "M:Kiln.ExtraEquipmentSlot.Accepts(Kiln.ItemId)", // ExtraEquipmentSlot.Accepts(ItemId): Services.RequireTickThread
         "M:Kiln.ExtraEquipmentSlot.Equip(Kiln.EntityId,Kiln.InventorySlot)", // ExtraEquipmentSlot.Equip(EntityId, InventorySlot): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
+        "M:Kiln.ExtraEquipmentSlot.EquipWorn(Kiln.EntityId,Kiln.EquipmentSlot)", // ExtraEquipmentSlot.EquipWorn(EntityId, EquipmentSlot): Services.RequireTickThread
         "M:Kiln.ExtraEquipmentSlot.Equipped(Kiln.EntityId)", // ExtraEquipmentSlot.Equipped(EntityId): via ExtraEquipmentSlot.Cell(EntityId)
         "M:Kiln.ExtraEquipmentSlot.Unequip(Kiln.EntityId)", // ExtraEquipmentSlot.Unequip(EntityId): via ExtraEquipmentSlot.Change(EntityId, InventorySlot?, InventorySlot?)
         "M:Kiln.Factions.Between(Kiln.EntityId,Kiln.EntityId)", // Factions.Between(EntityId, EntityId): via Factions.RequireTick(string)
@@ -663,6 +664,8 @@ internal static partial class KilnApis
         "M:Kiln.GameEvents.Each(System.String,System.Action{Kiln.ReflectedValue})", // GameEvents.Each(string, Action<ReflectedValue>): Services.RequireTickThread
         "M:Kiln.GameEvents.Post(Kiln.GameType,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})", // GameEvents.Post(GameType, IReadOnlyDictionary<string, object?>): Services.RequireTickThread
         "M:Kiln.GameEvents.Post(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})", // GameEvents.Post(string, IReadOnlyDictionary<string, object?>): Services.RequireTickThread
+        "M:Kiln.GameFurniture.Of(Kiln.EntityId)", // GameFurniture.Of(EntityId): Services.RequireTickThread
+        "M:Kiln.GameFurniture.Placed(Kiln.BlockHandle{Kiln.GameFurnitureBlock})", // GameFurniture.Placed(BlockHandle<GameFurnitureBlock>): Services.RequireTickThread
         "M:Kiln.GameSystems.Hook(System.String,System.Action,System.Action)", // GameSystems.Hook(string, Action?, Action?): Services.RequireTickThread
         "M:Kiln.GameSystems.Profile(System.Boolean)", // GameSystems.Profile(bool): Services.RequireTickThread
         "M:Kiln.GameSystems.SetEnabled(System.String,System.Boolean)", // GameSystems.SetEnabled(string, bool): Services.RequireTickThread
@@ -924,7 +927,7 @@ internal static partial class KilnApis
         "M:Kiln.Obelisk.ReadBy(Kiln.Player)", // Obelisk.ReadBy(Player): via ProgressFact.Holds(EntityId)
         "M:Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject)", // ObjectProtectionHandle.Update(ProtectedObject): via Gameplay.UpdateObject(ObjectProtectionHandle, ProtectedObject)
         "M:Kiln.ObjectProtectionHandle.get_Active", // ObjectProtectionHandle.Active.get: Services.RequireTickThread
-        "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.Add(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Add(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?, Func<EntityId, bool>?)
         "M:Kiln.Offers.Get(Kiln.EntityId)", // Offers.Get(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.IsActive(Kiln.EntityId)", // Offers.IsActive(EntityId): via Offers.StatusAs(ModContext?, EntityId)
         "M:Kiln.Offers.List", // Offers.List(): Services.RequireTickThread
@@ -933,7 +936,7 @@ internal static partial class KilnApis
         "M:Kiln.Offers.Replace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions)", // Offers.Replace(EntityId, string?, uint, Action<OfferAccepted>, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Offers.SpawnWithOffer(System.String,Kiln.WorldPosition,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},Kiln.OfferOptions,Kiln.SpawnOptions)", // Offers.SpawnWithOffer(string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?): via Offers.SpawnWithOfferAs(ModContext?, string, WorldPosition, string?, uint, Action<OfferAccepted>, OfferOptions?, SpawnOptions?)
         "M:Kiln.Offers.Status(Kiln.EntityId)", // Offers.Status(EntityId): via Offers.StatusAs(ModContext?, EntityId)
-        "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
+        "M:Kiln.Offers.TryAdd(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryAdd(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryAddAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?, Func<EntityId, bool>?)
         "M:Kiln.Offers.TryReplace(Kiln.EntityId,System.String,System.UInt32,System.Action{Kiln.OfferAccepted},System.String@,Kiln.OfferOptions)", // Offers.TryReplace(EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?): via Offers.TryReplaceAs(ModContext?, EntityId, string?, uint, Action<OfferAccepted>, out string, OfferOptions?)
         "M:Kiln.Overrides.Claim(System.String,System.Action,System.Action)", // Overrides.Claim(string, Action, Action): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
         "M:Kiln.Overrides.Release(System.String)", // Overrides.Release(string): via Overrides.TryWho(string, Assembly?, ModContext?, Delegate?, out Overrides.Holder?)
@@ -1519,6 +1522,7 @@ internal static partial class KilnApis
         "P:Kiln.AnimalProduce.Available=taming.produce", // Available(): Is("taming.produce")
         "P:Kiln.Animals.CanRead=animals.read", // [CapabilityGuard("animals.read")]
         "P:Kiln.Animals.CanWrite=animals.write", // [CapabilityGuard("animals.write")]
+        "P:Kiln.AnimatedBodies.Available=kiln.bodies", // T != null: Services.Get("kiln.bodies")
         "P:Kiln.Assets.Available=kiln.assets", // T != null: Services.Get("kiln.assets")
         "P:Kiln.Attachments.RootAvailable=attachments.root", // Is("attachments.root")
         "P:Kiln.Attributes.ShroudTimeRestoreAvailable=kiln.combat", // t != null: Services.Get("kiln.combat")
@@ -1569,6 +1573,7 @@ internal static partial class KilnApis
         "P:Kiln.GameSystems.Available=kiln.types", // t != null: Services.Get("kiln.types")
         "P:Kiln.GameTypes.Available=kiln.types", // table != null: Services.Get("kiln.types")
         "P:Kiln.Gameplay.Available=kiln.gameplay", // GameplayNative.T != null: Services.Get("kiln.gameplay")
+        "P:Kiln.Gathering.Available=items.gathering", // Is("items.gathering")
         "P:Kiln.GrappleTargets.Available=gameplay.grapple_eligibility", // [CapabilityGuard("gameplay.grapple_eligibility")]
         "P:Kiln.HammerMaterials.Available=gameplay.hammer_material,kiln.gameplay.hammer", // [CapabilityGuard("gameplay.hammer_material")]; HammerNative.T != null: Services.Get("kiln.gameplay.hammer")
         "P:Kiln.Hooks.Available=kiln.hooks", // HooksNative.T != null: Services.Get("kiln.hooks")
@@ -1584,6 +1589,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.ContainerRenameAvailable=items.rename", // Can("items.rename")
         "P:Kiln.Items.ContentsEventsAvailable=items.contents", // Can("items.contents")
         "P:Kiln.Items.DepositAreaAvailable=items.deposit,kiln.items", // DepositTable != null: Services.Get("kiln.items"); Is("items.deposit")
+        "P:Kiln.Items.FreshRewardsAvailable=items.received", // via Kiln.Items.ReceivedEventsAvailable
         "P:Kiln.Items.Fuel.Available=items.fuel", // Can("items.fuel")
         "P:Kiln.Items.GearOptionsAvailable=items.pide_options,kiln.items", // Can("items.pide_options"); via Kiln.Items.Available
         "P:Kiln.Items.GearReadAvailable=items.gear.read,kiln.items", // Can("items.gear.read"); V8 != null: Services.Get("kiln.items")

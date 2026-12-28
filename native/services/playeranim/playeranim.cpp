@@ -47,6 +47,7 @@
 #include "numbers.h"
 #include "playback.h"
 #include "services/kiln_assets.h"
+#include "services/kiln_bodies.h"
 #include "services/kiln_boot.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_playeranim.h"
@@ -1228,9 +1229,33 @@ void drop_outsiders() {
     });
 }
 
-void KILN_CALL on_resources_ready(void*) {
-    std::lock_guard lock(g_mu);
-    if (g_started) return;
+// The mods whose states are in a served graph, told to kiln.bodies: each body on it takes more memory with every state, so the
+// stores of worlds made from now on may grow. A game without such a mod: not a call.
+void tell_bodies(std::unique_lock<std::mutex>& lock) {
+    std::map<std::string, size_t> players, villagers;
+    if (g_state.load() == KILN_PA_MERGED)
+        for (const State& st : g_states)
+            if (st.status && *st.status == "live") ++players[st.mod];
+    if (g_vstate.load() == KILN_PA_MERGED)
+        for (const auto& [key, row] : g_vstates)
+            if (row.first == KILN_PA_LIVE) ++villagers[key.first];
+    // The first want may install hooks and log. A listener is allowed to read our published states.
+    lock.unlock();
+    if (players.empty() && villagers.empty()) return;
+    const auto* bodies = static_cast<const KilnBodiesApi*>(
+        g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
+    if (!bodies || bodies->header.size < offsetof(KilnBodiesApi, want) + sizeof bodies->want || !bodies->want) return;
+    const auto tell = [&](const std::map<std::string, size_t>& mods, const Guid& graph, const char* whose) {
+        for (const auto& [mod, count] : mods) {
+            const std::string what = std::to_string(count) + " " + whose + (count == 1 ? " state" : " states");
+            (void)bodies->want(KilnStr{mod.data(), mod.size()}, KilnStr{what.data(), what.size()}, graph.b.data());
+        }
+    };
+    tell(players, player_graph_guid(), "player");
+    tell(villagers, villager_graph_guid(), "villager");
+}
+
+void merge_all() {
     g_started = true;
     try {
         actor_resources();
@@ -1269,6 +1294,17 @@ void KILN_CALL on_resources_ready(void*) {
         go_off("the merge faulted");
     }
     publish();
+}
+
+void KILN_CALL on_resources_ready(void*) {
+    std::unique_lock lock(g_mu);
+    if (g_started) return;
+    merge_all();
+    try {
+        tell_bodies(lock);
+    } catch (...) {
+        PA_W("playeranim: unable to request room for the merged states");
+    }
 }
 
 // ---- mods that go or change after the merge ---------------------------------------------------------------------------

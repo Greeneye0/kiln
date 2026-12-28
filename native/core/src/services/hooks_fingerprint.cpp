@@ -967,6 +967,73 @@ bool pdata_part(const Pdata& p, uint64_t rva, uint64_t* begin, uint64_t* end) {
     return false;
 }
 
+Inward jumps_into(const Pdata& p, uint64_t rva, size_t size, CodeReader read, void* ctx, uint64_t* from, uint64_t* to) {
+    constexpr uint64_t kGapMost = 1u << 20;  // more code than this between two entries is no leaf function
+    ZydisDecoder dec{};
+    if (!ZYAN_SUCCESS(ZydisDecoderInit(&dec, kMode, ZYDIS_STACK_WIDTH_64))) return Inward::Unknown;
+    ZydisDecodedInstruction in{};
+    // where the replaced instructions start: a jump of the game lands on one of them
+    std::vector<uint8_t> code(size);
+    std::vector<uint64_t> starts;
+    if (!size || !read(ctx, rva, code.data(), size)) return Inward::Unknown;
+    for (size_t at = 0; at < size; at += in.length) {
+        if (!ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&dec, nullptr, code.data() + at, size - at, &in))) return Inward::Unknown;
+        if (at) starts.push_back(rva + at);
+    }
+    const auto look = [&](uint64_t begin, uint64_t end) {
+        code.resize(static_cast<size_t>(end - begin));
+        if (code.empty()) return Inward::None;
+        if (!read(ctx, begin, code.data(), code.size())) return Inward::Unknown;
+        for (size_t at = 0; at < code.size();) {
+            if (!ZYAN_SUCCESS(ZydisDecoderDecodeInstruction(&dec, nullptr, code.data() + at, code.size() - at, &in))) {
+                ++at;  // data between the instructions
+                continue;
+            }
+            const uint64_t here = begin + at;
+            at += in.length;
+            if (!in.raw.imm[0].is_relative || (here >= rva && here < rva + size)) continue;
+            const uint64_t lands = here + in.length + static_cast<uint64_t>(in.raw.imm[0].value.s);
+            if (std::find(starts.begin(), starts.end(), lands) == starts.end()) continue;
+            *from = here;
+            *to = lands;
+            return Inward::Jump;
+        }
+        for (size_t at = static_cast<size_t>(-begin & 3); at + 4 <= code.size(); at += 4) {
+            const uint64_t lands = rd32(code.data() + at);
+            if (std::find(starts.begin(), starts.end(), lands) == starts.end()) continue;
+            *from = begin + at;
+            *to = lands;
+            return Inward::Table;
+        }
+        return Inward::None;
+    };
+    uint64_t primary = 0, next = 0, begin = 0, end = 0;
+    if (!pdata_lookup(p, rva, &primary, &next)) {
+        pdata_part(p, rva, &begin, &end);
+        if (!begin || end == UINT64_MAX || end - begin > kGapMost) return Inward::Unknown;
+        return look(begin, end);
+    }
+    Inward all = Inward::None;
+    for (size_t i = 0; i < p.count; ++i) {
+        const uint8_t* e = p.table + i * 12;
+        // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION (BeginAddress, EndAddress)
+        begin = rd32(e), end = rd32(e + 4);
+        if (begin != primary) {
+            // kiln-game-value: not a game value: the PE format's RUNTIME_FUNCTION.UnwindData
+            const uint32_t unwind = rd32(e + 8);
+            // the first part of another function: neither indirect nor chained (pdata_lookup)
+            if (!(unwind & 1) && (static_cast<uint64_t>(unwind) + 4 > p.image_size || !((p.image[unwind] >> 3) & 4))) continue;
+            uint64_t owner = 0;
+            if (!pdata_lookup(p, begin, &owner, &next) || owner != primary) continue;
+        }
+        if (end <= begin || end > p.image_size) continue;
+        const Inward one = look(begin, end);
+        if (one == Inward::Unknown) all = one;
+        else if (one != Inward::None) return one;
+    }
+    return all;
+}
+
 // ---- mid-link site contracts (hooks_fingerprint.h) ----
 namespace {
 

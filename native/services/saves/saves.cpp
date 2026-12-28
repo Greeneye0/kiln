@@ -24,6 +24,7 @@
 #include "world_save_identity.h"
 #include "loading_window.h"
 #include "saves_loading_internal.h"
+#include "furniture.h"
 #include "../world/kiln_world_lifetime_internal.h"
 #include <intrin.h>
 #include <shlobj.h>
@@ -310,6 +311,7 @@ std::filesystem::path newest_world_file() {
 // ---- shared state ----
 std::mutex g_mu;  // guards everything below that is not atomic
 std::deque<KilnSaveEvent> g_events;
+KilnSaveEvent g_stopped{};  // first permanent stop, kept outside the bounded queue without allocating on a failing writer
 uint64_t g_seq = 0;
 KilnSavesStatus g_st{};
 std::filesystem::path g_world_file;
@@ -1071,7 +1073,10 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     uint32_t kind = 0;
     {
         std::lock_guard lk(g_mu);
-        if (g_seq > g_pumped_seq && !g_events.empty()) kind = g_events.back().kind;
+        if (g_seq > g_pumped_seq) {
+            if (g_stopped.seq > g_pumped_seq) kind = g_stopped.kind;
+            else if (!g_events.empty()) kind = g_events.back().kind;
+        }
     }
     const uint32_t every = g_pump_every.load();
     if (kind) call_pump(kind);
@@ -1157,6 +1162,11 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
         drop_world("the game is closing it");
         g_closed = true;
     } else if (ev->event == KILN_WORLD_STARTED) {
+        if (ev->session > 1) {
+            ksaves::furniture::new_world();
+            std::lock_guard lk(g_mu);
+            g_stopped = {};
+        }
         if (ev->session > 1 && !g_closed) drop_world("a new server world started");
         g_closed = false;
         g_shutdown.world_started(SteadyClock::now());  // a game client hosts the next world: its saves wait with their own limit again
@@ -1193,7 +1203,11 @@ KilnResult KILN_CALL t_next_event(uint64_t after, KilnSaveEvent* out) {
     if (!out) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(g_mu);
     for (const auto& e : g_events)
-        if (e.seq > after) return *out = e, KILN_OK;
+        if (e.seq > after) {
+            *out = g_stopped.seq > after && g_stopped.seq < e.seq ? g_stopped : e;
+            return KILN_OK;
+        }
+    if (g_stopped.seq > after) return *out = g_stopped, KILN_OK;
     return KILN_ERR_NOT_FOUND;
 }
 
@@ -1201,8 +1215,10 @@ KilnResult KILN_CALL t_set_pump(KilnOwner, KilnSavesPumpFn fn, void* user, uint6
     g_pump_user.store(user);
     g_pump.store(fn);
     std::lock_guard lk(g_mu);
+    // A late pump still hears the stop. Do not replay other saves it missed.
     g_pumped_seq = g_seq;
-    if (last_seq) *last_seq = g_seq;
+    if (fn && g_stopped.seq) g_st.last_seq = g_stopped.seq = ++g_seq;
+    if (last_seq) *last_seq = g_pumped_seq;
     return KILN_OK;
 }
 
@@ -1277,9 +1293,12 @@ void KILN_CALL t_loading_done(uint64_t seq) { g_loading.done(seq); }
 const KilnSavesLoadingInternalApi kLoadingTable = {{sizeof(KilnSavesLoadingInternalApi), KILN_SAVES_LOADING_INTERNAL_VERSION},
                                                    sizeof(KilnSavesLoadingInternalApi), 0, &t_loading_begin, &t_loading_done};
 
+// kiln.internal.saves.furniture (saves_furniture_internal.h): furniture the game has that holds items; null until the start has looked at the build.
+const KilnSavesFurnitureInternalApi* g_furniture = nullptr;
+
 // Kiln-internal tables for Kiln's managed services, handed over by name (Kiln's own services may resolve kiln.internal.*
 // names; the managed host may not): the Gate's two (0.2.0-dev.32), resolved through this service's KilnApi; this
-// service's own kiln.internal.saves.io (saves-io) and .loading, for Kiln.Saves; and kiln.world's
+// service's own kiln.internal.saves.io (saves-io), .loading and .furniture, for Kiln.Saves; and kiln.world's
 // kiln.internal.world.lifetime, whose retired() tells Kiln.Saves why a world object left. No other name.
 const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     static std::atomic<const void*> records{nullptr}, net{nullptr};
@@ -1287,6 +1306,8 @@ const void* KILN_CALL t_gate_table(KilnStr name, uint32_t min_version) {
     if (n == KILN_SAVES_IO_INTERNAL_SERVICE) return min_version <= KILN_SAVES_IO_INTERNAL_VERSION ? &kIoTable : nullptr;
     if (n == KILN_SAVES_LOADING_INTERNAL_SERVICE)
         return min_version <= KILN_SAVES_LOADING_INTERNAL_VERSION ? &kLoadingTable : nullptr;
+    if (n == KILN_SAVES_FURNITURE_INTERNAL_SERVICE)
+        return min_version <= KILN_SAVES_FURNITURE_INTERNAL_VERSION ? g_furniture : nullptr;
     if (n == KILN_WORLD_LIFETIME_INTERNAL_SERVICE) {  // asked for each time: kiln.world publishes it, when it runs
         const void* t = g_api ? g_api->service(KilnStr{n.data(), n.size()}, KILN_WORLD_LIFETIME_INTERNAL_VERSION) : nullptr;
         return t && static_cast<const KilnServiceHeader*>(t)->version >= min_version ? t : nullptr;
@@ -1317,6 +1338,25 @@ bool cst(const char* name, int64_t* out) { return g_api->constant(KilnStr{name, 
 bool feat(const char* name) { return g_api->feature(KilnStr{name, std::strlen(name)}); }
 
 }  // namespace
+
+// May run on a worker while the game owns the snapshot. Only the normal tick pump may call mods and chat.
+void ksaves::saving_stopped(uint32_t reason) {
+    SYSTEMTIME utc{};
+    {
+        std::lock_guard lk(g_mu);
+        if (g_stopped.seq) return;
+        GetSystemTime(&utc);
+        g_stopped.size = sizeof g_stopped;
+        g_stopped.kind = KILN_SAVE_EVENT_STOPPED;
+        g_stopped.result = reason;
+        g_stopped.unix_ms = unix_ms();
+        g_stopped.step = g_step.load();
+        g_st.last_seq = g_stopped.seq = ++g_seq;
+    }
+    logf(KILN_LOG_ERROR, "saves: world saving stopped at %04u-%02u-%02u %02u:%02u:%02u UTC (%s). Changes will be lost. "
+         "Please restart the server from the last successful save.", utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond,
+         reason == KILN_SAVE_STOP_HOOK ? "a required save hook failed" : "a placed inventory could not be saved safely");
+}
 
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
@@ -1424,6 +1464,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         api->register_service(owner, KilnStr{KILN_SAVES_TERRAIN_SERVICE, sizeof(KILN_SAVES_TERRAIN_SERVICE) - 1},
                               &kTerrainTable) != KILN_OK)
         logf(KILN_LOG_WARN, "saves: kiln.build can't report its terrain pass; the save-size line comes without it");
+    g_furniture = ksaves::furniture::start(api, owner);
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);
     g_log_time = static_cast<const KilnLogApi*>(api->service(KilnStr{KILN_LOG_SERVICE, sizeof(KILN_LOG_SERVICE) - 1}, 1));

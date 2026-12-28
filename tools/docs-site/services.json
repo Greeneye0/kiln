@@ -1115,7 +1115,7 @@
         },
         {
           "name": "items.equip",
-          "members": 3
+          "members": 4
         },
         {
           "name": "items.equip_layouts",
@@ -1128,6 +1128,10 @@
         {
           "name": "items.fuel",
           "members": 9
+        },
+        {
+          "name": "items.gathering",
+          "members": 1
         },
         {
           "name": "items.gear.armor",
@@ -1171,7 +1175,7 @@
         },
         {
           "name": "items.move",
-          "members": 11
+          "members": 12
         },
         {
           "name": "items.names",

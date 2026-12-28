@@ -4,7 +4,9 @@
 // from Greeneye0's Auto Loot (MIT, Copyright (c) 2026 Greeneye0): the offer is accepted first (the scene's things appear
 // only then), half a second to fill, then the game's own loot request with its interaction and lock checks on, so the
 // game's locks and permissions stand and nothing is duplicated. What the filters leave is judged before anything is
-// touched: a container with nothing in it for the player is not even opened. Kiln takes nothing a quest, a collection or the
+// touched: a container with nothing in it for the player is not even opened. One whose random loot the game has yet to roll
+// shows only what it always holds (an enemy's materials), so that says nothing about the rest: it is opened and judged after
+// the roll (Greeneye0's Auto Loot 1.5.1, roll_rule.h). Kiln takes nothing a quest, a collection or the
 // map notes (its request carries no note, so the game would count nothing), nothing from player-built storage or a lost
 // backpack, opens no locked chest and pulls up no planted crop.
 namespace Kiln;
@@ -37,6 +39,10 @@ internal interface ILootCollectWorld
     /// <summary>Whether the filters leave this player anything in the entity (true when it is not known what it holds). With
     /// <paramref name="take"/> the player's next loot of it, sent now, takes only that.</summary>
     bool Wants(EntityId player, EntityId entity, LootSources source, bool take);
+    /// <summary>The game still has random loot to put into it: it does so when somebody opens it.</summary>
+    bool ToRoll(EntityId entity);
+    /// <summary>Whether the filters could let this player have anything at all from this source.</summary>
+    bool WantsAny(EntityId player, LootSources source);
     /// <summary>The game has given its loot out already and it is about to go.</summary>
     bool Taken(EntityId entity);
     /// <summary>Asks <see cref="LootCollector.Refuse"/> about every loot request before the game sees it, the players' own
@@ -54,6 +60,7 @@ internal static class LootCollector
 {
     internal const ulong PassSteps = 6;  // about a quarter of a second
     internal const long KnowledgeMs = 6000, AcceptMs = 2000, SettleMs = 500, SentMs = 2000, PlantAgainMs = 120_000;
+    internal const long RollMs = 2000;            // an opened container whose random loot is still to come is given this long
     internal const long CountedAgainMs = 60_000;  // a quest moves on: what it counts is asked again
     internal const long TurnMs = 5000;            // a player who walked off in the middle keeps nobody else waiting longer
     internal const long TheirsMs = 60_000;        // a chest another player opened by hand is theirs this long
@@ -74,6 +81,7 @@ internal static class LootCollector
         public ulong Contents, Bags, Filters;  // when it was last left: another try waits for one of them to change
         public long Theirs;  // since when another player has it open by hand; 0: nobody
         public int Tries;
+        public bool Opened;  // the game let this player in once: what it had to roll is asked for no second time
         public long Seen;
     }
 
@@ -232,7 +240,7 @@ internal static class LootCollector
 
             case Phase.Ready:
                 if (busy || OthersTurn(player, entity) || !World.Takeable(entity, a.Source)) return;
-                if (!World.Wants(player, entity, a.Source, take: false))
+                if (!World.Wants(player, entity, a.Source, take: false) && !Unrolled(player, entity, a))
                 {
                     Leave(player, entity, a, now);  // nothing in it for this player: not even opened
                     return;
@@ -244,12 +252,13 @@ internal static class LootCollector
                 return;
 
             case Phase.Accepting:
-                if (Ours(player, entity, a)) (a.Phase, a.Since) = (Phase.Settling, now);
+                if (Ours(player, entity, a)) (a.Phase, a.Since, a.Opened) = (Phase.Settling, now, true);
                 else if (now - a.Since > AcceptMs) Again(player, entity, a, now);
                 return;
 
             case Phase.Settling:
                 if (now - a.Since < SettleMs) return;  // a chest's loot, a quest's item: put in only once accepted
+                if (a.Source != LootSources.Plants && now - a.Since < RollMs && World.ToRoll(entity)) return;
                 // empty for now, or nothing in it for this player: no request, so the game never takes it for looted
                 if (!World.Takeable(entity, a.Source) || (a.Source != LootSources.Plants && World.Contents(entity) == 0) ||
                     !World.Wants(player, entity, a.Source, take: true))
@@ -286,6 +295,10 @@ internal static class LootCollector
                 return;
         }
     }
+
+    // What shows is not all of it, and the filters may want some of the rest: worth opening, once.
+    private static bool Unrolled(EntityId player, EntityId entity, Attempt a) =>
+        a.Source != LootSources.Plants && !a.Opened && World.ToRoll(entity) && World.WantsAny(player, a.Source);
 
     // What is still in it stays until it, the player's bags or the filters change.
     private static void Leave(EntityId player, EntityId entity, Attempt a, long now)
@@ -467,6 +480,11 @@ internal sealed class KilnLootCollectWorld : ILootCollectWorld
         if (source != LootSources.Plants) return Kiln.Loot.Wants(entity, player, source, take);
         return Yield(entity) is not { Length: > 0 } items || Kiln.Loot.Wants(entity, player, source, take, items);
     }
+
+    // As the game decides it when somebody opens the container (random_loot_on_interaction): it rolls, then marks it.
+    public bool ToRoll(EntityId e) => Kiln.World.Has(e, "RandomLootContainer") && !Kiln.World.Has(e, "RandomLootLock");
+
+    public bool WantsAny(EntityId player, LootSources source) => !Kiln.Loot.LeavesAll(player, source);
 
     private readonly Dictionary<Guid, uint[]?> _yields = new();
 

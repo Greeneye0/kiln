@@ -7,7 +7,7 @@ import type { SaveBackup } from "../api/commands";
 import { qk, useGameStatus } from "../api/hooks";
 import { rich, t, useT } from "../i18n";
 import { Badge, Banner, Button, Card, ConfirmDanger, EmptyState, Field, Menu, Modal, Table, TextInput, fmtAgo, fmtBytes, fmtTime, errorText, toast, type Column } from "../ui";
-import { ActionColumnSpacer } from "./SaveArchives";
+import { ActionColumnSpacer, formatNamedSlot } from "./SaveArchives";
 
 /** Why a backup was made, in words: (0.2.0-dev.32.8) one before a start without Kiln's mods says so, and so does one
  *  before an unverified start whose question may start it without them; (0.2.0-dev.32.14) one Kiln made itself at a new
@@ -25,6 +25,14 @@ export function backupReasonText(b: Pick<SaveBackup, "reason" | "withoutMods" | 
     case "profile-swap": return t("saveBackups.reason.profileSwap");
     default: return String(b.reason);
   }
+}
+
+/** The worlds and characters in one backup, by name, under the question about it. Nothing until they are read. */
+function BackupContents({ gameId, backupId }: { gameId: string; backupId: string }) {
+  const t = useT();
+  const q = useQuery({ queryKey: qk.backupSlots(gameId, backupId), queryFn: () => api.savesBackupSlots(gameId, backupId), staleTime: Infinity });
+  if (!q.data?.length) return null;
+  return <span data-testid="backup-contents" style={{ display: "block", overflowWrap: "anywhere" }}>{t("saveBackups.contents", { saves: q.data.map(formatNamedSlot).join(", ") })}</span>;
 }
 
 export function SaveBackups({
@@ -82,7 +90,7 @@ export function SaveBackups({
       )}
       <BackupNow open={making} onClose={() => setMaking(false)} gameId={gameId} onDone={refresh} />
       <ConfirmDanger open={!!restore} onClose={() => setRestore(null)} title={t("saveBackups.restoreAsk")} word={t("common.confirmWord.restore")} action={t("saveBackups.restore")}
-        message={<>{restore?.missingContent && <>{t("saveBackups.missingContentFirst")} </>}{rich("saveBackups.restoreMessage", { local: <b>{t("saveBackups.local")}</b> })}</>}
+        message={<>{restore?.missingContent && <>{t("saveBackups.missingContentFirst")} </>}{rich("saveBackups.restoreMessage", { local: <b>{t("saveBackups.local")}</b> })}{restore && <BackupContents gameId={gameId} backupId={restore.id} />}</>}
         onConfirm={async () => {
           try {
             const res = await api.savesRestore(gameId, restore!.id);
@@ -100,6 +108,7 @@ export function SaveBackups({
           catch (e) { toast.error(e); throw e; }
         }} />
       <ConfirmDanger open={!!del} onClose={() => setDel(null)} title={t("saveBackups.deleteAsk")} word={t("common.confirmWord.delete")} action={t("common.delete")}
+        message={del && <BackupContents gameId={gameId} backupId={del.id} />}
         onConfirm={async () => { try { await api.savesDelete(gameId, del!.id); refresh(); } catch (e) { toast.error(e); throw e; } }} />
     </Card>
   );

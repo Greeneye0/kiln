@@ -124,7 +124,7 @@ stands. One item's trouble never stops the pass for anybody else.
 About twice a second on a dedicated server (every 10 steps; at once after an affix call) Kiln asks, for every player in
 game: which items with affixes does the player carry, and which of them act right now: the item **in hand** and the
 items in the **equipment slots** (armour, rings, ranged weapon, shield, arrows, spell, bait, hook shot, glider,
-backpack; not the vanity slots). For each affix of an acting item Kiln holds one stat change on the player. It ends the
+backpack, and since 1.0 [a mod's cloak](cosmetics.md#a-cloak); not the vanity slots). For each affix of an acting item Kiln holds one stat change on the player. It ends the
 ones that are no longer wanted and starts the missing ones. That one rule is all there is:
 
 | What happens | What follows |

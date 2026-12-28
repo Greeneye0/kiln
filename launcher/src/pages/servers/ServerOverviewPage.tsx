@@ -20,6 +20,8 @@ import { elapsed, useServerFlow, useServerFlows, type Flow } from "./serverActio
 import { startStep, startTrack, startView } from "./startProgress";
 import { hasKiln, runnerLabel, sk, useDeployDialog, useServer, useServerStatus, type ServerModX } from "./serverApi";
 import { ServerFolder } from "./ServerFolder";
+import { ServerJoin } from "./ServerJoin";
+import { DuplicateServer, canDuplicate, useDuplicate } from "./DuplicateServer";
 import { CrashSkipNotice } from "../../shell/CrashSkipNotice";
 import { kilnUpdateFor, shortKiln } from "./kilnUpdate";
 import { alwaysLocal, offerHere, webPanelLines, webPanelOf } from "./webPanel";
@@ -207,7 +209,13 @@ function Steady({ id, panel }: { id: string; panel: ReactNode }) {
         </div>
       </dl>
       {/* (0.2.0-dev.32.25) where the server's files are */}
-      <div className="k-sov-folder"><ServerFolder server={s} /></div>
+      <div className="k-sov-folder"><ServerFolder server={s} />
+        {/* (1.0.0) a second server from this one, to try mods on; it may run */}
+        {s && canDuplicate(s) && <Button size="s" variant="ghost" disabled={busy} onClick={() => useDuplicate.getState().open(s)} data-testid="server-duplicate">{t("servers.duplicate.menu")}</Button>}
+      </div>
+      <DuplicateServer />
+      {/* (1.0.0) what players type to join: a server on this PC */}
+      {s && !remote && s.dir && <ServerJoin id={id} running={running} />}
       <nav className="k-slinks" aria-label={t("servers.overview.sections")}>
         <NavLink className="k-slink" to={`${base}/console`}><b>{t("shell.serverNav.console")}</b><span>{running ? t("servers.overview.link.consoleLive") : t("servers.overview.link.consoleLast")}</span></NavLink>
         <NavLink className="k-slink" to={`${base}/admin/players`}><b>{t("shell.serverNav.players")}</b><span>{players != null ? t("servers.head.online", { count: players }) : t("servers.overview.link.playersOff")}</span></NavLink>

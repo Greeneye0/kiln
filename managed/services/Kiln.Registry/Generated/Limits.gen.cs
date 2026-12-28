@@ -26,6 +26,14 @@ public sealed partial class LimitsEntry : IRegistryEntry
     [RegistryField("limits.maxAltars", RegistryApplies.Restart, JoinedClient = "restart")]
     public int MaxAltars { get => RegistryCells.Int(_c, LimitsFields.MaxAltars, _i); set => RegistryCells.Set(_c, LimitsFields.MaxAltars, _i, value); }
 
+    /// <summary>Target room in bytes for animated players, creatures and villagers. The game starts with 44 MiB in the server world and 25 MiB on screen. A higher value requests growth for new worlds and sizes the first extra piece. Each piece is at most 256 MiB. Growth can continue past the target while the machine has memory to spare. Mods with player or villager states or an animation graph already request growth. Each process uses its own setting. Tests only since 1.0.</summary>
+    [RegistryField("limits.animatedBodyMemory", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public int AnimatedBodyMemory { get => RegistryCells.Int(_c, LimitsFields.AnimatedBodyMemory, _i); set => RegistryCells.Set(_c, LimitsFields.AnimatedBodyMemory, _i, value); }
+
+    /// <summary>Places for animated bodies in new server and display worlds. The game has 2,048. Each additional place needs a 4,048-byte record from creation. Kiln warns about untested increases and keeps the original count if it cannot verify enough contiguous space. The 16-bit list allows 65,535 places. Each process uses its own setting. Prediction keeps eight places. Tests only since 1.0.</summary>
+    [RegistryField("limits.animatedBodies", RegistryApplies.Restart, JoinedClient = "serverOnly")]
+    public int AnimatedBodies { get => RegistryCells.Int(_c, LimitsFields.AnimatedBodies, _i); set => RegistryCells.Set(_c, LimitsFields.AnimatedBodies, _i, value); }
+
     /// <summary>Memory reserved for the game's UI pictures at startup, in bytes. The game reserves 128 MiB. A larger budget costs more graphics memory. Local to this client. Since 1.0.</summary>
     [RegistryField("limits.uiTextureBytes", RegistryApplies.Restart, JoinedClient = "localOnly", Side = "client")]
     public int UiTextureBytes { get => RegistryCells.Int(_c, LimitsFields.UiTextureBytes, _i); set => RegistryCells.Set(_c, LimitsFields.UiTextureBytes, _i, value); }
@@ -42,6 +50,8 @@ public sealed partial class LimitsEntry : IRegistryEntry
 internal static class LimitsFields
 {
     internal const int MaxAltars = 0x000f0001;
+    internal const int AnimatedBodyMemory = 0x000f03b3;
+    internal const int AnimatedBodies = 0x000f03b4;
     internal const int UiTextureBytes = 0x000f03b2;
     internal const int SceneViews = 0x000f03f9;
     internal const int GiftingRange = 0x000f0002;

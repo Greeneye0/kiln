@@ -1,0 +1,10 @@
+{
+  "id": "furniture-count-test",
+  "name": "furniture storage lab test: the count",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "FurnitureCountTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab only: places furniture of the game, puts items in and counts them, on this Kiln and on an older one. Driven by ../drive.py."
+}

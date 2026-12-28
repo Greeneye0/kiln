@@ -14,7 +14,7 @@
 // it does not know in the bottom right corner, so a client says in kiln.net's handshake which places it knows (property
 // kiln.notice.places, the highest value: "6") and the server sends a client without it TopCenter for those two, the place
 // a 0.2.0-dev.31.35 client falls back to where its own game cannot draw them (NoticeHud.cs).
-// A client shows at most ClientBurst notices from its server in ClientWindowMs (more are dropped and counted in kiln.log):
+// A client shows at most ClientBurst ordinary notices and one save warning from its server in ClientWindowMs:
 // a server cannot flood a player's screen. Not ServerUi (kiln:server-ui, lane B1): a notice opens nothing and asks nothing.
 namespace Kiln;
 
@@ -241,7 +241,7 @@ internal sealed class NoticeEngine
     internal Func<EntityId, NoticePlace> PeerPlaces = static p => NoticeChannel.PeerPlaces(p);
     internal Func<EntityId, bool> InGame = static p => Players.Find(p) is not null;
     internal Action<string, ToastKind, double, NoticePlace> ToastHere = static (t, k, s, at) => NoticeChannel.ToastAt(t, k, s, at);
-    internal Func<EntityId, string, ToastKind, double, NoticePlace, bool> Send = static (p, t, k, s, at) => NoticeChannel.SendTo(p, t, k, s, at);
+    internal Func<EntityId, NoticeMsg, bool> Send = NoticeChannel.SendTo;
     internal Func<EntityId, string, bool> Tell = static (p, t) => Chat.Tell(p, t);
 
     private readonly Dictionary<EntityId, Queue<long>> _recent = [];
@@ -261,6 +261,17 @@ internal sealed class NoticeEngine
         while (q.Count > 0 && now - q.Peek() >= (long)Notices.PerPlayerWindow.TotalMilliseconds) q.Dequeue();
         if (q.Count >= Notices.PerPlayerBurst)
             return new NoticeResult(player, NoticeDelivery.None, $"Throttled: {Notices.PerPlayerBurst} notices to this player in {Notices.PerPlayerWindow.TotalSeconds:0} s already");
+        var result = Deliver(player, text, kind, seconds, chatFallback, place);
+        if (result.Ok) q.Enqueue(now);
+        return result;
+    }
+
+    // Kiln's own warning already has a five-minute interval. A burst of mod notices must not suppress it.
+    internal bool SaveWarning(EntityId player, string text) => !player.IsNone && InGame(player) &&
+        Deliver(player, NoticeText.Clean(text), ToastKind.Warning, 20, true, NoticePlace.TopCenter, saveWarning: true).Ok;
+
+    private NoticeResult Deliver(EntityId player, string text, ToastKind kind, double seconds, bool chatFallback, NoticePlace place, bool saveWarning = false)
+    {
         var how = Route(player);
         switch (how)
         {
@@ -268,7 +279,9 @@ internal sealed class NoticeEngine
                 ToastHere(text, kind, seconds, place);
                 break;
             case NoticeDelivery.Sent:
-                if (!Send(player, text, kind, seconds, NoticeWire.ForPeer(place, PeerPlaces(player)))) how = Fallback(player, text, chatFallback, out _);
+                var msg = new NoticeMsg(text, (byte)kind, (ushort)Math.Round(seconds * 10),
+                    (byte)NoticeWire.ForPeer(place, PeerPlaces(player)), saveWarning);
+                if (!Send(player, msg)) how = Fallback(player, text, chatFallback, out _);
                 break;
             default:
                 how = Fallback(player, text, chatFallback, out _);
@@ -278,7 +291,6 @@ internal sealed class NoticeEngine
             return new NoticeResult(player, how, chatFallback
                 ? "NotDelivered: the player's game draws no notices and chat did not take the line"
                 : "NoNoticeClient: the player's game draws no notices (no Kiln 0.2.0-dev.31.33 or later, or no overlay), and chat was not allowed");
-        q.Enqueue(now);
         return new NoticeResult(player, how, null);
     }
 
@@ -292,15 +304,25 @@ internal sealed class NoticeEngine
     public void Forget(EntityId player) => _recent.Remove(player);
 }
 
-/// <summary>What a client draws of its server's notices: at most <see cref="NoticeChannel.ClientBurst"/> in
-/// <see cref="NoticeChannel.ClientWindowMs"/>.</summary>
+/// <summary>One place for a save warning in addition to the ordinary burst. Both limits are enforced here on the client.</summary>
 internal sealed class NoticeLimiter(int burst, long windowMs)
 {
     private readonly Queue<long> _shown = new();
+    private long? _lastWarning;
     public long Dropped { get; private set; }
 
-    public bool Admit(long now)
+    public bool Admit(long now, bool saveWarning = false)
     {
+        if (saveWarning)
+        {
+            if (_lastWarning is { } last && now - last < windowMs)
+            {
+                Dropped++;
+                return false;
+            }
+            _lastWarning = now;
+            return true;
+        }
         while (_shown.Count > 0 && now - _shown.Peek() >= windowMs) _shown.Dequeue();
         if (_shown.Count >= burst)
         {
@@ -312,19 +334,25 @@ internal sealed class NoticeLimiter(int burst, long windowMs)
     }
 }
 
-internal sealed record NoticeMsg(string Text, byte Kind, ushort Tenths, byte Place = 0);
+internal sealed record NoticeMsg(string Text, byte Kind, ushort Tenths, byte Place = 0, bool SaveWarning = false);
 
 /// <summary>kiln:notice's one message on the wire: the version 1 fields, then the place (since 0.2.0-dev.31.34).</summary>
 internal static class NoticeWire
 {
-    public static void Encode(NoticeMsg m, NetWriter w) => w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths).Byte(m.Place);
+    public static void Encode(NoticeMsg m, NetWriter w)
+    {
+        w.String(m.Text).Byte(m.Kind).UInt16(m.Tenths).Byte(m.Place);
+        if (m.SaveWarning) w.Byte(1);  // v1 readers through 33.x leave this byte unread
+    }
 
     public static NoticeMsg Decode(ref NetReader r)
     {
         var text = r.String(Notices.MaxTextBytes);
         var kind = r.Byte();
         var tenths = r.UInt16();
-        return new NoticeMsg(text, kind, tenths, r.End ? (byte)0 : r.Byte());  // an older server sends no place
+        var place = r.End ? (byte)0 : r.Byte();  // an older server sends no place
+        var warning = !r.End && r.Byte() == 1 && kind == (byte)ToastKind.Warning && place == (byte)NoticePlace.TopCenter;
+        return new NoticeMsg(text, kind, tenths, place, warning);
     }
 
     /// <summary>The place to draw it: a value this Kiln does not know is the corner.</summary>
@@ -378,6 +406,7 @@ internal static class NoticeChannel
     internal static void Start()
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
+        WorldSaveWarning.Deliver = Engine.SaveWarning;
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;  // Kiln's own channel and handlers, not a mod's
         using var noModFlow = ModAttribution.WithoutModFlow();  // Kiln's own, never a mod's
@@ -507,8 +536,7 @@ internal static class NoticeChannel
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return false; }
     }
 
-    internal static bool SendTo(EntityId player, string text, ToastKind kind, double seconds, NoticePlace place) =>
-        _channel is { } ch && ch.SendTo(player, new NoticeMsg(text, (byte)kind, (ushort)Math.Round(seconds * 10), (byte)place));
+    internal static bool SendTo(EntityId player, NoticeMsg msg) => _channel is { } ch && ch.SendTo(player, msg);
 
     /// <summary>The notice on this game's screen at <paramref name="place"/>: the game's HUD for GameLine and Banner when
     /// this game draws them, else Kiln's toast (any thread, as Hud.Toast).</summary>
@@ -527,13 +555,13 @@ internal static class NoticeChannel
     {
         if (m.Text.Length == 0 || m.Kind > (byte)ToastKind.Error) return;
         bool admit;
-        lock (Limiter) admit = Limiter.Admit(Environment.TickCount64);
+        lock (Limiter) admit = Limiter.Admit(Environment.TickCount64, m.SaveWarning);
         if (!admit)
         {
             long dropped;
             lock (Limiter) dropped = Limiter.Dropped;
             if (Interlocked.Exchange(ref _toldDropped, dropped) != dropped && (dropped == 1 || dropped % 50 == 0))
-                BlocksBridge.Log(LogLevel.Info, $"notices: the server sent more than {ClientBurst} notices in {ClientWindowMs / 1000} s; {dropped} not shown so far");
+                BlocksBridge.Log(LogLevel.Info, $"notices: the server exceeded the limit of {ClientBurst} notices or one save warning in {ClientWindowMs / 1000} s, {dropped} not shown so far");
             return;
         }
         string text;

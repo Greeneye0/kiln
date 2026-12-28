@@ -187,7 +187,8 @@ public sealed class InteractionResultEvent : GameplayEvent
 /// DeclinedInteraction; nothing moves. The game's own collecting of loose drops near a player (the player's auto-collect
 /// option, or the area-loot key) arrives here too (<see cref="GameCollected"/>): tree and rock drops come this way. Only a
 /// drop with no interaction offer, which the game gives a player standing on it, is not seen here: that one is
-/// <see cref="ItemPickingUpEvent"/>, and <see cref="ItemPickupEvent"/> after the fact.</summary>
+/// <see cref="ItemPickingUpEvent"/>, and <see cref="ItemPickupEvent"/> after the fact. To change how much a plant gives, use
+/// Kiln.Items' <c>Gathering.OnReward</c>: here nothing is worked out yet.</summary>
 public sealed class LootEvent : GameplayCancelableEvent
 {
     /// <summary>Who receives: a player, or a chest / villager for mod-sent loot.</summary>
@@ -214,7 +215,8 @@ public sealed class LootEvent : GameplayCancelableEvent
 }
 
 /// <summary>Items arrived in an inventory in the previous step (the game's PickupEvent: the "+N" popup). Fires for
-/// looting, harvesting, crafting output, building refunds (Forge's ItemPickupEvent, after the fact).</summary>
+/// looting, harvesting, crafting output, building refunds (Forge's ItemPickupEvent, after the fact). It does not say whether
+/// the items are new: Kiln.Items' <c>ItemsReceivedEvent.Fresh</c> does.</summary>
 public sealed class ItemPickupEvent : GameplayEvent
 {
     /// <summary>The inventory owner the items arrived with.</summary>

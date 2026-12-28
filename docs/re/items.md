@@ -740,6 +740,25 @@ to `SelectEquipment` (`0x1b5b70`) are inside that function or unequip (`0x1bcdf0
 up the item gives no separate route to select it as a glider. This is a code reading. A live pickup,
 quick equip and a joined player's request are still to be checked.
 
+**Cloaks, server 27410843 [dis].** A cloak has type 0 too, and no vanity slot takes it: `0x949210` gives slot 0x18 for type 0
+whether the item is a vanity one or not, and the same check at `0x1b99e0` refuses it. The other way is open: unequip (`0x1bcdf0`)
+looks up the stack by the slot and asks the type only whether it is selected in place (`0x1bcf42`, kind 4), and
+`SelectEquipment` (`0x1b5b70`) with remove 1 compares no type. So an item worn as a ring whose type became 0 (its mod moved it to
+the cloak slot) still comes off, by the player or by `Items.Unequip`.
+
+**A saved ring whose type changed, server 27410843 [dis].** Join (`0x7b36c0`, call at `0x7b38cc`) goes through
+`0x72a090` and `0x729d70` to the character reader `0x72a110`. The two ring fields are optional 56-byte records at
+`+0x1cc0` and `+0x1cfc`, read at `0x72a672` and `0x72a6ac`. They own the stacks. Join copies the present records
+at `0x7b4445` and `0x7b4492`, then builds the two equipment pages (category 2, call at `0x7b464a` to `0x7bc2a0`).
+It looks up the saved item id at `0x7bc3e1`, writes item and count at `0x7bc401` and `0x7bc409` and, for an item
+that still supports an instance, calls `0x7b60b0` at `0x7bc440`. Join restores the selections at `0x7b4865`
+and `0x7b4880` (SlotSelection +0x50 and +0x58). Capture reads those selections back at `0x732851` and
+`0x732882`. Neither path makes the new-equip type comparison (`0x1b821c`, ItemInfo +0x104).
+
+So a registered item that keeps its identity can stay on the finger until taken off. A missing registry entry is
+different. The branch at `0x7bc3ec` skips building the stack, with no backpack fallback in this path. Keep the item
+registered and its instance support intact. Verify the round trip with two distinct copies on a throwaway character.
+
 **What Kiln does (kiln.items v5, `native/services/items/equip.cpp`).** Because equip and unequip read the player from the
 running program's current entity, they cannot run inside the system program `kiln_items` (no current entity there).
 kiln.items registers a second program through kiln.world, `kiln_items_equip`: an entity program (read `PlayerInput`,

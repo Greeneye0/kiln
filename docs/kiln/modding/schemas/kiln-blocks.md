@@ -48,6 +48,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `doors` | object |  | Doors: they open and close for whoever uses them, and paths and water follow them. |
 | `effects` | object |  | What happens: the same effect plugs in everywhere. |
 | `format` | `1` | yes |  |
+| `gameFurniture` | object |  | GameFurnitureBlock gives a seat, a prompt or storage to existing furniture. Name pieces by the item that places them. The server includes pieces players placed in old worlds. |
 | `guides` | object |  | Tutorial-style and lore-style journal guides built into the game's journal at boot (since 1.0). Needs "clients": "mod". |
 | `hair` | object |  | Hair styles: worn looks on the head. A look with files of the mod's own needs "clients": "mod". |
 | `hudLines` | object |  | Lines of text on the game's screen with values in them, a condition and a refresh rate. Needs "clients": "mod". |
@@ -371,7 +372,7 @@ Everything around the place gets these effects; who is in it is found when it ha
 | `perks` | [perks](#perks) |  |  |
 | `recipe` | [recipe](#recipe) |  |  |
 | `set` | `"warrior"` \| `"mage"` \| `"ranger"` or [ref](#ref) or [armorSet](#armorset) |  | A family of looks: this takes the look the set has for its slot. visual wins over it. |
-| `slot` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` or [ref](#ref) or [armorSlot](#armorslot) | yes | Where it is worn. |
+| `slot` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` \| `"cloak"` or [ref](#ref) or [armorSlot](#armorslot) | yes | Where it is worn. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded; the piece needs a look. |
 | `source` | string |  | Where to get it, in the tooltip. Not given: nothing. |
 | `stats` | [armorStatsRef](#armorstatsref) |  |  |
 | `tweak` | [tweak](#tweak) |  |  |
@@ -392,6 +393,7 @@ A family of looks, one per slot.
 |---|---|---|---|
 | `arms` | [armorLook](#armorlook) |  |  |
 | `chest` | [armorLook](#armorlook) |  |  |
+| `cloak` | [armorLook](#armorlook) |  | The look of a cloak, a worn look. Since 1.0. |
 | `feet` | [armorLook](#armorlook) |  |  |
 | `head` | [armorLook](#armorlook) |  |  |
 | `legs` | [armorLook](#armorlook) |  |  |
@@ -402,7 +404,7 @@ Your own slot: it brings its look and stats to the pieces worn there.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `like` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` | yes | The premade it starts from. |
+| `like` | `"head"` \| `"chest"` \| `"arms"` \| `"legs"` \| `"feet"` \| `"ring"` \| `"cloak"` | yes | The premade it starts from. |
 | `stats` | [armorStatsRef](#armorstatsref) |  |  |
 | `visual` | [visualRef](#visualref) |  |  |
 
@@ -873,7 +875,7 @@ A model, and when it shows. Every condition written must be met; a look without 
 
 ## cosmetic
 
-A piece for a vanity slot, or a glider that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.
+A piece for a vanity slot, or a glider or a cloak that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
@@ -884,7 +886,7 @@ A piece for a vanity slot, or a glider that is only looked at: it shows over wha
 | `loot` | [loot](#loot) |  |  |
 | `name` | string | yes | min length 1 |
 | `recipe` | [recipe](#recipe) |  |  |
-| `slot` | `"head"` \| `"upperBody"` \| `"arms"` \| `"lowerBody"` \| `"feet"` \| `"glider"` | yes | Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own). |
+| `slot` | `"head"` \| `"upperBody"` \| `"arms"` \| `"lowerBody"` \| `"feet"` \| `"glider"` \| `"cloak"` | yes | Which vanity slot it goes in. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `was` | [name](#name) |  |  |
 
@@ -1148,6 +1150,17 @@ Type: [fitName](#fitname) or array of [fitName](#fitname)
 How the target flinches. longStun (0.2.0-dev.32.37+) is the game's stun of a creature; with no damage it stuns and hurts nothing.
 
 Type: `"none"` \| `"veryLight"` \| `"light"` \| `"medium"` \| `"heavy"` \| `"boss"` \| `"longStun"` \| `"trapStun"` \| `"throwIntoAir"`
+
+## gameFurniture
+
+Pieces of furniture the game already has, and what they can do (GameFurnitureBlock). A piece has one prompt, so holds goes with neither sits nor onInteract. A piece with a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is. Of two blocks that name the same piece, the later one counts.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `holds` | object |  | The pieces hold items, as a chest does. In the world's save a filled piece is one of the game's own storage boxes: without the mod or without Kiln players find that box with everything in it, with the mod it is the piece again. |
+| `onInteract` | [interactionRef](#interactionref) |  | The pieces' prompt and what a use does. Not here: toggle, and requires' uses, which the game reads from a piece's template only. |
+| `pieces` | array of string | yes | The pieces, by the item that places them: game items, "other-mod:name", or a pattern with * over the game's item names ("Prop_Decoration_T1_Cabinet_*"). min items 1 max items 1024 |
+| `sits` | [spot](#spot) |  | The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time. |
 
 ## guid
 

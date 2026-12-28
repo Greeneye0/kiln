@@ -40,6 +40,7 @@
 #include "visibility.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_boot.h"
+#include "services/kiln_bodies.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_eml.h"
 #include "services/kiln_gate.h"
@@ -566,6 +567,7 @@ bool report_name(const std::string& registry, const std::string& id, std::string
 
 Env make_env() {
     Env e;
+    e.explain_limit_refusals = &limits::explain_body_refusals;
     KilnBuildInfo bi{};
     bi.size = sizeof bi;
     if (g_api && g_api->build_info && g_api->build_info(&bi) == KILN_OK) {
@@ -1546,6 +1548,19 @@ void bind_service() {
                h->patch(g_owner, at, &bytes, sizeof bytes, &handle) == KILN_OK;
     };
     lenv.draws = &is_client;
+    lenv.client = g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT;
+    lenv.feature = [](const char* n) { return g_api && g_api->feature && g_api->feature(KilnStr{n, std::strlen(n)}); };
+    lenv.ask_bodies = [](uint64_t bytes, uint32_t places, std::string* why) {
+        const auto* b = static_cast<const KilnBodiesApi*>(
+            g_api->service(KilnStr{KILN_BODIES_SERVICE, sizeof(KILN_BODIES_SERVICE) - 1}, KILN_BODIES_VERSION));
+        if (!b || b->header.size < offsetof(KilnBodiesApi, ask) + sizeof b->ask || b->ask(bytes, places) != KILN_OK)
+            return *why = "kiln.build does not serve kiln.bodies", false;
+        if (b->state() != KILN_BODIES_OFF) return true;
+        char text[256];
+        size_t len = 0;
+        *why = b->why(text, sizeof text, &len) == KILN_OK ? std::string(text, len) : std::string("kiln.build could not turn it on");
+        return false;
+    };
     lenv.call_altar = [](uint32_t* out, void* registry, uint32_t level) {
         if (!gf::bound() && g_api) gf::bind_from(g_api);
         const auto r = gf::limits::altarLimit::call(g_owner, registry, level);

@@ -4087,6 +4087,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 }
             res.fields.erase(fo);  // kiln.log names the refusal (report_log)
         }
+        if (d.env.explain_limit_refusals) d.env.explain_limit_refusals(res.refused);
         d.counts.refused = static_cast<uint32_t>(refusal_count(res.refused));
         d.boot_fields.clear();
         for (const auto& [ref, fo] : res.fields) {

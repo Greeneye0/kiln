@@ -16,6 +16,7 @@ public sealed class LootLedgerTests
         [
             player, item, count, default(SlotId), EntityId.None, default(ItemInstanceRef), null, null, ReceivedKind.Created,
             EntityId.None, false, null, 1UL, default(ItemInstanceRef), SourceOrigin.Unknown, null,
+            0UL, GatherSource.None, false,
         ]);
 
     [Fact]

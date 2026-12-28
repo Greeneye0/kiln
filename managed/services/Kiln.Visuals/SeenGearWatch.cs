@@ -51,7 +51,7 @@ internal interface ISeenGearHost
 
 internal static class SeenGearWatch
 {
-    internal const int Slots = 8, Every = 4;
+    internal const int Slots = 9, Every = 4;
     /// <summary>A player whose body can't be read for a moment (it loads, it respawns) keeps what was seen this many
     /// looks.</summary>
     internal const int Patience = 3;
@@ -95,12 +95,16 @@ internal static class SeenGearWatch
     /// <summary>A look changed: the next step looks, not the fourth.</summary>
     internal static void Hurry() => Volatile.Write(ref _wait, 0);
 
+    // The game's eight slots by their number, then Kiln's own.
+    private static VisualSlot SlotAt(int i) => i < Slots - 1 ? (VisualSlot)i : VisualSlot.Cloak;
+
     internal static SeenGear Read(EntityId player, VisualSlot slot)
     {
         var wing = slot == VisualSlot.Glider;
-        if (player.IsNone || (int)slot >= Slots || _host.Session == 0) return Unknown(slot);
+        var cloak = slot == VisualSlot.Cloak;
+        if (player.IsNone || (int)slot >= Slots - 1 && !cloak || _host.Session == 0) return Unknown(slot);
         Facts.Clear();
-        return _host.Read(player, !wing, wing, Facts) ? Choose(slot, player, Facts, _host.Effective(player, slot)) : Unknown(slot);
+        return _host.Read(player, !wing && !cloak, wing, Facts) ? Choose(slot, player, Facts, _host.Effective(player, slot)) : Unknown(slot);
     }
 
     internal static SeenGear Unknown(VisualSlot slot) => new(slot, SeenGearState.Unknown, default, default, default, default);
@@ -138,6 +142,10 @@ internal static class SeenGearWatch
                 ? new(slot, SeenGearState.OwnEntity, new ItemId(wing.Item), wing.Entity, wing.Entity, Slot.Root)
                 : Empty(slot);
         }
+        // The game knows no cloak: what Kiln shows is all there is.
+        if (slot == VisualSlot.Cloak)
+            return !f.Invisible && changed is { Hidden: false, Item: { IsNone: false } cloak }
+                ? new(slot, SeenGearState.OnBody, cloak, player, player, Slot.Chest) : Empty(slot);
         var place = (int)slot;
         var row = f.Rows[place];
         if (f.Invisible || (f.Hidden & (1u << place)) != 0 || changed is { Hidden: true }) return Empty(slot);
@@ -192,7 +200,7 @@ internal static class SeenGearWatch
             if (!old)
             {
                 known = new Track();
-                for (var i = 0; i < Slots; i++) known.Seen[i] = Unknown((VisualSlot)i);
+                for (var i = 0; i < Slots; i++) known.Seen[i] = Unknown(SlotAt(i));
             }
             var track = known!;
             track.Here = true;
@@ -221,7 +229,7 @@ internal static class SeenGearWatch
     {
         for (var i = 0; i < Slots; i++)
         {
-            var slot = (VisualSlot)i;
+            var slot = SlotAt(i);
             var now = facts == null ? Unknown(slot) : Choose(slot, player, facts, _host.Effective(player, slot));
             var before = track.Seen[i];
             if (now == before) continue;

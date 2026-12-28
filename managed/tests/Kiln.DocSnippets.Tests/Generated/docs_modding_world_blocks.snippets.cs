@@ -41,3 +41,58 @@ Blocks.Define("pantry", new ContainerBlock
         }
     }
 }
+
+namespace DocSnippets.docs_modding_world_blocks_11
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 477 "docs/kiln/modding/world-blocks.md"
+var mirrors = Blocks.Define("mirrors", new GameFurnitureBlock
+{
+    Pieces = ["Prop_Decoration_T5_Mirror_*"],
+    OnInteract = new InteractBlock { Verb = InteractVerb.Inspect },
+});
+// said once, for every mirror there is and every one still to come
+GameFurniture.OnUse(mirrors, use => Log.Info($"{use.Player} looks into {use.Entity}"));
+
+// a tub to sit in, which heals whoever does
+Blocks.Define("baths", new GameFurnitureBlock
+{
+    Pieces = ["Prop_Decoration_*_BathroomTub"],
+    Sits = new SpotBlock { At = new(0, 0.35f, 0), Facing = 0 },
+    OnInteract = new InteractBlock { Effects = [new EffectBlock { Heal = 50 }] },
+});
+
+// carved cabinets hold food, and the area deposit fills them
+Blocks.Define("pantries", new GameFurnitureBlock
+{
+    Pieces = ["Prop_Decoration_T1_Cabinet_Carved_*"],
+    Holds = new FurnitureStorage { Slots = 48, WindowTitle = "Pantry", Accepts = ItemSelector.Where("category", "food"), AreaDeposit = true },
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_world_blocks_12
+{
+    using static DocSnippets.docs_modding_world_blocks_12.Stubs;
+    internal static class Stubs
+    {
+        public static EntityId entity => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 530 "docs/kiln/modding/world-blocks.md"
+if (GameFurniture.Of(entity) is { } piece)
+    Log.Info($"{piece.DisplayName}: {piece.Block}, {piece.Status} {piece.Why}");
+if (Blocks.Find("mirrors") is BlockHandle<GameFurnitureBlock> known)
+    Log.Info($"{GameFurniture.Placed(known).Count} mirrors stand in this world");
+#line default
+        }
+    }
+}

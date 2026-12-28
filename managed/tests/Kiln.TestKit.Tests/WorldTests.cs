@@ -299,6 +299,40 @@ public sealed class WorldTests
     }
 
     [Fact]
+    public void AStoppedWorldRaisesOneEventAndCannotAdvanceEvenAtShutdown()
+    {
+        using var folder = new Folder();
+        var since = DateTimeOffset.FromUnixTimeMilliseconds(1798409716000);
+        using (var kiln = On(folder))
+        {
+            kiln.Load<TkSavesMod>();
+            kiln.Step(2);
+            Assert.Null(kiln.Run(() => Saves.SavingStopped));
+            var seen = new List<WorldSavingStoppedEvent>();
+            kiln.Run(() => Events.On<WorldSavingStoppedEvent>(seen.Add));
+            kiln.World.Save();
+            kiln.RunCommand("tk-saves-save");
+            kiln.Step();
+            kiln.World.StopSaving(since);
+            kiln.World.StopSaving(since.AddSeconds(1));
+            kiln.Step(2);
+            var stopped = Assert.Single(seen);
+            Assert.Same(stopped, kiln.Run(() => Saves.SavingStopped));
+            Assert.Equal(since, stopped.Since);
+            Assert.False(string.IsNullOrWhiteSpace(stopped.DisplayName));
+            Assert.False(string.IsNullOrWhiteSpace(stopped.Reason));
+            Assert.Equal(1u, kiln.World.Revision);
+            Assert.Contains(kiln.Lines("tk-saves", "request done:"), l => l.Contains("ok False"));
+        }
+        using var next = On(folder);
+        next.Load<TkSavesMod>();
+        next.Step(2);
+        Assert.Null(next.Run(() => Saves.SavingStopped));
+        Assert.Equal(1u, next.World.Revision);
+        Assert.Equal(2u, next.World.Save());
+    }
+
+    [Fact]
     public void SwitchedOffTheSaveRequestIsRefused()
     {
         using var kiln = new KilnHarness();

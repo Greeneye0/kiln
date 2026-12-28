@@ -675,6 +675,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterHeapCreate` | Create Water Simulation | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterHeapCreate` | - |
 | `build.waterUsedBudget` | Get Used Water Budget | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterUsedBudget` | - |
 | `build.waterDisplayCreate` | Create Water Display | client | any | internal | observe, after | `build.water_display_dynamic` | `build/WaterDisplayCreate` | - |
+| `build.animatedBodiesCreate` | Create Animated Bodies Store | both | any | internal | before, after | `build.body_store_dynamic` | `build/AnimatedBodiesCreate` | - |
 | `visuals.bodyEquipmentWorker` | Draw Character Body | client | jobWorker | internal | taps only | `visuals.body_colors` | `body/EquipmentWorker` | bodyColors, hairGradient |
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
@@ -951,6 +952,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.shroudUpdate` | Update Shroud Mapping | both | any | internal | observe | `-` | `world/ShroudUpdate` | - |
 | `saves.checkHeader` | Check Save Header | both | any | internal | observe | `-` | `saves/CheckHeader` | - |
 | `saves.start` | Start Save | both | any | internal | observe | `-` | `saves/Start` | - |
+| `saves.writePiece` | Write Placed Piece | both | any | internal | call, override | `saves.furniture_layout` | `saves/WritePiece` | - |
 | `build.tilePoll` | Poll Tile Read | both | any | internal | observe | `-` | `build/TilePoll` | - |
 | `build.tileReads` | Finished Tile Reads | both | any | internal | taps only | `-` | `build/TileReads` | - |
 | `render.fogUpdate` | Fog Update | client | render | internal | taps only | `-` | `fog/client.FogUpdate` | - |
@@ -979,6 +981,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.recordTemplatePart` | Read a Record's Template Part | both | any | internal | taps only | `-` | `world/RecordTemplatePart` | - |
 | `world.recordPart` | Read a Record's Part | both | any | internal | taps only | `-` | `world/RecordPart` | - |
 | `gameplay.inventoryActions` | Gameplay: Inventory Actions | both | jobWorker | internal | taps only | `-` | `gameplay/InventoryActions` | upgradeStorage, upgradePaid |
+| `items.spawnRandomLoot` | Put a Loose Item on the Ground | both | jobWorker | internal | call | `items.gathering` | `gather/SpawnLoot` | - |
+| `world.jobCommandBuffer` | Read a Program's Command Buffer | both | jobWorker | internal | call | `-` | `world/JobCmdBuf` | - |
 
 ## Signatures and taps
 
@@ -8324,6 +8328,16 @@ Makes a player's water display object and its WaterData_Client TLSF heap when th
 - Parameters: parent: opaquePtr (rcx)
 - Returns: `opaquePtr`
 
+### `build.animatedBodiesCreate`
+
+Makes the store of the bodies a world animates (players, creatures, villagers) in that world's own TLSF heap: once for the server's world, once each for a player's display and prediction (native/services/build/body_store.cpp).
+
+- Stable id: `0x0036052b`
+- Symbol: `build/AnimatedBodiesCreate` (both, any, win64)
+- Stability: internal; capability: `build.body_store_dynamic`
+- Parameters: params: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
 ### `visuals.bodyEquipmentWorker`
 
 The world's per-character render worker: looks up the character's skin, eyebrow and eye colours and its hair and beard gradient and binds them to the body's model instances (native/services/visuals, character looks).
@@ -11411,6 +11425,16 @@ Starts writing a save, including its key and world or character id.
 - Parameters: output: opaquePtr (rcx), writer: opaquePtr (rdx), key: constOpaquePtr (r8), id: constOpaquePtr (r9), name: opaquePtr (stack0), account: u64 (stack1)
 - Returns: `opaquePtr`
 
+### `saves.writePiece`
+
+Writes one placed thing into the save being built. Its template's family picks the writer.
+
+- Stable id: `0x00360503`
+- Symbol: `saves/WritePiece` (both, any, win64)
+- Stability: internal; capability: `saves.furniture_layout`
+- Parameters: out: sretPtr (rcx), piece: opaquePtr (rdx), record: opaquePtr (r8), family: u8 (r9)
+- Returns: `opaquePtr`
+
 ### `build.tilePoll`
 
 Takes one finished read from the queue. The output is valid only on success.
@@ -11745,4 +11769,24 @@ Scope anchor for the mid-function taps in gameplay/InventoryActions, the game's 
 |---|---|---|---|---|---|---|
 | `upgradeStorage` | `items/UpgradeStorage` | modify | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), action:constOpaquePtr (rdi), programCtx:constOpaquePtr (r13), mayEdit:u8 (bl) | mayEdit:u8 (bl) |
 | `upgradePaid` | `items/UpgradePaid` | modify (mutates memory) | yes | `items.container_upgrade` | frameBase:opaquePtr (rbp), paid:u8 (dil) | paid:u8 (dil) |
+
+### `items.spawnRandomLoot`
+
+Puts one loose item on the ground beside a destroyed entity, thrown up a little, as the game does for a barrel's loot. The amount is one byte.
+
+- Stable id: `0x00360521`
+- Symbol: `gather/SpawnLoot` (both, jobWorker, win64)
+- Stability: internal; capability: `items.gathering`
+- Parameters: args: opaquePtr (rcx), item: opaquePtr (rdx), level: u32 (r8d)
+- Returns: `void`
+
+### `world.jobCommandBuffer`
+
+Returns the command buffer the running program puts its spawns and events into.
+
+- Stable id: `0x00360522`
+- Symbol: `world/JobCmdBuf` (both, jobWorker, win64)
+- Stability: internal; capability: `-`
+- Parameters: ctx: opaquePtr (rcx)
+- Returns: `opaquePtr`
 

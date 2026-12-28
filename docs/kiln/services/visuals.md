@@ -571,7 +571,7 @@ Visuals.AddGliderSlot();
 - Register links on the server. On a client joined to another server, `SetSlotLook` does nothing,
   `ClearSlotLook` returns false and `AddGliderSlot` returns null. `SlotLookOf`, `SlotLooks` and `GliderSlot` read local
   registrations. The server sends the winning looks and the player's sheet (`Items.LocalExtraEquipment`).
-- It works for the five armour slots, `Shield`, `MainHand` and `Glider`. The worn item keeps its stats, and only its look changes.
+- It works for the five armour slots, `Shield`, `MainHand`, `Glider` and `Cloak`. The worn item keeps its stats, and only its look changes.
 - Every `Visuals.Set` of a mod wins over it, whatever its priority. It wins over the colours of the worn item ([precedence](#precedence)).
   The shown item keeps its own dye and colours.
 - When several extra slots show in the same place, the first one with an item wins, in the order of the character sheet.
@@ -588,7 +588,13 @@ another mod did: there is never a second one. It takes any glider, the game's, a
 [cosmetic one](../modding/cosmetics.md#a-cosmetic-glider). It stays while any requester is loaded. After the last one unloads,
 Kiln waits 1,800 server steps for a reload, then [tries to return the item](player-storage.md#saving-travel-removal-and-trust).
 If registration has to wait, read `Visuals.GliderSlot` later and check `slot.Status(player).Restored` before using it.
-Mods can't redirect Kiln's link. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
+`Visuals.AddCloakSlot()` is the same for a [cloak](../modding/cosmetics.md#a-cloak), read back with `Visuals.CloakSlot`. Only the mods'
+own cloaks fit. An explicit request opens the slot even before any are defined. Until then it accepts nothing. `VisualSlot.Cloak` is
+Kiln's own. It is drawn beside the chest piece and needs nothing worn in its place. Its overrides have owners and priorities like
+every slot's, and go to clients with the body parts (`kiln:body-parts`). A Kiln 1.0 client with the cloak's mod draws them;
+a 33.x client has no such cloak and draws none.
+
+Mods can't redirect Kiln's links. Players without Kiln have no box. A 33.x client with extra-slot support can use the existing
 sheet protocol with English labels. On a 33.x server there is no shared cosmetic slot.
 
 ### Worn or shown
@@ -664,3 +670,4 @@ What a mod sets here, it can read back by the same key (API contract, section 5;
 - `Visuals.SetModelColors` / `ClearModelColors` → `Visuals.ModelColorsOf(entity)`.
 - `Visuals.SetSlotLook` / `ClearSlotLook` → `Visuals.SlotLookOf(slot)`, `Visuals.SlotLooks`.
 - `Visuals.AddGliderSlot` → `Visuals.GliderSlot`.
+- `Visuals.AddCloakSlot` → `Visuals.CloakSlot`.

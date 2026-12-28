@@ -3130,3 +3130,4 @@ static Kiln.ViewOpening.operator ==(Kiln.ViewOpening left, Kiln.ViewOpening righ
 ~override Kiln.RenderViewCost.ToString() -> string
 ~override Kiln.ViewOpening.Equals(object obj) -> bool
 ~override Kiln.ViewOpening.ToString() -> string
+Kiln.UiDraw.ColorPickerWithAlpha(string! id, ref Kiln.Color color, System.ReadOnlySpan<Kiln.Color> swatches = default(System.ReadOnlySpan<Kiln.Color>), float size = 0) -> bool

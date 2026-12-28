@@ -245,6 +245,29 @@ void the_event_names_the_spot() {
     check(second.passed() && second.count() == 5, "the next step hands out the handler's number");
 }
 
+// kiln.items.received v5: the catch's transaction says that it is a fresh reward, as long as somebody reads that.
+void the_mark() {
+    std::printf("-- the mark for the received rows\n");
+    auto c = catalog({});
+    start(&c);
+    namespace g = kitems::gather;
+    kitems::fishing_mark();
+    check(g_mid_installs == 1, "the marks put the hook in without a rule");
+    if (!g_mid) return;
+    int tx = 0;
+    Frame quiet(1, kFish);
+    quiet.regs.rdx = reinterpret_cast<uintptr_t>(&tx);
+    quiet.step();
+    check(g::take_tx(&tx, 0, 12).reward == 0, "nobody reads them: no mark");
+    g::g_marking = true;
+    Frame fish(1, kFish);
+    fish.regs.rdx = reinterpret_cast<uintptr_t>(&tx);
+    fish.step();
+    const auto m = g::take_tx(&tx, 55, 12);
+    check(fish.passed() && fish.count() == 1 && m.reward && m.source == KILN_GATHER_FISHING && !m.ground, "a catch: marked, one fish as in the game");
+    g::g_marking = false;
+}
+
 void off_with_a_reason() {
     std::printf("-- off, with a plain reason, where a fish cannot be told from a boot\n");
     const auto& t = kitems::kFishingTable;
@@ -295,6 +318,7 @@ void items_log(int, const char* fmt, ...) {
 const KilnApi* items_api() { return &g_api_table; }
 KilnOwner items_owner() { return kItems; }
 uintptr_t items_server_world() { return 1; }
+uint64_t current_step() { return 12; }
 }  // namespace kitems
 
 int main() {
@@ -305,6 +329,7 @@ int main() {
     });
     three_fish_per_catch();
     the_event_names_the_spot();
+    the_mark();
     off_with_a_reason();
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

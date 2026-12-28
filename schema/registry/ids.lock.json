@@ -5468,6 +5468,29 @@
           "max": 2147483647,
           "unit": "bytes"
         },
+        "animatedBodyMemory": {
+          "id": 947,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 26214400,
+          "max": 2147483647,
+          "unit": "bytes"
+        },
+        "animatedBodies": {
+          "id": 948,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 2048,
+          "max": 65535
+        },
         "sceneViews": {
           "id": 1017,
           "since": "1.0.0",
@@ -46190,6 +46213,34 @@
             }
           ]
         },
+        "saves.writePiece": {
+          "id": 1283,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "saves/WritePiece",
+          "modes": [
+            "call",
+            "override"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "out:sretPtr@rcx",
+            "piece:opaquePtr@rdx",
+            "record:opaquePtr@r8",
+            "family:u8@r9"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "saves.furniture_layout",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
         "world.recordTemplatePart": {
           "id": 1293,
           "since": "1.0.0",
@@ -46325,6 +46376,81 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "items.contents",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "items.spawnRandomLoot": {
+          "id": 1313,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "gather/SpawnLoot",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "args:opaquePtr@rcx",
+            "item:opaquePtr@rdx",
+            "level:u32@r8d"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "items.gathering",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "world.jobCommandBuffer": {
+          "id": 1314,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "world/JobCmdBuf",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "ctx:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.animatedBodiesCreate": {
+          "id": 1323,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/AnimatedBodiesCreate",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "params:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "build.body_store_dynamic",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

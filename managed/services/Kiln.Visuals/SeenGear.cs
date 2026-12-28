@@ -14,7 +14,7 @@ public enum SeenGearState
     Empty = 1,
 
     /// <summary>A model on the player's own body, without an entity of its own: <see cref="SeenGear.Entity"/> is the player.
-    /// Armour is.</summary>
+    /// Armour and a cloak are.</summary>
     OnBody = 2,
 
     /// <summary>An entity of its own, <see cref="SeenGear.Entity"/>: a weapon, a shield, the open wing of a glider, and the few
@@ -89,7 +89,7 @@ public readonly record struct SeenGear(
 }
 
 /// <summary>What a player is seen in changed, in one slot: a piece put on or off, a vanity piece, a look a mod set, a weapon
-/// drawn or put away, a wing opened or closed. Also when a player joins, comes near or is there when the first mod starts to
+/// drawn or put away, a wing opened or closed, a cloak. Also when a player joins, comes near or is there when the first mod starts to
 /// listen (<see cref="Before"/> is <see cref="SeenGearState.Unknown"/>), and when they leave or go too far away
 /// (<see cref="Now"/> is). An empty slot of such a player says nothing. Server: every player; client: the own player and the
 /// others this client has near. Raised on the tick thread at most 4 steps after the change. Not cancelable. Costs nothing
@@ -137,7 +137,7 @@ public static partial class Visuals
     /// an entity of its own with slots of its own: <c>Pelvis</c>, <c>HandL</c> and <c>HandR</c> (half a metre out to each side),
     /// <c>FootL</c> and <c>FootR</c>; every other slot is its root. Since 1.0.</remarks>
     /// <param name="player">The player's entity.</param>
-    /// <param name="slot"><see cref="VisualSlot.Head"/> to <see cref="VisualSlot.Glider"/>. A body slot (skin, hair, a body part)
+    /// <param name="slot"><see cref="VisualSlot.Head"/> to <see cref="VisualSlot.Glider"/>, and <see cref="VisualSlot.Cloak"/>. A body slot (skin, hair, a body part)
     /// answers <see cref="SeenGearState.Unknown"/>: it isn't gear.</param>
     /// <exception cref="ArgumentException"><paramref name="slot"/> is not a valid <see cref="VisualSlot"/>.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>

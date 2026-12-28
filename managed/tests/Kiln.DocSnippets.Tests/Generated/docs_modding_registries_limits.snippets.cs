@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_limits_1
 {
-#line 65 "docs/kiln/modding/registries/limits.md"
+#line 77 "docs/kiln/modding/registries/limits.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
 public sealed class MoreAltars : Mod
 {

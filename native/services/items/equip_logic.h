@@ -59,13 +59,17 @@ inline uint8_t in_place_slot_of(uint8_t game_slot, uint8_t item_slot_type) {
 
 // The request's flags, slot and ids as the C ABI allows them (kiln_items.h "equipment").
 inline bool equip_request_valid(const KilnItemsEquipRequest& r) {
-    if (r.player == 0 || (r.flags & ~(KILN_ITEMS_EQUIP_UNEQUIP | KILN_ITEMS_EQUIP_DRY_RUN | KILN_ITEMS_EQUIP_IN_PLACE)))
+    if (r.player == 0 || (r.flags & ~(KILN_ITEMS_EQUIP_UNEQUIP | KILN_ITEMS_EQUIP_DRY_RUN | KILN_ITEMS_EQUIP_IN_PLACE |
+                                    KILN_ITEMS_EQUIP_CHECK_WORN)))
         return false;
-    if (r.reserved[0] || r.reserved[1] || r.reserved[2] || r.reserved2) return false;
+    const bool checked = (r.flags & KILN_ITEMS_EQUIP_CHECK_WORN) != 0;
+    if (r.reserved[0] || r.reserved[1] || r.reserved[2] || checked != (r.reserved2 != 0)) return false;
     const bool any = r.equipment_slot == KILN_ITEMS_EQUIP_ANY;
     if (!any && selection_index(r.equipment_slot) < 0) return false;
-    if (r.flags & KILN_ITEMS_EQUIP_UNEQUIP)
-        return (r.flags & KILN_ITEMS_EQUIP_IN_PLACE) == 0 && !any && r.slot == 0 && r.pide == 0;
+    if (r.flags & KILN_ITEMS_EQUIP_UNEQUIP) {
+        if ((r.flags & KILN_ITEMS_EQUIP_IN_PLACE) || any) return false;
+        if (!checked) return r.slot == 0 && r.pide == 0;
+    } else if (checked) return false;
     return r.slot != 0 && (r.slot >> 40) == 0 && KILN_SLOT_INDEX(r.slot) <= 7 && KILN_SLOT_INVENTORY(r.slot) != 0;
 }
 

@@ -124,6 +124,11 @@ public sealed class HarnessWorld
     /// <summary>Whether the world has loaded (the first step after the server started).</summary>
     public bool Loaded => Fake.Loaded;
 
+    /// <summary>Simulates an unsafe world snapshot. The next step raises <see cref="WorldSavingStoppedEvent"/> once.
+    /// All writes, including a pending or shutdown save, fail until the next harness. Read <see cref="Saves.SavingStopped"/>.</summary>
+    /// <param name="since">When saving stopped, to the millisecond. Defaults to the current UTC time.</param>
+    public void StopSaving(DateTimeOffset? since = null) => _harness.Run(() => Fake.StopSaving(since ?? DateTimeOffset.UtcNow));
+
     /// <summary>
     /// Saves the world now, as an admin's "save now": asks the game for a save and steps the server until the world file
     /// is written and Kiln has confirmed the mod data (two steps when nothing else is being saved). Returns the new

@@ -1217,3 +1217,42 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
 | Client `27410447` | `0x10f3830` | `0x10f52d0` | `0x10da020` | `0x10d30b0` |
 | Server `27235125` | `0x85a680` | `0x85c140` | `0x840a90` | `0x839970` |
 | Server `27410843` | `0x85a7d0` | `0x85c300` | `0x840ba0` | `0x8399d0` |
+
+## 20. The heap of animated bodies (1.0)
+
+Client 27410447 (RVAs without a prefix), server 27410843 (`S:`). Everything here is read from the code **[dis]**; sizes are worked
+out, nothing was measured in a running game.
+
+- **One heap a world, of a fixed size.** `AnimationGraph_Server` `0x2c00000` (44 MiB; a dedicated server `S:0x237a80`, a hosting
+  player's game `0x4a21b0`), `AnimationGraph_Client` `0x1900000` (25 MiB, `0x84adb5`) and `AnimationGraph_Prediction` `0x1000000`
+  (16 MiB, `0x84adea`). The two of a player are made when their game enters a world and destroyed when it leaves. Making a heap
+  writes only TLSF's headers, so the part nobody uses takes address space and commit, not RAM.
+- **One function makes the store in it** (`build/AnimatedBodiesCreate`, `0x926dd0`; `S:0x75f120`), called from `0x4a220b`,
+  `0x853ea8` and `0x853ed3` (`S:0x237adb`). Its parameters: the heap at +0, the number of places at +0x28 (u64: `0x800`, 8 for the
+  prediction), the type at +0x31 (0 server, 1 client, 2 editor, 3 prediction). The 0x110-byte system is followed by records of 4,048 bytes a place: 8,290,304
+  for 2,048. A record keeps its animation graph's GUID at +0x550. Places are numbered in 16 bits.
+- **What a body takes:** `docs/re/models.md`, "What an instance takes of the heap": about 596,000 bytes for a player. That makes
+  (46,137,344 - 8,290,304) / 596,000 = 63 in a server's world and (26,214,400 - 8,290,304) / 596,000 = 30 on a player's screen.
+  With 480 mod states it is 45 and 21, with 2,000 it is 27 and 12. The prediction's 16 MiB hold 28, and it has 8 places.
+- **Full.** The heap's flags are 6: an allocation that may fail answers null, with no other heap behind it. The set-up of a body
+  (`0x94be40`) then answers 3, and `0x94de80` takes the body off the active list for good: it stands still. Without a free place
+  the body gets id 0 and isn't animated either. Small lists grow through `0x88d1a0`, which ends the game when it gets null.
+- **What fills up after it.** The 2,048 places. Then, on a client only, the pool of skin matrices on the graphics card: `0x7fffe0`
+  bytes in 8,192 blocks (`0x1742a0`), 48 bytes a joint of each skinned model, so about 1,700 models with 102 joints; a model
+  without room is skipped. The scene's poses are kept in chunks that grow.
+- **Creation.** The caller's stack holds the parameters. Display and prediction reuse the block with different counts.
+  The record initializer at `0x94ab60` (`S:0x783e80`) gets its capacity from the count. The call site ignores failure.
+  The 16-bit free list ends at `0xffff`. The last usable index is `0xfffe`. The prediction store passes through
+  `0x8540ce` and `0x3ab280` to the serialized list reader. Its count stays eight.
+- **Allocation failures.** The pose and node calls at `0x94c6df` and `0x94c74d` check for null. The auxiliary
+  allocations at `0x9275f1` and `0x92769b` can fail while setup still returns success. AllowNull alone does not
+  establish that a body can live without the block. A fatal wrapper can end the game even with free memory.
+- **Kiln (`build.body_store_dynamic`, `native/services/build/body_store.{h,cpp}`, 1.0).** For a matching heap, the
+  before hook installs the shared vtable from §18. Before increasing the count it tries a padded array allocation and
+  returns the block. The after hook restores the count even during unwind. If creation succeeds, Kiln records the system
+  and slot list until the first structural free. The store destructor runs before TLSF destruction. The latter can be
+  delayed. The shared destroy hook drains pins and returns extra pools. The game's TLSF destroy helper at `0x4c2770`
+  (`S:0x24e230`) returns without traversing them. A live job racing shutdown still needs a lab check.
+- **Older builds stay off.** The patterns are found there too, but the heap's contents were only read on these two:
+  the features carry a `qualification` for them (`sigdb/symbols/{server,client}.d/body-store.json`,
+  `tests/body_store_sigdb_test.py`).

@@ -68,8 +68,8 @@ test("without a widgets key: the release on the player's channel, then the world
   await expect(current(page)).toContainText("Kiln 0.2.0-dev.33.17");
   await expect(current(page)).toContainText("The Shroud clears again over every Flame Altar area");
   await expect(widgets(page).locator(".k-pw-slide")).toHaveCount(2);
-  await expect(widgets(page).locator('[data-kind="lastPlayed"]')).toContainText("Last played");
-  await expect(widgets(page).locator('[data-kind="lastPlayed"]')).toContainText(/Played .+/);
+  await expect(widgets(page).locator('[data-kind="lastPlayed"] .k-pw-line-dated')).toHaveText(/^Last played: World slot 1 - \S/);
+  await expect(widgets(page).locator('[data-kind="lastPlayed"] .k-pw-line')).toHaveAttribute("title", /^World slot 1\nPlayed .+/);
   // one slide for screen readers at a time: the other is aria-hidden and not visible
   await expect(widgets(page).locator('.k-pw-slide[aria-hidden="true"]')).toHaveCount(1);
   await expect(widgets(page).locator('[data-kind="lastPlayed"]')).toBeHidden();
@@ -257,14 +257,108 @@ test("short and narrow windows: compact or out of the way, never over the arch",
     } else {
       await expect(w).toBeVisible();
       await expectAboveArch(page);
-      // the same height whichever slide shows: no layout shift on a change
-      const h = (await w.boundingBox())!.height;
+      // last played is one line at every size, and nothing else moves with the box: not the arch, not the dots
+      const arch = page.locator(".k-d6-command .k-d6-arch");
+      const [before, dot] = [await arch.boundingBox(), await w.locator(".k-pw-dot").nth(0).boundingBox()];
       await w.locator(".k-pw-dot").nth(1).click();
-      expect((await w.boundingBox())!.height).toBe(h);
+      await expect.poll(async () => Math.round((await w.boundingBox())!.height)).toBe(34);
+      expect(await lastLine(page)).toMatchObject({ rows: 1, lineCut: false, savesCut: false });
+      expect(await arch.boundingBox()).toEqual(before);
+      expect(await w.locator(".k-pw-dot").nth(0).boundingBox()).toEqual(dot);
       await w.locator(".k-pw-dot").nth(0).click();
     }
     await shot(page, `play-widgets-${size.width}x${size.height}-${fit}`);
   }
+});
+
+const LAST: Record<string, RegExp> = { en: /^Last played: World slot 1 - \S/, de: /^Zuletzt gespielt: Weltplatz 1/ };
+async function language(page: Page, lang: string) {
+  await page.evaluate(() => { location.hash = "#/settings"; });
+  await page.locator("#st-lang").selectOption(lang);
+  await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(lang);
+  await page.evaluate(() => { location.hash = "#/"; });
+  await expect(page.getByTestId("newlook-play-btn")).toBeVisible();
+}
+/** The line shown (with the date, or without), and how its parts sit. */
+const lastLine = (page: Page) => current(page).locator(".k-pw-line").evaluate((el) => {
+  const line = [...el.children].find((c) => getComputedStyle(c).display !== "none") as HTMLElement;
+  const name = line.querySelector<HTMLElement>(".k-pw-line-name")!;
+  const saves = el.parentElement!.querySelector<HTMLElement>(".k-pw-action > span")!;
+  return {
+    text: line.textContent!, dated: !!line.querySelector(".k-pw-line-date"), title: (el as HTMLElement).title,
+    nameCut: name.scrollWidth > name.clientWidth + 1, nameWidth: name.clientWidth,
+    lineCut: line.scrollWidth > el.clientWidth + 1, savesCut: saves.scrollWidth > saves.clientWidth + 1,
+    rows: Math.round(line.getBoundingClientRect().height / 22),
+  };
+});
+
+// 1.0 brought a fourth row (Memory): without the room for it, no box was left above the arch at these two sizes (the
+// usual one and the launcher's own first window).
+for (const lang of ["en", "de"]) {
+  test(`${lang}: the box, the whole arch, Play, the profiles and four rows fit at 1440x900 and 1280x800`, async ({ page }) => {
+    await open(page);
+    if (lang !== "en") await language(page, lang);
+    await setFeed(page, { latest });
+    for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+      await page.setViewportSize(size);
+      await expect(widgets(page)).toHaveAttribute("data-size", /full|compact/);
+      for (const [dot, kind] of [[0, "news"], [1, "lastPlayed"]] as const) {
+        await widgets(page).locator(".k-pw-dot").nth(dot).click();
+        await expect(current(page)).toHaveAttribute("data-kind", kind);
+        await expect(widgets(page)).toBeVisible();
+        const fit = await widgets(page).getAttribute("data-size");
+        await expect.poll(async () => Math.round((await widgets(page).boundingBox())!.height)).toBe(kind === "lastPlayed" ? 34 : fit === "full" ? 80 : 54);
+        await expectAboveArch(page);
+        const at = await page.locator(".k-d6-command").evaluate((card) => {
+          const box = (s: string) => card.querySelector(s)!.getBoundingClientRect();
+          const rows = [...card.querySelectorAll<HTMLElement>(".k-d6-stats > *")];
+          return {
+            cardTop: card.getBoundingClientRect().top, cardBottom: card.getBoundingClientRect().bottom,
+            crown: box(".k-arch-frame").top, foot: box(".k-arch-frame").bottom, play: box(".k-d6-launch").top,
+            rows: rows.map((r) => Math.round(r.getBoundingClientRect().height)), end: rows.at(-1)!.getBoundingClientRect().bottom,
+            memoryLast: !!rows.at(-1)!.matches('[data-testid="play-memory-stat"]'),
+            font: parseFloat(getComputedStyle(rows.at(-1)!).fontSize),
+            cut: rows.flatMap((r) => [...r.querySelectorAll<HTMLElement>(".k-d6-stat-label, .k-d6-stat-clip")]).filter((e) => e.scrollWidth > e.clientWidth + 1).length,
+          };
+        });
+        expect(at).toMatchObject({ memoryLast: true, cut: 0 });
+        expect(at.rows).toHaveLength(4);
+        expect(Math.min(...at.rows)).toBeGreaterThanOrEqual(34);
+        expect(at.font).toBeGreaterThanOrEqual(14);
+        expect(at.crown).toBeGreaterThanOrEqual(at.cardTop);
+        expect(at.foot).toBeLessThanOrEqual(at.play + 1);
+        expect(at.end).toBeLessThanOrEqual(at.cardBottom);
+      }
+      const line = await lastLine(page);
+      expect(line.text).toMatch(LAST[lang]);
+      expect(line).toMatchObject({ rows: 1, lineCut: false, savesCut: false, nameCut: false });
+    }
+    await page.getByTestId("play-memory-stat").click();
+    await expect(page.getByTestId("memory-dialog")).toBeVisible();
+  });
+}
+
+test("last played with a long world name: the name ends in an ellipsis, with too little room the date goes, label and Saves stay whole", async ({ page }) => {
+  const name = "The Grand Embervale Restoration Company of the Northern Highlands";
+  await page.goto(`/?lookChoice=new&worldNames=${encodeURIComponent(name)}#/`);
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  await setFeed(page, { latest });
+  await widgets(page).locator(".k-pw-dot").nth(1).click();
+  await expect(current(page)).toHaveAttribute("data-kind", "lastPlayed");
+  const wide = await lastLine(page);
+  expect(wide.text).toMatch(/^Last played: The Grand .+ - \S/);
+  expect(wide).toMatchObject({ dated: true, nameCut: true, lineCut: false, savesCut: false, rows: 1 });
+  expect(wide.title).toContain(name);
+  // less room (a narrower box stands for a narrow card, a long language or large text): the date goes, the name stays
+  await widgets(page).evaluate((el) => { el.style.right = "auto"; el.style.width = "330px"; });
+  await expect.poll(async () => (await lastLine(page)).dated).toBe(false);
+  const narrow = await lastLine(page);
+  expect(narrow.text).toBe(`Last played: ${name}`);
+  expect(narrow).toMatchObject({ nameCut: true, lineCut: false, savesCut: false, rows: 1 });
+  expect(narrow.nameWidth).toBeGreaterThan(60);
+  // and it comes back with the room
+  await widgets(page).evaluate((el) => { el.style.right = ""; el.style.width = ""; });
+  await expect.poll(async () => (await lastLine(page)).dated).toBe(true);
 });
 
 test("a game picker that turns up over the arch (a second install added from Play) is never covered", async ({ page }) => {

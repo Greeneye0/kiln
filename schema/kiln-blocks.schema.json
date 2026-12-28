@@ -257,6 +257,7 @@
     "tamings": { "type": "object", "description": "Tamings (Kiln.Taming, docs/kiln/modding/taming.md): which creatures, the steps in order (feed, weaken, use a tool, the game's own step), timeouts, the refund policy and the pet a tame makes. Items, creatures and pets are named as every block names them (a game item, an item block of this mod or another). Its id is <mod id>:<name>; Taming.Begin takes it. Server; asks nothing of players' games.", "propertyNames": { "$ref": "#/$defs/name" }, "additionalProperties": { "$ref": "#/$defs/taming" } },
     "rarityUpgrades": {"type": "object", "description": "Rarity upgrades: which items an upgrade takes, up to which rarity, and what each step costs (items, a chance, what a failed roll costs). Items.UpgradeRarity(player, item, \"name\") runs one; an upgraded item gets its next enhancement slot in place, which the player unlocks at the workbench as usual. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityUpgrade"}},
     "rarityRolls": {"type": "object", "description": "Rarity at creation: which item types roll which rarity (Common to Legendary, by weight) when the game crafts them, loot makes them or a Kiln give asks for none. The game then makes the item at that rarity. Server; asks nothing of players' games. A later definition wins an item type an earlier one also names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/rarityRoll"}},
+    "gameFurniture": {"type": "object", "description": "GameFurnitureBlock gives a seat, a prompt or storage to existing furniture. Name pieces by the item that places them. The server includes pieces players placed in old worlds.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/gameFurniture"}},
     "characterColors": {"type": "object", "description": "Named character colours of the mod (CharacterColorBlock, experimental KILNX037): skin, hair, beard, eye and eyebrow colours pickers offer after the game's, and looks, presets and server character profiles name. Kiln clients draw them exactly (a hair colour from root to tips); the game's bytes keep each one's base, the game's colour closest to it unless it names one. Server; asks nothing of players' games.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterColor"}},
     "characterPresets": {"type": "object", "description": "Character presets of the mod (CharacterPresetBlock, experimental KILNX037): a look (body type, voice, hairstyle, beard, five colours, body part items) over one of the game's presets (base), grouped by the mod's own group (\"Race\" is the mod's word), with a picture and the mod's own data. Pickers list them after the game's; the game's bytes keep the base. Server; asks nothing of players' games beyond the looks it names.", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/characterPreset"}},
     "resourcePatches": {
@@ -1692,7 +1693,7 @@
       "required": ["like"],
       "description": "Your own slot: it brings its look and stats to the pieces worn there.",
       "properties": {
-        "like": { "enum": ["head", "chest", "arms", "legs", "feet", "ring"], "description": "The premade it starts from." },
+        "like": { "enum": ["head", "chest", "arms", "legs", "feet", "ring", "cloak"], "description": "The premade it starts from." },
         "visual": { "$ref": "#/$defs/visualRef" },
         "stats": { "$ref": "#/$defs/armorStatsRef" }
       },
@@ -1706,7 +1707,8 @@
         "chest": { "$ref": "#/$defs/armorLook" },
         "arms": { "$ref": "#/$defs/armorLook" },
         "legs": { "$ref": "#/$defs/armorLook" },
-        "feet": { "$ref": "#/$defs/armorLook" }
+        "feet": { "$ref": "#/$defs/armorLook" },
+        "cloak": { "$ref": "#/$defs/armorLook", "description": "The look of a cloak, a worn look. Since 1.0." }
       },
       "additionalProperties": false
     },
@@ -1718,7 +1720,7 @@
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
         "source": { "type": "string", "description": "Where to get it, in the tooltip. Not given: nothing." },
-        "slot": { "anyOf": [ { "enum": ["head", "chest", "arms", "legs", "feet", "ring"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSlot" } ], "description": "Where it is worn." },
+        "slot": { "anyOf": [ { "enum": ["head", "chest", "arms", "legs", "feet", "ring", "cloak"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSlot" } ], "description": "Where it is worn. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded; the piece needs a look." },
         "set": {
           "anyOf": [ { "enum": ["warrior", "mage", "ranger"] }, { "$ref": "#/$defs/ref" }, { "$ref": "#/$defs/armorSet" } ],
           "description": "A family of looks: this takes the look the set has for its slot. visual wins over it."
@@ -1736,6 +1738,10 @@
         "itemClass": { "$ref": "#/$defs/itemClass" },
         "was": { "$ref": "#/$defs/name" }
       },
+      "allOf": [
+        { "if": { "properties": { "slot": { "const": "cloak" } }, "required": ["slot"] },
+          "then": { "anyOf": [ { "required": ["look"] }, { "required": ["set"] }, { "required": ["visual"] } ], "description": "A cloak says what it looks like on the back." } }
+      ],
       "additionalProperties": false
     },
     "tool": {
@@ -2104,12 +2110,12 @@
     "cosmetic": {
       "type": "object",
       "required": ["name", "slot", "look"],
-      "description": "A piece for a vanity slot, or a glider that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
+      "description": "A piece for a vanity slot, or a glider or a cloak that is only looked at: it shows over what is worn there, with no stats of its own and none taken away.",
       "properties": {
         "tweak": { "$ref": "#/$defs/tweak" },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
-        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider"], "description": "Which vanity slot it goes in. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
+        "slot": { "enum": ["head", "upperBody", "arms", "lowerBody", "feet", "glider", "cloak"], "description": "Which vanity slot it goes in. cloak (since 1.0): Kiln's own slot for a cloak on the back, beside the chest piece, which every player gets while a mod with one is loaded. glider (since 1.0): Kiln's own slot for a glider that is only looked at, which every player gets while a mod with one is loaded; its look says like (another glider) or animated (a wing of your own)." },
         "look": { "$ref": "#/$defs/wornLookRef" },
         "dyes": { "type": "boolean", "description": "Takes the game's dyes, where its material has a tint mask. Default false." },
         "recipe": { "$ref": "#/$defs/recipe" },
@@ -6428,6 +6434,32 @@
         }
       },
       "additionalProperties": false
+    },
+    "gameFurniture": {
+      "type": "object",
+      "required": ["pieces"],
+      "anyOf": [{"required": ["holds"]}, {"required": ["sits"]}, {"required": ["onInteract"]}],
+      "description": "Pieces of furniture the game already has, and what they can do (GameFurnitureBlock). A piece has one prompt, so holds goes with neither sits nor onInteract. A piece with a prompt of the game's own (a chair, a bed, a workbench, a chest) keeps it and is left as it is. Of two blocks that name the same piece, the later one counts.",
+      "properties": {
+        "pieces": { "type": "array", "minItems": 1, "maxItems": 1024, "items": { "type": "string", "minLength": 1, "pattern": "\\S" }, "description": "The pieces, by the item that places them: game items, \"other-mod:name\", or a pattern with * over the game's item names (\"Prop_Decoration_T1_Cabinet_*\")." },
+        "holds": {
+          "type": "object",
+          "description": "The pieces hold items, as a chest does. In the world's save a filled piece is one of the game's own storage boxes: without the mod or without Kiln players find that box with everything in it, with the mod it is the piece again.",
+          "properties": {
+            "slots": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "description": "Inventory slots (default 24). Kiln rounds up to the next row of 8, with at least 8 and at most 128 slots, and warns when it does. The game's largest box has 72: with more, a player without your mod may not see every slot of the box that is left." },
+            "windowTitle": { "type": "string", "maxLength": 48, "description": "The window's title until a player renames the piece. Left out: the game's word for a chest." },
+            "accepts": { "$ref": "#/$defs/itemSelector", "description": "The items players may put in, as a container's accepts. Default: every item." },
+            "craftingStock": { "type": "boolean", "description": "What is in it counts as its base's crafting stock, as with a Magic chest (default false)." },
+            "areaDeposit": { "type": "boolean", "description": "The area deposit puts items into it, as into a Magic chest; it is crafting stock too then (default false)." },
+            "looks": { "type": "array", "items": { "$ref": "#/$defs/containerLook" }, "description": "What it looks like by what is in it, as a container's looks. Default: always itself." }
+          },
+          "additionalProperties": false
+        },
+        "sits": { "$ref": "#/$defs/spot", "description": "The pieces can be sat on: where the player sits, in the piece's own axes, and which way they face. One player at a time." },
+        "onInteract": { "$ref": "#/$defs/interactionRef", "description": "The pieces' prompt and what a use does. Not here: toggle, and requires' uses, which the game reads from a piece's template only." }
+      },
+      "additionalProperties": false,
+      "allOf": [{"if": {"required": ["holds"]}, "then": {"not": {"anyOf": [{"required": ["sits"]}, {"required": ["onInteract"]}]}}}]
     },
     "affixEntry": {
       "type": "object",

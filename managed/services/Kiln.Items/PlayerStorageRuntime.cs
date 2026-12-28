@@ -63,11 +63,12 @@ internal static unsafe class PlayerStorageRuntime
         return storage;
     }
 
-    // Tick thread only. Retry a refused deferred registration or replace the glider list in place.
+    // Tick thread only. Retry a refused deferred registration or replace the list of one of Kiln's own
+    // slots (the cosmetic glider, the cloak) in place.
     // A failed refresh (including an older DLL refusing the flag) must leave the old registration usable.
-    internal static void RefreshGliders(PlayerStorage storage)
+    internal static void RefreshShared(PlayerStorage storage)
     {
-        if (storage.FullKey != CosmeticGliderSlot.StorageKey || storage.Mod is not { Alive: true }) return;
+        if (storage.FullKey is not (CosmeticGliderSlot.StorageKey or CloakSlot.StorageKey) || storage.Mod is not { Alive: true }) return;
         var t = StorageNative.T;
         if (t == null) throw ServiceCaps.Unavailable(PlayerStorage.Capability);
         TakeNative(t, storage, throwing: true, refresh: storage.Handle != 0);
@@ -80,7 +81,8 @@ internal static unsafe class PlayerStorageRuntime
         uint[] ids;
         try
         {
-            (categories, flags, ids) = storage.Filter.Compile(storage.Filter.NeedsCatalog ? Items.All : []);
+            (categories, flags, ids) = storage.Filter.Compile(storage.Filter.NeedsCatalog ? Items.All : [],
+                allowNoMatches: storage.FullKey == CloakSlot.StorageKey);
         }
         catch (Exception e) when (!throwing)
         {

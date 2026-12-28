@@ -101,6 +101,9 @@ struct Row {
     bool read_after = false;
     Link replaces;  // the item it replaced (r.flags has KILN_RECEIVED_REPLACES); pide 0: none
     Origin origin;  // WORLD rows: who made the source (apply_origin); UNKNOWN otherwise
+    uint64_t reward = 0;         // the fresh reward (apply_reward); 0: none
+    uint32_t reward_source = 0;  // KILN_GATHER_*
+    uint32_t reward_flags = 0;
 };
 
 struct Result {
@@ -298,6 +301,27 @@ inline KilnItemsReceivedV3 to_v3(const Row& row) {
         std::memcpy(v.source_mod, row.origin.mod, sizeof v.source_mod);
         v.source_mod[sizeof v.source_mod - 1] = 0;
     }
+    return v;
+}
+
+// The fresh reward a commit delivers (v5): straight from the source every arrival that is made new, from the ground the rows
+// of the loose item. What another inventory held is no reward.
+inline void apply_reward(Row* rows, uint32_t n, uint64_t reward, uint32_t source, bool ground) {
+    if (!reward) return;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint32_t kind = rows[i].r.kind;
+        if (ground ? kind != KILN_RECEIVED_WORLD : kind != KILN_RECEIVED_WORLD && kind != KILN_RECEIVED_CREATED) continue;
+        rows[i].reward = reward;
+        rows[i].reward_source = source;
+        rows[i].reward_flags = ground ? static_cast<uint32_t>(KILN_RECEIVED_REWARD_GROUND) : 0u;
+    }
+}
+inline KilnItemsReceivedV5 to_v5(const Row& row) {
+    KilnItemsReceivedV5 v{};
+    v.v3 = to_v3(row);
+    v.reward = row.reward;
+    v.reward_source = row.reward_source;
+    v.reward_flags = row.reward_flags;
     return v;
 }
 

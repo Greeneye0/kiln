@@ -509,9 +509,9 @@ never undone loses them. `BuildOptions.KeepFilledContainers = true` makes a remo
   posted (the `BuildEditingEvent` was, as for any refused edit).
 - **It fails closed.** A prop whose inventory cannot be read is kept too, as `PropRemoveRefusal.ItemsUnreadable`: the
   capability `kiln.items` is off, or the game has not set the inventory up yet (a prop placed this tick; try again on a
-  later tick). A prop with no inventory, or an empty one, is removed as usual; with `kiln.items` off, "no inventory" is
-  the template's game data (`kiln.gamedata`, as the journal decides it), so a rock or a tree still goes, and only when
-  game data cannot say either is it kept. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
+  later tick). A prop with no inventory, or an empty one, is removed as usual. If the read fails, both the template
+  and the live entity must be known to have no inventory for removal to proceed. This protects storage a mod added to
+  an ordinary cabinet. An inventory the game has not set up yet always stays (`ItemsUnreadable`), even
   though the journal records nothing for one: the switch exists to never destroy items.
 - **No race.** The check reads the inventory on the tick right before the game destroys the prop, after the
   `BuildEditingEvent` handlers, so nothing can fill it in between. A mod that reads `Items.Read(e).UsedSlots` first and
@@ -774,7 +774,7 @@ includes session-only keys. Old parked copies are removed after the transfer, wi
 rules. Newer data already on a recreated item is not overwritten; an unsuccessful transfer is named in `Reason` with
 `Complete = false`. Other data kept directly on the old entity and the prop's own water (a barrel's) do not follow it.
 A prop placed and removed in one entry records neither. Where items cannot be read at all, a prop
-whose template has no inventory (game data: no `InventorySetup`; a rock, a tree) records nothing, so its undo stays
+with no `InventorySetup` on either the template or the live entity records nothing, so its undo stays
 complete and its redo works; any other prop is named as above. The undo is in history (`RedoHistory`) as soon as the
 props are back, before the gives end, and the gives run on Kiln's own ticks: a caller that unloads meanwhile does not
 stop them, and the container is left alone by redo while what it holds was not read after them. A job's rollback
@@ -1460,6 +1460,32 @@ untouched):
   clients, and admits Kiln `0.2.0-dev.33.10+` clients automatically when their available memory headroom covers the
   world's voxel usage plus a 16 MiB margin. Worlds that cross the threshold mid-session emit a warning in `kiln.log`
   and server chat for any already-connected incompatible peers.
+
+### Room for animated bodies (`kiln.bodies`, since 1.0)
+
+Each world's animated bodies live in one TLSF heap of a fixed size: 44 MiB in a server's world, 25 MiB for what a player sees,
+16 MiB for their prediction. With `build.body_store_dynamic`, `native/services/build/body_store.{h,cpp}` gives those heaps the same
+growth as the VoxelStore above, but only when something asks: `kiln.playeranim` for mods' player and villager states,
+`kiln.assets` for mods' animation graphs, or the limits registry (`limits.animatedBodyMemory`, `limits.animatedBodies`).
+
+- Before the first request there is no creation hook and Kiln leaves the heaps unread. After the last request goes away
+  `state()` returns `KILN_BODIES_GAME` for future worlds. Existing stores keep their policy until they close.
+- The before hook verifies the heap name and size, attaches the shared allocator and tests space for any extra places.
+  The after hook restores the original count. Prediction keeps eight places. A memory target changes the initial growth
+  step, normally 32 MiB. Steps double up to 256 MiB, subject to available memory and the size of the request.
+- Under pressure, all body heaps share one emergency allocation of up to 4 MiB. A failed request can leave a body still or
+  end the game. `refused` counts requests. One body can issue several.
+- Growth stays off if `bodyStoreDynamic` is false in `kiln/config/build.json` at the first request or the build is
+  unqualified. Only client 27410447 and server 27410843 have been inspected. `why()` and the log give the reason.
+
+A world tick reports growth and failures together. Once the peak reaches 85% of the original size, it includes a sample
+of up to 256 occupied records. Peak use includes the initial space check. Graph sizes are estimates from record pointers.
+No running game has been tested.
+
+The table is `native/core/abi/services/kiln_bodies.h`: `state`, `why`, `store` (one world's numbers), `kinds` (its bodies by graph),
+`sources_json` (who asked), and for Kiln's own services `want` and `ask`. C#: `AnimatedBodies` in Kiln.PlayerAnim
+([guide](../modding/animations.md#room-for-animated-bodies-since-10)). Lab commands of the debug channel: `bodystore` prints every
+store, `bodyballast <MiB>` fills the server world's (0 gives it back). Evidence: `docs/re/build.md` section 20.
 
 ## The `.kschem` format (version 1)
 Little-endian binary:

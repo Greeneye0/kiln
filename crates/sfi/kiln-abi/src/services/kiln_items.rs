@@ -43,6 +43,7 @@ pub const KILN_ITEMS_DRY_RUN: i32 = 64;
 pub const KILN_ITEMS_DURABILITY: i32 = 8192;
 pub const KILN_ITEMS_DYE: i32 = 4096;
 pub const KILN_ITEMS_EQUIP_ANY: u32 = 255;
+pub const KILN_ITEMS_EQUIP_CHECK_WORN: i32 = 8;
 pub const KILN_ITEMS_EQUIP_DRY_RUN: i32 = 2;
 pub const KILN_ITEMS_EQUIP_IN_PLACE: i32 = 4;
 pub const KILN_ITEMS_EQUIP_UNEQUIP: i32 = 1;

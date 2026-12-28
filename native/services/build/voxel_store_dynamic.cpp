@@ -215,6 +215,7 @@ void* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(void* self, size_t size, size_t alig
     InstanceSlot* st = pin_slot(self, pin);
     if (!st) return nullptr;  // stale dispatch after close: self may already have been released
     if (st->kind == StoreKind::Water) return water_store_alloc(*st, self, size, align, flags, tag);
+    if (st->kind == StoreKind::Bodies) return body_store_alloc(*st, self, size, align, flags, tag);
 
     WinOps ops{};
     const ExpandOutcome r = dynamic_alloc_impl(*st, self, size, align, flags, tag, g_off, g_cfg, ops);
@@ -288,6 +289,7 @@ void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(void* self, void* ptr, uint8_t tag) {
     InstanceSlot* st = pin_slot(self, pin);
     if (!st) return;
     if (st->kind == StoreKind::Water) return water_store_free(*st, self, ptr, tag);
+    if (st->kind == StoreKind::Bodies) return body_store_free(*st, self, ptr, tag);
     WinOps ops{};
     dynamic_free_impl(*st, self, ptr, tag, g_off, ops);
 }
@@ -432,6 +434,7 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
     DestroyOutcome outcome{};
     bool had_slot = false;
     uint32_t water_game_answers = 0;
+    BodyStoreNotes body_notes{};
     {
         std::lock_guard<std::mutex> reg_lock(g_reg_mu);
         for (auto& slot : g_slots) {
@@ -439,6 +442,7 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
                 WinOps ops{};
                 outcome = dynamic_destroy_impl(slot, ev.self, g_off, ops);
                 if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(store_growth_index(slot));
+                if (outcome.kind == StoreKind::Bodies) body_notes = body_store_closing(store_growth_index(slot));
                 slot.alloc_ptr.store(nullptr, std::memory_order_release);
                 slot.store_ptr.store(nullptr, std::memory_order_release);
                 had_slot = true;
@@ -449,6 +453,8 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
 
     if (had_slot && outcome.kind == StoreKind::Water) {
         water_store_closed(outcome, water_game_answers);
+    } else if (had_slot && outcome.kind == StoreKind::Bodies) {
+        body_store_closed(outcome, body_notes);
     } else if (had_slot && outcome.kind == StoreKind::Fog) {
         // Nothing to say of a fog store that never grew (each world close would log one).
         if (outcome.released_pools)

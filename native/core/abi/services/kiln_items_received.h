@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * kiln.items.received v4 (v1 since 0.2.0-dev.32.11; the later parts below): every item that enters a player's
+ * kiln.items.received v5 (v1 since 0.2.0-dev.32.11; the later parts below): every item that enters a player's
  * inventories, whoever moved it there, with where it came from. Served by kiln-items.dll; a table of its own (kiln.items
  * does not grow). Capability: items.received (the sigdb feature of the same name). Managed face: Kiln.Items
  * (ItemsReceivedEvent, ReceivedKind, Items.ReceivedEventsAvailable). docs/kiln/services/items.md "Items received";
@@ -49,7 +49,15 @@
  * followed by its item entity: one piece swapped for another of the same item is came 1 and went 1. World load, an area
  * streaming in or out and a holder that goes away are no transaction and so no row. The first listen_contents also puts
  * a hook on the game's "throw this stack away" call, which writes the count to 0 before the commit sees it. While only
- * listen/listen_v2/listen_v3 listeners exist nothing of this is read, and the other way round. */
+ * listen/listen_v2/listen_v3 listeners exist nothing of this is read, and the other way round.
+ *
+ * v5 (since 1.0.0): listen_v5 delivers 200-byte KilnItemsReceivedV5 rows: the v3 row, then the fresh reward the items are:
+ * its number and what made it (kiln_gather.h KILN_GATHER_*). A row carries it when the items came out of a gathered plant, a
+ * felled tree or mined rock, dug ground, a broken object or a caught fish, straight into the bag or as the loose item that
+ * reward put on the ground (KILN_RECEIVED_REWARD_GROUND). Reward 0 means only that Kiln knows of none: a loose item from
+ * before the first listen_v5 or from an earlier session has none either. The number is the one kiln.gather's listeners saw.
+ * An item a player drops and picks up again is a new loose item without a reward. The first listen_v5 puts kiln.gather's
+ * hooks in; where they are off (status lacks KILN_RECEIVED_HAS_REWARDS) the rows come with reward 0. */
 #ifndef KILN_ITEMS_RECEIVED_H
 #define KILN_ITEMS_RECEIVED_H
 #include "../kiln_api.h"
@@ -58,8 +66,8 @@ extern "C" {
 #endif
 
 #define KILN_ITEMS_RECEIVED_SERVICE "kiln.items.received"
-#define KILN_ITEMS_RECEIVED_VERSION 4u /* v2 (0.2.0-dev.32.11) appends listen_v2, v3 (0.2.0-dev.32.12) listen_v3, v4
-                                          (1.0.0) listen_contents; check header.size */
+#define KILN_ITEMS_RECEIVED_VERSION 5u /* v2 (0.2.0-dev.32.11) appends listen_v2, v3 (0.2.0-dev.32.12) listen_v3, v4
+                                          (1.0.0) listen_contents, v5 (1.0.0) listen_v5; check header.size */
 
 /* KilnItemsReceived.kind: where the items came from. Append-only stable codes; a reader treats an unknown code as UNKNOWN. */
 enum {
@@ -142,6 +150,22 @@ typedef struct KilnItemsReceivedV3 {
 /* As KilnItemsReceivedFn, with v3 rows. */
 typedef void(KILN_CALL* KilnItemsReceivedV3Fn)(const KilnItemsReceivedV3* rows, uint32_t count, void* user);
 
+/* KilnItemsReceivedV5.reward_flags (v5, 1.0.0) */
+enum {
+    KILN_RECEIVED_REWARD_GROUND = 0x1u, /* the reward lay on the ground first and was picked up */
+};
+
+/* v5 (1.0.0): a v3 row and the fresh reward it is. 200 bytes; listen_v5 takes exactly this size. */
+typedef struct KilnItemsReceivedV5 {
+    KilnItemsReceivedV3 v3; /* 0: the v3 row */
+    uint64_t reward;        /* 184: the reward's number (KilnGatherReward.id); 0: no fresh reward Kiln knows of */
+    uint32_t reward_source; /* 192: KILN_GATHER_* (kiln_gather.h): what made it; 0 with reward 0 */
+    uint32_t reward_flags;  /* 196: KILN_RECEIVED_REWARD_* */
+} KilnItemsReceivedV5;
+
+/* As KilnItemsReceivedFn, with v5 rows. */
+typedef void(KILN_CALL* KilnItemsReceivedV5Fn)(const KilnItemsReceivedV5* rows, uint32_t count, void* user);
+
 /* KilnItemsContents.flags (v4, 1.0.0) */
 enum {
     KILN_CONTENTS_BY_KILN = 0x1u,      /* every transaction of the step on this holder was a kiln.items request of one owner
@@ -173,6 +197,7 @@ typedef void(KILN_CALL* KilnItemsContentsFn)(const KilnItemsContents* rows, uint
 /* KilnItemsReceivedStatus.reserved2 bits (v3, 0.2.0-dev.32.12; 0 from an older kiln.items) */
 enum {
     KILN_RECEIVED_HAS_CONTENTS = 0x2u, /* v4 (1.0.0): listen_contents works on this build */
+    KILN_RECEIVED_HAS_REWARDS = 0x4u,  /* v5 (1.0.0): the rows of listen_v5 name the fresh reward (items.gathering is on) */
     KILN_RECEIVED_HAS_SOURCE_ORIGIN = 0x1u, /* v3 rows can say MOD: kiln.items found a kiln.spawn with origin() and that
                                                kiln.spawn can check entities (KILN_SPAWN_CAP_ORIGIN) */
 };
@@ -183,7 +208,7 @@ typedef struct KilnItemsReceivedStatus {
     uint8_t hooked;         /* 1: the commit hook is installed (a listener came once) */
     uint16_t reserved;      /* 0 */
     uint32_t listeners;     /* listeners now */
-    uint32_t reserved2;     /* KILN_RECEIVED_HAS_SOURCE_ORIGIN (v3), KILN_RECEIVED_HAS_CONTENTS (v4); 0 from an older one */
+    uint32_t reserved2;     /* KILN_RECEIVED_HAS_*: SOURCE_ORIGIN (v3), CONTENTS (v4), REWARDS (v5); 0 from an older one */
     uint64_t commits;       /* server-world commits the hook read while someone listened */
     uint64_t rows;          /* rows queued */
     uint64_t dropped;       /* rows dropped: more than 4096 waited for delivery */
@@ -211,6 +236,10 @@ typedef struct KilnItemsReceivedApi {
      * where status lacks KILN_RECEIVED_HAS_CONTENTS. Otherwise as listen (the same 64 listeners, end, cancellation). */
     KilnResult(KILN_CALL* listen_contents)(KilnOwner owner, uint32_t record_size, KilnItemsContentsFn fn, void* user,
                                            uint64_t* out_handle);
+    /* v5 (1.0.0; check header.size): listen with KilnItemsReceivedV5 rows (the fresh reward). record_size must be
+     * sizeof(KilnItemsReceivedV5) (200): any other size is KILN_ERR_INVALID_ARGUMENT. Otherwise as listen_v3. */
+    KilnResult(KILN_CALL* listen_v5)(KilnOwner owner, uint32_t record_size, KilnItemsReceivedV5Fn fn, void* user,
+                                     uint64_t* out_handle);
 } KilnItemsReceivedApi;
 
 #ifdef __cplusplus
@@ -237,8 +266,12 @@ static_assert(sizeof(KilnItemsReceivedV3) == 184 && offsetof(KilnItemsReceivedV3
 static_assert(sizeof(void*) != 8 || (offsetof(KilnItemsReceivedApi, listen) == 8 && offsetof(KilnItemsReceivedApi, status) == 24 &&
                                      offsetof(KilnItemsReceivedApi, listen_v2) == 32 &&
                                      offsetof(KilnItemsReceivedApi, listen_v3) == 40 &&
-                                     offsetof(KilnItemsReceivedApi, listen_contents) == 48 && sizeof(KilnItemsReceivedApi) == 56),
-              "KilnItemsReceivedApi is 56 bytes on x64 (v1 ends at 32, v2 at 40, v3 at 48)");
+                                     offsetof(KilnItemsReceivedApi, listen_contents) == 48 &&
+                                     offsetof(KilnItemsReceivedApi, listen_v5) == 56 && sizeof(KilnItemsReceivedApi) == 64),
+              "KilnItemsReceivedApi is 64 bytes on x64 (v1 ends at 32, v2 at 40, v3 at 48, v4 at 56)");
+static_assert(sizeof(KilnItemsReceivedV5) == 200 && offsetof(KilnItemsReceivedV5, reward) == 184 &&
+                  offsetof(KilnItemsReceivedV5, reward_source) == 192 && offsetof(KilnItemsReceivedV5, reward_flags) == 196,
+              "KilnItemsReceivedV5 layout");
 static_assert(sizeof(KilnItemsContents) == 48 && offsetof(KilnItemsContents, player) == 16 &&
                   offsetof(KilnItemsContents, owner) == 24 && offsetof(KilnItemsContents, step) == 32,
               "KilnItemsContents layout");

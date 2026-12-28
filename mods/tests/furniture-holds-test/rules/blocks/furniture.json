@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "gameFurniture": {
+    "cabinets": { "pieces": [ "Prop_Decoration_T1_Cabinet_Carved_Wooden_Large" ], "holds": { "slots": 48, "windowTitle": "Pantry" } },
+    "tubs": { "pieces": [ "Prop_Decoration_*_BathroomTub" ], "sits": { "at": [ 0, 0.35, 0 ], "facing": 90 } }
+  }
+}

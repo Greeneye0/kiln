@@ -9,7 +9,8 @@ public sealed partial class HarnessVisuals
     /// get an entity of their own. Since 1.0.</summary>
     /// <param name="player">The player.</param>
     /// <param name="slot"><see cref="VisualSlot.Head"/> to <see cref="VisualSlot.MainHand"/>; a wing is
-    /// <see cref="OpenWing"/>.</param>
+    /// <see cref="OpenWing"/>, a cloak a <see cref="Kiln.Visuals.Set(EntityId, VisualOverride)"/> or the item in
+    /// <see cref="Kiln.Visuals.CloakSlot"/>.</param>
     /// <param name="item">The piece; it needn't be in the player's inventory.</param>
     /// <returns>The entity that is drawn: the player's for armour.</returns>
     /// <exception cref="ArgumentException">Another slot, or no item.</exception>

@@ -5,7 +5,7 @@
 // - MemoryCommitBody: confirm dialog body used ONLY when the Windows commit limit is short by >= 1 GB.
 // Nothing here ever refuses a start or suggests turning off or removing a mod.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Cpu, Info } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, ChevronUp, Info } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api/commands";
 import type { GameId, MemoryNotice, ProfileMemoryEstimate } from "../api/commands";
@@ -342,10 +342,7 @@ export function PlayMemoryStat({ gameId, profileId, variant = "d6" }: {
     <>
       <button type="button" className="k-d6-stat-btn" data-testid="play-memory-stat" onClick={() => setOpen(true)}>
         <i className={`k-d6-dot ${tone}`} aria-hidden />
-        <span className="k-d6-stat-label">
-          <Cpu size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} aria-hidden />
-          {t("memoryNotice.statLabel")}
-        </span>
+        <span className="k-d6-stat-label">{t("memoryNotice.statLabel")}</span>
         <span className={`k-d6-stat-val ${tone === "warn" ? "k-tone-warn" : ""}`}>
           {t("memoryNotice.statValue", { amount })}
         </span>

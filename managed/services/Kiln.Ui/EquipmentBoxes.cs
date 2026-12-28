@@ -15,12 +15,13 @@ internal static class EquipmentBoxes
     // (docs/re/game-ui.md "The Character page's layout"). The boxes stand on that grid, left of the tool and ring slots:
     // column 1 is the first one left of them, rows 3 and 4 are theirs, and above those the stat labels reach 616 units out.
     // The game's own glider is the inner one of the two tool slots (column -1). The cosmetic glider goes beside it, on the free
-    // side towards the character: on the other one the grappling hook is between them (HadToRegister's wish).
+    // side towards the character: on the other one the grappling hook is between them (HadToRegister's wish). The cloak goes
+    // right under that one, beside the rings; further in it would cover the character.
     // kiln-game-value: kept: measured on a picture of the page, not in the game's data; only places Kiln's boxes beside the game's (kiln#408, reviewed)
     private const float Side = 127, ColumnStep = 138, ToolColumn = -566, FirstRow = -401, RowStep = 172,
         ClearOfLabels = 640, UnderTabs = 80, EdgeMargin = 8, ClearOfMiddle = 160;
 
-    private const int LastRow = 4, GliderColumn = -2, GliderRow = 3;
+    private const int LastRow = 4, OwnColumn = -2, GliderRow = 3, CloakRow = 4;
     private const long StatusMs = 4000, OpenMs = 1500;
 
     private static readonly int[] RowOrder = [3, 4, 2, 1, 0];
@@ -133,13 +134,15 @@ internal static class EquipmentBoxes
     /// <summary>The boxes for <paramref name="slots"/> slots on an overlay of <paramref name="screenW"/> x
     /// <paramref name="screenH"/> pixels with the game's canvas <paramref name="game"/>, in reading order, each the size of
     /// the game's own. As many as fit; then the last one left of the page is <see cref="More"/>. None there where the game
-    /// draws its page so large that nothing is free. The slot at index <paramref name="glider"/> (-1: none of them) is the
-    /// cosmetic glider's: it always has the place beside the game's own glider, and the others stand as if it were not there.</summary>
-    internal static Spot[] Place(float screenW, float screenH, UiScaleInfo game, int slots, bool besidePanel = false, int glider = -1)
+    /// draws its page so large that nothing is free. The slots at the indexes <paramref name="glider"/> and
+    /// <paramref name="cloak"/> (-1: none of them) are Kiln's own: the cosmetic glider's always has the place beside the game's
+    /// own glider and the cloak's the one under it, and the others stand as if those were not there.</summary>
+    internal static Spot[] Place(float screenW, float screenH, UiScaleInfo game, int slots, bool besidePanel = false, int glider = -1,
+        int cloak = -1)
     {
         if (slots <= 0 || !(screenW >= 1 && screenH >= 1)) return [];
-        var hasGlider = glider >= 0 && glider < slots;
-        var others = hasGlider ? slots - 1 : slots;
+        bool hasGlider = glider >= 0 && glider < slots, hasCloak = cloak >= 0 && cloak < slots;
+        var others = slots - (hasGlider ? 1 : 0) - (hasCloak ? 1 : 0);
         var (canvasW, canvasH) = EquipmentPanel.Canvas(screenW, screenH, game);
         float ux = screenW / canvasW, uy = screenH / canvasH;
         static float Left(int column) => ToolColumn - column * ColumnStep;
@@ -168,11 +171,14 @@ internal static class EquipmentBoxes
         cells.Sort(static (a, b) => ReadingOrder(a.Row, a.Column, b.Row, b.Column));
         Spot At(int column, int row, int slot) => new(new(screenW / 2 + Left(column) * ux, screenH / 2 + Top(row) * uy,
             Side * ux, Side * uy), slot, column, row);
-        var spots = new List<Spot>(cells.Count + 1);
-        for (var i = 0; i < cells.Count; i++)
-            spots.Add(At(cells[i].Column, cells[i].Row,
-                i == cells.Count - 1 && others > cells.Count ? More : hasGlider && i >= glider ? i + 1 : i));
-        if (hasGlider) spots.Add(At(GliderColumn, GliderRow, glider));
+        var spots = new List<Spot>(cells.Count + 2);
+        for (int i = 0, slot = 0; i < cells.Count; i++, slot++)
+        {
+            while ((hasGlider && slot == glider) || (hasCloak && slot == cloak)) slot++;
+            spots.Add(At(cells[i].Column, cells[i].Row, i == cells.Count - 1 && others > cells.Count ? More : slot));
+        }
+        if (hasGlider) spots.Add(At(OwnColumn, GliderRow, glider));
+        if (hasCloak) spots.Add(At(OwnColumn, CloakRow, cloak));
         spots.Sort(static (a, b) => ReadingOrder(a.Row, a.Column, b.Row, b.Column));
         return [.. spots];
     }
@@ -191,6 +197,10 @@ internal static class EquipmentBoxes
     /// <summary>The index of the cosmetic glider's slot in the sheet, -1 without one.</summary>
     internal static int Glider(EquipmentSheet sheet) =>
         Array.FindIndex(sheet.Slots, static s => s.FullId == CosmeticGliderSlot.FullId);
+
+    /// <summary>The index of the cloak's slot in the sheet, -1 without one.</summary>
+    internal static int Cloak(EquipmentSheet sheet) =>
+        Array.FindIndex(sheet.Slots, static s => s.FullId == CloakSlot.FullId);
 
     private static bool Available(UiDraw ui) => !ui.MenuOpen && !Ui.MenuOpen && UiWidgets.Available && ui.HasLayout;
 
@@ -223,7 +233,7 @@ internal static class EquipmentBoxes
             return;
         }
         var panel = _panelAt is { } at && ui.FrameNumber - at <= 1;
-        var spots = Place(ui.Width, ui.Height, game, sheet.Slots.Length, panel, Glider(sheet));
+        var spots = Place(ui.Width, ui.Height, game, sheet.Slots.Length, panel, Glider(sheet), Cloak(sheet));
         if (!_noRoomSaid && spots.Length < sheet.Slots.Length && !Array.Exists(spots, static s => s.Slot == More))
         {
             UiEngine.Log(LogLevel.Info, "Equipment boxes: no room on the Character page at this game UI size; " +

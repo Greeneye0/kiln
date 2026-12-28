@@ -1108,6 +1108,7 @@ void boot() {
         foreign::wait_for_scanners(g_boot_info.addon_log_size);
         progress_state::step("native-early", "Loading early native mods");
         native_mods::run_early();
+        hooks::chain::set_own_owner(&service_owner);  // before the first mod's hook
         early_hooks = hooks::serve_early();
         progress_state::step("early-plugins");
         early_plugins::run();

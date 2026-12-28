@@ -38,6 +38,7 @@ export const qk = {
   saveSlots: (g: GameId) => ["saves_slots", g] as const,
   /** Under `saves`: whatever refetches the save files refetches this too. */
   saveOldCopies: (g: GameId) => ["saves_list", g, "old"] as const,
+  backupSlots: (g: GameId, b: string) => ["saves_backup_slots", g, b] as const,
   saveArchives: (g: GameId) => ["saves_archives", g] as const,
   saveArchiveSlots: (g: GameId, a: string) => ["saves_archive_slots", g, a] as const,
   profileSaves: (g: GameId) => ["saves_profile_status", g] as const,

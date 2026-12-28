@@ -88,6 +88,26 @@ export function formatSlotLabel(
   return slotKey;
 }
 
+/** The slot with its world's or character's own name in front, when Kiln could read it: "Mega Citadel (World slot 3)". */
+export function formatNamedSlot(slot: Pick<LogicalSaveSlot, "kind" | "format" | "slotKey" | "slotIndex" | "displayName">): string {
+  const label = formatSlotLabel(slot.kind, slot.format, slot.slotKey, slot.slotIndex);
+  const name = slot.displayName?.trim();
+  return name ? `${name} (${label})` : label;
+}
+
+/** What is in an occupied slot: "Mega Citadel (world2.ksd)", or only the file when it has no readable name. */
+function occupiedBy(o: SlotOccupancy): string {
+  const file = o.existingFile ?? o.file;
+  const name = o.existingName?.trim();
+  return name ? `${name} (${file})` : file;
+}
+
+/** The own name of an archived world or character, when the archive's name doesn't say it already. */
+function ownNameOf(a: SaveArchive | null): string | null {
+  const name = a?.displayName?.trim();
+  return name && !a!.name.includes(name) ? name : null;
+}
+
 /** Prominent warning shown before freeing a slot inside Steam Cloud (`userdata/<id>/1203620/remote`). */
 export function SteamCloudFreeWarning() {
   const tr = useT();
@@ -397,8 +417,7 @@ export function ArchiveSlotModal({
 
   useEffect(() => {
     if (open && slot) {
-      const slotLbl = formatSlotLabel(slot.kind, slot.format, slot.slotKey, slot.slotIndex);
-      setName(slot.displayName ? `${slot.displayName} (${slotLbl})` : slotLbl);
+      setName(formatNamedSlot(slot));
       setNote("");
       setFreeSlot(defaultFreeSlot);
     }
@@ -420,7 +439,6 @@ export function ArchiveSlotModal({
   });
 
   if (!slot) return null;
-  const slotLbl = formatSlotLabel(slot.kind, slot.format, slot.slotKey, slot.slotIndex);
   const blocked = !name.trim() || (freeSlot && running);
 
   return (
@@ -428,7 +446,7 @@ export function ArchiveSlotModal({
       open={open}
       onClose={onClose}
       locked={m.isPending}
-      title={tr("saveArchives.archiveTitle", { slot: slotLbl })}
+      title={tr("saveArchives.archiveTitle", { slot: formatNamedSlot(slot) })}
       width={540}
       footer={
         <>
@@ -593,7 +611,7 @@ export function RestoreArchiveModalView({
               options={options.map((o) => {
                 const slotLbl = formatSlotLabel(archive.kind, archive.slotFormat, o.slotKey, o.slotIndex);
                 const label = o.occupied
-                  ? tr("saveArchives.restoreSlotOccupied", { slot: slotLbl, file: o.existingFile ?? o.file })
+                  ? tr("saveArchives.restoreSlotOccupied", { slot: slotLbl, file: occupiedBy(o) })
                   : o.isOriginal
                     ? tr("saveArchives.restoreSlotOriginalFree", { slot: slotLbl })
                     : tr("saveArchives.restoreSlotFree", { slot: slotLbl });
@@ -606,7 +624,7 @@ export function RestoreArchiveModalView({
         {!oldCopy && currentOpt?.occupied && (
           <div className="k-stack" style={{ gap: 10 }}>
             <Banner tone="warn">
-              {tr("saveArchives.restoreOccupiedBanner", { file: currentOpt.existingFile ?? currentOpt.file })}
+              {tr("saveArchives.restoreOccupiedBanner", { file: occupiedBy(currentOpt) })}
             </Banner>
             <Toggle
               checked={confirmOverwrite}
@@ -743,7 +761,8 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
       width: "minmax(0, 1.5fr)",
       render: (a) => (
         <span className="k-row" style={{ gap: 6, minWidth: 0 }}>
-          <span className="k-ellipsis" style={{ fontWeight: 500 }}>{a.name}</span>
+          <span className="k-ellipsis" style={{ fontWeight: 500 }} title={a.name}>{a.name}</span>
+          {ownNameOf(a) && <span className="k-muted k-ellipsis" title={ownNameOf(a)!}>{ownNameOf(a)}</span>}
           {a.hasKilnData && <Badge tone="idle">{tr("saves.kilnDataBadge")}</Badge>}
           {a.note && <span className="k-muted k-ellipsis">{a.note}</span>}
         </span>
@@ -850,7 +869,9 @@ export function SaveArchivesCard({ gameId }: { gameId: string }) {
         open={!!deleting}
         onClose={() => setDeleting(null)}
         title={tr("saveArchives.deleteAsk", { name: deleting?.name ?? "" })}
-        message={tr("saveArchives.deleteMessage")}
+        message={ownNameOf(deleting)
+          ? <><b>{formatNamedSlot({ kind: deleting!.kind, format: deleting!.slotFormat, slotKey: deleting!.originalSlot, slotIndex: deleting!.originalSlotIndex, displayName: deleting!.displayName })}</b>. {tr("saveArchives.deleteMessage")}</>
+          : tr("saveArchives.deleteMessage")}
         word={tr("common.confirmWord.delete")}
         action={tr("common.delete")}
         onConfirm={async () => {

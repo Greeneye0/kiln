@@ -113,7 +113,7 @@ enum {
     KIS_DEATH_FOLLOW_GAME = 2, /* the game's own rule (GameSettings.tombstoneMode) decides which stacks go */
 };
 
-/* KilnStorageDef.flags. Reserved for Kiln's own cosmetic glider slot. The same owner replaces just the
+/* KilnStorageDef.flags. Reserved for Kiln's own shared slots (kiln:_e1.glider, kiln:_e1.cloak). The same owner replaces just the
  * nonempty list of accepted ids. The registration, handle and all holders stay live. */
 enum { KIS_DEF_REFRESH_GLIDERS = 1u };
 

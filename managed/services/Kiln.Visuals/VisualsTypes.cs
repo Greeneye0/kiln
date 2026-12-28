@@ -129,6 +129,14 @@ public enum VisualSlot
     /// (experimental).</summary>
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     BodyFeet = 25, // kiln-game-value: not a game value: Kiln's own KilnVisualSlot ABI ordinal
+
+    /// <summary>The cloak on a player's back, beside the chest piece: a mod's cloak (<c>ArmorSlot.Cloak</c>,
+    /// <c>CosmeticSlot.Cloak</c>), worn in the slot of <see cref="Visuals.AddCloakSlot"/> or shown by a mod. It needs nothing
+    /// worn in its place. <see cref="VisualOverride.Hide"/> takes it off the back, <see cref="VisualOverride.Recolor"/> gives the one
+    /// shown other colours. A cape that is part of a chest piece's model isn't this: hide it with the chest piece
+    /// (<see cref="UpperBody"/>). On a joined client <see cref="Visuals.Effective"/> is null for a hidden cloak. The
+    /// inventory's figure doesn't show it. Since 1.0.</summary>
+    Cloak = 26, // kiln-game-value: not a game value: Kiln's own, managed only (native has 26 slots)
 }
 
 /// <summary>Behaviour modifiers for a <see cref="VisualOverride"/>. Since 0.2.0-dev.32.30.</summary>
