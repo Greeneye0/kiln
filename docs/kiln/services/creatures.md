@@ -917,6 +917,11 @@ Since 1.0, appended after `hit_shapes_status` (`header.size` >= 592): `make_nois
 tick; queues a `keen::ecs::NoiseEvent` for the next `kiln_creatures_noise` step, snapshotting sender `EntityTagContainer` tags
 on the tick thread) and `last_noise(entity, &out)` (offset 584; tick; reads `DynamicEnemy01BehaviorState` noise fields
 by runtime reflection into `KilnCreatureLastNoise`; `Creatures.MakeNoise` and `CreatureRef.LastNoise`).
+
+The tick-thread [circle orders](#circle-orders-creaturerefcircle-since-020-dev3342) follow `last_noise`.
+For `header.size` >= 616, `circle_set`, `circle_stop` and `circle_get` occupy offsets 592, 600 and 608.
+They work since 0.2.0-dev.33.42. Builds 33.37 through 33.41 return `KILN_ERR_UNAVAILABLE` there.
+
 Since 0.2.0-dev.33.37, appended after `circle_get` (`header.size` >= 632): `graph_time_get(entity, &out)` (offset 616; tick) and
 `graph_screen_time_get(entity, &out)` (offset 624; a client world's thread): where in its clip a creature is, as
 `KilnCreatureClipTime` (`status`, `share`, `length`, `state`, `node`, `flags`). They only read the creature's own
