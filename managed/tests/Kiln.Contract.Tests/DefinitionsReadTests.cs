@@ -27,6 +27,8 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
 
     public override void Dispose()
     {
+        _afterRead = null;
+        StandInItems.Set([]);
         KilnPaths.Root = _wasRoot;
         DefinitionsExport.ResetForTests();
         GemPlaceholders.ResetForTests();
@@ -96,6 +98,61 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
         DefinitionsExport.Tick(1037);
         Assert.Equal(2, _reads);
         Assert.Contains("\"bench\"", Written(), StringComparison.Ordinal);
+    }
+
+    private static Action? _afterRead;
+
+    [Fact]
+    public void An_export_cannot_erase_a_stand_in_added_after_the_copy()
+    {
+        Setup(6);
+        StandInItems.Set([]);
+        _afterRead = () => StandInItems.Add(2);
+        DefinitionsExport.Tick(12);
+        Assert.True(StandInItems.Has(2));
+        _afterRead = null;
+        DefinitionsExport.Tick(37); // look again even when the revision did not move
+        Assert.False(StandInItems.Has(2));
+        Assert.Equal(2, _reads);
+    }
+
+    [Fact]
+    public void A_world_that_refused_an_item_can_still_be_waiting_for_the_stand_in()
+    {
+        Setup(6);
+        _list = List("head").Replace("\"state\":\"registered\"", "\"state\":\"error\",\"refused\":true", StringComparison.Ordinal);
+        DefinitionsExport.Tick(12);
+        Assert.True(StandInItems.Has(1));
+        _list = List("head");
+        _revision++;
+        DefinitionsExport.Tick(37);
+        Assert.False(StandInItems.Has(1));
+    }
+
+    [Fact]
+    public void The_stand_ins_follow_the_list_with_no_read_of_their_own()
+    {
+        Setup(6);
+        StandInItems.Set([]);
+        _list = List("chest", "head").Replace("\"name\":\"head\"", "\"name\":\"head\",\"placeholder\":true", StringComparison.Ordinal);
+        DefinitionsExport.Tick(12);
+        Assert.Equal((false, true), (StandInItems.Has(1), StandInItems.Has(2)));
+        var version = StandInItems.Version;
+        Export(37, 512);
+        Assert.Equal((1, version), (_reads, StandInItems.Version));
+
+        _list = List("chest", "head");  // the mod is back
+        _revision++;
+        DefinitionsExport.Tick(537);
+        Assert.False(StandInItems.Has(2));
+        Assert.Equal(2, _reads);
+
+        // the record of a mod that went while the server runs says so in its state, a stand-in's too: its id is nobody's
+        _list = List("chest", "head").Replace("\"name\":\"head\",\"state\":\"registered\"",
+            "\"name\":\"head\",\"placeholder\":true,\"state\":\"orphaned\"", StringComparison.Ordinal);
+        _revision++;
+        DefinitionsExport.Tick(562);
+        Assert.False(StandInItems.Has(2));
     }
 
     [Fact]
@@ -176,6 +233,7 @@ public sealed unsafe class DefinitionsReadTests : FakeTableTest
         if (cap <= *length) return ContentNative.BufferTooSmall;
         bytes.CopyTo(new Span<byte>(buffer, (int)cap));
         buffer[bytes.Length] = 0;
+        _afterRead?.Invoke();
         _reads++;  // one read is one full copy (the size is asked first)
         return ContentNative.Ok;
     }

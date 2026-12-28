@@ -36,6 +36,7 @@
 #include "creature_attachments.h"
 #include "creature_model.h"
 #include "figure_lines.h"
+#include "item_lookup.h"
 #include "line_wind.h"
 #include "model_ref.h"
 #include "own_pose_service.h"
@@ -449,7 +450,7 @@ bool mem_current_entity_id(const void* ctx, uint32_t* out_id, void*) {
 
 bool mem_item_registry_find(uint32_t item_id, const void* registry, const void** out_info, void*) {
     if (reinterpret_cast<uintptr_t>(registry) < kMinUserAddr || !out_info || item_id == 0) return false;
-    const auto r = gf::content::itemRegistryFind::call(g_owner, item_id, const_cast<void*>(registry));
+    const auto r = kvis::find_own_item(g_owner, item_id, registry);
     if (!r.ok()) {
         *out_info = nullptr;
         return false;
@@ -1084,11 +1085,14 @@ bool figure_item(uint32_t item, const void* items) {
     return mem_item_registry_find(item, items, &info, nullptr) && info;
 }
 
+// What a worn item hides in the world. The game adds that up from its own lookup, which answers a copy for an item this game
+// lacks, so this asks the same way and not as figure_item does.
 uint32_t figure_hides(uint32_t item, const void* items) {
-    const void* info = nullptr;
     uint32_t hides = 0;
-    if (!mem_item_registry_find(item, items, &info, nullptr) || !info ||
-        !mem_copy_in(reinterpret_cast<uintptr_t>(info) + g_layout.item_hide_mask_off, &hides, sizeof hides, nullptr))
+    if (reinterpret_cast<uintptr_t>(items) < kMinUserAddr || item == 0) return 0;
+    const auto r = gf::content::itemRegistryFind::call(g_owner, item, const_cast<void*>(items));
+    if (!r.ok() || !r.value ||
+        !mem_copy_in(reinterpret_cast<uintptr_t>(r.value) + g_layout.item_hide_mask_off, &hides, sizeof hides, nullptr))
         return 0;
     return hides;
 }

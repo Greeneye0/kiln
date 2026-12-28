@@ -195,6 +195,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     {
         GameDataMissing.ResetForTests();
         MissingContent.ResetForTests();
+        StandInItems.Set([]);
         SavesRuntime.EndSession();
         Defined.Clear();  // definitions live as long as their process
         DefinedBy.Clear();
@@ -1378,6 +1379,29 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Assert.Single(AllLines(), l => l.StartsWith("Warn", StringComparison.Ordinal) && l.Contains($"world {WorldB:D}: its Kiln data cannot be read", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("registered")]
+    [InlineData("pending")]
+    public void A_refused_item_is_already_left_out_before_the_first_export(string state)
+    {
+        WorldWithItems(WorldA, 4, StarGem);
+        Items.Add(Refused(StarGem));
+        _standInState = state;
+        StartServer(WorldA, 5, loads: false);
+        Assert.Single(StandIns(Gem));
+        Assert.True(StandInItems.Has(NewContent.IdOf(Gem)));
+    }
+
+    [Fact]
+    public void A_stand_in_is_known_as_one_from_the_moment_it_is_made()
+    {
+        StandInItems.Set([]);
+        WorldWithItems(WorldA, 4, StarGem);
+        StartServer(WorldA, 5, loads: false);
+        Assert.True(StandInItems.Has(NewContent.Definitions().Single(d => d.Guid == Gem).Id));
+        StandInItems.Set([]);
+    }
+
     [Fact]
     public void Hosted_stand_in_the_registry_did_not_take_counts_as_lost()
     {
@@ -2059,7 +2083,8 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
                 return ContentNative.Ok;
             }
         }
-        Text(_itemDefineRc == ContentNative.Ok ? "{\"state\":\"registered\",\"id\":\"0x00000001\"}" : "{\"error\":\"no such base\"}", report, cap, len);
+        var id = _itemDefineRc == ContentNative.Ok && Defined.Count > 0 ? NewContent.IdOf(Defined[^1].Guid) : 0;
+        Text(_itemDefineRc == ContentNative.Ok ? $"{{\"state\":\"registered\",\"id\":\"0x{id:x8}\"}}" : "{\"error\":\"no such base\"}", report, cap, len);
         return _itemDefineRc;
     }
 

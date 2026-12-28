@@ -438,6 +438,7 @@ internal static class BodyPartSync
                 if (_host.IsServer)
                     foreach (var (entity, list) in Lists) Pending[entity] = list;
         }
+        BodyPlacesClient.FollowStandIns();
         KeyValuePair<uint, PlacedDraw?>[] pending;
         lock (Gate)
         {

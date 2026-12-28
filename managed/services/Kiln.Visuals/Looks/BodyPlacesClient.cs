@@ -13,6 +13,7 @@ internal static class BodyPlacesClient
     /// <summary>Per entity: the places tried on, by their number (null: the place empty).</summary>
     private static readonly Dictionary<uint, Dictionary<uint, PlacedRow?>> Tried = new();
     private static readonly Dictionary<uint, PlacedDraw> Shown = new();
+    private static int _standIns;
 
     /// <summary>Set by the drawing side: writes an entity's list (null: none) into this client's native table.</summary>
     internal static Action<uint, PlacedDraw?>? Write;
@@ -43,6 +44,7 @@ internal static class BodyPlacesClient
             Server.Clear();
             Tried.Clear();
             Shown.Clear();
+            _standIns = StandInItems.Version;
         }
     }
 
@@ -86,12 +88,35 @@ internal static class BodyPlacesClient
         var list = new List<HiddenRegion>();
         foreach (var row in draw.Parts)
         {
+            if (StandInItems.Has(row.Item)) continue;
             var (key, regions) = BodyPlaceCatalog.RegionsOfItem(row.Item);
             list.AddRange(regions.Select(r => new HiddenRegion(new BodyRegionRef(r), key)));
         }
         foreach (var shape in draw.Regions)
             if (BodyPlaceCatalog.RegionByShape(shape) is { } r) list.Add(new HiddenRegion(new BodyRegionRef(r.Key), "server"));
         return list;
+    }
+
+    /// <summary>On the client tick, retry just the lists whose visible parts changed. The server can send the
+    /// list before its definition takes the id back from a stand-in in this client's own world.</summary>
+    internal static void FollowStandIns()
+    {
+        var version = StandInItems.Version;
+        if (version == _standIns) return;
+        uint[] entities;
+        lock (Gate)
+        {
+            _standIns = version;
+            entities = [.. Server.Keys.Union(Tried.Keys)];
+        }
+        foreach (var entity in entities)
+        {
+            var now = Effective(entity);
+            lock (Gate)
+                if (PlacedDraws.Same(Shown.GetValueOrDefault(entity), now)) continue;
+            Write?.Invoke(entity, now);
+            Announce(entity, now);
+        }
     }
 
     /// <summary>All that is drawn on an entity of this client: the server's list with the try-ons.</summary>
@@ -102,9 +127,10 @@ internal static class BodyPlacesClient
         lock (Gate)
         {
             Server.TryGetValue(entity, out var server);
-            if (!Tried.TryGetValue(entity, out var tried)) return server;
-            var rows = (server?.Parts ?? []).Where(r => !tried.ContainsKey(r.Place)).ToList();
-            rows.AddRange(tried.Values.Where(r => r is not null).Select(r => r!.Value));
+            if (!Tried.TryGetValue(entity, out var tried) && (server is null || !server.Parts.Any(r => StandInItems.Has(r.Item)))) return server;
+            var rows = (server?.Parts ?? []).Where(r => tried?.ContainsKey(r.Place) != true && !StandInItems.Has(r.Item)).ToList();
+            if (tried is not null)
+                rows.AddRange(tried.Values.Where(r => r is { } row && !StandInItems.Has(row.Item)).Select(r => r!.Value));
             rows.Sort((a, b) => a.Place.CompareTo(b.Place));
             var regions = server?.Regions ?? [];
             return rows.Count == 0 && regions.Count == 0 ? null : new PlacedDraw(rows, regions);

@@ -38,6 +38,7 @@ public sealed class CharacterEditorPartsTests : IDisposable
 
     public void Dispose()
     {
+        StandInItems.Set([]);
         CharacterEditorRuntime.ResetForTests(null);
         BodyPlaceCatalog.ResetForTests();
         BodyPlaceCatalog.Publish = _oldPublish;
@@ -156,6 +157,62 @@ public sealed class CharacterEditorPartsTests : IDisposable
         CharacterEditor.SetDraft(Now.WithPart(BodyPartSlot.Head, new(Head)));
         Close(applied, mode);
         Assert.True(Shown.IsGame);
+    }
+
+    [Theory]
+    [InlineData(CharacterEditorNative.ModeCreator)]
+    [InlineData(CharacterEditorNative.ModeBarber)]
+    public void A_staged_part_waits_for_its_item_without_changing_the_draft(uint mode)
+    {
+        Open(mode);
+        StandInItems.Add(Head);
+        CharacterEditor.SetDraft(Now.WithPart(BodyPartSlot.Head, new(Head)));
+        Assert.True(Shown.IsGame);
+        Frame();
+        StandInItems.Set([]);
+        Frame();
+        Assert.Equal(Rows((HeadSlot, Head)), Shown.Items);
+        Assert.Equal([Ears], Shown.Draw!.Regions);
+        StandInItems.Add(Head);
+        Frame();
+        Assert.True(Shown.IsGame);
+        Assert.Equal(new LookItemRef(Head), Now.Part(BodyPartSlot.Head));
+        Assert.Single(_host.DraftWrites);
+    }
+
+    [Fact]
+    public void A_staged_missing_part_replaces_the_old_part_in_the_same_place()
+    {
+        const uint other = 0x71000007;
+        PlacedPart("other", other, "tail");
+        Wear(new PlacedDraw([new(Number("tail"), Tail, 0, 0, 0, 0)], []));
+        Open();
+        Assert.Equal(Tail, Assert.Single(Shown.Draw!.Parts).Item);
+        StandInItems.Add(other);
+        CharacterEditor.SetDraft(Now.WithPlace("m:tail", new PlacedPart(new(other))));
+        Assert.True(Shown.IsGame);
+        StandInItems.Set([]);
+        Frame();
+        Assert.Equal(other, Assert.Single(Shown.Draw!.Parts).Item);
+        Assert.Single(_host.DraftWrites);
+    }
+
+    [Fact]
+    public void A_staged_hairstyle_waits_for_its_item_without_changing_the_draft()
+    {
+        Open();
+        StandInItems.Add(Braid);
+        CharacterEditor.SetDraft(Now with { Hair = new LookItemRef(Braid) });
+        Assert.Empty(_host.Previews);
+        Frame();
+        StandInItems.Set([]);
+        Frame();
+        Assert.Equal(Braid, Assert.Single(_host.Previews).Value.HairItem);
+        StandInItems.Add(Braid);
+        Frame();
+        Assert.Empty(_host.Previews);
+        Assert.Equal(new LookItemRef(Braid), Now.Hair);
+        Assert.Single(_host.DraftWrites);
     }
 
     [Fact]
