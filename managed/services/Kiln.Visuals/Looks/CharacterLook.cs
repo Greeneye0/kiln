@@ -229,9 +229,9 @@ public sealed record CharacterLook
     /// <summary>The preset: the body parts (head, torso, arms, legs) the game draws come from it.</summary>
     public CharacterPresetRef Preset { get; init; }
 
-    // A hosted barber's CurrentLook marks a hairstyle or beard tile the player picked, so a mod's unrelated "with" edit
-    // carries it as the player's pick (its unlock applies). Setting the style is the mod's choice, even with the same id.
-    // Not part of the look's value (Equals and GetHashCode leave them out).
+    // CurrentLook can carry a player's barber tile through a mod's unrelated
+    // "with" edit. Assigning the style explicitly is a mod choice, even when
+    // it assigns the same id. These flags are not part of the look's value.
     internal bool BarberHair { get; init; }
     internal bool BarberBeard { get; init; }
 
@@ -287,10 +287,11 @@ public sealed record CharacterLook
 
     /// <summary>Custom body-part overrides on the existing player rig for the 13 body slots other than
     /// <see cref="BodyPartSlot.Hair"/> and <see cref="BodyPartSlot.Beard"/> (which are <see cref="Hair"/> and
-    /// <see cref="Beard"/>). Missing slot: the preset's default part draws. <see cref="LookItemRef.None"/>: the slot is
-    /// hidden. Non-zero item id: that part draws on Kiln clients (carried in Kiln's look overlay; the game's 38-byte look
-    /// stays vanilla-valid for players without Kiln). Prefer <see cref="WithPart"/>, <see cref="WithoutPart"/> and
-    /// <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33.18 (experimental).</summary>
+    /// <see cref="Beard"/>). Missing slot: the preset's default part draws (a mod preset's: its base preset's).
+    /// <see cref="LookItemRef.None"/>: the slot is hidden. Non-zero item id: that part draws on Kiln clients (carried in
+    /// Kiln's look overlay; the game's 38-byte look stays vanilla-valid for players without Kiln). <see cref="WithPreset"/>
+    /// puts a mod preset's own parts here (<see cref="CharacterPresetInfo.Parts"/>). Prefer <see cref="WithPart"/>,
+    /// <see cref="WithoutPart"/> and <see cref="WithoutParts"/> to edit. Since 0.2.0-dev.33.18 (experimental).</summary>
     public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts
     {
         get => _parts;
@@ -370,7 +371,8 @@ public sealed record CharacterLook
         return this with { Parts = next };
     }
 
-    /// <summary>The look with all custom overrides in <see cref="Parts"/> cleared so the preset's body parts draw.</summary>
+    /// <summary>The look with all custom overrides in <see cref="Parts"/> cleared so the preset's body parts draw (a mod
+    /// preset's own parts go too: its base preset's draw; <see cref="WithPreset"/> gives them back).</summary>
     /// <returns>The new look.</returns>
     public CharacterLook WithoutParts() => _parts.Count == 0 ? this : this with { Parts = EmptyParts };
 
@@ -563,10 +565,13 @@ public sealed record CharacterLook
     }
 
     /// <summary>The look with <paramref name="preset"/> applied the way the game's creator applies a preset tile: the
-    /// preset's body type, voice, hairstyle, beard and five colours, and the preset itself, clearing any custom
-    /// <see cref="Parts"/> overrides and every place (a mod's preset that names places fills those).
-    /// <see cref="NewProportions"/> stays (presets don't carry it). A preset <see cref="CharacterCatalog"/> doesn't know only
-    /// changes <see cref="Preset"/> and clears <see cref="Parts"/> and <see cref="Places"/>.</summary>
+    /// preset's body type, voice, hairstyle, beard and five colours, and the preset itself. The custom <see cref="Parts"/>
+    /// overrides and every place go, and the preset's own come in their place (<see cref="CharacterPresetInfo.Parts"/>, and
+    /// the places it names: a mod's preset may give some; the game's give none, their parts are the game's own). Per-slot
+    /// changes after this (<see cref="WithPart"/>, <see cref="WithPlace"/>) win over the preset's.
+    /// <see cref="NewProportions"/> and <see cref="Shape"/> stay (presets don't carry them). A preset
+    /// <see cref="CharacterCatalog"/> doesn't know (a mod that isn't loaded) only changes <see cref="Preset"/> and clears
+    /// <see cref="Parts"/> and <see cref="Places"/>.</summary>
     /// <param name="preset">The preset.</param>
     /// <returns>The new look.</returns>
     public CharacterLook WithPreset(CharacterPresetRef preset)
@@ -576,13 +581,13 @@ public sealed record CharacterLook
         return this with
         {
             Preset = preset, Body = p.Body, Voice = p.Voice, Hair = p.Hair, Beard = p.Beard, HairColor = p.HairColor,
-            BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes, Parts = EmptyParts,
+            BeardColor = p.BeardColor, Skin = p.Skin, EyeBrows = p.EyeBrows, Eyes = p.Eyes, Parts = p.Parts,
             Places = PresetPlaces(preset),
         };
     }
 
     /// <summary>The places a mod's preset names, with the parts loaded now (a part no loaded mod has is left out).</summary>
-    private static IReadOnlyDictionary<BodyPlaceRef, PlacedPart> PresetPlaces(CharacterPresetRef preset)
+    internal static IReadOnlyDictionary<BodyPlaceRef, PlacedPart> PresetPlaces(CharacterPresetRef preset)
     {
         if (ModLooks.Preset(preset.Value)?.Places is not { Count: > 0 } named) return BodyPlaces.Nothing;
         var places = new Dictionary<BodyPlaceRef, PlacedPart>(named.Count);

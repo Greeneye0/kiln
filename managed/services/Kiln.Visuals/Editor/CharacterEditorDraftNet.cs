@@ -16,7 +16,7 @@
 // A server can't see whether that player stands at a barber: the game has no such state in the world.
 //
 // One change: the game's own update arrives some frames before the draft, so once a client says that a draft is staged, the
-// next update of its look waits for the draft, HoldMs at most (AppearanceRuntime.PumpPlayer).
+// next update of its look waits for the draft, HoldMs at most (AppearanceRuntime.ObservePlayer).
 using System.Text;
 using System.Text.Json;
 
@@ -76,7 +76,7 @@ internal static class CharacterEditorDraftNet
     {
         public ulong Opening, Finished;
         public EntityId Player;
-        public CharacterKey Identity;
+        public (CharacterKey Key, ulong Visit) Identity;
         public bool Staged;
         public long HeldSince = -1, NoHoldBefore = long.MinValue, NoDraftBefore = long.MinValue;
         public (LookOverlayValue Layer, CharacterLook Game, long At)? Draft;
@@ -218,7 +218,7 @@ internal static class CharacterEditorDraftNet
                 v.End();
                 v.Opening = m.Opening;
                 v.Player = from.Player;
-                v.Identity = identity ?? CharacterKey.None;
+                v.Identity = identity ?? default;
             }
             if (identity is null || v.Player != from.Player || v.Identity != identity || v.Expired(CharacterEditorOpenNet.Now()))
             {
@@ -402,7 +402,7 @@ internal static class CharacterEditorDraftNet
     internal static string Write(LookOverlayValue layer)
     {
         var said = layer.Copy();
-        said.Regions = null;
+        (said.Regions, said.Extra) = (null, null);
         return JsonSerializer.Serialize(said, CharacterEditorRuntime.OverlayJsonOptions);
     }
 

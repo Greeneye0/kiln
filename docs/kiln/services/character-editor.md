@@ -137,16 +137,24 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
   - When the **barber** applies on a hosted world, Kiln lays the staged overlay over the character's look on the server
     tick and writes it as `Appearance.Set` does, with Source `Barber` (a handler that refuses barber changes refuses it
     too). Only the fields the draft sets change: the character's mod hairstyle, colours, custom body parts and size
-    that the draft doesn't name stay, and a mod preset replaces the stored looks and parts but keeps the size. If the
-    player subsequently clicked a vanilla option for that same field before clicking Apply, the player's newer vanilla
-    pick wins. A mod's hairstyle or beard the player picks in the barber's list needs its `Unlock` (since
-    0.2.0-dev.33.23 also when the draft copies it from `CurrentLook`, or the player picks it after the mod drafted): if
-    the unlock refuses it, the character keeps the style it had when the barber opened and the rest of the draft still
-    applies. A copied pick can instead end on the game style it is based on, when the game's own update for it arrives
-    after Kiln applied the draft; the refused style is never given. A mod gives a style by setting it in its draft
-    (`look with { Hair = style }`). A server the player only joined takes the
-    whole draft too, since 0.2.0-dev.33.42 ([below](#a-draft-on-a-server-the-player-joined)). The figure wears the draft's
-    parts ([since 0.2.0-dev.33.42](#body-parts-in-the-preview-since-020-dev3342)).
+    that the draft doesn't name stay. Drafting a mod preset, even the same one again, replaces the stored looks and
+    body parts and keeps the size. A later vanilla pick that changes a field in the draft bytes wins for that
+    field. On the host, Kiln checks the local player, connection, character key and world before applying a queued draft.
+    A hairstyle or beard tile the player picks requires its unlock in every draft, also when the mod copies
+    it from `CurrentLook`. If the unlock refuses it, the character keeps the style it had and the rest of the
+    draft still applies. A mod grants a style by setting it in its draft (`look with { Hair = style }`).
+    A handler decides every staged draft once, as one `Barber` change when the editor finishes: a preset,
+    parts, a mod's colour or style, or a copied tile, even if the game sends the preset before the
+    styles and colours. Until the editor finishes, `Appearance.Of` keeps the previous look for a matching
+    update and `Appearance.GameLook` exposes the game component. With nothing staged, the game's own
+    update is the player's pick, as without `SetDraft`.
+    If the character's saved data can't be read right now, the draft waits for the next successful read for that player.
+    A newer applied choice takes its place. If the game applies a preset after the host decides the draft,
+    matching changes keep the approved parts, even after a failed write, or restore the prior look on
+    cancellation. A different change or the next barber opening ends this matching.
+    A server the player only joined takes the whole draft too, since 0.2.0-dev.33.42
+    ([below](#a-draft-on-a-server-the-player-joined)). The figure wears the draft's parts, also those of a
+    preset ([since 0.2.0-dev.33.42](#body-parts-in-the-preview-since-020-dev3342)).
 
 ### Body shape in the preview (since 0.2.0-dev.33.42)
 
@@ -216,8 +224,8 @@ void Hover(LookItemRef? chest)
 [Tests only; not yet seen in the game]
 
 With Kiln 0.2.0-dev.33.42 or newer on both sides, the server gets the whole draft when the barber is applied: the shape,
-custom parts, and a mod's preset, styles and colours. It is one `Barber` change with the game's own half in it, asked of the
-same handlers as on a hosted world (there the game's half can come first, as a change of its own).
+custom parts, and a mod's preset, styles and colours. It is one `Barber` change, asked of the same handlers as on a hosted
+world.
 
 ```csharp
 if (!CharacterEditor.KeepsWholeDraft)

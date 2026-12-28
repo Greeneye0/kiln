@@ -403,12 +403,14 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         {
             Preset = _original.Preset.Value, Hair = _original.Hair.Value, Skin = CharacterCatalog.SkinColors[1].Id.Value, Beard = 0x1234, Eyes = 0x99,
             HairColor = ModLooksTests.Ash, Body = (byte)BodyType.Female, Regions = ["m:tail"],
+            Extra = new() { ["later"] = System.Text.Json.JsonSerializer.SerializeToElement(1) },
             Parts = new() { ["Feet"] = ModFeet, ["Head"] = 0, ["Nonsense"] = 0 },
             Places = new() { ["m:nowhere"] = new() { Part = 5 } },
         }, out var unknown);
         Assert.Equal((0u, 0u, 0u, 0u, 0u, ModLooksTests.Ash), (known.Preset, known.Hair, known.Skin, known.Beard, known.Eyes, known.HairColor));
         Assert.Null(known.Body);
         Assert.Null(known.Regions);
+        Assert.Null(known.Extra);
         Assert.Null(known.Places);
         Assert.Equal(["Head"], known.Parts!.Keys);
         Assert.Equal(8, unknown.Count);
@@ -797,7 +799,7 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
         var worn = _original with { Hair = new(ModLooksTests.Braid), Skin = new(ModLooksTests.Ember) };
         Assert.True(Appearance.Set(P, worn));
         ModLooks.Register(new ModPreset("races", "locked", Locked, "Locked", null, _original.Preset,
-            _original with { Preset = new(Locked) }, new Dictionary<int, string>(), null, null, LookUnlock.ModOnly));
+            _original with { Preset = new(Locked) }, new Dictionary<BodyPartSlot, LookItemRef>(), null, null, LookUnlock.ModOnly));
         Hear(new EditorBarberNews(1, EditorBarberNews.Staged));
         Hear(Draft(1, new() { Preset = Locked, Shape = LookShapeValue.From(Tall) }, _looks.GameLook(P.Value)));
         AppearanceRuntime.Pump(1);

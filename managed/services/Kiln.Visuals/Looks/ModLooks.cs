@@ -113,13 +113,44 @@ public sealed class LookUnlock
 internal sealed record ModColor(string Mod, string Block, uint Id, string Name, CharacterColorKind Kind, Color Color, Color Tips,
     CharacterColorRef Base, LookUnlock Unlock);
 
+// A serialized ItemRef can be either a dotted local name or a handle's game name.
+// Qualified references always have exactly one key.
+internal sealed record PresetPartBinding(string Key, string? GameName, Action<BodyPartInfo?, bool> Report)
+{
+    internal bool Matches(string key) => key == Key || (GameName is not null && key.Replace(':', '.') == GameName);
+}
+
 /// <summary>A mod's preset (CharacterPresetBlock): <paramref name="Look"/> is the look it gives (its own fields over its Base
-/// preset's), <paramref name="Parts"/> its body part items (item names, by <c>keen::VisualEquippedItems</c> ordinal: Head 0,
-/// Neck 4 .. Feet 14), kept for the lane that draws body parts (PROPOSAL 3.6): nothing draws them yet.
+/// preset's, no parts), <paramref name="Parts"/> its own body parts, resolved when the block compiled (a mod's part or the
+/// game's; <see cref="LookItemRef.None"/> hides the slot; a slot left out is the base preset's). Never Hair or Beard.
 /// <paramref name="Places"/> are the mods' places it fills: place (full name) to part (block key or short name).</summary>
 internal sealed record ModPreset(string Mod, string Block, uint Id, string Name, string? Group, CharacterPresetRef Base,
-    CharacterLook Look, IReadOnlyDictionary<int, string> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock,
-    IReadOnlyDictionary<string, string>? Places = null);
+    CharacterLook Look, IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts, string? Preview, JsonElement? Data, LookUnlock Unlock,
+    IReadOnlyDictionary<string, string>? Places = null)
+{
+    // the registry's own copy, made with the entry: the catalog reads it later, whatever becomes of the dictionary given
+    public IReadOnlyDictionary<BodyPartSlot, LookItemRef> Parts { get; private init; } = Snapshot(Parts);
+    public IReadOnlyDictionary<string, string>? Places { get; private init; } =
+        Places is null ? null : new Dictionary<string, string>(Places, StringComparer.Ordinal).AsReadOnly();
+    internal IReadOnlyDictionary<BodyPartSlot, PresetPartBinding>? Bindings { get; init; }
+
+    internal ModPreset Bind(BodyPartSlot slot, BodyPartInfo? part)
+    {
+        var copy = new Dictionary<BodyPartSlot, LookItemRef>(Parts);
+        if (part?.Part == slot) copy[slot] = part.Id;
+        else copy.Remove(slot);
+        return this with { Parts = copy.AsReadOnly() };
+    }
+
+    private static IReadOnlyDictionary<BodyPartSlot, LookItemRef> Snapshot(IReadOnlyDictionary<BodyPartSlot, LookItemRef>? parts)
+    {
+        var copy = new Dictionary<BodyPartSlot, LookItemRef>(parts?.Count ?? 0);
+        if (parts is not null)
+            foreach (var (slot, item) in parts)
+                if (Enum.IsDefined(slot) && slot is not (BodyPartSlot.Hair or BodyPartSlot.Beard)) copy[slot] = item;
+        return copy.AsReadOnly();
+    }
+}
 
 /// <summary>A mod's hairstyle or beard (HairBlock, BeardBlock): its item, the game style it is like (the bytes' base, 0: none
 /// known), the colours it is offered in (empty: any), its preview PNG and its block's <c>Name</c> (null: the item's
@@ -145,6 +176,34 @@ internal static class ModLooks
     internal static void Register(ModColor c) => Put(ColorById, ColorOrder, c.Id, c, c.Mod);
     internal static void Register(ModPreset p) => Put(PresetById, PresetOrder, p.Id, p, p.Mod);
     internal static void Register(ModStyle s) => Put(StyleById, StyleOrder, s.Item, s, s.Mod);
+
+    // Body parts may register after the preset, disappear, or come back in another slot. Replace
+    // the registry snapshot only. An already applied look keeps its ids, including unavailable ones.
+    internal static void PartChanged(string? key, BodyPartInfo? part)
+    {
+        if (key is null) return;
+        List<(PresetPartBinding Binding, BodyPartInfo? Part, bool Ambiguous)>? changed = null;
+        lock (Gate)
+        {
+            foreach (var id in PresetOrder)
+            {
+                var preset = PresetById[id];
+                if (preset.Bindings is not { } bindings) continue;
+                foreach (var (slot, binding) in bindings)
+                {
+                    if (!binding.Matches(key)) continue;
+                    var ambiguous = false;
+                    var resolved = binding.GameName is null ? part : CharacterCatalog.ResolveDottedPart(binding, out ambiguous);
+                    preset = preset.Bind(slot, resolved);
+                    PresetById[id] = preset;
+                    (changed ??= []).Add((binding, resolved, ambiguous));
+                }
+            }
+            if (changed is not null) Interlocked.Increment(ref _version);
+        }
+        if (changed is not null)
+            foreach (var change in changed) change.Binding.Report(change.Part, change.Ambiguous);
+    }
 
     private static void Put<T>(Dictionary<uint, T> map, List<uint> order, uint id, T value, string mod)
     {

@@ -1,4 +1,5 @@
 #nullable enable
+[KILNX037]Kiln.CharacterPresetInfo.Parts.get -> System.Collections.Generic.IReadOnlyDictionary<Kiln.BodyPartSlot, Kiln.LookItemRef>!
 [KILNX037]const Kiln.CharacterEditor.PreviewPartsCapability = "visuals.preview_parts" -> string!
 [KILNX037]const Kiln.CharacterEditor.PreviewShapeCapability = "visuals.body_preview" -> string!
 [KILNX037]static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool

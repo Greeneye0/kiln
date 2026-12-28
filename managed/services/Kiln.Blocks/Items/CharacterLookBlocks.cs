@@ -180,9 +180,14 @@ public sealed record CharacterPresetBlock : IBlock
     /// <summary>The eye colour: an eye <see cref="CharacterColorBlock"/> or one of the game's; null: <see cref="Base"/>'s.</summary>
     public LookRef? Eyes { get; init; }
 
-    /// <summary>Body part items by part: <see cref="BodyPart.Head"/> and <see cref="BodyPart.Neck"/> to
-    /// <see cref="BodyPart.Feet"/> (the parts a game preset names). Kept with the preset for the lane that draws body parts
-    /// (character editor PROPOSAL 3.6): nothing draws them yet, and parts left out are <see cref="Base"/>'s.</summary>
+    /// <summary>The preset's own body parts, by part: <see cref="BodyPart.Head"/> and <see cref="BodyPart.Neck"/> to
+    /// <see cref="BodyPart.Feet"/> (the parts a game preset names). Each is a <see cref="BodyPartBlock"/> of that part (this
+    /// mod's by name, another mod's as <c>"mod:name"</c>, or its handle), one of the game's parts of that slot
+    /// (<c>"VC_Body_Chest_01"</c>, <c>CharacterCatalog.Parts</c>), or <c>"none"</c> to hide the slot. A part left out is
+    /// <see cref="Base"/>'s. Applying the preset gives these in place of a character's custom parts (Kiln clients draw them;
+    /// the game's bytes keep <see cref="Base"/>). A part that names nothing of its slot is left out with the mod's error: the
+    /// preset still loads.</summary>
+    [JsonConverter(typeof(PresetPartsConverter))]
     public IReadOnlyDictionary<BodyPart, ItemRef> Parts { get; init; } = new Dictionary<BodyPart, ItemRef>();
 
     /// <summary>Parts in mods' places, by place: the place (a <see cref="BodyPlaceBlock"/> of this mod by its name, or
@@ -204,11 +209,35 @@ public sealed record CharacterPresetBlock : IBlock
     /// <see cref="CharacterPresetInfo.Data"/>. Null: none.</summary>
     public object? Data { get; init; }
 
-    // Extension point (char-1b-body, the body lane): a body shape (height, proportions) will be a field here, lowered into
-    // the look layer's body scale with the rest of the preset. Left out until that lane's BodyShape lands.
+    // A body shape (BodyShape) is no field of a preset yet: applying a preset keeps the character's size.
 
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
+}
+
+// The default enum dictionary converter accepts numbers and combines comma-separated names as flags.
+// BodyPart is a slot, so those can silently replace or hide a different part.
+internal sealed class PresetPartsConverter : JsonConverter<IReadOnlyDictionary<BodyPart, ItemRef>>
+{
+    public override IReadOnlyDictionary<BodyPart, ItemRef> Read(ref Utf8JsonReader r, Type type, JsonSerializerOptions options)
+    {
+        if (r.TokenType != JsonTokenType.StartObject) throw new JsonException("parts must be an object of slot names and items");
+        var parts = new Dictionary<BodyPart, ItemRef>();
+        while (r.Read() && r.TokenType != JsonTokenType.EndObject)
+        {
+            var slot = NamedEnumConverter<BodyPart>.Parse(r.GetString());
+            if (!r.Read() || r.TokenType != JsonTokenType.String) throw new JsonException($"parts.{slot} requires an item name or \"none\"");
+            if (!parts.TryAdd(slot, new ItemRef(r.GetString()!))) throw new JsonException($"duplicate body part slot {slot}");
+        }
+        return parts;
+    }
+
+    public override void Write(Utf8JsonWriter w, IReadOnlyDictionary<BodyPart, ItemRef> parts, JsonSerializerOptions options)
+    {
+        w.WriteStartObject();
+        foreach (var (slot, item) in parts) w.WriteString(NamedEnumConverter<BodyPart>.Name(slot), item.Value);
+        w.WriteEndObject();
+    }
 }
 
 internal static partial class Compiler
@@ -270,12 +299,27 @@ internal static partial class Compiler
             EyeBrows = p.EyeBrows is { } eb ? LookColor(ctx, eb, CharacterColorKind.EyeBrows, "eyeBrows") : b.EyeBrows,
             Eyes = p.Eyes is { } e ? LookColor(ctx, e, CharacterColorKind.Eyes, "eyes") : b.Eyes,
         };
-        var parts = new Dictionary<int, string>();
+        var parts = new Dictionary<BodyPartSlot, LookItemRef>();
+        var bindings = new Dictionary<BodyPartSlot, PresetPartBinding>();
+        var partNames = new JsonObject();
+        var partItems = new JsonObject();
         foreach (var (part, item) in p.Parts ?? new Dictionary<BodyPart, ItemRef>())
         {
             var path = $"parts.{JsonNamingPolicy.CamelCase.ConvertName(part.ToString())}";
             if (!PresetPart(part)) throw new BlockError(ctx.Block, path, "a preset names head and neck to feet; hair, beard and colours have fields of their own");
-            parts[(int)part] = ctx.ItemName(item, path);
+            var slot = (BodyPartSlot)(byte)part;   // the same ordinals (keen::VisualEquippedItems)
+            var resolved = PresetPartItem(ctx, slot, item, path, out var problem, out var key);
+            if (key is not null)
+            {
+                var raw = item.Value.Trim();
+                var dotted = raw.Contains('.') && !raw.Contains(':') ? raw : null;
+                bindings[slot] = WatchPresetPart(low, ctx.Mod, ctx.Block, slot, path, key, dotted, partNames, partItems, problem);
+            }
+            else if (resolved is null) PresetPartRefused(ctx.Mod, ctx.Block, path, problem);
+            if (resolved is not { } value) continue;
+            parts[slot] = value.Item;
+            partNames[part.ToString()] = value.Name;
+            partItems[slot.ToString()] = $"0x{LookApi.Hex(value.Item.Value)}";
         }
         var places = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (place, part) in p.Places ?? new Dictionary<BodyPlaceRef, string>())
@@ -305,16 +349,191 @@ internal static partial class Compiler
             ["group"] = p.Group,
             ["base"] = basePreset.Id.ToString(),
             ["look"] = look.ToHex(),
-            ["parts"] = new JsonObject(parts.Select(kv => KeyValuePair.Create(((BodyPart)kv.Key).ToString(), (JsonNode?)JsonValue.Create(kv.Value)))),
+            ["parts"] = partNames,       // each part's name: an item's game name, a game part's debug name, or "none"
+            ["partItems"] = partItems,   // its item id (0x00000000: hidden)
             ["preview"] = p.Preview,
             ["unlock"] = unlock.DisplayName,
         };
         if (places.Count > 0)
             low.Json["characterPreset"]!["places"] = new JsonObject(places.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
         var entry = new ModPreset(ctx.Mod.Id, name, handle.Id, p.Name, string.IsNullOrWhiteSpace(p.Group) ? null : p.Group.Trim(), basePreset.Id,
-            look, parts, preview, data, unlock, places.Count > 0 ? places : null);
+            look, parts, preview, data, unlock, places.Count > 0 ? places : null) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly() };
         low.AfterCommit(() => ModLooks.Register(entry));
         return handle;
+    }
+
+    /// <summary>A preset's part for <paramref name="slot"/>: a <see cref="BodyPartBlock"/> of the slot (by name, <c>"mod:name"</c>
+    /// or its handle's game name), one of the game's parts of the slot (debug name, display name or 8-digit id), or "none"
+    /// (hidden). Null, with what is wrong, for anything else: the caller leaves the slot to the base preset.</summary>
+    private static (LookItemRef Item, string Name)? PresetPartItem(BlockContext ctx, BodyPartSlot slot, ItemRef r, string path,
+        out string problem, out string? key)
+    {
+        problem = "";
+        key = null;
+        var name = r.Value?.Trim() ?? "";
+        if (name.Length == 0)
+        {
+            problem = "a body part's name, or \"none\", is required";
+            return null;
+        }
+        if (name.Equals("none", StringComparison.OrdinalIgnoreCase)) return (LookItemRef.None, "none");
+        var own = ctx.Mod.Id + ":";
+        var local = name.StartsWith(own, StringComparison.Ordinal) ? name[own.Length..] : name;
+        var colon = name.IndexOf(':');
+        var qualified = colon > 0 && ValidName(name[(colon + 1)..]);
+        // Keep the authored binding even when the provider currently defines another kind of
+        // block, or an unqualified name resolves to a game part before the local block loads.
+        if (qualified) key = name;
+        else if (ValidName(name)) key = own + name;
+        BlockHandle? h;
+        try
+        {
+            // An explicitly qualified local reference still uses this compilation's pending data.
+            // A display name such as "Chest: Male Elder" is not a mod key.
+            h = colon < 0 || qualified ? ctx.Find(local, path) : null;
+            if (colon < 0 && HandleByGameName(ctx, name, path) is { } handle)
+            {
+                if (h is not null && h != handle)
+                {
+                    problem = $"ambiguous item \"{name}\": use \"{h}\" or \"{handle}\"";
+                    return null;
+                }
+                h = handle;
+            }
+        }
+        catch (BlockError e)
+        {
+            // another mod that isn't loaded, or a block of this mod that failed to compile: the slot is left to the base
+            problem = e.Block == ctx.Block ? e.Problem : e.Message;
+            return null;
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
+        {
+            // Pending data is parsed on first reference. Its own data pass also reports the bad block.
+            problem = $"could not read body part \"{name}\": {e.Message}";
+            return null;
+        }
+        if (h is BlockHandle<BodyPartBlock> part)
+        {
+            key = part.ToString();
+            if (part.Block.Part == slot) return (new LookItemRef(part.Id), part.GameName);
+            problem = $"\"{name}\" is a body part for the {PartText(part.Block.Part)}, not the {PartText(slot)}";
+            return null;
+        }
+        if (h != null)
+        {
+            problem = h switch
+            {
+                BlockHandle<HairBlock> => $"\"{name}\" is a hairstyle: a preset names it in \"hair\"",
+                BlockHandle<BeardBlock> => $"\"{name}\" is a beard: a preset names it in \"beard\"",
+                BlockHandle<CharacterColorBlock> => $"\"{name}\" is a character colour, no body part",
+                _ => $"\"{name}\" is a {h.BlockType.Name.Replace("Block", "", StringComparison.Ordinal).ToLowerInvariant()}, no body part",
+            };
+            return null;
+        }
+        if (!qualified && CharacterCatalog.FindGamePart(slot, name) is { } game) return (game.Id, game.DebugName.Length > 0 ? game.DebugName : name);
+        if (CharacterCatalog.FindGamePart(null, name) is { } other)
+        {
+            problem = other.Part switch
+            {
+                BodyPartSlot.Hair => $"\"{name}\" is one of the game's hairstyles: a preset names it in \"hair\"",
+                BodyPartSlot.Beard => $"\"{name}\" is one of the game's beards: a preset names it in \"beard\"",
+                _ => $"\"{name}\" is the game's part for the {PartText(other.Part)}, not the {PartText(slot)}",
+            };
+            return null;
+        }
+        if (CharacterCatalog.FindGameStyle(LookItemKind.Hair, name) is not null)
+        {
+            problem = $"\"{name}\" is one of the game's hairstyles: a preset names it in \"hair\"";
+            return null;
+        }
+        if (CharacterCatalog.FindGameStyle(LookItemKind.Beard, name) is not null)
+        {
+            problem = $"\"{name}\" is one of the game's beards: a preset names it in \"beard\"";
+            return null;
+        }
+        var example = CharacterCatalog.Parts(slot).FirstOrDefault(x => !x.IsMod && x.DebugName.Length > 0)?.DebugName;
+        problem = $"no {PartText(slot)} part \"{name}\": a bodyParts block (another mod's as \"mod:name\"), one of the game's " +
+                  (example is null ? "" : $"(as \"{example}\", CharacterCatalog.Parts) ") + "or \"none\"";
+        return null;
+    }
+
+    // An item block's handle written as an ItemRef is its game name, "<mod>.<block>": this mod's (compiled now when its data
+    // file comes later) or a loaded mod's. A game name has no dot.
+    private static BlockHandle? HandleByGameName(BlockContext ctx, string name, string path)
+    {
+        if (name.IndexOf('.') <= 0 || name.IndexOf(':') >= 0) return null;
+        var own = ctx.Mod.Id + ".";
+        BlockHandle? found = null;
+        if (name.StartsWith(own, StringComparison.Ordinal) && name.Length > own.Length
+            && ctx.Find(name[own.Length..], path) is { } mine && mine.GameName == name) found = mine;
+        foreach (var m in Blocks.AllMods)
+        {
+            if (m.Id == ctx.Mod.Id || name.Length <= m.Id.Length + 1 || name[m.Id.Length] != '.' || !name.StartsWith(m.Id, StringComparison.Ordinal)) continue;
+            if (Blocks.Find(name[(m.Id.Length + 1)..], m.Id) is not { } h || h.GameName != name) continue;
+            if (found is not null) throw new BlockError(ctx.Block, path, $"ambiguous item \"{name}\": use \"{found}\" or \"{h}\"");
+            found = h;
+        }
+        return found;
+    }
+
+    private static string PartText(BodyPartSlot slot) => slot switch
+    {
+        BodyPartSlot.EyeBrow => "eyebrow",
+        BodyPartSlot.UpperArms => "upper arms",
+        BodyPartSlot.LowerArms => "lower arms",
+        BodyPartSlot.UpperLegs => "upper legs",
+        BodyPartSlot.LowerLegs => "lower legs",
+        _ => slot.ToString().ToLowerInvariant(),
+    };
+
+    // As BlockIcons' refusal: a part the preset can't give never takes the preset (in players' saves) with it. The mod's
+    // error says what is wrong; the slot draws the base preset's part.
+    private static string PresetPartRefused(ModBlocks mod, string block, string path, string problem, bool pending = false)
+    {
+        var text = $"block {block}, {path}: {problem}; the preset leaves the slot to its base";
+        lock (mod.Errors) mod.Errors.Add(text);
+        mod.ReportDirty = true;
+        if (Lowered._bootLowering) return text;
+        void Log() => BlocksBridge.Log(LogLevel.Error, $"blocks: {mod.Id}: {text}");
+        if (pending) BlockRuntime.AddReady(mod, _ =>
+        {
+            lock (mod.Errors) if (!mod.Errors.Contains(text)) return;
+            Log();
+        });
+        else Log();
+        return text;
+    }
+
+    // Keep the block report consistent with the catalog if the provider loads later or reloads.
+    // Capture only this preset's report, never another mod's handle or its owner.
+    private static PresetPartBinding WatchPresetPart(Lowered low, ModBlocks mod, string block, BodyPartSlot slot, string path,
+        string key, string? dotted, JsonObject names, JsonObject items, string problem)
+    {
+        var field = slot.ToString();
+        string? error = null;
+        if (problem.Length > 0)
+            low.AfterCommit(() => error = PresetPartRefused(mod, block, path, problem, pending: true));
+        return new(dotted is null ? key : $"{mod.Id}:{dotted}", dotted, (part, ambiguous) =>
+        {
+            if (error is not null) lock (mod.Errors) mod.Errors.Remove(error);
+            error = null;
+            if (part?.Part == slot)
+            {
+                names[field] = part.BlockKey!.Replace(':', '.');
+                items[field] = $"0x{LookApi.Hex(part.Id.Value)}";
+            }
+            else
+            {
+                names.Remove(field);
+                items.Remove(field);
+                error = PresetPartRefused(mod, block, path, ambiguous
+                    ? $"ambiguous item \"{dotted}\": use \"mod:name\" to identify the part"
+                    : part is null ? $"body part \"{dotted ?? key}\" is no longer loaded"
+                    : $"\"{part.BlockKey}\" is for the {PartText(part.Part)}, not the {PartText(slot)}", pending: part is null);
+            }
+            mod.ReportDirty = true;
+        });
     }
 
     /// <summary>A colour a look names: a <see cref="CharacterColorBlock"/> of a kind the field takes, or one of the game's.</summary>

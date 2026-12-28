@@ -187,7 +187,7 @@ public sealed class CharacterEditorPartsTests : IDisposable
     {
         const uint raced = 0x71000010;
         ModLooks.Register(new ModPreset("m", "raced", raced, "Raced", null, Preset(0).Id, Game with { Preset = new(raced) },
-            new Dictionary<int, string>(), null, null, LookUnlock.Always));
+            new Dictionary<BodyPartSlot, LookItemRef>(), null, null, LookUnlock.Always));
         LookOverlayValue[] helds = [new(), new() { Parts = new() { ["Head"] = Head, ["Chest"] = OtherChest }, Hair = Braid }];
         LookOverlayValue?[] layers = [null, new() { Parts = new() { ["Chest"] = Chest } }, new() { Preset = raced },
             new() { Preset = raced, Parts = new() { ["Head"] = Head } }, new() { Parts = new() { ["Hands"] = 0 } }];
