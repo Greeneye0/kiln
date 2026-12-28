@@ -39,7 +39,7 @@ GRAVITY = 9.81
 # gives the air its speed for the chains it knows by WIND_MARK (native/services/visuals/line_wind_core.h, which reads the same numbers). Times the mass,
 # so that a heavy chain leans as far as a light one. At WIND_MOST a joint moves with the air in any step the game makes: past it nothing changes, and
 # inverseMass x dragCoefficient stays a number.
-WIND_PER_SECOND = 0.5  # of the air's speed a joint takes on per second at wind 1: a chain leans 11 degrees in the breeze's middle speed, 4 to 18 in its gusts
+WIND_PER_SECOND = 0.5  # of the air's speed a joint takes on per second at wind 1: a chain leans some 14 degrees on average, 0 to 28 as the gusts come and go
 WIND_MOST = 1e6
 WIND_MARK = b"KW1"  # in the three bytes after RenderModelChain2.propagateRotation (a bool, read as one byte), 0 in every other model
 CHAIN_AT, CHAINS2_AT, CHAIN2_SIZE = 0xE0, 8, 140  # RenderModel.chain, RenderModelChainData.chains2, sizeof RenderModelChain2 (rendermodel.PHYSICS_LAYOUTS)

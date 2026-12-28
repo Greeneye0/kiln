@@ -565,6 +565,28 @@ animated pose, the line's joints are slots of the model's palette. So a mod's ow
 The chain's `gravityScale`, `angleLimitCos`, `motionRadius` and linear inertia of a mod's chain may differ from the table above
 (models.md#assetsphysicsjson); the cook writes them into the same Config2 fields.
 
+### Wind (client 27410447) [dis]
+
+The solver has an air speed per chain and a setter for it, and nothing calls the setter. `visuals.line_wind` makes that call
+(`native/services/visuals/line_wind_core.h`, `sigdb/symbols/client.d/line-wind.json`).
+
+| Address | What |
+|---|---|
+| `0xee0b0` | `void(RenderSystem*, RenderInstance*, model data*, pose span*)`: per model and frame, on the pose job's threads, before the step: each chain's colliders and gravity. It works out the breeze at its start and drops the result |
+| `0x1215ea0` / `0x1215d30` | a chain's gravity, straight into a pool (index) / through the queued front end (id) |
+| `0x1215ef0` / `0x1215f40` | a chain's air speed, the same arguments, m/s in the world's axes. **No caller** |
+| `0x100ff0` | where the breeze blows: (−sin 1°, 0, cos 1°). Its speed is 4 + 2.5 × the mean of three cosines (5.87, 2.33 and 0.94 s) of the simulation's clock: 1.5 to 6.5 m/s |
+| `0x197e0`, `0x11340`, `0x89a0` | the step for AVX2, SSE4 and SSE2, chosen at `0x1cd30`: 32 chains a block, three substeps h of a third of the frame (at most 50 ms queued, 33 ms direct) |
+
+- A substep turns the air into the chain's frame and mixes min(1, inverseMass × `dragCoefficient` × h) of (air × h − the joint's motion) into each
+  joint's motion, then come a cap of 1.5 m, damping, gravity, and after them distances, spheres, bend and angle limits; the reach once at the end.
+  A joint's inverse mass is the config's × (1 + 0.35 (i − 1) / (n − 2)), the root's 0.
+- Kiln cooks `dragCoefficient` = 0.5 × `wind` × mass, so the lean doesn't depend on the mass, and marks the chain with `KW1` in the bytes +1 to +3
+  of Chain2: the game reads `propagateRotation` at +0 as one byte. A chain without `wind` keeps drag 0 and no mark. Kiln leaves chains without the
+  mark alone, the game's own too.
+- **Front ends:** the player's world (scene `0x853200`) has the queued one, 512 chains simulated at once out of 2,112 known. The scenes of a figure
+  (inventory, barber, character creation, `0x244280`) step a direct pool of one block, 32 chains for all the figure wears.
+
 ## 10. Changing a living creature's model (33.28; client Steam build of 27410447 / server 27410843) **[dis]**
 
 The client program `dynamic_render_model` (rva `0x30caa0`) gives a creature its body: it takes `ModelResource.model`,

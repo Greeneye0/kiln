@@ -383,9 +383,16 @@ void test_wind_1_moves_a_standing_line_a_little() {
         CHECK_IN(at.low, -4, 10);
         CHECK_IN(at.high, 14, 32);
     }
-    Solver half;
-    half.wind = 0.5;
-    CHECK(swing(half, b, 60, 70).mean < 8.5);
+    // more wind, more lean: the table in docs/kiln/modding/models.md, "Wind on a chain"
+    double before = 0;
+    for (const double wind : {0.3, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0}) {
+        Solver s;
+        s.wind = wind;
+        const Swing at = swing(s, b, 60, 70);
+        std::printf("  wind %g, 5 joints: %.1f to %.1f degrees, %.1f in the middle\n", wind, at.low, at.high, at.mean);
+        CHECK(at.mean > before && at.mean < 90);
+        before = at.mean;
+    }
     // a heavy line leans as far as a light one
     Solver light, heavy;
     light.wind = heavy.wind = 1, light.inverse_mass = 1000, heavy.inverse_mass = 0.01;

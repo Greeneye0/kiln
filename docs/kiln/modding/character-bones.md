@@ -99,7 +99,7 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 |---|---|
 | `name` | The set's name as players read it. Default: the block's name |
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
-| `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`) |
+| `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, and since 1.0 [`wind`](models.md#wind-on-a-chain)) |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
@@ -243,7 +243,8 @@ private void Opened(BoneClipStartedEvent e)
 ```
 
 **Lists.** `CharacterBones.Sets` and `CharacterBones.Clips` are every loaded mod's, with their display names, so another mod can
-offer or play them. Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
+offer or play them. A set's `Lines` (since 1.0) are its swinging lines, each with its first and last bone and its `Wind`.
+Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
 
 ## The order of motion
@@ -271,7 +272,7 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 | Own bones in one set | 153 (the player has 102, and the game counts to 255) |
 | Bones one mesh is weighted to | 256 |
 | Clips one character plays at once | 32 on the player's bones, 64 on sets' own; past that the highest `order`s are kept |
-| A swinging line | 2 to 8 bones, at most 4 balls; no wind, and nothing in the world stops it (`angleLimit` and `reach` hold it back) |
+| A swinging line | 2 to 8 bones, at most 4 balls; nothing in the world stops it (`angleLimit` and `reach` hold it back) |
 | Simulated models the game swings at once | 1,024 per frame |
 | Sets of characters with a pose of their own | 1,024 at once (the game's scene holds 4,096 poses) |
 | One clip file | 32 MiB, 36 minutes |
@@ -280,7 +281,7 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 16 players with two sets each, about 0.2 to 0.3 ms of CPU time per frame, spread over the game's threads. A mod that uses none of this
 costs nothing.
 
-**Not covered:** a whole skeleton of your own with the game's animations; springs of your own (more than 8 bones in a line, wind,
+**Not covered:** a whole skeleton of your own with the game's animations; springs of your own (more than 8 bones in a line,
 changes while running); clips, turns and swinging in the game's
 character previews (inventory, creator, barber) and in the launcher's 3D preview. See [limits.md](limits.md).
 
