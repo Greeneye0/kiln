@@ -189,7 +189,7 @@ reaches those players too.
 
 ## What a player is seen in
 
-`Visuals.Seen(player, slot)` answers for `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`, `Shield`, `MainHand` and `Glider`. A
+`Visuals.Seen(player, slot)` answers for `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`, `Shield`, `MainHand`, `Glider` and `Cloak` ([a mod's cloak](cosmetics.md#a-cloak)). A
 look a mod set wins over the vanity piece, and the vanity piece over the armour. `SeenGear.State` keeps two things apart that
 look alike:
 

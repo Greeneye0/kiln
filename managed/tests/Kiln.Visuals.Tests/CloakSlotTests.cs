@@ -194,6 +194,24 @@ public sealed class CloakSlotTests : IDisposable
         Assert.False(_kit.Run(() => slot.Accepts(_hat)));
     }
 
+    [Fact]
+    public void Putting_one_on_and_taking_it_off_are_changes_of_what_the_player_is_seen_in()
+    {
+        var slot = Ready();
+        var told = new List<SeenGearChangedEvent>();
+        _kit.Run(() => Events.On<SeenGearChangedEvent>(e => { if (e.Slot == VisualSlot.Cloak) told.Add(e); }));
+        _kit.Step(SeenGearWatch.Every + 1);
+        Assert.Empty(told);
+        Put(slot, _wool);
+        Sweep();
+        _kit.Step(SeenGearWatch.Every + 1);
+        Assert.Equal((_player.Entity, _wool), (Assert.Single(told).Player, told[0].Now.Item));
+        Put(slot, ItemId.None);
+        Sweep();
+        _kit.Step(SeenGearWatch.Every + 1);
+        Assert.Equal((2, _wool, false), (told.Count, told[1].Before.Item, told[1].Now.IsShown));
+    }
+
     // ---- no player loses a cloak ----
 
     [Fact]
