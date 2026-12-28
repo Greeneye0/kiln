@@ -186,6 +186,12 @@ enum: Unknown, Empty, OnBody, OwnEntity
 - `Shown { get; init; } -> VisualSlot` — Where the item is shown.
 - `Slot { get; init; } -> ExtraEquipmentSlot` — The extra slot that holds the item.
 
+## SwingingLine `1.0.0` — A line of own bones the game swings (`BoneSetInfo.Lines`).
+- `SwingingLine(string RootBone, string TipBone, double Wind)`
+- `RootBone { get; init; } -> string` — The first bone that swings, as the glTF file has it.
+- `TipBone { get; init; } -> string` — The last bone of the line.
+- `Wind { get; init; } -> double` — How much of the breeze moves it: 0 for none, 1 as the game's cloth is meant to look beside it.
+
 ## VisualColors `0.2.54` — The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye carries (its `itemColorCombinationSetup`), which the game...
 - `VisualColors()`
 - `VisualColors(Color Color0, Color Color1, Color Color2)`
@@ -249,6 +255,7 @@ enum: None, ApplyWhenEmpty, ClearDye, PreserveAnimationSets
 - `static ItemColors(ItemInstanceRef item) -> VisualColors?` `0.2.54` — The tint colours kept on `item` (`Visuals.SetItemColors`), or null when it has none.
 - `static ItemDyeChannels(ItemId item) -> int?` `1.0.0` — Number of dye channels in this item's model (0 to 3), or null if the model or its material data cannot be read here...
 - `static ItemTint(ItemInstanceRef item) -> Color?` `1.0.0` — The stored whole-model colour and strength, or null.
+- `const LineWindCapability = "visuals.line_wind" -> string` `1.0.0` — Capability row for the breeze on swinging lines (`wind` of a model's chains and of a bone set's lines).
 - `static LocalOverlayPreview(string key = "") -> OverlayLayer?` `1.0.0` — This mod's preview with `key` on the local player, or null.
 - `static ModelColorsAvailable { get; } -> bool` `0.2.74` — True when model colours (`Visuals.ModelColorsCapability`) are available in this process.
 - `const ModelColorsCapability = "visuals.model_colors" -> string` `0.2.74` — Capability row for `Visuals.SetModelColors`: on servers (dedicated ones too), which keep the colours and send them...
