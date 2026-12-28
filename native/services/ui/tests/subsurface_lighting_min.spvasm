@@ -1,0 +1,242 @@
+; SPDX-License-Identifier: MIT
+; Synthetic scalar-layout compute shader. No game code or data.
+OpCapability Shader
+%math = OpExtInstImport "GLSL.std.450"
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "cs_main" %normalTex %materialTex %wordTex %shadowTex %depthTex %scene
+OpExecutionMode %main LocalSize 8 8 1
+OpDecorate %normalTex DescriptorSet 2
+OpDecorate %normalTex Binding 5
+OpDecorate %materialTex DescriptorSet 2
+OpDecorate %materialTex Binding 6
+OpDecorate %wordTex DescriptorSet 2
+OpDecorate %wordTex Binding 7
+OpDecorate %scene DescriptorSet 2
+OpDecorate %scene Binding 24
+OpDecorate %shadowTex DescriptorSet 2
+OpDecorate %shadowTex Binding 29
+OpDecorate %depthTex DescriptorSet 2
+OpDecorate %depthTex Binding 33
+OpDecorate %Scene Block
+OpMemberDecorate %Scene 0 Offset 0
+OpMemberDecorate %Scene 1 Offset 32
+OpMemberDecorate %Scene 2 Offset 176
+OpMemberDecorate %Scene 3 Offset 1760
+OpMemberDecorate %Scales 0 Offset 0
+OpMemberDecorate %Scales 1 Offset 4
+OpMemberDecorate %Rows 0 Offset 0
+OpMemberDecorate %Rows 1 Offset 16
+OpMemberDecorate %Rows 2 Offset 32
+OpMemberDecorate %Rows 3 Offset 48
+OpMemberDecorate %Sun 0 Offset 0
+OpMemberDecorate %Sun 1 Offset 12
+OpMemberDecorate %Sun 2 Offset 16
+OpDecorate %thin NoContraction
+OpDecorate %nl NoContraction
+%void = OpTypeVoid
+%fun = OpTypeFunction %void
+%f = OpTypeFloat 32
+%u = OpTypeInt 32 0
+%i = OpTypeInt 32 1
+%b = OpTypeBool
+%bb = OpTypeVector %b 2
+%u2 = OpTypeVector %u 2
+%u3 = OpTypeVector %u 3
+%u4 = OpTypeVector %u 4
+%i2 = OpTypeVector %i 2
+%f2 = OpTypeVector %f 2
+%v = OpTypeVector %f 3
+%v4 = OpTypeVector %f 4
+%color = OpTypeImage %f 2D 2 0 0 1 Unknown
+%bytes = OpTypeImage %u 2D 2 0 0 1 Unknown
+%colorp = OpTypePointer UniformConstant %color
+%bytesp = OpTypePointer UniformConstant %bytes
+%normalTex = OpVariable %colorp UniformConstant
+%materialTex = OpVariable %bytesp UniformConstant
+%wordTex = OpVariable %bytesp UniformConstant
+%shadowTex = OpVariable %colorp UniformConstant
+%depthTex = OpVariable %colorp UniformConstant
+%Scales = OpTypeStruct %f %f
+%Rows = OpTypeStruct %v4 %v4 %v4 %v4
+%Sun = OpTypeStruct %v %f %v
+%Scene = OpTypeStruct %Scales %u2 %Rows %Sun
+%scalep = OpTypePointer Uniform %Scales
+%rowp = OpTypePointer Uniform %Rows
+%sunp = OpTypePointer Uniform %Sun
+%u2p = OpTypePointer Uniform %u2
+%scenep = OpTypePointer Uniform %Scene
+%scene = OpVariable %scenep Uniform
+%scaleValue = OpTypeStruct %f %f
+%rowValue = OpTypeStruct %v4 %v4 %v4 %v4
+%sunValue = OpTypeStruct %v %f %v
+%zero = OpConstant %f 0
+%one = OpConstant %f 1
+%maxByte = OpConstant %f 255
+%invPi = OpConstant %f 0.31830988618
+%black = OpConstantComposite %v %zero %zero %zero
+%white = OpConstantComposite %v %one %one %one
+%null = OpConstantNull %f
+%a = OpConstant %u 0
+%c = OpConstant %u 1
+%d = OpConstant %u 2
+%e = OpConstant %u 3
+%pos = OpConstantComposite %u2 %c %c
+%main = OpFunction %void None %fun
+%entry = OpLabel
+%sizep = OpAccessChain %u2p %scene %c
+%size = OpLoad %u2 %sizep
+%out = OpUGreaterThanEqual %bb %pos %size
+%outside = OpAny %b %out
+%zTex = OpLoad %color %depthTex
+%zFetch = OpImageFetch %v4 %zTex %pos Lod %a
+%depth = OpCompositeExtract %f %zFetch 0
+%tex = OpLoad %color %normalTex
+%matTex = OpLoad %bytes %materialTex
+%glowTex = OpLoad %bytes %wordTex
+%xy = OpBitcast %i2 %pos
+%normal = OpImageFetch %v4 %tex %xy Lod %a
+%bytes4 = OpImageFetch %u4 %matTex %xy Lod %a
+%glow = OpImageFetch %u4 %glowTex %xy Lod %a
+%word = OpCompositeExtract %u %glow 0
+%rgb = OpVectorShuffle %v %normal %normal 0 1 2
+%decoded = OpExtInst %v %math Normalize %rgb
+%flags = OpCompositeExtract %u %bytes4 3
+%flag = OpBitwiseAnd %u %flags %d
+%byte = OpCompositeExtract %u %bytes4 2
+%value = OpConvertUToF %f %byte
+%unit = OpFDiv %f %one %maxByte
+%thin = OpFMul %f %value %unit
+%hasWord = OpINotEqual %b %word %a
+%hasT = OpFOrdGreaterThan %b %thin %zero
+OpSelectionMerge %draw None
+OpBranchConditional %hasWord %decal %draw
+%decal = OpLabel
+OpBranch %draw
+%draw = OpLabel
+%N = OpPhi %v %decoded %entry %white %decal
+%p0 = OpAccessChain %scalep %scene %a
+%factors = OpLoad %Scales %p0
+%vals = OpCopyLogical %scaleValue %factors
+%intensity = OpCompositeExtract %f %vals 0
+%localIntensity = OpCompositeExtract %f %vals 1
+%p3 = OpAccessChain %sunp %scene %e
+%sun = OpLoad %Sun %p3
+%sunData = OpCopyLogical %sunValue %sun
+%direction = OpCompositeExtract %v %sunData 0
+%color0 = OpCompositeExtract %v %sunData 2
+%p2 = OpAccessChain %rowp %scene %d
+%matrix = OpLoad %Rows %p2
+%rows = OpCopyLogical %rowValue %matrix
+%r0 = OpCompositeExtract %v4 %rows 0
+%r1 = OpCompositeExtract %v4 %rows 1
+%r2 = OpCompositeExtract %v4 %rows 2
+%r3 = OpCompositeExtract %v4 %rows 3
+%y = OpFNegate %f %one
+%clip = OpCompositeConstruct %v %one %y %depth
+%x0 = OpVectorShuffle %v %r0 %r0 0 1 2
+%x1 = OpVectorShuffle %v %r1 %r1 0 1 2
+%x2 = OpVectorShuffle %v %r2 %r2 0 1 2
+%x3 = OpVectorShuffle %v %r3 %r3 0 1 2
+%wx = OpDot %f %x0 %clip
+%wy = OpDot %f %x1 %clip
+%wz = OpDot %f %x2 %clip
+%ww = OpDot %f %x3 %clip
+%albedo = OpExtInst %v %math FMix %rgb %black %white
+OpSelectionMerge %mask None
+OpBranchConditional %outside %fog %mask
+%fog = OpLabel
+OpBranch %mask
+%mask = OpLabel
+%sunRGB = OpPhi %v %color0 %draw %white %fog
+%cloud = OpPhi %f %one %draw %zero %fog
+%ambient = OpPhi %f %one %draw %zero %fog
+%st = OpLoad %color %shadowTex
+%sf = OpImageFetch %v4 %st %pos Lod %a
+%shadow = OpCompositeExtract %f %sf 0
+%opacity = OpFMul %f %shadow %cloud
+OpSelectionMerge %test None
+OpBranchConditional %hasT %extra %test
+%extra = OpLabel
+%atten = OpFMul %f %opacity %ambient
+OpBranch %test
+%test = OpLabel
+%amount = OpPhi %f %opacity %mask %atten %extra
+%positive = OpFOrdGreaterThan %b %amount %zero
+OpSelectionMerge %solarEnd None
+OpBranchConditional %positive %solar %solarEnd
+%solar = OpLabel
+OpSelectionMerge %lit None
+OpBranchConditional %outside %tint %lit
+%tint = OpLabel
+OpBranch %lit
+%lit = OpLabel
+%atmo = OpPhi %v %white %solar %rgb %tint
+%dim = OpVectorTimesScalar %v %sunRGB %amount
+%filtered = OpFMul %v %dim %atmo
+%light = OpVectorTimesScalar %v %filtered %intensity
+%nl = OpDot %f %N %direction
+%cos = OpExtInst %f %math NMax %nl %zero
+%energy = OpVectorTimesScalar %v %light %cos
+%front = OpFOrdGreaterThan %b %nl %zero
+OpSelectionMerge %choose None
+OpBranchConditional %front %brdf %choose
+%brdf = OpLabel
+%lambert = OpVectorTimesScalar %v %albedo %invPi
+OpBranch %choose
+%choose = OpLabel
+%weight = OpPhi %v %black %lit %lambert %brdf
+OpSelectionMerge %merge None
+OpBranchConditional %hasT %back %face
+%face = OpLabel
+%diff = OpFMul %v %weight %energy
+%day = OpFAdd %v %black %diff
+OpBranch %merge
+%back = OpLabel
+%other = OpFAdd %v %black %white
+OpBranch %merge
+%merge = OpLabel
+%sum = OpPhi %v %day %face %other %back
+OpBranch %solarEnd
+%solarEnd = OpLabel
+%before = OpPhi %v %black %test %sum %merge
+%raw = OpDot %f %rgb %N
+%cull = OpFOrdLessThanEqual %b %raw %zero
+OpSelectionMerge %check None
+OpBranchConditional %cull %skip %check
+%skip = OpLabel
+OpBranch %check
+%check = OpLabel
+%angle = OpPhi %f %null %skip %raw %solarEnd
+%again = OpFOrdLessThanEqual %b %angle %zero
+OpSelectionMerge %done None
+OpBranchConditional %again %done %point
+%point = OpLabel
+%lightP = OpVectorTimesScalar %v %rgb %localIntensity
+%source = OpFMul %v %lightP %white
+%cosP = OpExtInst %f %math NMax %angle %zero
+%power = OpVectorTimesScalar %v %source %cosP
+%energyP = OpVectorTimesScalar %v %power %ambient
+%positiveP = OpFOrdGreaterThan %b %angle %zero
+OpSelectionMerge %chooseP None
+OpBranchConditional %positiveP %brdfP %chooseP
+%brdfP = OpLabel
+%lambertP = OpVectorTimesScalar %v %albedo %invPi
+OpBranch %chooseP
+%chooseP = OpLabel
+%weightP = OpPhi %v %black %point %lambertP %brdfP
+OpSelectionMerge %mergeP None
+OpBranchConditional %hasT %backP %faceP
+%faceP = OpLabel
+%diffP = OpFMul %v %weightP %energyP
+%dayP = OpFAdd %v %before %diffP
+OpBranch %mergeP
+%backP = OpLabel
+%otherP = OpFAdd %v %before %white
+OpBranch %mergeP
+%mergeP = OpLabel
+%sumP = OpPhi %v %dayP %faceP %otherP %backP
+OpBranch %done
+%done = OpLabel
+%final = OpPhi %v %before %check %sumP %mergeP
+OpReturn
+OpFunctionEnd

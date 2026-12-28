@@ -214,12 +214,16 @@ public:
     }
 
     // "#rrggbb" or "#rgb" -> linear RGB. Colours are written in sRGB; the modules take linear (docs/re/vfx.md 3.6).
-    bool colour(const ojson& v, const std::string& path, float out[3]) {
+    bool colour(const ojson& v, const std::string& path, float out[3], bool straight = false) {
         if (!v.is_string()) {
             err(path, "expected a colour like \"#7fd4ff\", got " + v.dump());
             return false;
         }
         std::string s = v.get<std::string>();
+        if (straight && (s.size() != 7 || s[0] != '#')) {
+            err(path, "expected #rrggbb, got " + v.dump());
+            return false;
+        }
         if (!s.empty() && s[0] == '#') s.erase(0, 1);
         if (s.size() == 3) s = std::string{s[0], s[0], s[1], s[1], s[2], s[2]};
         auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
@@ -231,7 +235,7 @@ public:
         }
         for (int i = 0; i < 3; ++i) {
             const float c = static_cast<float>(hex(s[i * 2]) * 16 + hex(s[i * 2 + 1])) / 255.0f;
-            out[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+            out[i] = straight ? c : c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
         }
         return true;
     }
@@ -768,6 +772,47 @@ void parse_light(P& p, const ojson& v, const std::string& path, LightDef* d) {
     if ((it = find(v, "offset")) != v.end()) p.warn_vec3(*it, at("offset"), -std::numeric_limits<float>::infinity(), -kHuge, kHuge, d->offset);
 }
 
+void parse_subsurface(P& p, const ojson& v, MaterialDef& d, bool wrote_translucent) {
+    if (v.is_boolean()) {
+        if (v.get<bool>()) d.scattering.emplace();
+        return;
+    }
+    if (!v.is_object()) return p.err("subsurface", "expected true, false or an object, got " + v.dump());
+    p.unknown(v, "subsurface", {"color", "radius", "strength", "thickness", "mask", "comment"});
+    SubsurfaceDef s;
+    auto number = [&](const char* field, float lo, float hi, float& out) {
+        const auto it = v.find(field);
+        if (it == v.end()) return;
+        const std::string path = std::string("subsurface.") + field;
+        if (!it->is_number() || !std::isfinite(it->get<double>())) return p.err(path, "expected a number, got " + it->dump());
+        const double x = it->get<double>();
+        if (x == 0) out = 0;
+        else {
+            out = static_cast<float>(std::clamp<double>(x, lo, hi));
+            if (x < lo || x > hi) p.warn(path, it->dump() + " is outside " + P::show(lo) + ".." + P::show(hi) + ", using " + P::show(out));
+        }
+    };
+    auto png = [&](const char* field, std::string& out) {
+        const auto it = v.find(field);
+        if (it == v.end()) return;
+        if (it->is_string()) out = it->get<std::string>();
+        if (out.size() < 4 || out.find('\0') != std::string::npos ||
+            !std::equal(out.end() - 4, out.end(), ".png", [](unsigned char a, char b) { return std::tolower(a) == b; }))
+            p.err(std::string("subsurface.") + field, "expected a path to a PNG in your mod, got " + it->dump());
+    };
+    if (auto it = v.find("color"); it != v.end()) p.colour(*it, "subsurface.color", s.params.color, true);
+    number("radius", subsurface::kRadiusMin, subsurface::kRadiusMax, s.params.radius);
+    number("strength", 0, 1, s.params.strength);
+    png("thickness", s.thickness);
+    png("mask", s.mask);
+    if (s.params.radius == 0) return p.warn("subsurface.radius", "0 gives no scattering, using the game's light");
+    if (!subsurface::unit5(s.params.strength)) return p.warn("subsurface.strength", "zero at the material's precision, using the game's light");
+    if (s.params.color[0] == 0 && s.params.color[1] == 0 && s.params.color[2] == 0)
+        return p.warn("subsurface.color", "#000000 gives no scattering, using the game's light");
+    if (!s.thickness.empty() && wrote_translucent) p.warn("translucent", "subsurface.thickness sets how much light comes through, ignoring translucent");
+    d.scattering = std::move(s);
+}
+
 void kind_defaults(MaterialDef* d) {
     if (d->kind == "metal") {
         d->metallic = 1;
@@ -832,7 +877,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         return false;
     }
     p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment"});
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment", "subsurface", "edits"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -942,9 +987,21 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
             p.err("uvScale", "expected a number or [u, v], got " + it->dump());
         }
     }
+    if ((it = value.find("subsurface")) != value.end()) parse_subsurface(p, *it, def, value.contains("translucent"));
     // The place for a surface shader. Nothing can run one yet, so a material that names one must not silently draw without it.
     if ((it = value.find("shader")) != value.end())
         p.err("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
+    if ((it = value.find("edits")) != value.end()) {
+        Guid g;
+        if (it->is_string() && parse_guid(it->get<std::string>(), &g)) {
+            def.edits = true;
+            def.replaces = g;
+        } else p.err("edits", "expected the GUID of one of the game's materials, got " + it->dump());
+        if (!value.contains("subsurface")) p.err("edits", "say what to change with subsurface");
+        for (auto field = value.begin(); field != value.end(); ++field)
+            if (field.key() != "edits" && field.key() != "comment" && field.key() != "subsurface")
+                p.err(field.key(), "edits takes only subsurface and comment");
+    }
     if ((it = value.find("replaces")) != value.end()) {
         Guid g;
         if (it->is_string() && parse_guid(it->get<std::string>(), &g)) def.replaces = g;

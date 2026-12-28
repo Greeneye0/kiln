@@ -1044,6 +1044,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
              "shown in the game%s", imerr::mode_name(g_imgui_errors),
              g_imgui_errors == imerr::Mode::Break ? "; with a debugger attached, Kiln breaks at each new one" : "");
     overlay_guard_start();
+    subsurface::start();
     fog_shader_start();  // kiln#203: the fog shader patch's switch and state files; its Vulkan hooks ride the overlay's install (vk.cpp)
     mesh_glow_shader_start();  // kiln#325: held-weapon G-buffer shader patch; rides the overlay's Vulkan hooks (vk.cpp)
     vk_memory_check_start();  // the overlay's graphics-memory check: kiln.json ui.overlayMemoryCheck, KILN_UI_MEMORY_CHECK
@@ -1075,6 +1076,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     mglow::init();          // held-weapon mesh glow (0.2.0-dev.33.10, kiln#325): lazy hooks on first glow request
     mcolor::init();         // colours of one entity's model (0.2.0-dev.33.28): lazy hooks on the first one set
     info->on_ready = [](void*) {
+        subsurface::ready();
         game_ready();
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link

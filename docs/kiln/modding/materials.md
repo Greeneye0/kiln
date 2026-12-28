@@ -80,10 +80,124 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `uvScale` | Repeats of every map: a number or `[u, v]`. Textures always wrap | 1 |
 | `shader` | Reserved for surface shaders. Naming one is an error for now | |
 | `was` | The old name after a rename: the id stays | |
+| [`subsurface`](#light-under-the-skin) | `true` for skin, `false` or an object | off |
+| [`edits`](#change-one-of-the-games-own-materials) | GUID of a game material to give `subsurface` | |
 
-PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16384 (sizes above 4096 warn because of memory and cook time). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, or a cache entry that is gone, builds that material again; so does a material no start has used for eight starts. Since 0.2.0-dev.33.31 a Kiln or game update alone builds nothing again: only a Kiln that makes textures differently starts over, and the index of 0.2.0-dev.27 to 33.30 is taken over. What has to be built is built on all processor cores but two (at least four where there are four), and `kiln.log` says how far it is about every five seconds ("vfx: materials 80 of 200"). Deleting the folder is always safe: the next start builds everything. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
+PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16384 (sizes above 4096 warn because of memory and cook time). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC4 for the subsurface map, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, or a cache entry that is gone, builds that material again; so does a material no start has used for eight starts. Since 0.2.0-dev.33.31 a Kiln or game update alone builds nothing again: only a Kiln that makes textures differently starts over, and the index of 0.2.0-dev.27 to 33.30 is taken over. What has to be built is built on all processor cores but two (at least four where there are four), and `kiln.log` says how far it is about every five seconds ("vfx: materials 80 of 200"). Deleting the folder is always safe: the next start builds everything. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
 
 A mistake names the block and the field: `frost-fx: blocks/m.json: materials.steel.roughness: 2 is more than 1`. A wrong block registers nothing, and the file's other blocks still load. Schema: `schema/kiln-vfx.schema.json`.
+
+## Light under the skin
+
+On skin, wax or other soft surfaces, sunlight should spread a little across the edge of a shadow while highlights stay sharp.
+On thin parts such as ears, light from behind should show through.
+
+**Not yet seen in a real game.** Older versions of Kiln refuse a block with a field they don't know. For either
+`subsurface` or `edits`, put `"kiln": ">=<this Kiln>"` in the manifest's `dependencies`, replacing `<this Kiln>`
+with the version that first ships these fields or a newer one.
+
+Start with `"subsurface": true` for skin. To control where light comes through, give it a thickness map.
+
+```json
+{
+  "format": 1,
+  "materials": {
+    "skin": {
+      "albedo": "textures/skin.png",
+      "subsurface": {
+        "color": "#ff6e40",
+        "radius": 6,
+        "strength": 1,
+        "thickness": "textures/skin_t.png",
+        "mask": "textures/skin_m.png"
+      }
+    }
+  }
+}
+```
+
+| Field | What to write | Default |
+|---|---|---|
+| `color` | `#rrggbb`. How far each colour travels as a fraction of the radius. Kiln reads the numbers directly, without gamma correction. All three may be below `ff`. | `#ff6e40` |
+| `radius` | Distance in millimetres, 0.5 to 64 | 6 |
+| `strength` | How much of the light spreads, 0 to 1 | 1 |
+| `thickness` | PNG, red channel. White is thick, black lets light through, as in glTF. | Thick everywhere unless `translucent` says otherwise |
+| `mask` | PNG, red channel. White gives the full effect, grey reduces it, black keeps the game's light. Use full white where light should come through. | White everywhere |
+| `comment` | A note to yourself | Empty |
+
+How to paint `thickness`: black is half a radius thick or less, white is six radii or more, and the greys between
+are even steps. For skin with a radius of 6 mm:
+
+| The part is | Grey (0 to 255) | Light that comes through |
+|---|---|---|
+| 3 mm or thinner, the rim of an ear | 0 | most |
+| 10 mm, the side of a nose or a finger | 54 | a little under half of that |
+| 20 mm | 131 | about an eighth |
+| 36 mm or thicker, a skull, an arm, a body | 255 | none |
+
+For another radius: grey = 255 × (thickness / radius − 0.5) / 5.5. The light starts at nothing next to white, so a
+white that becomes 254 in the compressed texture doesn't show. Paint soft steps on purpose, and keep everything white
+that has bone behind it.
+
+The default `color` was chosen on light skin. The light is multiplied by the albedo, so dark skin shows less of it.
+Check both the darkest and lightest skin colours in the character creator.
+
+Omit `subsurface` or set it to `false` to keep the game's light. Zero radius, zero strength or black also turn it off,
+with a warning. Kiln warns and uses the nearest end of the range for other numbers outside it. The material stores
+32 levels for each number, so a very small strength can round to zero.
+
+On a new material, `translucent` sets how thin the whole surface is. A thickness map takes its place, with a warning
+if you wrote both. The two PNGs share one BC4 texture at the larger width and height. Identical textures count once.
+Without either PNG there is no extra texture. Kiln takes thickness only where the mask is white. Texture
+filtering blends nearby values, so light can still come through at a mask edge. Check the edge from a distance too.
+
+The effect covers characters, items and props drawn by the game's four supported model shaders. Terrain, walls,
+particles, glowing pixels, brushed metal and surfaces using the game's old translucency keep their usual light.
+Torches and lamps soften the turn from light to dark as a surface curves away from them. Only sunlight spreads
+across the edge of a cast shadow. Ambient light stays the same.
+
+**Light under the skin** is on by default. Players can turn it off in settings or set `"ui": {"subsurface": false}`
+in `kiln.json`. `KILN_SUBSURFACE=0` or `1` takes precedence. Changes take effect at the next start. The capability
+`vfx.subsurface` says whether the lighting shader is active. Check `Capabilities.Why("vfx.subsurface")` and
+`kiln.log` if it isn't. Without a mod asking for the effect Kiln leaves the shaders alone for this feature.
+
+## Change one of the game's own materials
+
+Use `edits` to keep a game material and add light under the skin wherever that material is used. For example,
+`char_player_female_face_01_tint` covers the skin of one head. Eyes and lashes have separate materials.
+
+```json
+{
+  "format": 1,
+  "materials": {
+    "face_light": {
+      "edits": "d1555d61-2ed6-41cb-a540-6311cc651983",
+      "subsurface": true
+    }
+  }
+}
+```
+
+```csharp
+Blocks.Define("face_light", new MaterialBlock
+{
+    Edits = "d1555d61-2ed6-41cb-a540-6311cc651983",
+    Subsurface = new SubsurfaceBlock { Color = "#ff6e40", Radius = 6, Strength = 1 },
+});
+```
+
+Only `subsurface` and an optional `comment` go with `edits`. The original textures and settings stay in place,
+except that a mask or thickness map replaces the game's translucency map and strength for the whole material.
+A black mask or the player's switch turns off the effect without restoring the old translucency. Omit both PNGs
+to keep it. To change the surface itself, use [`replaces`](#in-place-of-one-of-the-games-materials).
+Both use the game's GUID and take no new material slot.
+The [same ownership rules](#it-belongs-to-your-mod) apply to either kind of change. The first mod in load order
+wins and the next stands by. Restart to see the change on a model the game already loaded.
+
+`kiln-vfxcook check` checks the fields and PNGs. At startup Kiln reads the material the asset service has for that
+GUID, before applying any material blocks for it. This can include a whole replacement already supplied through
+`assets.json`. If Kiln can't read it, the shader isn't PBR or the layout can't carry the edit safely, Kiln leaves the edit out and says why
+in `kiln.log`. When a material has parts that keep the game's light, Kiln warns and the other parts can still use it.
 
 ## On a model
 In a model step of `assets/cook.json`, `material` and `materialMap` take a block's name as well as a game material ([models.md](models.md)):

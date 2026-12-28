@@ -5519,7 +5519,8 @@
         "dlssBalancedScale": "DLSS render scale, Balanced",
         "dlssPerformanceScale": "DLSS render scale, Performance",
         "dlssUltraPerformanceScale": "DLSS render scale, Ultra Performance",
-        "readout": "Readout"
+        "readout": "Readout",
+        "subsurface": "Light under the skin"
       },
       "upscaler": {
         "title": "Behind the game's FSR 3",

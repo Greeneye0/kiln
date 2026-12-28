@@ -28,7 +28,7 @@ namespace Kiln;
 /// Kiln.Audio will start another pulse.</summary>
 internal sealed record LookSettings(string Look, string Theme, float Background, float Opacity, float Scale, string Language = KilnText.Auto,
     float TextScale = 1f, bool Sounds = true, bool ReducedMotion = false, string Glyphs = "auto", bool KilnMenusAndNotices = true,
-    bool Rumble = false, float RumbleStrength = 1f, int RumbleQuietMs = 300)
+    bool Rumble = false, float RumbleStrength = 1f, int RumbleQuietMs = 300, bool Subsurface = true)
 {
     public static readonly LookSettings Default = new("game", "", 0.55f, 1f, 1f);
     public static readonly string[] Looks = ["game", "translucent", "kiln", "theme"];
@@ -86,7 +86,8 @@ internal sealed record LookSettings(string Look, string Theme, float Background,
         Pick(TextScale, before.TextScale, now.TextScale), Pick(Sounds, before.Sounds, now.Sounds),
         Pick(ReducedMotion, before.ReducedMotion, now.ReducedMotion), Pick(Glyphs, before.Glyphs, now.Glyphs),
         Pick(KilnMenusAndNotices, before.KilnMenusAndNotices, now.KilnMenusAndNotices), Pick(Rumble, before.Rumble, now.Rumble),
-        Pick(RumbleStrength, before.RumbleStrength, now.RumbleStrength), Pick(RumbleQuietMs, before.RumbleQuietMs, now.RumbleQuietMs));
+        Pick(RumbleStrength, before.RumbleStrength, now.RumbleStrength), Pick(RumbleQuietMs, before.RumbleQuietMs, now.RumbleQuietMs),
+        Pick(Subsurface, before.Subsurface, now.Subsurface));
 
     private static T Pick<T>(T file, T before, T now) => EqualityComparer<T>.Default.Equals(before, now) ? file : now;
 
@@ -131,6 +132,13 @@ internal static unsafe class PlayerLook
     /// <summary>Tests: kiln.json somewhere else.</summary>
     internal static string? PathOverride;
 
+    // The graphics page shows changes to the saved preference. Only native startup applies it.
+    internal static bool SubsurfaceAtStart { get; private set; } = true;
+    internal static bool? SubsurfaceOverride => Environment.GetEnvironmentVariable("KILN_SUBSURFACE") switch
+    {
+        "1" => true, "0" => false, _ => null,
+    };
+
     internal static string KilnJson => PathOverride ?? Path.Combine(KilnPaths.Root, "kiln.json");
 
     /// <summary>This kiln.ui takes the player's look (its looks tail).</summary>
@@ -148,6 +156,7 @@ internal static unsafe class PlayerLook
     {
         if (Interlocked.Exchange(ref _started, 1) != 0) return;  // also without the looks tail: the language is read here
         Reload();
+        SubsurfaceAtStart = SubsurfaceOverride ?? Current.Subsurface;
         _watch = new Timer(_ => Poll(), null, 2000, 2000);
     }
 
@@ -281,7 +290,7 @@ internal static unsafe class PlayerLook
             return new LookSettings(look, Str("theme", "").Trim(), Num("background", d.Background), Num("opacity", d.Opacity), Num("scale", d.Scale),
                 Str("language", KilnText.Auto), Num("text_scale", d.TextScale), Bool("sounds", d.Sounds), Bool("reduced_motion", d.ReducedMotion),
                 Str("glyphs", d.Glyphs), Bool("kilnMenusAndNotices", d.KilnMenusAndNotices), Bool("rumble", d.Rumble),
-                Num("rumble_strength", d.RumbleStrength), Int("rumble_quiet_ms", d.RumbleQuietMs)).Clamped();
+                Num("rumble_strength", d.RumbleStrength), Int("rumble_quiet_ms", d.RumbleQuietMs), Bool("subsurface", d.Subsurface)).Clamped();
         }
         catch (JsonException e)
         {
@@ -495,6 +504,7 @@ internal static unsafe class PlayerLook
             ("reduced_motion", s.ReducedMotion ? "true" : "false", s.ReducedMotion == d.ReducedMotion),
             ("glyphs", ShroudForgePackages.Quote(s.Glyphs), s.Glyphs == d.Glyphs),
             ("kilnMenusAndNotices", s.KilnMenusAndNotices ? "true" : "false", s.KilnMenusAndNotices == d.KilnMenusAndNotices),
+            ("subsurface", s.Subsurface ? "true" : "false", s.Subsurface == d.Subsurface),
             ("rumble", s.Rumble ? "true" : "false", s.Rumble == d.Rumble),
             ("rumble_strength", Num(s.RumbleStrength), s.RumbleStrength == d.RumbleStrength),
             ("rumble_quiet_ms", s.RumbleQuietMs.ToString(System.Globalization.CultureInfo.InvariantCulture), s.RumbleQuietMs == d.RumbleQuietMs),
@@ -546,6 +556,7 @@ internal static unsafe class PlayerLook
     internal static void ResetForTests()
     {
         _current = LookSettings.Default;
+        SubsurfaceAtStart = true;
         _glyphsTold = UiGlyphFamily.Auto;
         lock (RumbleLock) _rumbleTold = _rumbleRaised = null;
         _started = 0;

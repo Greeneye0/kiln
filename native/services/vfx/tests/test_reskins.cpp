@@ -94,6 +94,34 @@ int main(int argc, char** argv) {
     require(!reskin_owner_locked("failed") && !g_reskin_owners.count("failed"), "failed owner allocation is never cached as global owner zero");
     owner_failure = false;
 
+    // Both edits of the same GUID consume only the game material's slot. No replacement
+    // bytes may be served until the original can be read.
+    kvb::ModInput a, b;
+    a.id = "a";
+    b.id = "b";
+    const std::string prefix = R"({"materials":{"skin":{"edits":")" + kvb::guid_text(game) + R"(","subsurface":)";
+    a.documents.emplace_back("skin", prefix + "true}}}");
+    b.documents.emplace_back("skin", prefix + R"({"radius":2}}}})");
+    kvb::CookOptions opt;
+    opt.game_has_material = [game](const kvb::Guid& g) { return g == game; };
+    auto result = kvb::cook_mods({a, b}, opt);
+    require(result.errors.empty() && result.materials.size() == 2 && result.resources.size() == 2 && result.warnings.size() == 1,
+            "two edits in load order, with a warning");
+    require(!result.used_materials && !result.used_streamed_textures && result.blobs.empty(), "edits use only what they add");
+    for (int i = 0; i < 2; ++i) {
+        const auto& m = result.materials[i];
+        const auto& s = result.resources[i];
+        require(m.guid == game && s.guid == game && m.subsurface && m.edits && m.replaces && s.override && s.edit &&
+                s.standby == (i != 0) && s.data.empty() && s.mod == m.mod, "deferred mod-owned edit");
+    }
+    require(result.resources[0].edit->word != result.resources[1].edit->word, "each has its own word");
+    a.documents[0].second = prefix + "false}}}";
+    result = kvb::cook_mods({a, b}, opt);
+    require(result.resources.size() == 1 && !result.resources[0].standby && result.resources[0].mod == "b", "off takes no place");
+    opt.game_has_material = [](const kvb::Guid&) { return false; };
+    result = kvb::cook_mods({b}, opt);
+    require(result.resources.empty() && result.materials.empty() && result.errors.at(0).find(".edits:") != std::string::npos, "original keys only");
+
     // A synthetic directory: original material, another type, and nonzero material part. No installed game files are read.
     const fs::path file = fs::path(argv[1]) / "keys.kfc";
     Bytes bytes(0x90 + 3 * 32, 0);

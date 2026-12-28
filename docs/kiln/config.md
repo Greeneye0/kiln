@@ -412,6 +412,7 @@ Settings > Kiln or in the launcher's Settings.
 | `ui.kilnMenusAndNotices` | `true` | `false` keeps Kiln out of the game's menus |
 | `ui.item_icons.max_icons`, `ui.item_icons.max_mib` | `512`, `48` | 64 to 512 icons, 8 to 128 MiB |
 | `ui.overlay` | `"auto"` | `auto`, `on`, `off` |
+| `ui.subsurface` | `true` | Light under the skin for mods that use it. Change it in Settings > Graphics. Applies at the next start. `KILN_SUBSURFACE=0` or `1` overrides it. |
 | `ui.overlayMemoryCheck`, `ui.fogPatch`, `ui.meshGlowPatch`, `ui.backpackScroll` | `true` | |
 | `ui.chatHistory` | `false` | Up/Down history in the chat field |
 | `ui.chatCompletion`, `ui.chatColors`, `ui.chatRich`, `ui.chatPad`, `ui.chatClicks`, `ui.chatLinks`, `ui.chatLog`, `ui.offlineChat` | `true` | [Chat history and the chat log](chat-history.md) |

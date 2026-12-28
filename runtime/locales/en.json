@@ -966,7 +966,11 @@
     "graphics": {
       "name": "Graphics",
       "preset_default": "Default",
-      "render_scale": "Render scale"
+      "render_scale": "Render scale",
+      "lighting": "Lighting",
+      "subsurface": "Light under the skin",
+      "subsurface_about": "Skin and other soft materials get softer edges between light and shadow, and light shines through thin parts such as ears. Only for mods that use it. Changes at the next start.",
+      "subsurface_override": "KILN_SUBSURFACE={value} overrides this setting."
     }
   },
   "set": {

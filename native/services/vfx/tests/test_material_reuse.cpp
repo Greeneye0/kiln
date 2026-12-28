@@ -364,6 +364,15 @@ int main(int argc, char** argv) {
     const auto key = [](const char* n) { return std::make_pair(std::string("test-mod"), std::string(n)); };
     CHECK((recs.by_block[key("m2")].files.size() == 2 && recs.by_block[key("m3")].files.empty()));
 
+    {
+        auto skin = mod;
+        const auto def = kvb::parse_relaxed(R"({"edits":"39745562-5d58-4749-bc64-582e5630324a","subsurface":{"mask":"tex/a.png"}})");
+        skin.documents = {{"skin", ojson{{"materials", {{"skin", def}}}}.dump()}};
+        Records records;
+        auto result = boot(skin, &records, &cache);
+        CHECK(result.materials_built == 1 && records.by_block[key("skin")].subsurface);
+        same_as_today("unchanged edit (one mask)", dir.string(), "skin", def, records, &cache, 0, 1);
+    }
     same_as_today("unchanged (a file)", dir.string(), "m1", m1, recs, &cache, 0, 1);
     same_as_today("unchanged (two files, one shared)", dir.string(), "m2", m2, recs, &cache, 0, 1);
     same_as_today("unchanged (no file)", dir.string(), "m3", m3, recs, &cache, 0, 1);

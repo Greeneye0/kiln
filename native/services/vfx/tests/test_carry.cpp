@@ -29,8 +29,10 @@
 // Every operator new of the arming thread fails while armed: the lookup arms it before it throws, the progress callback (the first thing
 // that thread does after the carry decision) disarms it, so whatever the failure path allocates fails too.
 static thread_local bool g_fail_alloc = false;
+static thread_local unsigned full_images = 0;
 void* operator new(std::size_t n) {
     if (g_fail_alloc) throw std::bad_alloc();
+    if (n == 128 * 128 * 4) ++full_images;
     if (void* p = std::malloc(n ? n : 1)) return p;
     throw std::bad_alloc();
 }
@@ -858,6 +860,59 @@ int main(int argc, char** argv) {
     write_png(dir / "tex/a.png", 64, 64, 1);
     write_png(dir / "tex/b.png", 32, 32, 2);
     write_png(dir / "tex/c.png", 64, 64, 3);
+    {
+        // Crossing two narrow pictures produces two full-sized resizes. Reuse
+        // one for the output rather than holding a third copy of the picture.
+        kvb::MapRecipe recipe;
+        recipe.kind = kvb::MapRecipe::Kind::subsurface;
+        recipe.file[0] = "mask";
+        recipe.file[1] = "thickness";
+        kvb::RawImage image;
+        std::string field, why;
+        auto load = [](const std::string& name, kvb::RawImage* in, std::string*) {
+            in->w = name == "mask" ? 128 : 4;
+            in->h = name == "mask" ? 4 : 128;
+            in->px.assign(in->w * in->h * 4, name == "mask" ? 255 : 0);
+            return true;
+        };
+        full_images = 0;
+        CHECK(kvb::map_pixels(recipe, load, &image, &field, &why));
+        CHECK(full_images <= 2);
+        CHECK(image.w == 128 && image.h == 128 && image.px[0] == 255 && image.px.back() == 255);
+        kvb::ModInput skin;
+        skin.id = "test-mod";
+        skin.dir = dir.string();
+        skin.documents.emplace_back("skin", R"({"materials":{
+            "one":{"subsurface":{"mask":"tex/a.png","thickness":"tex/b.png"}},
+            "two":{"edits":"39745562-5d58-4749-bc64-582e5630324a","subsurface":{"mask":"tex/a.png","thickness":"tex/b.png"}}
+        }})");
+        std::string index;
+        case_("subsurface map shared with an edit", skin, cache, nullptr, 0, 2, &index);
+        case_("both subsurface maps from disk", skin, cache, &index, 2, 0);
+        const auto warm = start(skin, cache, &index);
+        CHECK(warm.r.errors.empty() && warm.r.used_materials == 1 && warm.r.used_streamed_textures == 4);
+        CHECK(warm.r.materials.size() == 2 && warm.r.materials[0].subsurface && warm.r.materials[1].subsurface);
+        // Even with matching file hashes and a matching cache binding, a plain BC4 chain
+        // does not preserve the boundary between mask and thickness.
+        auto old = ojson::parse(index);
+        auto& map = record_json(old, "one")["maps"].back();
+        const std::string key = map["key"], plain = key.substr(0, key.rfind("-skin"));
+        CHECK(plain != key);
+        map["key"] = plain;
+        auto disk = disk_cache(cache);
+        kvb::Bytes chain;
+        CHECK(disk.get(key, &chain) && !chain.empty());
+        chain[0] ^= 1;
+        disk.put(plain, chain);
+        for (const auto& f : fs::directory_iterator(cache)) {
+            auto bind = f.path().stem().string();
+            kvb::Bytes value;
+            if (bind.starts_with("bind-") && disk.get(bind, &value) && std::string(value.begin(), value.end()) == key)
+                disk.put(bind, kvb::Bytes(plain.begin(), plain.end()));
+        }
+        const auto stale = resigned(old);
+        case_("plain BC4 cannot carry a subsurface map", skin, cache, &stale, 0, 2);
+    }
     ojson mats = ojson::object();
     mats["m1"] = kvb::parse_relaxed(R"({"albedo": "tex/a.png", "roughness": 0.5})");
     mats["m2"] = kvb::parse_relaxed(R"({"albedo": "tex/b.png", "normal": {"map": "tex/a.png", "strength": 2}, "metallic": 1})");

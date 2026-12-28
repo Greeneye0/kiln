@@ -173,3 +173,27 @@ These are installed only while the overlay draws (`overlay_drawing_on()`), which
 storage image `g_outputAmbientAndPointLightRadiance`), and its light loop is the shape `fog_patch.cpp` matches: `flags` loaded once
 from `g_lightData` at byte +44 of a 52-byte record, an `OpFAdd` of the loop's running sum and the light's radiance. The rest of the
 reading, with the passes that read `flags`, is [vfx.md](vfx.md) §3.3.
+
+## 6. Light under the skin **[spv] [data]**
+
+The four `Model_GBuffer_*GpuCulling2*` fragment modules write the picture read by the two variants of
+`DeferredLighting`. The survey of 1,144 shader modules found no writer or reader of marker bit 128. Terrain
+writes bit 16 and `BlitStochasticMaterialMaskToDepth` reads it. Screen reflections read both metal and reflectance.
+Those three inputs therefore keep their original meanings.
+
+The material supplies a flag and a parameter word ([vfx.md](vfx.md) §5.2). In
+`native/services/vfx/cook/subsurface.h`, `mark()` describes the model shader's output. A nonzero fourth target
+(glow), bit 2 (brushed surface, direction in that target) or bit 32 (legacy translucency) excludes the pixel.
+At nonzero masked strength, the shader sets bit 128 and stores the 25 bits of colour, strength and distance in
+the fourth target. The layout skips the top bit of each RGB9E5 mantissa and uses exponent 1 or 2. A stock
+lighting shader would see a glow of at most 6.1e-5. A stock model shader ignores the material flag and scales
+the optional map down to a translucency byte of zero.
+
+The translucency byte carries thinness. `ShadowAtlasShadowMaskFill` would put zero on a back face, but with
+nonzero translucency it tests the shadow there. Light through a thin ear can therefore still be blocked by a roof.
+For marked pixels the lighting shader reads the word and thinness, clears the game's glow and translucency inputs
+and changes the diffuse sum only. Sunlight samples nearby marked pixels with weights from their distance in
+millimetres, separately per colour. Point lights use the angle to the light. The normal for highlights, ambient
+light and the brightness estimate use the game's formulas. At the final half-float writes, only marked pixels
+are limited to 0 through 65504, with NaNs replaced by zero. See
+[materials.md](../kiln/modding/materials.md#light-under-the-skin) for the fields and limits.
