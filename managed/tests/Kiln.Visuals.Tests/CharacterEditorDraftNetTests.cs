@@ -9,7 +9,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed class CharacterEditorDraftNetTests : IDisposable
 {
-    private static readonly EntityId P = new(0x8000_0010), Other = new(0x8000_0011);
+    private static readonly EntityId P = new(10), Other = new(11);
     private static readonly CharacterKey Key = new(7, Guid.Parse("11111111-2222-3333-4444-555555555555"));
     private const uint Locked = 0x7e5e7901, ModFeet = 0x51a0c0de;
 
