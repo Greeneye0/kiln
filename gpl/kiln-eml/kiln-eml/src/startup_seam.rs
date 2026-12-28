@@ -131,7 +131,9 @@ pub fn earlier_publication(game: &Utf8Path) -> bool {
 /// The early witness, as `witness_wait` answers it.
 enum Witness {
     Pending,
-    Ready(Arc<Witnessed>),
+    // Start owns the witness until the pass finishes. Keep the answer for later waiters
+    // without keeping the FAT container handles open for the rest of the game.
+    Ready([u8; 16], u64, std::sync::Weak<Witnessed>),
     Refused(String),
 }
 
@@ -379,7 +381,7 @@ fn early_inner(inputs: &EarlyInputs<'_>) -> Result<Plan, String> {
     {
         let mut st = state();
         st.witness = match &witness {
-            Ok(w) => Witness::Ready(w.clone()),
+            Ok(w) => Witness::Ready(w.key.plan_id, w.revision, Arc::downgrade(w)),
             Err(refused) => Witness::Refused(refused.text.clone()),
         };
         st.start = Some(Start {
@@ -1066,8 +1068,8 @@ unsafe extern "C" fn witness_wait(
                 .0;
         }
         match &st.witness {
-            Witness::Ready(w) => {
-                let (plan_id, revision) = (w.key.plan_id, w.revision);
+            Witness::Ready(plan_id, revision, _) => {
+                let (plan_id, revision) = (*plan_id, *revision);
                 st.issued = Some((plan_id, revision));
                 // SAFETY: checked above.
                 unsafe {
@@ -1137,11 +1139,14 @@ unsafe extern "C" fn witness_recheck(
                 return KILN_ERR_UNAVAILABLE;
             }
             match &st.witness {
-                Witness::Ready(witnessed) => witnessed.clone(),
+                Witness::Ready(_, _, witnessed) => match witnessed.upgrade() {
+                    Some(w) => w,
+                    None => return KILN_ERR_UNAVAILABLE,
+                },
                 _ => return KILN_ERR_INVALID_ARGUMENT,
             }
         };
-        // metadata and the small parsed files only: no lock held, nothing loaded
+        // Recheck outside the state lock. A drive without trusted stamps also needs content reads.
         match witnessed.input.check(witnessed.game()) {
             Ok(()) => {
                 // SAFETY: checked above.

@@ -886,10 +886,22 @@ enum Proof {
     Sha256(crate::ownership::Digest),
     /// A large file: its identity and change time, length and last-write time; never read by a check.
     Stamp { stamp: crate::cache::stamp::Stamp, len: u64, modified: std::time::SystemTime },
-    /// A container on a file system without change stamps: its length, its last-write time (ns) and the checksum of a few
-    /// blocks, which a check reads again.
-    Blocks { len: u64, modified: u128, sum: u64 },
+    /// A baseline container on a file system without change stamps.
+    Blocks { len: u64, modified: u128, sample: BlockSample },
 }
+
+/// Keep writers out of the unsampled parts for the lifetime of the witness. Two captures
+/// compare the evidence from their handles, never the handle numbers.
+#[derive(Debug, Clone)]
+struct BlockSample {
+    sum: u64,
+    #[cfg(windows)]
+    _hold: std::sync::Arc<File>,
+}
+impl PartialEq for BlockSample {
+    fn eq(&self, other: &Self) -> bool { self.sum == other.sum }
+}
+impl Eq for BlockSample {}
 
 /// The inputs whose bytes Kiln parses (always hashed) and the large ones (stamped where a stamp can vouch for them).
 const PARSED: [&str; 3] = ["kfc", "kfc.bak", "kfc.bak.integrity"];
@@ -961,7 +973,7 @@ impl InputWitness {
                     match regular(path) {
                         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
                         Err(error) => return Err(error),
-                        Ok(()) => blocks_of(path, Some((*len, *modified)))?,
+                        Ok(()) => blocks_of(path, (*len, *modified))?,
                     }
                 }
                 // a stamped input by its metadata; one absent at the capture by its presence alone
@@ -1073,7 +1085,7 @@ fn capture_large(root: &Path, path: &Path, stamps: bool, containers: usize) -> i
         let (window, modified) = (crate::cache::racy_window(), crate::cache::mtime_ns(&meta)?);
         if !crate::cache::blocks::settled(modified, seen, window) {
             racy = Some((modified as i128).saturating_add((window + crate::cache::blocks::COARSE).as_nanos() as i128));
-        } else if let Some(proof) = blocks_of(path, None)? {
+        } else if let Some(proof) = blocks_of(path, (meta.len(), modified))? {
             return Ok((Some(proof), None));
         }
     }
@@ -1082,16 +1094,27 @@ fn capture_large(root: &Path, path: &Path, stamps: bool, containers: usize) -> i
 
 /// The container at `path` by its length, last-write time and blocks; None when it changed while it was looked at, or is not
 /// of the length and time `expected` (then none of it is read).
-fn blocks_of(path: &Path, expected: Option<(u64, u128)>) -> io::Result<Option<Proof>> {
-    let mut file = File::open(path)?;
+fn blocks_of(path: &Path, expected: (u64, u128)) -> io::Result<Option<Proof>> {
+    let mut options = OpenOptions::new();
+    #[cfg(windows)] {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0x1); // FILE_SHARE_READ only. Kiln never replaces a baseline container.
+    }
+    let mut file = options.read(true).open(path)?;
     let of = |file: &File| -> io::Result<(u64, u128)> { let m = file.metadata()?; Ok((m.len(), crate::cache::mtime_ns(&m)?)) };
     let (len, modified) = of(&file)?;
-    if expected.is_some_and(|e| e != (len, modified)) { return Ok(None); }
+    if expected != (len, modified) { return Ok(None); }
     let sum = match crate::cache::blocks::sample(&mut file, len, |_| {}) {
         Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         sum => sum?,
     };
-    Ok((of(&file)? == (len, modified)).then_some(Proof::Blocks { len, modified, sum }))
+    if of(&file)? != expected { return Ok(None); }
+    let sample = BlockSample {
+        sum,
+        #[cfg(windows)]
+        _hold: std::sync::Arc::new(file),
+    };
+    Ok(Some(Proof::Blocks { len, modified, sample }))
 }
 
 /// The stamp of the regular file at `path`, from a handle that cannot read its bytes; None when the file system reports
@@ -1613,6 +1636,27 @@ pub(crate) mod tests {
         fs::remove_dir_all(game).unwrap();
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn coarse_witness_protects_the_gaps_while_starting() {
+        let _drive = crate::cache::stamp::OnFileSystem::named("FAT32");
+        let game = twenty_contents("coarse-writer", 0);
+        let path = game.join("g_000.dat");
+        let write = || File::options().write(true).open(&path);
+        write().unwrap().set_len(4 << 20).unwrap();
+        write().unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        let witness = InputWitness::capture(&game, "g", 1).unwrap();
+        let copy = witness.clone();
+        drop(witness);
+        assert!(File::open(&path).is_ok());
+        assert!(write().is_err(), "a writer can still change an unsampled byte");
+        assert!(fs::rename(&path, path.with_extension("other")).is_err());
+        copy.check(&game).unwrap();
+        drop(copy);
+        assert!(write().is_ok(), "the witness kept holding a game file after startup");
+        fs::remove_dir_all(game).unwrap();
+    }
+
     /// The startup witness on a drive without change stamps: a check reads a few blocks of each container, and still finds
     /// a changed one; the resources stay hashed.
     #[test]
@@ -1645,6 +1689,18 @@ pub(crate) mod tests {
             assert_eq!(cost(&|| w.check(&dir).unwrap()), (in_full, 2 * 2 * MIB as u64), "{name}");
             assert_eq!(w.settles_in(), None);
             assert_eq!(InputWitness::capture(&dir, "g", 2).unwrap(), w);
+            // On Windows the live holds prevent the following edits (tested separately).
+            // Release those handles to exercise detection too, keeping the exact captured evidence.
+            #[cfg(windows)]
+            let w = {
+                let mut w = w;
+                for (path, proof) in &mut w.inputs {
+                    if let Some(Proof::Blocks { sample, .. }) = proof {
+                        sample._hold = std::sync::Arc::new(File::open(path).unwrap());
+                    }
+                }
+                w
+            };
             let refused = |path: &Path| {
                 let error = w.check(&dir).unwrap_err().to_string();
                 assert!(error.contains("archive input changed") && error.contains(&*path.file_name().unwrap().to_string_lossy()), "{error}");
@@ -1678,6 +1734,7 @@ pub(crate) mod tests {
             let young = InputWitness::capture(&dir, "g", 2).unwrap();
             assert_eq!(cost(&|| young.check(&dir).unwrap()), (in_full + 8 * MIB as u64, 2 * MIB as u64));
             assert!(young.settles_in().is_some());
+            drop(young);
             put("g_001.dat", &vec![1; 8 * MIB]);
         }
         // a file system that cannot be identified: every byte
