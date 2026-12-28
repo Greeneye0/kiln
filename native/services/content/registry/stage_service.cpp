@@ -1150,16 +1150,24 @@ bool left_out(const std::string& mod) {
 }
 bool is_client() { return g_api && g_api->side && g_api->side() == KILN_SIDE_CLIENT; }
 bool compose_scene_views(int64_t* out, std::vector<std::string>* mods) {
-    try {
-        std::string signature;
-        std::vector<Env::DataFile> files;
-        for (RegistrySection& s : registry_sections_naming(discover_packs(&signature), "sceneViews", registry_schema()))
-            files.push_back({s.mod, s.version, s.rel, std::move(s.batches), std::move(s.refused), s.error, s.side});
-        return runner().early_number({"limits", "game:limits", "sceneViews"}, 0, std::move(files), &left_out, out, mods);
-    } catch (const std::exception& e) {
-        LOGW("registry: limits.sceneViews could not be read before the game started (%s): no room for a second view in this start", e.what());
-        return false;
-    }
+    struct Scan { Runner::EarlyFolders folders; std::vector<Env::DataFile> files; };
+    auto scan = scene_views::before_start([] {
+        Scan s;
+        const auto packs = discover_start_packs();
+        if (packs.empty()) return s;
+        for (const auto& p : packs)
+            if (s.folders.generations.emplace(p.mod, uint8_t(p.generation)).second)
+                s.folders.order.emplace_back(p.mod, p.version);
+        for (RegistrySection& section : registry_sections_naming(packs, "sceneViews", registry_schema())) {
+            if (!section.error.empty()) throw std::runtime_error("cannot read registry in " + section.rel + ": " + section.error);
+            s.files.push_back({section.mod, section.version, section.rel, std::move(section.batches), std::move(section.refused), section.error, section.side});
+        }
+        return s;
+    });
+    std::string why;
+    const bool asked = runner().early_number({"limits", "game:limits", "sceneViews"}, 0, std::move(scan.files), &left_out, out, mods, &scan.folders, &why);
+    if (!why.empty()) throw std::runtime_error(why);
+    return asked;
 }
 KilnResult KILN_CALL scene_views_read(KilnSceneViews* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
@@ -1173,8 +1181,15 @@ KilnResult KILN_CALL scene_views_read(KilnSceneViews* out) {
 KilnResult KILN_CALL scene_views_settle(KilnSceneViews* out) {
     if (!out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
     if (!is_client()) return KILN_ERR_UNAVAILABLE;
-    scene_views::settle(&compose_scene_views);
-    return scene_views_read(out);
+    try {
+        scene_views::settle(&compose_scene_views);
+        return scene_views_read(out);
+    } catch (const std::exception& e) {
+        LOGW("registry: limits.sceneViews skipped for this start (%s). The game's settings are unchanged", e.what());
+    } catch (...) {
+        LOGW("registry: could not read limits.sceneViews. The game's settings are unchanged");
+    }
+    return KILN_ERR_UNAVAILABLE;
 }
 const KilnSceneViewsApi kSceneViewsTable = {{sizeof(KilnSceneViewsApi), KILN_SCENE_VIEWS_VERSION}, &scene_views_settle, &scene_views_read};
 

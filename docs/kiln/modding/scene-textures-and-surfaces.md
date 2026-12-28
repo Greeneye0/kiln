@@ -458,8 +458,9 @@ public bool RoomForAView()
 }
 ```
 
-If your mod is installed while the game runs, `Reason` is `NeedsRestart`: tell the player to start the game again. What each reason
-means and what the room costs: [Room for a second view](../render.md#room-for-a-second-view-since-10).
+Use a client or both-sides mod. With no request at startup, a later registry request can produce `NeedsRestart`. A request in
+`OnRegistry` will be late on every launch, so move it into the file before restarting. Check `room.Room > room.Views` before
+asking for another view. See [Room for a second view](../render.md#room-for-a-second-view-since-10) for the costs and reasons.
 
 ## Good to know
 

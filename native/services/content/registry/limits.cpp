@@ -252,7 +252,7 @@ size_t apply(const stage::BootResource& rb, std::vector<stage::BootOutcome>* out
         ++taken;
         notes->push_back("registry: limits." + field_of(name) + " = " + v.text_of() +
                          (differs && name == "uiTextureBytes" ? " (client startup budget in bytes)" :
-                          differs && name == "sceneViews" ? " (the game was started with room for a second view of the world)" :
+                          differs && name == "sceneViews" ? " (requested at startup, see Render.ViewRoom for available space)" :
                           differs ? " (Kiln's hook answers the game's check with it; the game's own is " + base.text_of() + ")"
                                   : " (the game's own: no hook)"));
         outcomes->push_back(std::move(o));

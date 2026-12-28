@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <cstring>
 #include <map>
 #include <optional>
@@ -198,6 +199,22 @@ int main() {
     // ---- limits.sceneViews: settled before the stage, which only compares its own answer with it
     {
         namespace sv = scene_views;
+        // A single stuck filesystem call must never stall the game's entry or publish a late answer.
+        std::promise<void> resume, done;
+        auto finished = done.get_future();
+        bool expired = false;
+        try {
+            sv::before_start([wait = resume.get_future(), finish = std::move(done)]() mutable {
+                wait.wait();
+                finish.set_value();
+                return 1;
+            }, std::chrono::milliseconds(10));
+        } catch (const std::runtime_error&) {
+            expired = true;
+        }
+        resume.set_value();
+        finished.get();
+        CHECK(expired && sv::before_start([] { return 2; }) == 2, "a stalled scan is abandoned and cannot replace the answer");
         json base;
         std::string why;
         setup();

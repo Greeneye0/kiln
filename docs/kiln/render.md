@@ -663,42 +663,47 @@ content file (`content/<name>.json`):
 }
 ```
 
-An edit in `OnRegistry` comes too late for this one field. Kiln refuses it, says why, and `Render.ViewRoom` answers
-`NeedsRestart`. Kiln reads the field right before the game's own code runs, with the rules of every registry edit: only mods
-that run on this client count, in their load order, and `min` lets several mods share one room.
+Kiln reads this field just before the game's own code runs. Use a client or both-sides mod. Enabled mods count in load
+order, and `min` lets several mods share one place. An edit in `OnRegistry` always arrives too late. Move it to a content
+file before restarting. `Requested` keeps the startup value and `NextStart` shows the later request if Kiln sees one.
+If a positive request was already present at startup, the status continues to describe the room actually available.
 
-`Render.ViewRoom` says what came of it, at any time and on any thread:
+`Render.ViewRoom` returns a snapshot on any thread. It and its `DisplayName` are never null. Before the client is ready,
+on a dedicated server, or if the startup check failed, expect `Off` with `Unsupported`. The log explains startup failures.
 
 | `State` | `Reason` | what it means |
 |---|---|---|
 | `None` | `None` | no mod asked: the game started as it always does |
-| `None` | `NeedsRestart` | a mod asked after the start: it counts from the next one |
+| `None` | `NeedsRestart` | the first request arrived too late for this launch |
 | `Waiting` | `NoWorld` | the game started with room for it; no world yet |
 | `Ready` | `None` | a second view can be made in this world now, or there is one |
-| `Off` | `Scenes` | the previews of mods hold every scene the renderer has left |
+| `Off` | `Scenes` | no scene is available for another view |
 | `Off` | `TaskQueues` | too few of the game's task queues are free in this world (a view takes 5; a world you host yourself uses more) |
 | `Off` | `DrawLimit` | the game draws no further view in one frame |
 | `Off` | `GraphicsCard` | a second view hung this graphics card with the upscaler in use (below) |
 | `Off` | `SwitchedOff` | the player's setting: `graphics.secondView` in [kiln.json](graphics.md) |
-| `Off` | `Memory` | this PC has too little free memory now: a view needs about 15 MB for its pictures, its terrain, and 512 MB must stay free |
+| `Off` | `Memory` | Windows reports less than the estimated image cost plus 512 MiB of available commit space |
 | `Off` | `Unsupported`, `Layout` | Kiln doesn't know this build of the game well enough, or this is a server |
 
-`Room` is how many can be there at the same time, `Views` how many are. The numbers behind it (`Scenes`, `TaskQueues`,
-`TaskQueuesInUse`, `ViewsPerFrame`, `FogRoom`) are for a log line or a debug window. A shortage never ends the game and never
-takes the inventory's character away: there is no second view then, and that is all.
+`Room` includes `Views`, the views being created, shown or released. Check both before asking for another.
+Zero for `Scenes`, `TaskQueues` or `ViewsPerFrame` means unknown. The initial scene estimate can fall when a world loads.
+`FogRoom` is false until Kiln has seen enough fog tiles. A snapshot does not reserve a place or guarantee enough memory.
 
 **What the room costs, also when no view is ever opened:**
 
 | what | the game's own | with a request | cost |
 |---|---|---|---|
-| task queues | 32 | 48 | 16 x 488 bytes, about 8 KB |
+| task queues | 32 | 48 | about 8 KiB for 16 more queue records, plus the scheduler's working memory |
 | tiles of the volumetric fog, for every view together | 24 x 24 x 16 = 9,216 | 32 x 32 x 16 = 16,384 | graphics memory; the size of a tile is not known |
-| scenes of the renderer | 2 (with Kiln's character previews 32) | at least 4 | nothing where the previews raised it already |
-| views drawn in a frame | the smaller of two numbers | as many as there are scenes | none |
-| Kiln's links | none | 5 | one call each when the game starts, and when a world is made or left. None in a frame |
+| scenes of the renderer | 2, often 32 with previews | at least 4, rounded up to a power of two | more scene and effects storage if previews have not already provided it |
+| views drawn per frame | one more than the smaller of the two settings | one more than the scene count | 88 bytes per added scheduler entry |
+| Kiln's extra hooks | none | 5 plus a renderer callback shared with previews | startup and world changes |
 
-These places are for the length of a game: there is no way to give them back before the next start. **Without a request nothing of
-this happens:** no link, no read, no line in the log, and the game starts with the same bytes as always.
+Every client checks the active mod folders once at startup, even if nobody asks. Kiln reads manifests for mods with content
+and looks for the field in their top-level `content/*.json` files. Other assets stay closed. A file over 16 MiB, more than
+64 MiB of manifests or 64 MiB of content, a scan over 750 ms, or an unreadable request leaves the renderer unchanged and
+produces a warning. The normal content stage still runs. With no request there are no extra renderer hooks or frame reads.
+Once reserved, the space lasts until exit.
 
 **Memory while a view is there.** The renderer has one pool of a fixed size, and the game's own two scenes nearly fill it. Two things
 are different from the moment a second view is prepared until the game has given back the last of it:
@@ -707,22 +712,24 @@ are different from the moment a second view is prepared until the game has given
 |---|---|---|
 | the terrain of the second view | does not fit; the view would show the player's, coarse and smeared | whole pages from Windows, for this one tree only. `TerrainBytes` says how much |
 | a request of the game's own that finds the pool full and says it may fail | comes back empty: cloth, flames or effects are missing, in the player's picture too | is made once more and may use the game's general memory. `MovedBytes`, `MovedRequests` |
-| the same, over 64 MB, with 1 GB moved already, or with under 512 MB free on this PC | comes back empty | comes back empty. `FailedRequests` |
+| the same, over 64 MiB, without enough commit space, or if the block would push outstanding borrowed memory above 1 GiB | comes back empty | stays empty and counts towards `FailedRequests` |
 
-Every other request, every other pool and the player's own terrain stay as they are. Requests on the game's worker threads count too.
-A request that did not say it may fail never comes back empty: the game takes general memory for it by itself, and ends when there is
-none. That is why Kiln leaves 512 MB alone. These two links cost a comparison for each request while a view is there, and nothing at
-all before and after. Memory of the graphics card is another matter: Kiln never repeats a request the card refused.
+Workers count too. While a view holds memory, Kiln checks the pool on each allocation. A retry can fail even after a
+successful memory check. If another thread has the pool locked when the retry succeeds, Kiln gives the block back immediately.
+`MovedBytes` and `MovedRequests` are totals since startup. `TerrainBytes` is current. The game still handles its own mandatory
+allocations, which can stop the game on exhaustion. Kiln never repeats a request the graphics card refused.
 
-- **More than one.** One second view at a time is what this was tried with. `{ "min": 2 }` makes room for two and logs a warning.
-  Each one costs frames, the fog's tiles don't grow any further, and 48 task queues carry 8 at the most.
+- **More than one.** `{ "min": 2 }` asks for two and logs a warning. Each needs five free task queues and a scene.
+  Fog tiles are shared. Multiple second views still need testing in the game.
 - **Radeon RX 7900 XTX with FSR 3.** The first frame of a second view hung this card (reported on November 10, 2026). Kiln makes no
   second view while the game upscales with FSR 3 on it. With another upscaler it does. A player who wants to try it anyway sets
   `graphics.secondView` to `"on"`.
-- **Order.** Kiln changes each number innermost, in the game's own description and only for the length of that one call. A mod that
-  raises the same number higher keeps its own.
+- **Order.** Kiln restores the queue and fog settings after the game reads them. The renderer keeps its new scene and draw
+  settings. A higher existing value stays in place.
 - C: `kiln.render` `view_room(KilnRenderViews*)` (check `header.size >= offsetof(KilnRenderApi, view_room) + sizeof(void*)`).
-- Capability `render.scene_views`: every place above was found on this build of the game (client 27410447).
+- Capability `render.scene_views` tells you whether the client code was found. As with other limits, Kiln also needs a
+  verified registry row for this exact build. A new client can have the capability and still report `Unsupported` until its
+  registry map is verified. Client 27410447 has both.
 - Sources: `native/services/ui/view_reserve.h` (what is decided), `view_room.cpp` (the game's side), `scene_ledger.h` (one count
   of the renderer's scenes with the character previews), `scene_memory.h` and `scene_memory.cpp` (memory while a view is there),
   `native/services/content/registry/scene_views.h` (the number before the start), sigdb `client.d/render-view.json`. Tests:

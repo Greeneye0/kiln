@@ -416,16 +416,16 @@ enum: None, NoScrollbar, NoScrollWithMouse, NoBackground, AlwaysVerticalScrollba
 ## ViewRoom `1.0.0` — Room for a second view of the world on this client (`Render.ViewRoom`).
 - `Detail { get; init; } -> string` — What is in the way, in words a player understands.
 - `DisplayName { get; } -> string` — A short name for the state, for a log line or a debug window.
-- `FailedRequests { get; init; } -> int` — The requests that found no memory all the same: something of the game's was not drawn.
+- `FailedRequests { get; init; } -> int` — How many eligible requests stayed empty, including retries skipped to protect memory or avoid waiting.
 - `FogRoom { get; init; } -> bool` — The fog has room for a second view's own fog.
-- `MovedBytes { get; init; } -> long` — What the game took from its general memory since it started, in bytes, because its render memory was full while a...
-- `MovedRequests { get; init; } -> int` — How many requests of the game's `ViewRoom.MovedBytes` are.
-- `NextStart { get; init; } -> int` — What the mods ask for by now.
+- `MovedBytes { get; init; } -> long` — The total bytes requested in successful retries from general memory since startup, including blocks already returned.
+- `MovedRequests { get; init; } -> int` — How many requests succeeded on the second try since startup.
+- `NextStart { get; init; } -> int` — The latest request, including edits made after startup.
 - `Previews { get; init; } -> int` — The character previews of mods that hold one of the renderer's scenes.
 - `Reason { get; init; } -> ViewRoomReason` — What is in the way, if anything.
 - `Requested { get; init; } -> int` — The second views this start was asked to make room for (`limits.sceneViews`).
 - `Room { get; init; } -> int` — The second views that can be there at the same time now, `ViewRoom.Views` of them included.
-- `Scenes { get; init; } -> int` — The scenes the renderer was made with, the game's own two included.
+- `Scenes { get; init; } -> int` — Scene capacity including the game's own two.
 - `State { get; init; } -> ViewRoomState` — Whether a second view can be there now.
 - `TaskQueues { get; init; } -> int` — The game's task queues in this world.
 - `TaskQueuesInUse { get; init; } -> int` — How many of the task queues are in use now.

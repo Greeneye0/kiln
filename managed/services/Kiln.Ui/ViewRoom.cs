@@ -20,7 +20,7 @@ public enum ViewRoomReason
 {
     /// <summary>Nothing.</summary>
     None = 0,
-    /// <summary>A mod asked for it after the game had started: it counts from the next start.</summary>
+    /// <summary>The request arrived too late. Put it in a content file before restarting the game.</summary>
     NeedsRestart = 1,
     /// <summary>This client, game build or Kiln can't do it (always so on a dedicated server).</summary>
     Unsupported = 2,
@@ -28,7 +28,7 @@ public enum ViewRoomReason
     Layout = 3,
     /// <summary>There is no world yet.</summary>
     NoWorld = 4,
-    /// <summary>Every scene of the renderer is in use: character previews of mods and second views share them.</summary>
+    /// <summary>No scene is available for another view. Character previews and second views share the renderer's scenes.</summary>
     Scenes = 5,
     /// <summary>Too few of the game's task queues are free in this world.</summary>
     TaskQueues = 6,
@@ -58,8 +58,8 @@ public sealed record ViewRoom
     public string DisplayName => Reason == ViewRoomReason.None ? State.ToString() : $"{State} ({Reason})";
     /// <summary>The second views this start was asked to make room for (<c>limits.sceneViews</c>).</summary>
     public int Requested { get; init; }
-    /// <summary>What the mods ask for by now. Another number than <see cref="Requested"/> counts from the next start of the
-    /// game.</summary>
+    /// <summary>The latest request, including edits made after startup. Only requests present before the next start can take
+    /// effect then. An edit in OnRegistry always arrives too late.</summary>
     public int NextStart { get; init; }
     /// <summary>The second views that can be there at the same time now, <see cref="Views"/> of them included. All mods share
     /// them.</summary>
@@ -68,7 +68,7 @@ public sealed record ViewRoom
     public int Views { get; init; }
     /// <summary>The character previews of mods that hold one of the renderer's scenes.</summary>
     public int Previews { get; init; }
-    /// <summary>The scenes the renderer was made with, the game's own two included. 0: no renderer yet.</summary>
+    /// <summary>Scene capacity including the game's own two. The initial estimate can fall when the world loads. Zero means unknown.</summary>
     public int Scenes { get; init; }
     /// <summary>The game's task queues in this world. 0: not known.</summary>
     public int TaskQueues { get; init; }
@@ -81,13 +81,11 @@ public sealed record ViewRoom
     /// <summary>The memory the second views' own terrain takes now, in bytes. 0 again once the game has given back the last of
     /// them.</summary>
     public long TerrainBytes { get; init; }
-    /// <summary>What the game took from its general memory since it started, in bytes, because its render memory was full while a
-    /// second view was there. Without that, cloth or flames would be missing.</summary>
+    /// <summary>The total bytes requested in successful retries from general memory since startup, including blocks already returned.</summary>
     public long MovedBytes { get; init; }
-    /// <summary>How many requests of the game's <see cref="MovedBytes"/> are.</summary>
+    /// <summary>How many requests succeeded on the second try since startup.</summary>
     public int MovedRequests { get; init; }
-    /// <summary>The requests that found no memory all the same: something of the game's was not drawn. Fewer second views or
-    /// smaller ones help.</summary>
+    /// <summary>How many eligible requests stayed empty, including retries skipped to protect memory or avoid waiting.</summary>
     public int FailedRequests { get; init; }
 }
 

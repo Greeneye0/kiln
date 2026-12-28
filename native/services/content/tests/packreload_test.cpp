@@ -1081,7 +1081,15 @@ void sections_naming_a_field() {
     pack("gatemod", "good.json", R"({"format": 1, )" + ask + "}");
     pack("gatemod", "bad.json", R"({"format": 2, )" + ask + "}");  // not a pack Kiln knows: the stage takes nothing of it either
     std::string sig;
-    const auto files = discover_packs(&sig);
+    auto files = discover_packs(&sig);
+    bool broken = false;
+    try {
+        registry_sections_naming(files, "sceneViews", registry_schema());
+    } catch (const std::exception&) {
+        broken = true;
+    }
+    check(broken, "broken scene request leaves startup unchanged");
+    std::erase_if(files, [](const auto& f) { return f.rel.ends_with("/broken.json"); });
     const auto named = registry_sections_naming(files, "sceneViews", registry_schema());
     std::set<std::string> got;
     for (const RegistrySection& s : named) got.insert(s.mod + "/" + s.source);  // what is in them is lowered elsewhere (registry_stage_test.cpp)
@@ -1095,6 +1103,44 @@ void sections_naming_a_field() {
     check(std::none_of(all.begin(), all.end(), [](const RegistrySection& x) { return x.source == "content/bad.json"; }),
           "naming: what is no pack gives the stage nothing");
     check(registry_sections_naming({}, "sceneViews", registry_schema()).empty(), "naming: no mods, nothing read");
+    auto changed = *std::find_if(files.begin(), files.end(), [](const auto& f) { return f.rel.ends_with("/asks.json"); });
+    ++changed.size;
+    bool rejected = false;
+    try {
+        registry_sections_naming({changed}, "sceneViews", registry_schema());
+    } catch (const std::exception&) {
+        rejected = true;
+    }
+    check(rejected, "an early scan whose file changed must not settle a partial request");
+    fs::remove_all(g_root);
+    setup();
+    for (int i = 0; i < 60; ++i) {
+        const std::string id = "client" + std::to_string(i);
+        write(mod_dir(id) / "kiln.mod.json", "{\"id\":\"" + id + "\",\"side\":\"both\",\"gate\":1}");
+        pack(id, "data.json", i ? R"({"format":1})" : R"({"format":1,)" + ask + "}");
+    }
+    manifest("server-only", "server-only", "1");
+    pack("server-only", "bad.json", "sceneViews");
+    write(mod_dir("disabled") / ".disabled", "");
+    write(mod_dir("disabled") / "kiln.mod.json", "broken");
+    pack("disabled", "bad.json", "sceneViews");
+    const auto large = mod_dir("client1") / "content" / "huge.bin";
+    auto scan = [&](const char* title) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto packs = discover_start_packs();
+        const auto sections = registry_sections_naming(packs, "sceneViews", registry_schema());
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start);
+        std::printf("early scan %s: %lld us\n", title, static_cast<long long>(elapsed.count()));
+        check(packs.size() == 60 && sections.size() == 1 && !packs_generation("client0"), "startup snapshot ignores disabled and server mods and leaves live generations alone");
+    };
+    scan("60 mods");
+    write(large, "");
+    fs::resize_file(large, 10ull << 30); // sparse on the host
+    scan("60 mods including a 10 GiB asset");
+    fs::rename(large, large.parent_path() / "huge.json");
+    rejected = false;
+    try { scan("oversize JSON"); } catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "10 GiB JSON is rejected before allocation");
     fs::remove_all(g_root);
 }
 

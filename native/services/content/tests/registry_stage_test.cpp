@@ -6432,6 +6432,8 @@ void number_before_the_game(const std::string& dir) {
         auto e = env_of(&view, &files, dir, nullptr);
         e.side = "client";
         e.folders = [folders] { return folders; };
+        e.exe_sha256 = kClientExe;
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) { return map::load_dir(dir, "client", kClientExe, rm, errs); };
         return e;
     };
     using Mods = std::vector<std::string>;
@@ -6457,6 +6459,17 @@ void number_before_the_game(const std::string& dir) {
         r.set_order(R"([{"mod":"b","version":"1","side":"both","registry":true},{"mod":"a","version":"1","side":"both","registry":true}])");
         check(!ask(r, {file("c", R"({"min":1})")}), "a disabled mod's file does not count");
         check(ask(r, {file("a", "1"), file("b", "2")}) && value == 1, "Kiln.Host's order: a after b");
+        check(!ask(r, {file("a", "1", "server")}), "a server-only mod in a hosted game cannot reserve a client view");
+    }
+    {
+        auto e = runner();
+        e.regmap = [&](map::RegMap* rm, std::vector<std::string>* errs) {
+            const bool ok = map::load_dir(dir, "client", kClientExe, rm, errs);
+            rm->build.rows["limits.sceneViews"] = map::BuildRow::Unproven;
+            return ok;
+        };
+        stage::Runner r(std::move(e));
+        check(!ask(r, {file("a", "1")}), "the early path respects a refused row before it changes the game");
     }
     {
         stage::Runner r(runner());

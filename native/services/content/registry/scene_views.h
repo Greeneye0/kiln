@@ -5,11 +5,32 @@
 // tests/limits_test.cpp; the table kiln.ui reads is include/kiln_scene_views.h.
 #pragma once
 #include <cstdint>
+#include <chrono>
 #include <functional>
+#include <future>
+#include <stdexcept>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace kc::registry::scene_views {
+
+// A directory on an unavailable drive can stall inside a single filesystem call. Pass only a self-contained read.
+// A late result stays in the worker's private state and never reaches settle(). As for the ordinary pack scanner,
+// the service lives for the process. A future from std::async would wait again on destruction.
+template<class Read>
+auto before_start(Read read, std::chrono::milliseconds budget = std::chrono::milliseconds(750)) {
+    std::packaged_task<decltype(read())()> task(std::move(read));
+    auto result = task.get_future();
+    std::thread worker(std::move(task));
+    if (result.wait_for(budget) != std::future_status::ready) {
+        worker.detach();
+        throw std::runtime_error("reading the mods took too long");
+    }
+    worker.join();
+    return result.get();
+}
 
 struct Numbers {
     bool settled = false;
