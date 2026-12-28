@@ -286,7 +286,7 @@ bool lab_available();
 // from kiln.world's start (before mods load) until a server world decides it, and again when the world stops or while
 // the stock teleport guard is still installing. Reported on change only.
 constexpr std::string_view kPlayerRow = "attachments.player";
-std::string_view admission_reported = "not reported";
+std::string admission_reported = "not reported";
 uint32_t admission_reason = ~0u;
 
 void report_admission(std::string_view why, uint32_t reason) {
@@ -297,6 +297,28 @@ void report_admission(std::string_view why, uint32_t reason) {
     if (caps->report(g_owner, ks(kPlayerRow), state, reason, ks(why)) != KILN_OK) return;
     admission_reported = why;
     admission_reason = reason;
+}
+
+// What keeps every body off a seat in this world, a rider's too: the entity lifetime ledger is off (its observers failed at the
+// start), or attachments.root isn't there. attachments.cpp decides its row in its own Pre, a moment after this one: pending until
+// then. True: reported.
+bool report_no_seat() {
+    if (const char* why = lifetime_refusal()) {
+        const bool observers = g_api->feature && g_api->feature(ks("qualified/world.entity_incarnation"));
+        report_admission(std::string(observers ? "nobody can get on a seat until the next start, Kiln can't follow which creature is which: "
+                                               : "nobody can get on a seat on this game build, Kiln can't follow which creature is which: ") + why,
+                         observers ? KILN_CAP_REASON_FAULTED : KILN_CAP_REASON_POLICY);
+        return true;
+    }
+    if (attachments_root_ready()) return false;
+    const auto* caps = table<KilnCapsApi>(KILN_CAPS_SERVICE, KILN_CAPS_VERSION);
+    KilnCapRow row{};
+    row.size = sizeof row;
+    if (caps && caps->find && caps->find(ks("attachments.root"), &row) == KILN_OK && row.state == KILN_CAP_UNAVAILABLE)
+        report_admission("nobody can get on a seat in this world: " + std::string(row.text.ptr ? row.text.ptr : "", row.text.len), row.reason);
+    else
+        report_admission("the world is starting: its seats aren't ready yet", KILN_CAP_REASON_SESSION);
+    return true;
 }
 constexpr std::string_view kNoServerWorld = "no server world is running";
 
@@ -312,6 +334,7 @@ void report_admission(const Frame& game) {
     if (!rider_fall::ready())
         return report_admission("rider fall protection is unavailable (see world.rider_fall)",
                                 KILN_CAP_REASON_SYMBOL_MISSING);
+    if (report_no_seat()) return;
     // The provider installs the guard in the first server Pre with a source open; each admission still asks it again.
     if (!rider_recovery_guard_primed())
         return report_admission("the stock teleport guard is not installed yet", KILN_CAP_REASON_SESSION);
@@ -320,9 +343,9 @@ void report_admission(const Frame& game) {
     report_admission({}, KILN_CAP_REASON_NONE);
     // A mod boards riders (kiln.internal.world.rides): now that one could be admitted, the ride's hooks go in here, at
     // the server's start, and not in the first ride's step. Each does nothing until somebody sits. attachments.cpp and
-    // rider_focus.cpp put theirs in on the same answer, in their own Pres of this step. Not in a world without
-    // attachments.root (decided in its first Pre): nobody can be seated there.
-    if (!ride_hooks && rider_recovery_riders_expected() && attachments_root_ready()) {
+    // rider_focus.cpp put theirs in on the same answer, in their own Pres of this step. A world without attachments.root
+    // doesn't get here: nobody can be seated there.
+    if (!ride_hooks && rider_recovery_riders_expected()) {
         ride_hooks = true;
         arm_rock_check();
     }

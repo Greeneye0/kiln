@@ -31,6 +31,7 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
         public bool Released, LeaseLost, HoldLost;
         public ulong Transition = 5;
         public bool LeaseWaits;             // another lease still has the body
+        public (ControlResultCode Code, string Why)? NoLease;  // the broker's refusal of a new lease
 
         public bool Flight;                 // a flight record exists on the lease
         public FlightPhase Phase;
@@ -308,6 +309,15 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
     private static int Acquire(ulong owner, CreatureControlNative.Request* request, CreatureControlNative.State* state)
     {
         S.Acquires++;
+        if (S.NoLease is { } no)
+        {
+            *state = new CreatureControlNative.State
+            {
+                Size = (uint)sizeof(CreatureControlNative.State), LeaseState = (uint)ControlLeaseState.Failed, Result = (uint)no.Code,
+            };
+            for (var i = 0; i < no.Why.Length; i++) state->Reason[i] = (byte)no.Why[i];
+            return 0;
+        }
         S.Released = false;
         Lease(state, ++S.Lease);
         return 0;
@@ -1424,6 +1434,25 @@ public sealed unsafe partial class RidePlayerFlightTests : FakeTableTest
         S.Contact = new() { Step = 7, Kind = 2, Normal = new(0, 0, -1), Before = new(0, 0, 30) };
         var hit = RideSeats.ReadFlight(id).Contact!.Value;
         Assert.Equal((7ul, FlightContactKind.Building, 30f), (hit.Step, hit.Kind, hit.ImpactSpeed));
+    }
+
+    // A creature nobody can take now: the answer keeps the refusal's own reason, and kiln.log has its words once.
+    [Theory]
+    [InlineData(ControlResultCode.Busy, "Busy: the body has a Ridden lease already", RideReason.AuthorityLost)]
+    [InlineData(ControlResultCode.BodyGone, "BodyGone: the body is not bound under this key (gone, or stale)", RideReason.Stale)]
+    [InlineData(ControlResultCode.WorldEnded, "WorldEnded: the server world stopped", RideReason.Stale)]
+    [InlineData(ControlResultCode.CapabilityOff, "CapabilityOff: the role is not served", RideReason.Unavailable)]
+    [InlineData(ControlResultCode.OwnerUnloaded, "OwnerUnloaded: the mod is going", RideReason.OwnerUnloaded)]
+    public void ARefusedLeaseKeepsItsOwnReason(ControlResultCode code, string why, RideReason reason)
+    {
+        S.NoLease = (code, why);
+        var refused = RideSeats.Board(Seat(), new EntityId(Rider));
+        Assert.Equal((RideStatus.Refused, reason), (refused.Status, refused.Reason));
+        Assert.Equal(refused.Reason, RideSeats.Board(Seat(), new EntityId(Rider)).Reason);  // a mod that asks again
+        Assert.Single(Backend.Lines, l => l.Contains("kiln rides:", StringComparison.Ordinal) && l.Contains(why, StringComparison.Ordinal));
+
+        S.NoLease = null;
+        Ride();
     }
 
     [Fact]
