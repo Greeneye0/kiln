@@ -4138,6 +4138,13 @@
       "noBundle": "Ripara richiede un runtime di Kiln per server nella pagina Runtime.",
       "repair": "Ripara"
     },
+    "pendingMaterials": {
+      "title": "Riavvio necessario",
+      "body": {
+        "one": "{count} nuovo materiale (da {mods}) attende il prossimo avvio. Fino ad allora, i giocatori con queste mod potrebbero non riuscire a unirsi.",
+        "other": "{count} nuovi materiali (da {mods}) attendono il prossimo avvio. Fino ad allora, i giocatori con queste mod potrebbero non riuscire a unirsi."
+      }
+    },
     "recent": {
       "title": "Recenti",
       "hint": "Cosa ha fatto questo launcher su qualsiasi server, dal più recente",
@@ -5940,7 +5947,7 @@
     "usage": {
       "send": "Invia quali funzioni di Kiln sono nel codice delle mie mod",
       "sendHint": "Dopo una partita, frostdev.io riceve i nomi delle funzioni proprie di Kiln trovate nel codice delle tue mod, e la tua versione di Kiln.",
-      "sendMore": "Il launcher crea il riepilogo su questo PC, dopo la chiusura del gioco, dai file di stato di Kiln e dai file delle tue mod. Dice quali hook, funzioni del gioco e registri propri di Kiln sono nel codice delle tue mod, quante delle tue mod hanno ciascuno (3 significa tre o più) e la tua versione di Kiln. Non dice cosa è stato eseguito nel gioco. Non nomina le tue mod e lascia fuori ogni nome inventato da una mod. Non contiene account, ID tuoi o del tuo PC, né nomi di partita, server, mondo o personaggio. frostdev.io somma i numeri ai totali giornalieri e non conserva né il riepilogo né il tuo indirizzo di rete. Non viene inviato nulla per un server dedicato, o quando avvii il gioco senza il launcher. Disattivato: non viene creato né inviato nulla, e l'ultimo riepilogo conservato su questo PC viene eliminato.",
+      "sendMore": "Il launcher crea il riepilogo su questo PC, dopo la chiusura del gioco, dai file di stato di Kiln e dai file delle tue mod. Dice quali hook, funzioni del gioco, registri, eventi e aree API propri di Kiln sono nel codice delle tue mod, quante delle tue mod hanno ciascuno (3 significa tre o più) e la tua versione di Kiln. Non dice cosa è stato eseguito nel gioco. Non nomina le tue mod e lascia fuori ogni nome inventato da una mod. Non contiene account, ID tuoi o del tuo PC, né nomi di partita, server, mondo o personaggio. frostdev.io somma i numeri ai totali giornalieri e non conserva né il riepilogo né il tuo indirizzo di rete. Non viene inviato nulla per un server dedicato, o quando avvii il gioco senza il launcher. Disattivato: non viene creato né inviato nulla, e l'ultimo riepilogo conservato su questo PC viene eliminato.",
       "last": "Cosa è stato inviato per ultimo",
       "lastHint": "Il testo dell'ultimo riepilogo, conservato su questo PC. Disattivando l'invio viene eliminato.",
       "lastNone": "Non è ancora stato inviato nulla.",

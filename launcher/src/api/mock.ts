@@ -2025,13 +2025,13 @@ let duplicateFails = typeof location !== "undefined" && new URLSearchParams(loca
  *  is stopped with Kiln 0.2.0-dev.30.2 (an update: the runtime list gets 30.4 and 30.2), Frostwood runs on vps-01 over
  *  SSH. Without it: the one "lab" server the other tests know. */
 const SERVERS3 = typeof location !== "undefined" && new URLSearchParams(location.search).get("servers") === "3";
-const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined });
+const stopped = (s: ServerStatus): ServerStatus => ({ ...s, state: "stopped", pid: null, uptimeS: null, players: null, kiln: null, boot: null, endpoint: null, stillRunning: undefined, pendingMaterials: undefined });
 /** What run::remote_status can tell over SSH: running when the admin endpoint answers (else unknown), the Kiln it
  *  names; never a pid, uptime, players, last start, installed Kiln or boot. */
 const remoteStatus = (s: ServerStatus): ServerStatus => {
   const up = s.state === "running" || s.state === "stopping";
   return { ...s, state: up ? "running" : "unknown", pid: null, uptimeS: null, lastStartS: null, players: null, installed: null, boot: null,
-    kiln: up ? s.kiln : null, endpoint: up ? s.endpoint : null };
+    kiln: up ? s.kiln : null, endpoint: up ? s.endpoint : null, pendingMaterials: undefined };
 };
 /** `__kilnMock.namedStages(false)`: start tasks name no stage (a backend before Task.stage): Overview reads the lines. */
 let namedStages = true;
@@ -2367,13 +2367,14 @@ function setServerStatus(rec: MockServer, status: ServerStatus) {
   mockEmit("kiln://server", { serverId: rec.inst.id, status });
 }
 /** Tests (`__kilnMock.setServer`): the lab server stopped and with or without Kiln in its folder, or back to running. */
-function mockSetServer(o: { running?: boolean; installed?: string | null }) {
+function mockSetServer(o: { running?: boolean; installed?: string | null; pendingMaterials?: ServerStatus["pendingMaterials"] }) {
   const rec = mockServers.get(server.id);
   if (!rec) return;
   const installed = o.installed === undefined ? runningServer.installed : o.installed;
+  const pendingMaterials = o.pendingMaterials ?? undefined;
   setServerStatus(rec, !(o.running ?? true)
     ? { ...stopped(runningServer), installed }
-    : installed ? { ...runningServer, installed } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null });
+    : installed ? { ...runningServer, installed, pendingMaterials } : { ...runningServer, installed: null, kiln: null, boot: null, endpoint: null, pendingMaterials });
 }
 
 /** A start's lines with its named stages (Task.stage), as kiln_manage::server::run reports them; a remote start only

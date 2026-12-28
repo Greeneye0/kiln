@@ -4369,6 +4369,13 @@
       "noBundle": "Zum Reparieren braucht es eine Kiln-Runtime für Server auf der Seite Runtime.",
       "repair": "Reparieren"
     },
+    "pendingMaterials": {
+      "title": "Neustart nötig",
+      "body": {
+        "one": "{count} neues Material (aus {mods}) wartet auf den nächsten Start. Bis dahin können Spieler mit diesen Mods möglicherweise nicht beitreten.",
+        "other": "{count} neue Materialien (aus {mods}) warten auf den nächsten Start. Bis dahin können Spieler mit diesen Mods möglicherweise nicht beitreten."
+      }
+    },
     "recent": {
       "title": "Zuletzt",
       "hint": "Was dieser Launcher auf den Servern getan hat, Neuestes zuerst",
@@ -5918,7 +5925,7 @@
     "usage": {
       "send": "Senden, welche Kiln-Funktionen im Code meiner Mods stehen",
       "sendHint": "Nach einem Spiel bekommt frostdev.io die Namen von Kilns eigenen Funktionen, die im Code deiner Mods stehen, und deine Kiln-Version.",
-      "sendMore": "Der Launcher erstellt die Übersicht auf diesem PC, nachdem das Spiel beendet ist, aus Kilns eigenen Statusdateien und den Dateien deiner Mods. Darin steht, welche von Kilns eigenen Hooks, Spielfunktionen und Registern im Code deiner Mods stehen, wie viele deiner Mods sie jeweils haben (3 heißt drei oder mehr) und deine Kiln-Version. Was im Spiel davon lief, steht nicht darin. Deine Mods werden nicht genannt, und Namen, die sich ein Mod selbst ausgedacht hat, bleiben weg. Sie enthält kein Konto, keine ID von dir oder deinem PC und keinen Namen von Spiel, Server, Welt oder Charakter. frostdev.io zählt die Zahlen zu Tagessummen zusammen und behält weder die Übersicht noch deine Netzwerkadresse. Für einen dedizierten Server oder wenn du das Spiel ohne den Launcher startest, wird nichts gesendet. Aus: Es wird nichts erstellt oder gesendet, und die letzte Übersicht auf diesem PC wird gelöscht.",
+      "sendMore": "Der Launcher erstellt die Übersicht auf diesem PC, nachdem das Spiel beendet ist, aus Kilns eigenen Statusdateien und den Dateien deiner Mods. Darin steht, welche von Kilns eigenen Hooks, Spielfunktionen, Registern, Ereignissen und API-Bereichen im Code deiner Mods stehen, wie viele deiner Mods sie jeweils haben (3 heißt drei oder mehr) und deine Kiln-Version. Was im Spiel davon lief, steht nicht darin. Deine Mods werden nicht genannt, und Namen, die sich ein Mod selbst ausgedacht hat, bleiben weg. Sie enthält kein Konto, keine ID von dir oder deinem PC und keinen Namen von Spiel, Server, Welt oder Charakter. frostdev.io zählt die Zahlen zu Tagessummen zusammen und behält weder die Übersicht noch deine Netzwerkadresse. Für einen dedizierten Server oder wenn du das Spiel ohne den Launcher startest, wird nichts gesendet. Aus: Es wird nichts erstellt oder gesendet, und die letzte Übersicht auf diesem PC wird gelöscht.",
       "last": "Was zuletzt gesendet wurde",
       "lastHint": "Der Text der letzten Übersicht, auf diesem PC gespeichert. Ausschalten löscht ihn.",
       "lastNone": "Es wurde noch nichts gesendet.",

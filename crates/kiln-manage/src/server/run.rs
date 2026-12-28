@@ -106,7 +106,7 @@ pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
         // server's state comes from its port (the launcher asks `host.status`; kiln-manage alone does not sign in)
         return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
             players: None, kiln: None, installed: None, boot: None, capabilities: None, build: None, endpoint: None, still_running: None, pack: None,
-            kiln_silent: None });
+            kiln_silent: None, pending_materials: None });
     }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
@@ -155,6 +155,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         }),
         _ => None,
     };
+    let pending_materials = super::pending_materials::read(dir, instance.prefix.as_deref(), state, pid, started, boot.as_ref());
     Ok(ServerStatus {
         id: instance.id.clone(),
         state,
@@ -171,6 +172,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         still_running: super::adopt::still_running(instance, &found),
         pack: pack_note(dir),
         kiln_silent,
+        pending_materials,
     })
 }
 
@@ -344,6 +346,7 @@ fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
         still_running: None,
         pack: None,
         kiln_silent: None,
+        pending_materials: None,
     })
 }
 

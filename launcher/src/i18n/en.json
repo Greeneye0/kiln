@@ -4253,6 +4253,13 @@
       "noBundle": "Repair needs a Kiln runtime for servers on the Runtime page.",
       "repair": "Repair"
     },
+    "pendingMaterials": {
+      "title": "Restart needed",
+      "body": {
+        "one": "{count} new material (from {mods}) waits for the next start. Until then, players with these mods may not be able to join.",
+        "other": "{count} new materials (from {mods}) wait for the next start. Until then, players with these mods may not be able to join."
+      }
+    },
     "recent": {
       "title": "Recent",
       "hint": "What this launcher did on any server, newest first",
@@ -5918,7 +5925,7 @@
     "usage": {
       "send": "Send which Kiln features are in my mods' code",
       "sendHint": "After a game, frostdev.io gets the names of Kiln's own features found in your mods' code, and your Kiln version.",
-      "sendMore": "The launcher makes it on this computer, after the game has closed, from Kiln's own status files and your mods' files. It says which of Kiln's own hooks, game functions and registries are in your mods' code, how many of your mods have each one (3 means three or more), and your Kiln version. It does not say what ran in the game. It does not name your mods, and it leaves out any name a mod made up. It carries no account, no ID of you or your computer, and no game, server, world or character name. frostdev.io adds the numbers to daily totals and keeps neither the summary nor your network address. Nothing is sent for a dedicated server, or when you start the game without the launcher. Off: nothing is made or sent, and the last summary kept on this computer is deleted.",
+      "sendMore": "The launcher makes it on this computer, after the game has closed, from Kiln's own status files and your mods' files. It says which of Kiln's own hooks, game functions, registries, events and API areas are in your mods' code, how many of your mods have each one (3 means three or more), and your Kiln version. It does not say what ran in the game. It does not name your mods, and it leaves out any name a mod made up. It carries no account, no ID of you or your computer, and no game, server, world or character name. frostdev.io adds the numbers to daily totals and keeps neither the summary nor your network address. Nothing is sent for a dedicated server, or when you start the game without the launcher. Off: nothing is made or sent, and the last summary kept on this computer is deleted.",
       "last": "What was last sent",
       "lastHint": "The text of the last summary, kept on this computer. Turning this off deletes it.",
       "lastNone": "Nothing has been sent yet.",

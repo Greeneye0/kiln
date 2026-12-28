@@ -57,7 +57,7 @@ reads the game's own bytes once, applies every enabled mod's entries, and serves
   the next start. A resource patch of the same table ([../modding/resource-patches.md](../modding/resource-patches.md))
   is written at the same `when_resources_ready`, by kiln.content.
 - A block defined from C# arrives after that, when mods load. The game has read its tables by then, so the block is kept in
-  `kiln/data/worldtables/pending/<mod>/` and is there from the next start: `TableBlockHandle.Status` says `Pending`, then `Registered`. Once the world
+  `kiln/data/worldtables/pending/<mod>/` and is there from the next start: `TableBlockHandle.Status` says `Pending`, then `Registered`. While a local dedicated server runs with new building or terrain materials waiting there (not yet in this start's `status.json` `materials` or `refused`), the launcher's server page shows a "Restart needed" notice with the count and mod names beside its Restart button. Once the world
   runs, a kept block the code no longer defines is removed, so it's gone from the next start.
 
 ## The materials registries (0.2.0-dev.32, the Gate)
