@@ -685,23 +685,23 @@ for in [496](https://github.com/Kiln-Team/kiln/issues/496).
 | What gives it (`Source`) | One reward is | Who (`Player`) | Already counted in | Goes to | No room in the bag | Afterwards, `ItemsReceivedEvent` |
 |---|---|---|---|---|---|---|
 | A crop, a wild plant, a berry bush picked by hand (`Plant`) | the plant | who picked it | what the plant's loot table rolled | the bag | the plant stays, nothing is given | `World`, `Fresh` |
-| A tree, a trunk, a rock, an ore vein (`Node`) | one blow, or one blast on one tree; `Last` on the one that fells it. A trunk on the ground is hit and pays by itself | who struck, or who threw the bomb | the skill that gives more for a blow | the ground; a few kinds go into the bag (`ToBag`) | what is on the ground stays there | `World`, `Fresh` and `RewardFromGround`, when somebody picks it up |
+| A tree, trunk, rock or ore vein (`Node`) | one blow or blast per node. `Last` marks the felling blow. A fallen trunk pays separately | who struck or threw the bomb | the skill bonus for the blow | the ground or, for some nodes, the bag (`ToBag`) | a failed pickup leaves the drop. A direct grant can fail per piece | `Fresh`, plus `RewardFromGround` for whoever picks up a loose piece |
 | The ground, dug or blasted (`Terrain`) | one dig or blast | who dug | tool, skills, `terrainMaterials.blocksPerLoot` | the bag | the ground is dug and nothing is given | `Created`, `Fresh` |
 | A barrel, a crate, a pot and other things that break (`Breakable`) | one thing; a big one may pay piece by piece | who broke it, when a blow did | the thing's own roll | the ground | - | as for a tree |
 | Fruit that grew back on a plant (`Regrowth`) | one kind of fruit on one plant | nobody | nothing | the plant's own inventory | the plant keeps what fits | picking it is a take out of the plant (`Inventory`), not `Fresh` |
 
-These have their own places, and `OnReward` does not see them:
+Use the event for the stage you need. `LootEvent` can stop a loot action. `Harvesting.Hit` can cause a normal node reward.
 
-- **a catch:** `FishCaughtEvent` ([fishing](fishing.md)). Its items are `Fresh` afterwards, with the source `Fishing`;
-- **a chest or a body opened for the first time:** `Content.OnRoll` ([loot rolls](content.md#changing-the-level-of-a-loot-roll))
-  and `EntityDropsEvent`. The items lie in a container then, and taking them is a take;
-- **crafting, quests, refunds, and loose items the world lays out by itself.**
+- Change a catch in [`FishCaughtEvent`](fishing.md). Its items are `Fresh` afterwards with source `Fishing`.
+- For container rolls use [`Content.OnRoll`](content.md#changing-the-level-of-a-loot-roll). For enemy drops use
+  `EntityDropsEvent`. Taking items from the container or body is an inventory transfer.
+- Catches, container loot, crafting, quests, refunds and loose items placed by the world skip `OnReward`.
 
-Picking up something that lies there, moving it or trading it is never a reward. A log you doubled when the tree dropped it is
-not doubled again when somebody picks it up, drops it and picks it up once more.
+Picking up a log never runs `OnReward` again. `ItemPickingUpEvent.Amount` is read-only because a partial grant can consume the
+whole drop. Check `ItemsReceivedEvent.Count` for the amount actually received, including when it joins an existing stack.
 
-Twice the wheat for players with a perk of your own skill tree. The handler runs while the game works on several things at once, so
-it looks in a set that the tick keeps up to date:
+This example assumes your mod has registered the `double-wheat` perk in `green-thumb:farming`. The tick refreshes the perk
+cache about once a second, so a player who just joined or changed skills may have to wait that long for double wheat.
 
 ```csharp
 using System.Collections.Concurrent;
@@ -750,28 +750,28 @@ Events.On<ItemsReceivedEvent>(e =>
 });
 ```
 
-- **Several mods:** the higher `priority` first, then in the order they came. Each sees the list as the one before left it;
-  `GameItem` and `GameAmount` of a line always say what the game gave. Two mods that double make four times as much.
-- **A handler that throws** changes nothing: that reward goes on as it was before it, and kiln.log names the mod once.
-- **Big amounts** go out as several stacks: at most 256 for one reward, then the stacks grow. A bag takes its own stacks. A
-  loose item holds 65,535 from a tree or a rock and 255 from a broken thing; what doesn't fit even so is left out, and kiln.log
-  says so. Kiln sets no limit of its own, but thousands of loose items in one place are heavy for the game and for every player.
-- **A bag that is full** follows the game's rule for that source, with the amount you left: a crop doubled to more than fits
-  stays on its field, and digging with a full bag gives nothing. To give what doesn't fit all the same, use
-  [`Items.GiveOrDrop`](#give-or-drop-since-020-dev3237) from the tick.
-- **An item this server doesn't know** isn't given: the game's own goes out in its place, and kiln.log says so.
-- **`Planted`** says whether a player planted it, or null when Kiln can't tell. Read it here: once the plant is taken, it is gone.
-- **A line without an item** (`Item` is none) is something of the game's that is no item, such as the flame some nodes give back.
-  It stays as it is unless you `Remove` it.
-- **The thread:** a game job thread, several at once ([events](../events.md#which-thread-runs-a-handler)). Read and decide; no
-  waiting and no tick-thread calls. Queue other work with `Context.Scheduler.Post`.
-- **Where:** the server world: a dedicated server, or the game of the player who hosts. Players need no mod: they see ordinary
-  items. On a joined player's game no handler is called.
-- **Cost:** the first handler (or the first `ItemsReceivedEvent` subscriber, for `Fresh`) puts Kiln's hooks into the game's
-  code, and they stay. Before that nothing is hooked; without a handler a hook looks at one number.
-- **`Fresh` can be false for something that is fresh** when Kiln has no number for it: a log that already lay there when the
-  first subscriber came, or when the server was started again. It is never true for anything else.
-  `Items.FreshRewardsAvailable` says whether Kiln names rewards here.
+- **Several mods** run by descending `priority`, then registration order. Each sees the previous edits. `GameItem` and
+  `GameAmount` stay original. Two doubles make four times as much. Kiln discards a throwing handler's edits and logs it once.
+- **Big amounts** split into stacks. Above 256 pieces Kiln uses larger pieces where possible. A loose node item holds up to
+  65,535 and a broken object's drop holds 255. Thousands of entities can stall play. If one reward would overflow all
+  16,384 pickup marks, Kiln logs a warning and keeps the original reward. These extremes have only been tested offline.
+- **Bag space matters.** A doubled crop stays until the entire reward fits. If it exceeds the largest bag, the mod must
+  reduce it before anyone can harvest it. Giving a second payout on the tick can duplicate items on the next attempt.
+  Clearing the list or setting every amount to zero still uses up the plant or node's yield.
+- **Digs** pass the edited materials to `ApplyMaterials`. Undo uses the stored amounts even after the mod leaves. Normally
+  spending the materials blocks undo. A zero payout costs nothing to undo. A heap list can only hold as many different
+  lines as the game allocated. Kiln logs a warning if it has to omit extra lines.
+- **Unknown items** fall back to the original line or disappear if added. New gear uses game defaults. Changing only a
+  pickup template's amount keeps its level and rarity. Leave non-item lines such as flame alone or use `Remove`.
+- **`Planted`** is null if unknown. The reward identifies the source when possible. It does not identify a particular tool.
+- **Handlers run on [game job threads](../events.md#which-thread-runs-a-handler)** and can overlap. Never wait or call
+  tick-only methods there. Queue other work with `Context.Scheduler.Post`.
+- **Only the server world** runs handlers, including a host's. A 33.x guest sees ordinary items from a 1.0 server.
+  A 1.0 guest on a 33.x server adds no gathering edits. Guests need no gathering mod.
+- **The first handler or received subscriber** installs the hooks. They stay installed and skip reward work when idle.
+- **`Fresh` needs a mark.** Kiln remembers the last 16,384 uncollected drops. The first committed pickup consumes the mark.
+  A player can pick up another player's drop. `RewardId` links its pieces to the same blow.
+  Restarts and gaps between subscribers clear marks. Older drops may read false. Check `Items.FreshRewardsAvailable`.
 - **Capability** `items.gathering`, on server 27410843 and client 27410447. C: `kiln.gather` v1 (`kiln_gather.h`), and
   `listen_v5` of `kiln.items.received`. Evidence: `docs/re/gathering.md`.
 - **Tests:** `native/services/items/tests/gather_core_test.cpp`, `gather_runtime_test.cpp` (the real hook code over a made-up
