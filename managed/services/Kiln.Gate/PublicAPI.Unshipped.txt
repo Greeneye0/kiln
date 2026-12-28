@@ -1379,5 +1379,7 @@ static Kiln.LocalCamera.Clip(Kiln.GateKey key, double near, double far, long dur
 static readonly Kiln.LocalCamera.Far -> Kiln.GateField<double>!
 static readonly Kiln.LocalCamera.Near -> Kiln.GateField<double>!
 Kiln.LocalRender.Views
+static readonly Kiln.LocalRender.Views.Live -> Kiln.GateField<int>!
+static readonly Kiln.LocalRender.Views.Open -> Kiln.GateField<int>!
 static readonly Kiln.LocalRender.Views.Requested -> Kiln.GateField<int>!
 static readonly Kiln.LocalRender.Views.Room -> Kiln.GateField<int>!
