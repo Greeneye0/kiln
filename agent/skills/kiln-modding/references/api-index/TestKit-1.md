@@ -488,7 +488,7 @@ enum: GameFirst, ModsFirst, Off
 - `Program { get; init; } -> string` — The program.
 - `Step { get; init; } -> ulong` — The world's step.
 
-## TestKit.FakeRenderTexture `1.0.0` — A render texture as the kit's kiln.render holds it (`HarnessRenderTextures`).
+## TestKit.FakeRenderTexture `0.2.82` — A render texture as the kit's kiln.render holds it (`HarnessRenderTextures`).
 - `FakeRenderTexture(int Width, int Height, RenderTextureState State, RenderTextureReason Reason, RenderTextureContent Content, int MipLevels, bool Pending, string Owner)`
 - `Content { get; init; } -> RenderTextureContent` — What it shows now.
 - `Height { get; init; } -> int` — Height in pixels.
@@ -690,3 +690,10 @@ enum: Set, SetBatch, ClearSlot, ClearEntity, ClearOwner
 - `static operator !=(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static operator ==(TestKit.FakeVoxelAnswer left, TestKit.FakeVoxelAnswer right) -> bool`
 - `static Refused(string reason) -> TestKit.FakeVoxelAnswer` — Nothing is known, for `reason`: `NotLoaded`, `OutOfGrid`.
+
+## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
+- `FakeVoxelRay()`
+- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
+- `From { get; init; } -> WorldPosition` — Where the ray starts.
+- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
+- `To { get; init; } -> WorldPosition` — Where the ray ends.

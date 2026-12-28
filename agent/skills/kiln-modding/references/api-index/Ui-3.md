@@ -190,7 +190,7 @@ enum: Health, Mana, Stamina, Focus
 - `static CreateFaces(ReadOnlySpan<WorldFace> faces, WorldFaceOptions? options = null, string? displayName = null) -> WorldFaceBatch` `0.2.44` — A batch of world faces for the calling mod (since 0.2.0-dev.32.16), drawn at every frame until it is disposed.
 - `static CreateRings(ReadOnlySpan<WorldRing> rings, WorldRingOptions? options = null, string? displayName = null) -> WorldRingBatch` `0.2.73` — A batch of rings on the scene for the calling mod (since 0.2.0-dev.33.27), drawn at every frame until it is disposed.
 - `static CreateTexture(int width, int height, string? displayName = null) -> RenderTexture` `0.2.42` — A render texture of `width` x `height` pixels (1..4096 each) for the calling mod (since 0.2.0-dev.32.14).
-- `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `1.0.0` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
+- `static CreateTextureFromPng(ReadOnlySpan<byte> png, string? displayName = null, bool mipmaps = true, bool readBack = false) -> RenderTexture` `0.2.82` — A render texture with a PNG on it: as large as the picture, filled as `RenderTexture.SetPng` fills one.
 - `static CreateView(WorldPosition eye, ViewOpening opening, RenderViewOptions? options = null) -> RenderView` `1.0.0` — `Render.CreateView` through an opening: every point of the picture belongs on the opening, however the eye stands to...
 - `static CreateView(WorldPosition position, Quaternion rotation, RenderViewOptions? options = null) -> RenderView` `1.0.0` — A second view of the world for the calling mod: the game's own renderer draws the terrain, the buildings, the sky...
 - `static DrawMesh(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices, Matrix4x4 transform, ReadOnlySpan<byte> picture = default(ReadOnlySpan<byte>), int width = 0, int height = 0, int priority = 0, string? displayName = null, MeshStage stage = MeshStage.AfterScene, MeshDepth depth = MeshDepth.Off, bool motion = false) -> SceneMesh` `1.0.0` — Draws an indexed model inside the player's frame before the HUD.
@@ -224,8 +224,8 @@ enum: Health, Mana, Stamina, Focus
 - `const TextureCapability = "ui.render_texture" -> string` `0.2.42` — Render textures and frame capture (`Render.CreateTexture`): available on a game client once Kiln's overlay draws...
 - `static TexturesAvailable { get; } -> bool` `0.2.42` — `Render.TextureCapability` is available now.
 - `static TextureStats { get; } -> RenderTextureStats?` `0.2.42` — Every mod's render textures together, and why they are off; null without kiln.render v6.
-- `static TexturesUploadAvailable { get; } -> bool` `1.0.0` — `Render.TextureUploadCapability` is available now.
-- `const TextureUploadCapability = "ui.render_texture_upload" -> string` `1.0.0` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
+- `static TexturesUploadAvailable { get; } -> bool` `0.2.82` — `Render.TextureUploadCapability` is available now.
+- `const TextureUploadCapability = "ui.render_texture_upload" -> string` `0.2.82` — A mod's own pictures on render textures (`RenderTexture.SetPixels`, `RenderTexture.SetPng`...
 - `static ViewRoom { get; } -> ViewRoom` `1.0.0` — Room for a second view of the world, as it is now (`ViewRoom`).
 - `const ViewRoomCapability = "render.scene_views" -> string` `1.0.0` — The sigdb feature behind `Render.ViewRoom`: Kiln found every start-up number a second view of the world needs on...
 - `static WatchTerrain(Vector3 minimum, Vector3 maximum, bool refresh = true, int capacityBytes = 8388608, string? displayName = null) -> TerrainRegion` `1.0.0` — Watches half-metre terrain samples as the client meshes a box.
@@ -329,7 +329,7 @@ enum: Health, Mana, Stamina, Focus
 - `Captures { get; } -> long` — Captures completed into it.
 - `CaptureWorld(RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Asks for one capture of the world before the game draws its HUD (and before Kiln's overlay, mods' UI included)...
 - `CaptureWorldEvery(TimeSpan interval, RenderCaptureArea? area = null, bool readBack = false) -> RenderTextureReason` `0.2.61` — Like `RenderTexture.CaptureWorld`, again every `interval` (16 ms to one hour) until `RenderTexture.StopCapturing`...
-- `Content { get; } -> RenderTextureContent` `1.0.0` — What the texture shows now: Empty, a capture's Picture or World, or the mod's own Pixels (`RenderTexture.SetPixels`...
+- `Content { get; } -> RenderTextureContent` `0.2.82` — What the texture shows now: Empty, a capture's Picture or World, or the mod's own Pixels (`RenderTexture.SetPixels`...
 - `Covered { get; } -> bool` — Kiln's screen pass (its effects, the blurred backdrop behind Kiln's menus) drew over the last captured frame.
 - `Detail { get; } -> string` — Why, in words; empty when nothing is wrong.
 - `DisplayName { get; } -> string` — The name given at creation, or "Render texture WxH".
@@ -338,8 +338,8 @@ enum: Health, Mana, Stamina, Focus
 - `Height { get; } -> int` — Height in pixels (1..4096), fixed at creation.
 - `Image { get; } -> UiImage` — The image to draw: Kiln's (its Dispose does nothing), the same object for the texture's life.
 - `LastRefusal { get; } -> RenderTextureReason` — Why the last capture asked for, or the last picture set, was refused (None: it was not).
-- `MemoryBytes { get; } -> long` `1.0.0` — The memory it holds now, in bytes: on the graphics card, for read-back, and for a picture on its way.
-- `MipLevels { get; } -> int` `1.0.0` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
+- `MemoryBytes { get; } -> long` `0.2.82` — The memory it holds now, in bytes: on the graphics card, for read-back, and for a picture on its way.
+- `MipLevels { get; } -> int` `0.2.82` — The picture's mip levels: 0 while it holds nothing, 1 without mipmaps (a capture's picture has none), the chain's...
 - `Pending { get; } -> bool` — A capture, or a picture the mod set, waits for one of Kiln's overlay frames.
 - `PixelsReady { get; } -> bool` — The pixels of the picture it shows can be read (`RenderTexture.ReadPixels`; asked with readBack).
 - `ReadCameraPhoto() -> CameraPhotoReading` `1.0.0` — Read the most recent admitted camera photo and the displayed picture's stamp.
@@ -347,15 +347,15 @@ enum: Health, Mana, Stamina, Focus
 - `ReadPixels() -> byte[]?` — The pixels of the picture it shows (asked with readBack): `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes...
 - `Reason { get; } -> RenderTextureReason` — Why the texture is in its state (None when Ready or freshly Waiting).
 - `Repeating { get; } -> bool` — A repeating capture is on (`RenderTexture.CaptureEvery`).
-- `SetPixels(ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `1.0.0` — Puts your mod's own picture on the texture: 8-bit sRGB RGBA, straight alpha, rows top down, exactly...
-- `SetPng(ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `1.0.0` — Puts a PNG on the texture, as `RenderTexture.SetPixels` puts pixels on it.
+- `SetPixels(ReadOnlySpan<byte> rgba, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `0.2.82` — Puts your mod's own picture on the texture: 8-bit sRGB RGBA, straight alpha, rows top down, exactly...
+- `SetPng(ReadOnlySpan<byte> png, bool mipmaps = true, bool readBack = false) -> RenderTextureReason` `0.2.82` — Puts a PNG on the texture, as `RenderTexture.SetPixels` puts pixels on it.
 - `State { get; } -> RenderTextureState` — The current state, also after disposal.
 - `StopCapturing() -> void` — Cancels the waiting or repeating capture; the picture already in it stays.
 - `TryReadPixels(Span<byte> rgba) -> bool` — `RenderTexture.ReadPixels` into `rgba` (at least `RenderTexture.Width` x `RenderTexture.Height` x 4 bytes); false...
 - `Width { get; } -> int` — Width in pixels (1..4096), fixed at creation.
 - `WorldCapture { get; } -> bool` `0.2.61` — The picture the texture holds now comes from a world capture (`RenderTexture.CaptureWorld`): the world before the...
 
-## RenderTextureContent `1.0.0` — What a `RenderTexture` shows now (`RenderTexture.Content`).
+## RenderTextureContent `0.2.82` — What a `RenderTexture` shows now (`RenderTexture.Content`).
 enum: Empty, Picture, World, Pixels
 
 ## RenderTextureReason `0.2.42` — Why a `RenderTexture` is in its state, or why a capture (`RenderTexture.Capture`) or a picture (`RenderTexture.SetPixels`, `RenderTexture.SetPng`) was refused.

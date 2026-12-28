@@ -243,10 +243,10 @@ enum: Unknown, Invalid, Init, Start, Idle, Roam, Sitting, Sleep, Wakeup, Eating,
 - `Force(string name) -> void` — Forces the calling mod's attack by name, in the arsenal the creature reads now.
 - `Natural() -> void` — The game chooses as it does without an override, and an arsenal with `ArsenalSpec.PickAttack` stops waiting.
 
-## CircleDirection `1.0.0` — Which of the game's two ways round a creature circles.
+## CircleDirection `0.2.82` — Which of the game's two ways round a creature circles.
 enum: Left, Right
 
-## CircleOrder `1.0.0` — A circle for a creature to fly (or walk), for `CreatureRef.Circle`.
+## CircleOrder `0.2.82` — A circle for a creature to fly (or walk), for `CreatureRef.Circle`.
 - `Around { get; init; } -> EntityId` — A living entity to circle (a player, a creature): the centre follows it.
 - `Center { get; init; } -> WorldPosition` — The place to circle.
 - `Direction { get; init; } -> CircleDirection?` — Which way round.
@@ -257,16 +257,16 @@ enum: Left, Right
 - `static Of(WorldPosition center) -> CircleOrder` — A circle round a place.
 - `Radius { get; init; } -> float?` — Metres from the centre, 0 or more.
 
-## CirclePhase `1.0.0` — What a circle order is doing.
+## CirclePhase `0.2.82` — What a circle order is doing.
 enum: None, Circling, Fighting, Waiting
 
-## CircleResult `1.0.0` — Whether `CreatureRef.Circle` took the order, and when not, why, in words.
+## CircleResult `0.2.82` — Whether `CreatureRef.Circle` took the order, and when not, why, in words.
 - `CircleResult(bool Ok, string? Reason)`
 - `DisplayName { get; } -> string` — The answer in plain English (never null or empty).
 - `Ok { get; init; } -> bool` — The order is on the creature.
 - `Reason { get; init; } -> string?` — Why it was refused; null when it was taken.
 
-## CircleState `1.0.0` — A creature's circle as it is now, ordered or its own (`CreatureRef.Circling`).
+## CircleState `0.2.82` — A creature's circle as it is now, ordered or its own (`CreatureRef.Circling`).
 - `CircleState(CirclePhase Phase, bool CirclingNow, WorldPosition Center, EntityId Around, float Radius, float Height, CircleDirection Direction, bool Flying, bool FightUsesCircle, bool HoldingFire, bool TargetLost, EnemyState State, string Detail, bool Mine)`
 - `Around { get; init; } -> EntityId` — The entity the order follows, or none.
 - `Center { get; init; } -> WorldPosition` — The circle's centre.
@@ -376,8 +376,8 @@ enum: Ordinary, Elite, Boss
 - `AiEnabled { get; set; } -> bool` — The game's AI switch for this creature, as a layer of the calling mod: off while any mod wants it off, back on when...
 - `Arsenal { get; set; } -> Guid` — The arsenal (attacks and behaviour rules) its enemy AI uses.
 - `Attacks { get; } -> AttackControl` — Overrides the creature's attack choice, on every path the game starts an attack by.
-- `Circle(CircleOrder order) -> CircleResult` `1.0.0` — Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon and other...
-- `Circling { get; } -> CircleState?` `1.0.0` — The creature's circle now, ordered or its own, or null when it is gone or has no enemy AI.
+- `Circle(CircleOrder order) -> CircleResult` `0.2.82` — Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon and other...
+- `Circling { get; } -> CircleState?` `0.2.82` — The creature's circle now, ordered or its own, or null when it is gone or has no enemy AI.
 - `Command { get; } -> CreatureCommands` — Commands sent as the game's own events (applied in the next sim step).
 - `ControlledTarget { get; } -> ControlledTargetInfo?` `1.0.0` — The target this creature holds through `CreatureCommands.ControlTarget`, or null when it holds none.
 - `DamageFactor { get; set; } -> float` — Damage multiplier (DamageMod_Multiplier; DamageMod = base * multiplier + adder).
@@ -385,7 +385,7 @@ enum: Ordinary, Elite, Boss
 - `Exists { get; } -> bool` — The entity exists now.
 - `Faction { get; set; } -> Faction` — Faction: who it fights.
 - `Features { get; } -> CreatureRef.FeatureAccess` — Enemy AI feature switches (per entity, on top of the template's).
-- `FlyTo(WorldPosition place, bool holdFire = true) -> CircleResult` `1.0.0` — Flies the creature to a place and keeps it there: a circle of half a metre, level with the place, without attacks...
+- `FlyTo(WorldPosition place, bool holdFire = true) -> CircleResult` `0.2.82` — Flies the creature to a place and keeps it there: a circle of half a metre, level with the place, without attacks...
 - `Footing { get; } -> BodyFooting` `0.2.80` — What carries this creature right now: `Creatures.FootingOf` of it.
 - `ForgetTarget(EntityId target) -> void` `0.2.60` — He forgets `target`: the game's own reset of what a creature holds against an entity, done in the coming step.
 - `Home { get; set; } -> WorldPosition` — Where it roams around and returns to (the AI's home zone centre).
@@ -404,7 +404,7 @@ enum: Ordinary, Elite, Boss
 - `SetPhase(string name) -> void` — Sets the phase by name (see `Is.InPhase`).
 - `SpeedFactor { get; set; } -> float` — Factor on all movement speeds against the values before the first change (1 = unchanged).
 - `State { get; } -> EnemyState` — The enemy AI state (Invalid without enemy AI).
-- `StopCircling() -> bool` `1.0.0` — Ends this mod's circle order: the creature's own circle and switches come back and its AI goes on as it likes.
+- `StopCircling() -> bool` `0.2.82` — Ends this mod's circle order: the creature's own circle and switches come back and its AI goes on as it likes.
 - `Target { get; } -> EntityId` — The AI's current target (SelectedTargets[0]); None when it has none.
 - `Template { get; } -> CreatureTemplate?` — Its catalog template (null for non-creatures).
 - `TopSpeed { get; set; } -> float?` `0.2.80` — The fastest this creature goes over the ground, in metres a second; null when no mod has set one.

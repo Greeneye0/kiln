@@ -320,10 +320,19 @@ enum: None, NativeNpcBubble, NativeNpcMenu, CreatureBubble, CreatureTalkMenu
 - `Settings { get; init; } -> Json.Nodes.JsonObject?` — The game's `FeetIKSettings`, field by field; what you leave out is Kiln's for a four-legged creature.
 - `Strength { get; init; } -> string?` — A number of your own that sets how much of the solver shows: 0 none, 1 all.
 
+## FlightBlock `1.0.0` — How a creature of yours flies (`AIBlock.Flight`).
+- `Acceleration { get; init; } -> double?` — How fast Kiln's hover and momentum flight change speed, in m/s2.
+- `FallsWhenHit { get; init; } -> bool?` — True: hits and stuns can take it out of the air.
+- `StartsFlying { get; init; } -> bool?` — True: it is in the air from its spawn.
+
+## FlightLooks `1.0.0` — Who picks what a flying creature looks like (`FlightRolesBlock.Looks`).
+enum: Game, Mod
+
 ## FlightRolesBlock `0.2.58` — Case-sensitive state names in an authored creature's animation graph.
 - `Forward { get; init; } -> string?` — A looping forward flight state.
 - `Grounded { get; init; } -> string?` — The graph's engine Idle state, used on the ground.
 - `Hover { get; init; } -> string?` — A looping stationary flight state.
+- `Looks { get; init; } -> FlightLooks` `1.0.0` — Who picks the looks.
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
 
@@ -390,15 +399,19 @@ enum: Box, Capsule, Sphere
 - `PartEntity { get; } -> EntityId` — The spawned child collider entity carrying this hit shape group.
 
 ## ModelChainBlock `0.2.17` — A chain of the skeleton's joints the game swings (its chains2): from `ModelChainBlock.RootJoint`, whose parent stays animated, to `ModelChainBlock.TipJoint` along one...
+- `AngleLimit { get; init; } -> double?` `1.0.0` — How far a joint may bend away from its rest, in degrees from 0 to 180, the same at every joint.
 - `BendStiffness { get; init; } -> double` — The game's own coefficient (known to work in [0, 1000000]).
 - `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` `0.2.74` — Spheres the chain does not pass through: a mane against the neck, a tail against the rump.
 - `Damping { get; init; } -> double` — Known to work in [0, 0.99].
+- `GravityScale { get; init; } -> double?` `1.0.0` — How much of the game's gravity pulls the chain, 0 (it floats) to 2.55; the game keeps hundredths.
+- `Inertia { get; init; } -> double?` `1.0.0` — How much of the body's own motion the joints take over, 0 to 2.
 - `ParticleMassKg { get; init; } -> double` — The mass of one moving joint in kg (not of the chain), above 0 (known to work in [0.001, 100]).
 - `ParticleRadius { get; init; } -> double` — Metres, [0, 65.535] (stored in u16 millimetres; known to work in [0, 1]).
+- `Reach { get; init; } -> IReadOnlyList<double>?` `1.0.0` — How far a joint may move from where the animated pose has it, in metres: one value per joint after the root, up to...
 - `RootJoint { get; init; } -> string` — The first joint that swings: a name of the model's skeleton.
 - `Stiffness { get; init; } -> double` — The game's own coefficient (known to work in [1, 1000000]).
 - `TipJoint { get; init; } -> string` — The last joint, below the root.
-- `Wind { get; init; } -> double?` `1.0.0` — How much of the game's breeze moves the chain while the body stands: 0 or null for none, 1 about as the game's cloth...
+- `Wind { get; init; } -> double?` `0.2.82` — How much of the game's breeze moves the chain while the body stands: 0 or null for none, 1 about as the game's cloth...
 
 ## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
 - `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.

@@ -349,9 +349,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_visuals.h `KilnVisualsApi.placed_parts` @168 `0.2.79` — The whole list of one character for this owner (entity_id as this game numbers it); 0 parts and 0 regions...
 - kiln_visuals.h `KilnVisualsApi.placed_part_state` @176 `0.2.79` — What the last drawn step found for each part of one character. *count: how many there are; fewer places in...
 ### KilnVisualsWingsApi — 192 bytes
-- kiln_visuals.h `KilnVisualsWingsApi.wings` @184 `1.0.0`
+- kiln_visuals.h `KilnVisualsWingsApi.wings` @184 `0.2.82`
 ### KilnVisualsFigureApi — 200 bytes
-- kiln_visuals.h `KilnVisualsFigureApi.figure` @192 `1.0.0` — Replaces what the figure wears (NULL or KIND_NONE: nothing).
+- kiln_visuals.h `KilnVisualsFigureApi.figure` @192 `0.2.82` — Replaces what the figure wears (NULL or KIND_NONE: nothing).
 
 ## services/kiln_wind.h — service `kiln.wind`
 ### KilnWindApi — 32 bytes

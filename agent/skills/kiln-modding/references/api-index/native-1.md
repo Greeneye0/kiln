@@ -106,8 +106,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_action_speed.h `KilnActionSpeedApi.creature_instances` @112 `0.2.61` — The attack instances the authority played at a rate at each creature's last clock, its row still there for...
 - kiln_action_speed.h `KilnActionSpeedApi.set_remote_creature_instances` @120 `0.2.61` — Since 1.0 (33.x returned KILN_ERR_UNAVAILABLE for any row): a joined client's list of the attack starts...
 - kiln_action_speed.h `KilnActionSpeedApi.creature_status` @128 `0.2.61`
-- kiln_action_speed.h `KilnActionSpeedApi.set_combo_handover` @136 `1.0.0` — Replaces the combo hand-over table: 'count' rules (count \<= KILN_COMBO_HANDOVER_RULES_MAX).
-- kiln_action_speed.h `KilnActionSpeedApi.combo_handover_status` @144 `1.0.0`
+- kiln_action_speed.h `KilnActionSpeedApi.set_combo_handover` @136 `0.2.82` — Replaces the combo hand-over table: 'count' rules (count \<= KILN_COMBO_HANDOVER_RULES_MAX).
+- kiln_action_speed.h `KilnActionSpeedApi.combo_handover_status` @144 `0.2.82`
 
 ## services/kiln_assets.h — service `kiln.assets`
 ### KilnAssetsApi — 296 bytes
@@ -239,8 +239,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_bone_layer.h `KilnBoneLayerApi.drawn` @32 `0.2.79` — One bone as it was drawn last.
 - kiln_bone_layer.h `KilnBoneLayerApi.proportions` @40 `0.2.79` — Every bone of one character that isn't the game's size.
 - kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
-- kiln_bone_layer.h `KilnBoneLayerApi.silhouette` @56 `1.0.0` — Since 1.0.
-- kiln_bone_layer.h `KilnBoneLayerApi.preview` @64 `1.0.0` — Since 0.2.0-dev.33.42.
+- kiln_bone_layer.h `KilnBoneLayerApi.silhouette` @56 `0.2.82` — Since 1.0.
+- kiln_bone_layer.h `KilnBoneLayerApi.preview` @64 `0.2.82` — Since 0.2.0-dev.33.42.
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
@@ -332,12 +332,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_character_editor.h `KilnCharacterEditorApi.supply_image` @64 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.release_image` @72 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.poll_events` @80 `0.2.68`
-- kiln_character_editor.h `KilnCharacterEditorApi.open` @88 `1.0.0` — v2 (1.0). open: asks the game for its barber screen (HudScreenType CharacterCustomization) with the call...
-- kiln_character_editor.h `KilnCharacterEditorApi.cancel_open` @96 `1.0.0`
-- kiln_character_editor.h `KilnCharacterEditorApi.set_presets` @104 `1.0.0` — set_presets: the tiles after the game's own in its first tab, in this order; the list replaces the last...
-- kiln_character_editor.h `KilnCharacterEditorApi.mark_preset` @112 `1.0.0`
-- kiln_character_editor.h `KilnCharacterEditorApi.draft_preset` @120 `1.0.0`
-- kiln_character_editor.h `KilnCharacterEditorApi.supply_png` @128 `1.0.0` — supply_png: supply_image from a PNG's bytes, cut to width : height around its middle, scaled to that size...
+- kiln_character_editor.h `KilnCharacterEditorApi.open` @88 `0.2.82` — v2 (1.0). open: asks the game for its barber screen (HudScreenType CharacterCustomization) with the call...
+- kiln_character_editor.h `KilnCharacterEditorApi.cancel_open` @96 `0.2.82`
+- kiln_character_editor.h `KilnCharacterEditorApi.set_presets` @104 `0.2.82` — set_presets: the tiles after the game's own in its first tab, in this order; the list replaces the last...
+- kiln_character_editor.h `KilnCharacterEditorApi.mark_preset` @112 `0.2.82`
+- kiln_character_editor.h `KilnCharacterEditorApi.draft_preset` @120 `0.2.82`
+- kiln_character_editor.h `KilnCharacterEditorApi.supply_png` @128 `0.2.82` — supply_png: supply_image from a PNG's bytes, cut to width : height around its middle, scaled to that size...
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 160 bytes

@@ -54,7 +54,7 @@ enum: None, Melee, Ranged, Magic, Tool, Other, Area, SkillShot
 ## AttackCategoryNames `0.2.56` — Names of `AttackCategories` for players.
 - `static DisplayName(this AttackCategories attacks) -> string` — The kinds as players read them, in English, never null or empty: "Melee", "Magic, Area", "None".
 
-## AttackParriedEvent `1.0.0` — A player parried an attack: the attacker's swing was stopped.
+## AttackParriedEvent `0.2.82` — A player parried an attack: the attacker's swing was stopped.
 - `Attacker { get; } -> EntityId` — Whose attack was parried.
 - `Involves(EntityId entity) -> bool` — For event filters (`EventFilter`): who parried or whose attack it was.
 - `IsPlayer { get; } -> bool` — True when a player parried.
@@ -161,7 +161,7 @@ enum: Game, Kiln, Other
 - `AttributeHeals { get; init; } -> bool` — changeAttributeValue health gains reach `EntityHealEvent`.
 - `AttributeHealsCorrected { get; init; } -> ulong` — Direct health gains that a handler canceled or changed, so Kiln corrected the health.
 - `AttributeHealsSeen { get; init; } -> ulong` — Direct health gains (`changeAttributeValue`: potions, food, skills) kiln.combat saw.
-- `Blocks { get; init; } -> bool` `1.0.0` — The hits a guard takes are read on this build: `HitBlockedEvent` is posted (capability `combat.blocks`, since...
+- `Blocks { get; init; } -> bool` `0.2.82` — The hits a guard takes are read on this build: `HitBlockedEvent` is posted (capability `combat.blocks`, since...
 - `Deaths { get; init; } -> bool` — Death events work on this build.
 - `DeathsSeen { get; init; } -> ulong` — Deaths that kiln.combat reported.
 - `DropsCanceled { get; init; } -> ulong` — Loot containers that handlers canceled (they are destroyed).
@@ -188,14 +188,14 @@ enum: Game, Kiln, Other
 - `KilnHits { get; init; } -> ulong` — Hits from `Combat.Damage` and `Combat.Kill` that were applied (a hit of `Combat.DamageOfKind` is a game hit, not...
 - `KnockbacksModified { get; init; } -> ulong` — Push-back and hit-reaction events that a handler changed or canceled.
 - `KnockbacksSeen { get; init; } -> ulong` — Push-back and hit-reaction events kiln.combat saw (see `EntityKnockbackEvent`).
-- `Parries { get; init; } -> bool` `1.0.0` — The game's parries are read on this build: `AttackParriedEvent` is posted (capability `combat.parries`, since...
+- `Parries { get; init; } -> bool` `0.2.82` — The game's parries are read on this build: `AttackParriedEvent` is posted (capability `combat.parries`, since...
 - `RegenCanceled { get; init; } -> ulong` — Natural regeneration events that handlers canceled.
 - `Regeneration { get; init; } -> bool` — Natural regeneration reaches `EntityHealEvent`.
 - `RegenSeen { get; init; } -> ulong` — Natural regeneration events kiln.combat saw (see `EntityHealEvent`).
 - `RepeatHits { get; init; } -> ulong` — Held hits not reported because they repeat an impact on a target that the engine skips.
 - `Revives { get; init; } -> bool` `0.2.71` — The game's revives are read on this build: `PlayerRevivedEvent` and `PlayerGaveUpEvent` are posted (since...
 
-## ComboHandover `1.0.0` — Per-player multiplier on the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` written into...
+## ComboHandover `0.2.82` — Per-player multiplier on the time until the next swing of a combo may start (`keen::actor::SetActionOportunity.followUpTime` written into...
 - `static Available { get; } -> bool` — Combo hand-over scaling works in this game (server, host or joined client).
 - `static Changed -> Action<ComboHandoverChanged>?` — An effective player-layer combo hand-over factor changed (any side).
 - `static Clear(EntityId player, ComboHandoverTrigger triggers = ComboHandoverTrigger.All) -> void` — Removes this mod's values for one player and `triggers` (player, category and defaults restored).
@@ -217,21 +217,21 @@ enum: Game, Kiln, Other
 - `static SetItem(ItemId item, double factor, ComboHandoverTrigger triggers = ComboHandoverTrigger.Attacks) -> void` — Sets this mod's factor for one item for every player.
 - `static Status { get; } -> ComboHandoverStatus` — Which parts work here, with the reason for any that don't.
 
-## ComboHandoverChanged `1.0.0` — An effective combo hand-over factor changed (`ComboHandover.Changed`).
+## ComboHandoverChanged `0.2.82` — An effective combo hand-over factor changed (`ComboHandover.Changed`).
 - `ComboHandoverChanged()`
 - `ComboHandoverChanged(EntityId Player, ComboHandoverTrigger Trigger, double Factor)`
 - `Factor { get; init; } -> double` — The new effective player-layer factor (every mod's value multiplied).
 - `Player { get; init; } -> EntityId` — The player whose factor changed.
 - `Trigger { get; init; } -> ComboHandoverTrigger` — The single trigger bucket whose factor changed.
 
-## ComboHandoverStatus `1.0.0` — Which parts of `ComboHandover` work in this game (capability `combat.combo_handover`).
+## ComboHandoverStatus `0.2.82` — Which parts of `ComboHandover` work in this game (capability `combat.combo_handover`).
 - `ComboHandoverStatus(bool Authority, bool Prediction, bool WeaponCategories, string? Reason)`
 - `Authority { get; init; } -> bool` — The server world (dedicated server or host) scales `FollowUp.localExecutionTime`.
 - `Prediction { get; init; } -> bool` — A joined client applies the server's factors to its own player's prediction.
 - `Reason { get; init; } -> string?` — Why a part is off, or null.
 - `WeaponCategories { get; init; } -> bool` — The game's weapon categories are known here, so category layers apply.
 
-## ComboHandoverTrigger `1.0.0` — Which follow-up triggers of a combo (`keen::actor::SetActionOportunity.triggeredBy`) a `ComboHandover` factor applies to.
+## ComboHandoverTrigger `0.2.82` — Which follow-up triggers of a combo (`keen::actor::SetActionOportunity.triggeredBy`) a `ComboHandover` factor applies to.
 enum: None, Primary, Heavy, Special, Other, All, Attacks
 
 ## CostEvent `0.2.56` — One usage cost as the game reads it (`Combat.OnCost`): who pays, from which pool, the game's amount, and the `CostEvent.Amount` the game pays or checks.
@@ -491,7 +491,7 @@ enum: Hit, Kiln, Regeneration, Attribute
 - `Invulnerable { get; init; } -> bool` — Kiln god mode is on for it.
 - `Max { get; init; } -> int` — The computed maximum.
 
-## HitBlockedEvent `1.0.0` — A guard took a hit: somebody was blocking, and the hit cost them stamina instead of health.
+## HitBlockedEvent `0.2.82` — A guard took a hit: somebody was blocking, and the hit cost them stamina instead of health.
 - `AttackCategory { get; } -> byte` — The kind of attack as the raw number the game uses (typed: `HitBlockedEvent.Attacks`).
 - `Attacker { get; } -> EntityId` — Who dealt the hit (the player for player hits, the creature for creature hits); None when the game names nobody (a...
 - `Attacks { get; } -> AttackCategories` — The kinds of attack the hit belongs to: melee, ranged, magic and the others.

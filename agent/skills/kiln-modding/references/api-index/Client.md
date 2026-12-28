@@ -254,6 +254,26 @@ enum: None, Bow, Staff, Wand
 ## RangedWeaponStep `1.0.0` — The game's ranged action on this client.
 enum: Unknown, Holster, Aim, AimAndCharge, Fire, FireEaseOut
 
+## SteamGuard `1.0.0` — The achievement guard: while it is on, the game client's own call that reports an achievement to Steam is dropped, so a character or world changed by a test or an...
+- `const Capability = "steam.achievement_guard" -> string` — Capability and sigdb feature name.
+- `static Hold(string reason) -> IDisposable` — Turns the guard on while the returned hold is not disposed, like `SteamGuard.TryHold`, and throws when it cannot...
+- `static Latch(string reason) -> bool` — Turns the guard on until the game exits.
+- `static Protecting { get; } -> bool` — True only when the guard is available, its hook is in, its target is verified and it is on, all from one read.
+- `const ProtectingCapability = "steamguard.protecting" -> string` — The capability row that says whether the guard protects in this session: pending until the first latch or hold...
+- `static Status { get; } -> SteamGuardStatus` — The guard's state, read now.
+- `static TryHold(string reason, out IDisposable? hold) -> bool` — Turns the guard on while `hold` is not disposed.
+
+## SteamGuardStatus `1.0.0` — One read of the achievement guard's state (`SteamGuard.Status`).
+- `SteamGuardStatus()`
+- `SteamGuardStatus(bool Available, bool HookInstalled, bool TargetVerified, bool Active, long Dropped, long Passed, string Reason)`
+- `Active { get; init; } -> bool` — A `SteamGuard.Latch` or at least one `SteamGuard.TryHold` is on.
+- `Available { get; init; } -> bool` — The kiln.steamguard service is there and answered: a game client with hooks enabled.
+- `Dropped { get; init; } -> long` — Achievement reports dropped while active, since the game started.
+- `HookInstalled { get; init; } -> bool` — kiln.hooks reports the guard's link in place on the game's achievement call.
+- `Passed { get; init; } -> long` — Achievement reports passed on to Steam while installed and not active, since the game started.
+- `Reason { get; init; } -> string` — Why the guard is not protecting, or what keeps it on.
+- `TargetVerified { get; init; } -> bool` — The game's achievement call was found once by its signature, its bytes are the ones the signature names, and a...
+
 ## UrlOpenResult `0.2.30` — What `Client.OpenUrl` did.
 enum: Opened, Declined, Refused, Unavailable
 

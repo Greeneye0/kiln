@@ -60,9 +60,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_render.h `KilnRenderApi.model_colors_clear` @432 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_clear_owner` @440 `0.2.74`
 - kiln_render.h `KilnRenderApi.model_colors_status` @448 `0.2.74`
-- kiln_render.h `KilnRenderApi.texture_set_pixels` @456 `1.0.0` — pixel upload (0.2.0-dev.33.42, issue #440, appended at 456 without a version bump: check header.size >=...
-- kiln_render.h `KilnRenderApi.texture_set_png` @464 `1.0.0`
-- kiln_render.h `KilnRenderApi.texture_reads` @472 `1.0.0`
+- kiln_render.h `KilnRenderApi.texture_set_pixels` @456 `0.2.82` — pixel upload (0.2.0-dev.33.42, issue #440, appended at 456 without a version bump: check header.size >=...
+- kiln_render.h `KilnRenderApi.texture_set_png` @464 `0.2.82`
+- kiln_render.h `KilnRenderApi.texture_reads` @472 `0.2.82`
 - kiln_render.h `KilnRenderApi.surface_probe` @480 `1.0.0` — 1.0.
 - kiln_render.h `KilnRenderApi.surface_probe_read` @488 `1.0.0`
 - kiln_render.h `KilnRenderApi.stages_watch` @496 `1.0.0` — 1.0.

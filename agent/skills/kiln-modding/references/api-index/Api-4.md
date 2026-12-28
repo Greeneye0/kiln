@@ -481,7 +481,7 @@ enum: Booting, Starting, Running, Stopping, Idle
 ## ServerWaitHandler — Runs on the thread that waits (the server loop, once a pass): `waitNanoseconds` is what the loop picked; set it to change it.
 - `Invoke(ref long waitNanoseconds) -> void`
 
-## ShowWhenAttribute `1.0.0` — The setting appears while another setting of the same class has a certain value.
+## ShowWhenAttribute `0.2.82` — The setting appears while another setting of the same class has a certain value.
 - `ShowWhenAttribute(string setting, params object[] values)`
 - `Greyed { get; set; } -> bool` — Keep an unused row visible and grey it out.
 - `Setting { get; } -> string` — The other setting's C# name, as given.

@@ -52,6 +52,9 @@ enum: Once, Action
 ## GateRequestOp `0.2.33` — How a once write combines with the field's value.
 enum: Set, Add, Mul
 
+## GuardOutcome `1.0.0` — What `SteamGuardRelay.LatchFor` could arrange for a player's Steam account.
+enum: Protected, UnprotectedFailed, UnprotectedVanilla
+
 ## HandshakePropertyInfo `1.0.0` — One handshake property as this side keeps it (`Network.HandshakeProperty`): its key, whose it is and, for the mod that set it, the provider.
 - `DisplayName { get; init; } -> string` — Whose key and which, for a player or an admin: "\<holder>: \<key>", the holder being the mod's name (its id when the...
 - `Key { get; init; } -> string` — The key, as given to `Network.SetHandshakeProperty`.
@@ -340,6 +343,11 @@ enum: None, Any, Listed
 - `Ok { get; init; } -> bool` — True when Steam accepted the session.
 - `Reason { get; init; } -> string?` — Why not; null when accepted.
 - `Refusal { get; init; } -> SteamMessagesRefusal` — Why not, as a value.
+
+## SteamGuardRelay `1.0.0` — Turns on a player's own achievement guard from the server before a change that could unlock a Steam achievement.
+- `static LatchFor(EntityId player, string reason) -> Task<GuardOutcome>` — Arranges that the player's own client has its achievement guard on.
+- `static LatchForAll(string reason) -> Task<GuardOutcome>` — For a change every player shares (world knowledge): latches this process's own guard (on a client) and asks every...
+- `static Note(GuardOutcome outcome) -> string?` — A one-line note for a command reply when a player is not protected, or null when they are.
 
 ## SteamLeaseResult `0.2.13` — The answer of `SteamMessages.Open`.
 - `SteamLeaseResult(bool Ok, string? Reason, SteamMessagesRefusal Refusal, SteamMessageLease? Lease)`

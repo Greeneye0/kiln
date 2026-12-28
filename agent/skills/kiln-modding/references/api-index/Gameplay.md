@@ -100,6 +100,39 @@ enum: None, Player, Creature, Npc, Prop, Pickup, Other, All, Default
 - `TemplateInfo { get; } -> TemplateInfo?`
 - `TemplateName { get; } -> string`
 
+## FlightLead `1.0.0` — How far a flying mount may lean ahead of the server on its own rider's screen.
+- `FlightLead()` — A lead with the defaults named at each property.
+- `Answer { get; init; } -> TimeSpan` — How long the mod's flight takes to lean once the server has the input (0 or more; tested up to 5 seconds).
+- `Bank { get; init; } -> float` — The most it banks ahead, in degrees (0 or more; tested up to 90).
+- `static Drawn { get; } -> FlightLeadReading` — In a player's own game: what the lead adds to their mount on their screen now.
+- `Ease { get; init; } -> TimeSpan` — How long it takes to come and go when it is set, changed or held back (0 or more; tested up to 10 seconds).
+- `Equals(FlightLead other) -> bool`
+- `IsOff { get; } -> bool` — True when nothing is led: `FlightLead.Bank`, `FlightLead.Nose` and `FlightLead.Turn` are 0.
+- `MostBank { get; init; } -> float` — The flight's greatest bank, in degrees (0 or more; tested up to 180): what a held left or right ends in.
+- `MostClimb { get; init; } -> float` — The flight's steepest climb, in degrees of the nose (0 or more; tested up to 90).
+- `MostDive { get; init; } -> float` — The flight's steepest dive, in degrees of the nose (0 or more; tested up to 90).
+- `Nose { get; init; } -> float` — The most the nose goes ahead, up or down, in degrees (0 or more; tested up to 90).
+- `static Off { get; } -> FlightLead` — No lead: the mount is drawn as the server sends it.
+- `static operator !=(FlightLead left, FlightLead right) -> bool`
+- `static operator ==(FlightLead left, FlightLead right) -> bool`
+- `Pivot { get; init; } -> Vector3` — The point of the body the lean turns about: metres from its feet, X to its right, Y up, Z ahead (tested within...
+- `Turn { get; init; } -> float` — The most it turns to the side ahead, in degrees (0 or more; tested up to 90).
+- `ViewForFullBank { get; init; } -> float` — How far beside its heading the rider has to look for all of `FlightLead.MostBank`, in degrees (above 0; tested 0.1...
+
+## FlightLeadReading `1.0.0` — What a `FlightLead` adds on this screen.
+- `Bank { get; init; } -> float` — Degrees of bank added in the last frame, over to the right.
+- `Delay { get; init; } -> TimeSpan` — How long Kiln reckons an answer of the server takes to this screen: the ping, the server's step and the game's own...
+- `Equals(FlightLeadReading other) -> bool`
+- `Mount { get; init; } -> EntityId` — The mount, or none.
+- `Nose { get; init; } -> float` — Degrees added to the nose, up.
+- `static operator !=(FlightLeadReading left, FlightLeadReading right) -> bool`
+- `static operator ==(FlightLeadReading left, FlightLeadReading right) -> bool`
+- `State { get; init; } -> FlightLeadState` — Whether it shows, and if not, why.
+- `Turn { get; init; } -> float` — Degrees added to the heading, to the right.
+
+## FlightLeadState `1.0.0` — Whether a `FlightLead` shows on this screen, and if not, why.
+enum: None, Leading, Waiting, NoInput, Unavailable
+
 ## Gameplay — kiln.gameplay: player/world interaction events and protection zones.
 - `static Available { get; } -> bool` — True when the native service is loaded on this game build (capability `kiln.gameplay`).
 - `static Enable() -> bool` — Makes sure the native service delivers events to the bus.
@@ -483,6 +516,12 @@ enum: None, Pending, Active, Removing
 - `Radius { get; init; } -> double` — The radius of a sphere or a cylinder, in metres (default 16).
 - `Shape { get; init; } -> ZoneShape` — The zone's shape (default `ZoneShape.Sphere`).
 
+## RideDrive `1.0.0` — Who steers a ridden creature.
+enum: Seat, Mod
+
+## RideExit `1.0.0` — How a ride ends.
+enum: Normal, SafeFall, LetGo
+
 ## RideFlight `0.2.58` — Explicit flight configuration for a `RideSeat`: the mode and limits of every take-off the seat makes by itself.
 - `RideFlight()`
 - `RideFlight(RideFlightMode Mode, FlightProfile? Profile = null, FlightMomentum? Momentum = null)`
@@ -497,6 +536,16 @@ enum: None, Pending, Active, Removing
 ## RideFlightMode `0.2.58` — The flight controller mode chosen when boarding a flying seat.
 enum: Hover, Momentum
 
+## RideMove `1.0.0` — The answer to `RideSeats.Move`.
+- `RideMove()`
+- `RideMove(RideMoveStatus Status, RideReason Reason, AttachmentOffset Offset)`
+- `Offset { get; init; } -> AttachmentOffset` — The last confirmed place.
+- `Reason { get; init; } -> RideReason` — Why it was refused, else `RideReason.None`.
+- `Status { get; init; } -> RideMoveStatus` — Whether the move is accepted, on its way or done.
+
+## RideMoveStatus `1.0.0` — Where a moved rider is.
+enum: Refused, Moving, There
+
 ## RideReason `0.2.58` — Why a seat operation was refused or a ride ended.
 enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Unavailable, AuthorityLost, ActionsUnavailable, ProtectionUnavailable, AttachmentRefused, TimedOut, Voluntary, Forced, Disconnected, OwnerUnloaded
 
@@ -505,6 +554,7 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSeat(AttachmentEntity Body, AttachmentOffset Offset, float BoardingRange, bool InheritScale)`
 - `BoardingRange { get; init; } -> float` — The maximum distance in metres from the rider to the body during boarding.
 - `Body { get; init; } -> AttachmentEntity` — The captured server entity that carries the rider.
+- `Drive { get; init; } -> RideDrive` `1.0.0` — Who steers from the first step on.
 - `EaseIn { get; init; } -> AttachmentEase?` `0.2.80` — Draw the rider going from their last picture to the seat on each screen.
 - `Flight { get; init; } -> RideFlight?` — Optional flight controller selection, defaulting to null for an ordinary ground seat.
 - `GroundBlows { get; init; } -> bool` `0.2.77` — The rider strikes with their weapon as on the ground.
@@ -516,9 +566,20 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 ## RideSeats `0.2.58` — Boards, drives and exits a server-world seat while holding the winning creature lease.
 - `static Board(RideSeat seat, EntityId player) -> RideSnapshot` — Reserves the seat and starts boarding.
 - `static End(RideSessionId id) -> RideSnapshot` — Requests a voluntary exit.
+- `static EndAs(RideSessionId ride, RideExit how) -> RideSnapshot` `1.0.0` — Ends the ride in a chosen way, on the ground or in the air.
+- `static FlightLeadOf(RideSessionId ride) -> FlightLead?` `1.0.0` — The lead of a ride as it was set last, `FlightLead.Off` when none was, or null: no such ride of the calling mod's.
 - `static Inspect(RideSessionId id) -> RideSnapshot` — Reads a seat session owned by the calling mod.
+- `static Land(RideSessionId ride) -> LandingCheck` `1.0.0` — Lands right below and rides on.
+- `static Land(RideSessionId ride, FlightLanding landing) -> LandingCheck` `1.0.0` — Lands at a chosen place, at a run, or right where the creature is (`LandingStyle.Drop`, without any check).
+- `static Move(RideSessionId ride, AttachmentOffset to) -> RideMove` `1.0.0` — Moves the rider's place on the creature.
+- `static Move(RideSessionId ride, AttachmentOffset to, TimeSpan over) -> RideMove` `1.0.0` — Moves the rider's place on the creature in `over`: straight from where they are, at an even pace.
+- `static ReadFlight(RideSessionId ride) -> FlightReading` `1.0.0` — Reads the flight of a ride: phase, velocity, height, whether it can land here or take off here.
+- `static SetDrive(RideSessionId ride, RideDrive drive) -> RideSnapshot` `1.0.0` — Chooses who steers: Kiln's seat, or only the mod.
+- `static SetFlightLead(RideSessionId ride, FlightLead lead) -> RideSnapshot` `1.0.0` — How far the flying creature leans ahead of the server on its rider's own screen: they see their steering at once...
 - `static SetSlot(RideSessionId ride, RideSlot? slot, TimeSpan over = default(TimeSpan)) -> RideSnapshot` `0.2.74` — Lets the rider go with a slot of the creature's body, or with its root again (null).
 - `static SlotPlace(AttachmentEntity body, string slot) -> AttachmentOffset?` `0.2.74` — Where a slot of a creature's body is on its root now: metres, with the body's scale in them, and the joint's turn.
+- `static TakeOff(RideSessionId ride) -> FlightState` `1.0.0` — Takes off with the ridden creature in Kiln's hover flight with the creature's own limits.
+- `static TakeOff(RideSessionId ride, FlightTakeOff takeOff) -> FlightState` `1.0.0` — Takes off in a chosen way: from a stand or at a run, with a flight mode and limits.
 
 ## RideSessionId `0.2.58` — Identifies one ride of one body generation in a server world.
 - `RideSessionId()`
@@ -538,9 +599,15 @@ enum: None, InvalidSeat, SeatBusy, RiderBusy, Stale, OutOfRange, Ineligible, Una
 - `RideSnapshot()`
 - `RideSnapshot(RideSessionId Id, EntityId Rider, string Owner, RideStatus Status, RideReason Reason)`
 - `Arrival { get; init; } -> AttachmentArrival` `0.2.80` — The rider's own last reported picture.
+- `Drive { get; init; } -> RideDrive` `1.0.0` — Who steers.
 - `EaseIn { get; init; } -> AttachmentEase?` `0.2.80` — The start requested on the seat.
+- `FlightPhase { get; init; } -> FlightPhase` `1.0.0` — Ground, take-off, air, landing or falling.
 - `GroundBlows { get; init; } -> bool` `0.2.77` — The seat has its rider strike as on the ground (`RideSeat.GroundBlows`).
 - `Id { get; init; } -> RideSessionId` — The exact session identifier, or the default value for a request without a session.
+- `Lease { get; init; } -> ControlLeaseId` `1.0.0` — The control lease of the ride, for `CreatureControl`.
+- `MoveLeft { get; init; } -> TimeSpan` `1.0.0` — What is left of a move with a duration, on the server's clock.
+- `MovingTo { get; init; } -> AttachmentOffset?` `1.0.0` — The newest place asked for with `RideSeats.Move`, until the rider is confirmed there; else null.
+- `Offset { get; init; } -> AttachmentOffset` `1.0.0` — The rider's confirmed place on the creature, with a `RideSnapshot.Slot` the one on a creature at rest.
 - `Owner { get; init; } -> string` — The ID of the mod that owns or requested the session, when known.
 - `Placed { get; init; } -> AttachmentOffset` `0.2.74` — Where the server has the rider on the creature's root now, what a `RideSnapshot.Slot` did to them included.
 - `Reason { get; init; } -> RideReason` — The reason for a refusal or exit, or `RideReason.None`.

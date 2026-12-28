@@ -115,8 +115,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.graph_screen_time_get` @624 `0.2.80`
 - kiln_creatures.h `KilnCreaturesApi.rouse` @632 `0.2.81` — since 0.2.0-dev.33.41: an enemy at rest into its fight, and back again (appended; check header.size >=...
 - kiln_creatures.h `KilnCreaturesApi.rouse_ready` @640 `0.2.81`
-- kiln_creatures.h `KilnCreaturesApi.aggro_hold` @648 `1.0.0` — since 0.2.0-dev.33.42: a target held in a creature's threat memory (appended; check header.size >= 664)...
-- kiln_creatures.h `KilnCreaturesApi.aggro_hold_ready` @656 `1.0.0`
+- kiln_creatures.h `KilnCreaturesApi.aggro_hold` @648 `0.2.82` — since 0.2.0-dev.33.42: a target held in a creature's threat memory (appended; check header.size >= 664)...
+- kiln_creatures.h `KilnCreaturesApi.aggro_hold_ready` @656 `0.2.82`
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 192 bytes
