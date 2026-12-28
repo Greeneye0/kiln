@@ -9,7 +9,8 @@ Verifies visuals.line_wind (client.d/line-wind.json):
   - the game calls the update from one place and the setters from none; the setters take the place of the gravity's in the update's own calls
   - the setters write a line's three numbers and nothing else; the solver reads the same three fields
   - the update reads a line's first field as one byte, so the cook's mark behind it (tools/modelcook/cook/chains.py) changes nothing
-  - a flipped byte in a pattern turns visuals.line_wind off (all but the direction's function, which the update's own call names too)
+  - a flipped byte in a pattern turns visuals.line_wind off, including the body of the direction function
+  - the direct setter accepts the game's guard and the one installed by visuals.figure_lines
 Requires Capstone; static in-memory PE inspection only (nothing launched or written).
 """
 import copy
@@ -66,9 +67,9 @@ def subdoc(doc, features):
     return {"symbols": symbols, "constants": constants, "features": {f: doc["features"][f] for f in features}}
 
 
-def flip_byte(image, rva):
+def flip_byte(image, rva, mask=0xFF):
     raw = bytearray(image.img)
-    raw[rva] ^= 0xFF
+    raw[rva] ^= mask
     out = copy.copy(image)
     out.img = bytes(raw)
     tva, vsz = out.sections[".text"]
@@ -135,13 +136,24 @@ def make_case(steam, path):
 
         def test_a_changed_byte_turns_the_feature_off(self):
             for name in self.doc["features"][FEATURE]["symbols"]:
-                pattern = HOLE.sub(lambda m: "??" if m[1] == "d8" else "?? ?? ?? ??", self.doc["symbols"][name]["find"][0]["pattern"])
-                begin = WANT[steam].get(name, WANT[steam]["models/ChainUpdate"])
+                if name not in self.doc["symbols"]:  # a call target, checked by a probe in its own body
+                    continue
+                find = self.doc["symbols"][name]["find"][0]
+                pattern = HOLE.sub(lambda m: "??" if m[1] == "d8" else "?? ?? ?? ??", find["pattern"])
+                begin = self.symbols[find.get("scope", {}).get("symbol", name)]["rva"]
                 hits = [h for h in self.image.find(pattern, limit=256) if begin <= h < begin + UPDATE_BYTES]
                 self.assertEqual(len(hits), 1, f"client-{steam}: {name}")
                 _, _, feats = Resolver(flip_byte(self.image, hits[0]), self.doc).run()  # every pattern begins with a fixed byte
-                # the direction's function is found by the update's call to it too; line_wind.cpp takes nothing from it but a unit vector
-                self.assertEqual(bool(feats.get(FEATURE)), name == "models/BreezeDirection", f"client-{steam}: a changed {name}")
+                self.assertFalse(feats.get(FEATURE), f"client-{steam}: a changed {name}")
+
+        def test_direct_guard_with_and_without_figure_lines(self):
+            direct = WANT[steam]["models/ChainWindDirect"]
+            self.assertEqual(self.image.img[direct + 6], 0x74)
+            for guard in (0x73, 0x75):  # Kiln's jae, then an unrelated jne that skips valid lines
+                symbols, _, feats = Resolver(flip_byte(self.image, direct + 6, 0x74 ^ guard), self.doc).run()
+                self.assertEqual(feats[FEATURE], guard == 0x73)
+                if feats[FEATURE]:
+                    self.assertEqual(symbols["models/ChainWindDirect"]["rva"], direct)
 
     LineWindSigdb.__name__ = LineWindSigdb.__qualname__ = f"LineWindSigdb_{steam}"
     return LineWindSigdb

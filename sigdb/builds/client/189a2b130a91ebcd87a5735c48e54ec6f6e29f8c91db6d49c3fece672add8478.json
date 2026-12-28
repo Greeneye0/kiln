@@ -94,7 +94,7 @@
     }
   },
   "declared": {
-    "symbols": 2821,
+    "symbols": 2822,
     "constants": 3042,
     "features": 586
   },
@@ -9285,6 +9285,7 @@
       "date": "2026-12-28",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@models/BreezeDirection.body": "static",
         "@models/ChainUpdate.breeze": "static",
         "@models/ChainUpdate.gravity": "static",
         "@models/ChainUpdate.lines": "static",

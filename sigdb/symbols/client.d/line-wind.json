@@ -72,10 +72,13 @@
       ]
     },
     "models/ChainWindDirect": {
-      "comment": "void (line pool*, line index, const float air[3]) (27410447 0x1215ef0): a line's air speed in metres a second, in the world's axes. Nothing in the game calls it. The setter of the gravity next to it differs in the three places it writes only, so these are part of the pattern.",
+      "comment": "void (line pool*, line index, const float air[3]) (27410447 0x1215ef0): a line's air speed in metres a second, in the world's axes. Nothing in the game calls it. The setter of the gravity next to it differs in the three places it writes only, so these are part of the pattern. Accept only the original je or the jae installed by visuals.figure_lines.",
       "find": [
         {
-          "pattern": "81 FA FF FF 00 00 ?? 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
+          "pattern": "81 FA FF FF 00 00 74 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
+        },
+        {
+          "pattern": "81 FA FF FF 00 00 73 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
         }
       ]
     },
@@ -87,10 +90,14 @@
         }
       ]
     },
-    "models/BreezeDirection": {
-      "comment": "float* (float out[3]) (27410447 0x100ff0): where the game's fixed breeze blows, a unit vector in the world's axes. It reads and writes nothing else.",
+    "@models/BreezeDirection.body": {
+      "comment": "float* (float out[3]) (27410447 0x100ff0): where the game's fixed breeze blows, a unit vector in the world's axes. It reads and writes nothing else. Require this whole body at the target of the update's call, even when the call alone resolves the address.",
       "find": [
         {
+          "scope": {
+            "symbol": "models/BreezeDirection",
+            "size": 67
+          },
           "pattern": "40 53 48 83 EC 20 F3 0F 10 05 ?? ?? ?? ?? 48 8B D9 E8 ?? ?? ?? ?? 0F 57 05 ?? ?? ?? ?? F3 0F 11 03 F3 0F 10 05 ?? ?? ?? ?? C7 43 04 00 00 00 00 E8 ?? ?? ?? ?? F3 0F 11 43 08 48 8B C3 48 83 C4 20 5B C3"
         }
       ]
@@ -109,7 +116,8 @@
         "@models/ChainUpdate.next",
         "models/ChainWindDirect",
         "models/ChainWindQueued",
-        "models/BreezeDirection"
+        "models/BreezeDirection",
+        "@models/BreezeDirection.body"
       ],
       "constants": [
         "models/data.chain",
