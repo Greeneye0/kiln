@@ -55,6 +55,8 @@ struct Sites {
     uint32_t registry_owner = 0, bind_count = 0, bind_base = 0;
     uint32_t target_flags = 0, format = 0, usage = 0;
     uint32_t scene_depth = 0, scene_usage = 0;  // the kept game pictures (scene_picture.cpp); usage 0: not on this build
+    uint32_t view_usage = 0, view_depth = 0, view_depth_usage = 0;  // a second view's target, the same; view_usage 0: none
+    uint32_t view_start = 0, view_start_at = 0;                     // its depth's word about the first use
     kpreview::TargetLayout target;
 };
 Sites g_s;
@@ -131,11 +133,13 @@ bool call_upload(uintptr_t owner, const knimg::ImageRef* ref, knimg::Mapped* out
 }
 
 // One image in the game's graph from its stock target description, and its way back.
-knimg::Call make_image(uintptr_t owner, uint32_t width, uint32_t height, uint32_t format, uint32_t usage, knimg::ImageRef* out) {
+knimg::Call make_image(uintptr_t owner, uint32_t width, uint32_t height, uint32_t format, uint32_t usage, knimg::ImageRef* out,
+                       bool view_depth = false) {
     *out = {};
     alignas(8) uint8_t d[kDescRoom];
     kpreview::fill_target_description(d, sizeof d, g_s.target, width, height, 1, g_s.target_flags, 1,
                                       static_cast<uint8_t>(format), static_cast<uint16_t>(usage));
+    if (view_depth) std::memcpy(d + g_s.view_start_at, &g_s.view_start, 2);  // as the game's own scene depth
     alignas(16) uint8_t scratch[16] = {};
     const auto res = kiln::gate::functions::preview::imageAllocate::call(
         ni_gf_api(), g_images_owner, scratch, reinterpret_cast<void*>(owner), d);
@@ -364,6 +368,12 @@ bool resolve(const KilnGateFunctionsApi* gf_api, char (&why)[160]) {
     if (!cst("render/scene_image.format_depth", &s.scene_depth, none) || !cst("render/scene_image.usage", &s.scene_usage, none) ||
         s.scene_depth > 0xff || s.scene_usage > 0xffff)
         s.scene_depth = s.scene_usage = 0;
+    if (!g_api->feature(KilnStr{"render.view_target", 18}) || !cst("preview/target.usage", &s.view_usage, none) ||
+        !cst("render/view_target.depth_format", &s.view_depth, none) || !cst("render/view_target.depth_usage", &s.view_depth_usage, none) ||
+        !cst("render/view_target.depth_start", &s.view_start, none) || !cst("render/view_target.depth_start_at", &s.view_start_at, none) ||
+        s.view_usage > 0xffff || s.view_depth > 0xff || s.view_depth_usage > 0xffff || s.view_start > 0xffff ||
+        s.view_start_at + 2 > desc_bytes)
+        s.view_usage = 0;
     return true;
 }
 }  // namespace
@@ -409,6 +419,15 @@ uintptr_t graph_of(uintptr_t app) {
 kpicture::Call scene_image(uint64_t graph, uint32_t width, uint32_t height, bool depth, uint64_t* owner, uint64_t* id) {
     knimg::ImageRef ref;
     const auto rc = make_image(graph, width, height, depth ? g_s.scene_depth : g_s.format, g_s.scene_usage, &ref);
+    *owner = ref.lo;
+    *id = ref.hi;
+    return rc == knimg::Call::ok ? kpicture::Call::ok : rc == knimg::Call::failed ? kpicture::Call::failed : kpicture::Call::faulted;
+}
+bool view_targets_ok() { return g_on.load(std::memory_order_acquire) && g_s.view_usage; }
+kpicture::Call view_target_image(uint64_t graph, uint32_t width, uint32_t height, bool depth, uint64_t* owner, uint64_t* id) {
+    knimg::ImageRef ref;
+    const auto rc = make_image(graph, width, height, depth ? g_s.view_depth : g_s.format,
+                               depth ? g_s.view_depth_usage : g_s.view_usage, &ref, depth);
     *owner = ref.lo;
     *id = ref.hi;
     return rc == knimg::Call::ok ? kpicture::Call::ok : rc == knimg::Call::failed ? kpicture::Call::failed : kpicture::Call::faulted;

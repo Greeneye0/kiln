@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "scene_picture_core.h"
+#include "view_target_core.h"
 
 namespace kui::scene_pictures {
 // Keeps the world captures of a render texture as a game image, too, while the lease lives. Null: `why` says why.
@@ -27,6 +28,13 @@ bool sample(uint64_t lease, uintptr_t graph, uint64_t frame, kpicture::Shown* ou
 void executed(uint64_t serial);
 // Any thread.
 bool latest(uint64_t lease, kpicture::Description* out, const char** why);
+
+// What a second view is drawn into: a colour and a depth image of the game's graph that belong together
+// (view_target_core.h). They are made at the start of the next frame and go back by themselves after the lease ended and
+// the graphics card is past the last frame that used them. Any thread; null: `why` says why. Nothing before the first one.
+Lease keep_target(KilnOwner owner, uint32_t width, uint32_t height, const char** why);
+// The game's render thread, for a view recorded in this frame. False: not yet, `why` says why.
+bool target(const Lease& lease, uintptr_t graph, uint64_t frame, ktarget::Target* out, const char** why);
 
 // character_preview.cpp's RecordHook link: nothing without a lease or an image that is still going back.
 bool busy();

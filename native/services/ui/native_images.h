@@ -28,6 +28,9 @@ bool busy();
 bool scene_images_ok();
 uintptr_t graph_of(uintptr_t app);  // the graph the application records its frame in; 0: none now
 kpicture::Call scene_image(uint64_t graph, uint32_t width, uint32_t height, bool depth, uint64_t* owner, uint64_t* id);
+// The colour (`depth` false) or the depth a second view is drawn into, made the same way; scene_image_release gives it back.
+bool view_targets_ok();
+kpicture::Call view_target_image(uint64_t graph, uint32_t width, uint32_t height, bool depth, uint64_t* owner, uint64_t* id);
 kpicture::Call scene_image_release(uint64_t graph, uint64_t owner, uint64_t id);
 bool read_word(uintptr_t at, uintptr_t* out);  // one guarded read
 // character_preview.cpp's RecordHook link, on the render thread, for the application whose frame it records

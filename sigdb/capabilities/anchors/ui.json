@@ -653,14 +653,14 @@
     "native/services/ui/model_colors.cpp#seh_colour": [
       "__declspec(noinline) bool seh_colour"
     ],
-    "native/services/ui/native_images.cpp#GameEngine": [
-      "alignas(16) uint8_t scratch"
-    ],
     "native/services/ui/native_images.cpp#GameEngine::bind": [
       "// as UiImageRegister"
     ],
     "native/services/ui/native_images.cpp#frame": [
       "void frame(uintptr_t"
+    ],
+    "native/services/ui/native_images.cpp#make_image": [
+      "alignas(16) uint8_t scratch"
     ],
     "native/services/ui/native_images.cpp#ready": [
       "destroy_sub = kiln::"
