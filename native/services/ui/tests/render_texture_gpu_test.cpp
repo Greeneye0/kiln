@@ -106,7 +106,8 @@ int main() {
     const char* layer = "VK_LAYER_KHRONOS_validation";
     const char* ext = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, &app, 1, &layer, 1, &ext};
-    OK(vkCreateInstance(&ici, nullptr, &instance));
+    if (const VkResult made = vkCreateInstance(&ici, nullptr, &instance); made != VK_SUCCESS)
+        return std::printf("render_texture_gpu: no Vulkan with its validation layer here (%d): skipped\n", int(made)), 77;
     VkDebugUtilsMessengerCreateInfoEXT debug{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
     debug.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
     debug.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
@@ -130,7 +131,7 @@ int main() {
         std::printf("render_texture_gpu: %s, %s\n", prop.deviceName, layer);
         break;
     }
-    REQUIRE(chip);
+    if (!chip) return std::puts("render_texture_gpu: no graphics chip here: skipped"), 77;
     vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, nullptr);
     std::vector<VkQueueFamilyProperties> families(n);
     vkGetPhysicalDeviceQueueFamilyProperties(chip, &n, families.data());
