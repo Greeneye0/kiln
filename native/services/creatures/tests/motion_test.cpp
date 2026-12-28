@@ -249,16 +249,23 @@ void aggro(Fixture& f) {
     CHECK(call(7,999,300,HOLD,r)==KILN_ERR_NOT_FOUND);
     CHECK(call(7,10,300,HOLD,r)==KILN_ERR_UNAVAILABLE && text(r.reason).find("DynamicAggro")!=std::string::npos);  // a villager
     CHECK(f.writes.size()==none);
-    // no free slot: the lowest that names no player takes the door; the player's slot is left alone
+    // A stale id is still occupied. Only an empty slot can take the door.
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && !r.held && id(1)==101);
+    slot(1,0,17,0.f);
     marked.clear();
     CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1 && r.held==1 && r.slot==1 && r.reason.len==0);
     CHECK(id(1)==300 && state(1)==19 && aggro(1)==100.f);CHECK(id(0)==100 && state(0)==9 && aggro(0)==10.f);
     CHECK(f.writes.size()==none+3 && std::get<0>(f.writes.back())==7);CHECK(marked.size()==1 && marked[0].first==20 && marked[0].second==MK_AGGRO);
     // held at every step: nothing to write while it is as written; Alarmed and aggro 100 again once the game lowered it
+    // A warm HOLD, including one after decay, must not look up names all over again.
+    static auto lookup=f.api.type_by_name;
+    static int lookups=0;
+    f.api.type_by_name=[](KilnStr name){++lookups;return lookup(name);};
     const auto held_writes=f.writes.size();
     CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==1 && r.slot==1 && f.writes.size()==held_writes);
     put(1*32+3,uint8_t{18});put(1*32+8,40.f);
     CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==1 && r.held==1 && state(1)==19 && aggro(1)==100.f && f.writes.size()==held_writes+2);
+    CHECK(lookups==0);f.api.type_by_name=lookup;
     // another caller finds an entry it did not write: left as it is, and it has nothing to release
     CHECK(call(8,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && r.slot==1 && r.reason.len);
     CHECK(call(8,20,300,RELEASE,r)==KILN_OK && r.changed==0 && r.held==0 && id(1)==300);
@@ -282,7 +289,7 @@ void aggro(Fixture& f) {
     CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==0 && id(1)==300 && f.writes.size()==own);
     // every slot names a player: nothing written
     slot(0,100,9,1.f);slot(1,102,9,1.f);
-    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && r.slot==KILN_CREATURE_AGGRO_NO_SLOT && text(r.reason).find("player")!=std::string::npos);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && r.slot==KILN_CREATURE_AGGRO_NO_SLOT && r.reason.len);
     CHECK(id(0)==100 && id(1)==102 && f.writes.size()==own);
     // a target that is gone is not held
     slot(1,0,17,0.f);CHECK(call(7,20,101,HOLD,r)==KILN_OK && r.changed==0 && r.held==0 && id(1)==0);
@@ -312,6 +319,32 @@ void aggro(Fixture& f) {
     CHECK(call(7,20,300,HOLD,r)==KILN_ERR_UNAVAILABLE && r.held==1 && marked.size()==1 && marked[0].second==MK_AGGRO && id(1)==300);
     f.fail_write=-1;
     CHECK(call(7,20,300,RELEASE,r)==KILN_OK && r.changed==1 && id(1)==0);
+    // A live nonplayer and a player (even Unknown) both have entries of their own.
+    f.present(301,"Boar");
+    slot(0,100,17,1.f);slot(1,301,19,10.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && !r.held && id(0)==100 && id(1)==301);
+    call(7,20,300,RELEASE,r);
+    slot(0,100,19,1.f);slot(1,301,19,10.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && !r.held && id(1)==301);
+    call(7,20,300,RELEASE,r);
+    // EMF refreshes before releasing. A raise transfers ownership even if it decays later.
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    slot(1,300,19,150.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && !r.held && !r.changed);
+    slot(1,300,19,80.f);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && !r.changed && id(1)==300 && aggro(1)==80.f);
+    // calm can be followed by the game or by a second owner reusing that very slot.
+    slot(1,0,17,0.f);CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    KilnCreatureCalmResult calmed{};calmed.size=sizeof calmed;
+    CHECK(calm_api(7,20,KILN_CREATURE_CALM_ALL,&calmed)==KILN_OK && !id(1));
+    slot(1,300,19,60.f);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && !r.changed && id(1)==300);
+    slot(0,100,19,10.f);slot(1,0,17,0.f);
+    CHECK(call(7,20,300,HOLD,r)==KILN_OK && r.held);
+    slot(1,0,17,0.f);
+    CHECK(call(8,20,300,HOLD,r)==KILN_OK && r.held);
+    CHECK(call(7,20,300,RELEASE,r)==KILN_OK && !r.changed && id(1)==300);
+    CHECK(call(8,20,300,RELEASE,r)==KILN_OK && r.changed);
     // without Alarmed, or with a field of another width, nothing can be written
     auto& values=f.types.at("keen::ecs::AggroTargetState")->values;auto saved=values;
     std::erase_if(values,[](const auto& v){return v.first=="Alarmed";});const auto kept=f.writes.size();

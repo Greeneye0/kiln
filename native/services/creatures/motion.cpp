@@ -5,7 +5,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <tuple>
 #include "internal.h"
 #include "../movement_fields.h"
 #include "services/kiln_caps.h"
@@ -20,7 +19,8 @@ const KilnWorldApi* movement_world() {
 }
 // Tick-thread only. Caps subscribers run synchronously and may call back into an order model
 // whose lock is held by the current snapshot/calm caller. Publish from Pre, never from that call.
-using Reports = std::map<std::string,std::pair<bool,std::string>>;
+// All report names are string literals.
+using Reports = std::map<std::string_view,std::pair<bool,std::string>>;
 Reports pending_reports;
 void report(const char* name, bool ok, const std::string& why) {
     pending_reports[name] = {ok,why};
@@ -80,7 +80,7 @@ const KilnGateApi* gate() {
     const auto* g = g_api && g_api->service ? static_cast<const KilnGateApi*>(g_api->service(kstr(KILN_GATE_SERVICE), 1)) : nullptr;
     return g && g->header.size >= offsetof(KilnGateApi, result) + sizeof(void*) && g->write && g->result ? g : nullptr;
 }
-struct Edit { uintptr_t address; uint32_t bytes; uint64_t value; uint32_t mark; };
+struct Edit { uintptr_t address; uint32_t bytes; uint64_t value; uint32_t mark; uint32_t cleared_slot=KILN_CREATURE_AGGRO_NO_SLOT; };
 // All addresses are derived from the running reflection and remain private to the service.
 bool location(kiln::movement::Fields& f, KilnEntity entity, const char* component_name, const std::string& path,
               uint32_t expected_size, uintptr_t& out) {
@@ -133,47 +133,67 @@ RouseLayout rouse_layout(kiln::movement::Fields& f) {
 // The last good layout. kiln-emf asks at every step for every creature that is out of its fight, and the names are the
 // build's: they are looked up once, and again by rouse_ready. A failed look is not kept. Tick thread only.
 std::optional<RouseLayout> rouse_known;
-// aggro_hold's view of DynamicAggro on this build: the slots by the type's size (it has changed between builds), and the
-// Unknown and Alarmed numbers by name. why: what keeps aggro_hold from writing.
-struct AggroLayout { uint32_t stride = 0, count = 0; int64_t unknown = -1, alarmed = -1; std::string why; };
-AggroLayout aggro_layout(kiln::movement::Fields& f) {
-    AggroLayout a; uint64_t at=0; uint32_t bytes=0, size=0; uint64_t offset=0;
-    if (!f.layout("DynamicAggro","targets",at,bytes)) { a.why=f.why.empty()?"DynamicAggro.targets layout unavailable":f.why; return a; }
-    a.stride=static_cast<uint32_t>(kiln::game_enum::type_size(f.types,"keen::ecs::AggroTarget"));
-    if (!a.stride || bytes % a.stride) { a.why="Aggro target array layout unavailable"; return a; }
-    a.count=bytes/a.stride;
-    struct Field { const char* path; uint32_t bytes; };
-    for (const auto& [path,n] : {Field{"targets[0].state",1},Field{"targets[0].aggro",4},Field{"targets[0].entityId.id",4}}) {
-        if (!f.layout("DynamicAggro",path,offset,size)) { a.why=f.why.empty()?"Aggro field layout unavailable":f.why; return a; }
-        if (size != n) { a.why=std::string("DynamicAggro.")+path+": field size differs"; return a; }
+// Keep offsets only. The component address and size must be checked on every call.
+struct AggroLayout {
+    uint32_t start=0, stride=0, count=0, id=0, state=0, aggro=0;
+    uint8_t unknown=0, alarmed=0;
+};
+std::optional<AggroLayout> aggro_known;
+bool aggro_layout(kiln::movement::Fields& f) {
+    if (aggro_known) return true;
+    AggroLayout a;
+    uint64_t at=0, offset=0; uint32_t bytes=0, size=0;
+    if (!f.layout("DynamicAggro","targets",at,bytes) || !f.layout("DynamicAggro","targets[0]",offset,a.stride) ||
+        !a.stride || !bytes || bytes % a.stride || offset != at ||
+        a.stride != kiln::game_enum::type_size(f.types,"keen::ecs::AggroTarget")) {
+        if (f.why.empty()) f.why="Aggro target array layout unavailable";
+        return false;
     }
-    a.unknown=f.number("keen::ecs::AggroTargetState","Unknown"); a.alarmed=f.number("keen::ecs::AggroTargetState","Alarmed");
-    if (a.unknown < 0 || a.alarmed < 0) a.why="keen::ecs::AggroTargetState: Unknown or Alarmed is not on this build";
-    return a;
+    a.start=static_cast<uint32_t>(at);
+    a.count=bytes/a.stride;
+    auto field=[&](const char* path,uint32_t n,uint32_t& dest) {
+        if (!f.layout("DynamicAggro",path,offset,size) || size != n || offset < at || offset-at+n > a.stride) {
+            if (f.why.empty()) f.why=std::string("DynamicAggro.")+path+": field layout differs";
+            return false;
+        }
+        dest=static_cast<uint32_t>(offset-at); return true;
+    };
+    if (!field("targets[0].entityId.id",4,a.id) || !field("targets[0].state",1,a.state) ||
+        !field("targets[0].aggro",4,a.aggro)) return false;
+    const auto unknown=f.number("keen::ecs::AggroTargetState","Unknown"), alarmed=f.number("keen::ecs::AggroTargetState","Alarmed");
+    if (unknown < 0 || unknown > 255 || alarmed < 0 || alarmed > 255 || unknown == alarmed) {
+        f.why="keen::ecs::AggroTargetState: Unknown or Alarmed missing or invalid"; return false;
+    }
+    a.unknown=static_cast<uint8_t>(unknown); a.alarmed=static_cast<uint8_t>(alarmed);
+    aggro_known=a; return true;
 }
 constexpr float kHeldAggro = 100.0f;  // EMF's kOrderAggro
 uint64_t float_bits(float v) { uint32_t u=0; std::memcpy(&u,&v,4); return u; }
 struct AggroSlot { uint32_t id = 0; uint8_t state = 0; float aggro = 0; };
-bool read_slot(kiln::movement::Fields& f, KilnEntity entity, uint32_t i, AggroSlot& out) {
-    const std::string p="targets["+std::to_string(i)+"]";
-    return f.read(entity,"DynamicAggro",(p+".entityId.id").c_str(),out.id) && f.read(entity,"DynamicAggro",(p+".state").c_str(),out.state) &&
-        f.read(entity,"DynamicAggro",(p+".aggro").c_str(),out.aggro);
-}
-// Empties slot i (state Unknown, aggro 0, no entity) while it still names `target` with no more aggro than was written.
-// changed: something was written. false: a field or Gate failed (f.why or the reason in `why`).
-bool clear_slot(kiln::movement::Fields& f, KilnOwner owner, KilnEntity entity, KilnEntity target, uint32_t i, float written,
-                int64_t unknown, bool& changed, std::string& why) {
-    changed=false; AggroSlot now;
-    if (!read_slot(f,entity,i,now)) { why=f.why; return false; }
-    if (now.id != target) { why="Its slot no longer names the target (emptied or taken): left as it is"; return true; }
-    if (now.aggro > written) { why="The game raised the entry's aggro: it is the game's now, left as it is"; return true; }
-    const std::string p="targets["+std::to_string(i)+"]";
-    std::vector<Edit> edits; uintptr_t address=0;
-    for (const auto& [path,n,value] : {std::tuple{p+".state",1u,static_cast<uint64_t>(static_cast<uint8_t>(unknown))},
-                                       std::tuple{p+".aggro",4u,uint64_t{0}},std::tuple{p+".entityId.id",4u,uint64_t{0}}}) {
-        if (!location(f,entity,"DynamicAggro",path,n,address)) { why=f.why; return false; }
-        edits.push_back({address,n,value,MK_AGGRO});
+struct AggroMemory {
+    const AggroLayout& layout;
+    const uint8_t* first = nullptr;
+    AggroMemory(const KilnWorldApi* w,KilnEntity entity) : layout(*aggro_known) {
+        uint32_t bytes=0;
+        const auto* p=static_cast<const uint8_t*>(w->component(entity,w->component_hash(kstr("DynamicAggro")),&bytes));
+        if (p && layout.start <= bytes && layout.stride*layout.count <= bytes-layout.start) first=p+layout.start;
     }
+    const uint8_t* slot(uint32_t i) const { return first+i*layout.stride; }
+    bool read(uint32_t i,AggroSlot& out) const {
+        return first && i < layout.count && seh_read(slot(i)+layout.id,&out.id,4) &&
+            seh_read(slot(i)+layout.state,&out.state,1) && seh_read(slot(i)+layout.aggro,&out.aggro,4);
+    }
+};
+// Empties slot i only while the entry is still ours. A lost receipt can still mean a write.
+bool clear_slot(const AggroMemory& mem, KilnOwner owner, KilnEntity entity, KilnEntity target, uint32_t i, float written,
+                bool& changed, std::string& why) {
+    changed=false; AggroSlot now;
+    if (!mem.read(i,now)) { why="DynamicAggro slot unavailable"; return false; }
+    if (now.id != target) { why="Its slot no longer names the target (emptied or taken): left as it is"; return true; }
+    if (!(now.aggro <= written)) { why="The game raised the entry's aggro: it is the game's now, left as it is"; return true; }
+    const auto& a=mem.layout;
+    const auto at=reinterpret_cast<uintptr_t>(mem.slot(i));
+    const Edit edits[]={{at+a.state,1,a.unknown,MK_AGGRO},{at+a.aggro,4,0,MK_AGGRO},{at+a.id,4,0,MK_AGGRO}};
     bool maybe=false;
     for (const auto& e : edits) {
         const auto w=gate_raw(owner,e,"Creature.AggroHold");
@@ -279,11 +299,10 @@ void motion_pre() {
     }
     if (!orphans.empty() && gate() && movement_world() && world() && !(movement_world()->in_program && movement_world()->in_program())) {
         kiln::movement::Fields f(g_api,movement_world(),&seh_read);
-        const auto layout=aggro_layout(f);
-        for (const auto& h : orphans) {
+        if (aggro_layout(f)) for (const auto& h : orphans) {
             bool changed=false; std::string why;
-            if (layout.why.empty() && entity_exists(h.entity))
-                (void)clear_slot(f,g_owner,h.entity,h.target,h.slot,h.written,layout.unknown,changed,why);
+            if (entity_exists(h.entity))
+                (void)clear_slot(AggroMemory(f.world,h.entity),g_owner,h.entity,h.target,h.slot,h.written,changed,why);
         }
     }
     std::lock_guard lock(queue_mu);
@@ -364,6 +383,7 @@ KilnResult KILN_CALL calm_api(KilnOwner owner, KilnEntity entity, uint32_t scope
         if (!eligible(id)) continue;
         if (!add(MK_AGGRO,"DynamicAggro",p+".state",1,static_cast<uint8_t>(unknown)) || !add(MK_AGGRO,"DynamicAggro",p+".aggro",4,0) ||
             !add(MK_AGGRO,"DynamicAggro",p+".entityId.id",4,0)) return no(f.why);
+        edits.back().cleared_slot=i; // the id write ends this slot's ownership, even if a later write fails
         ++out->slots;
     }
     uint32_t selected=0;
@@ -380,6 +400,10 @@ KilnResult KILN_CALL calm_api(KilnOwner owner, KilnEntity entity, uint32_t scope
     for (const auto& e : edits) {
         const auto written=gate_raw(owner,e,"Creature.Calm");
         if (written.maybe) marks |= e.mark;  // a lost receipt: the bytes may already have changed
+        if (written.maybe && e.cleared_slot != KILN_CREATURE_AGGRO_NO_SLOT) {
+            std::lock_guard lock(held_mu);
+            std::erase_if(held,[&](const Held& h) { return h.entity == entity && h.slot == e.cleared_slot; });
+        }
         if (!written.applied) {
             if (marks) mark_request(entity,marks);
             return no(marks ? "Synchronous calm refused; some writes may have applied" : "Synchronous calm refused by Gate");
@@ -451,7 +475,8 @@ KilnResult KILN_CALL aggro_hold_ready_api(KilnStr* reason) {
     if (!reason) return KILN_ERR_INVALID_ARGUMENT;
     if (!on_tick()) { *reason=stable("Call on the server tick thread"); return KILN_ERR_WRONG_THREAD; }
     std::string why = !gate() ? "Synchronous Gate data writes unavailable" : !movement_world() ? "kiln.world unavailable" : "";
-    if (why.empty()) { kiln::movement::Fields f(g_api,movement_world(),&seh_read); why=aggro_layout(f).why; }
+    aggro_known.reset();
+    if (why.empty()) { kiln::movement::Fields f(g_api,movement_world(),&seh_read); if (!aggro_layout(f)) why=f.why; }
     *reason=stable(why); report("creatures.aggro_hold",why.empty(),why); return why.empty() ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEntity target, uint32_t mode, KilnCreatureAggroResult* out) {
@@ -471,21 +496,24 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
         if (it != held.end()) { mine=*it; held.erase(it); }
     }
     auto keep=[&](uint32_t slot, float written) {
-        std::lock_guard lock(held_mu); held.push_back({owner,entity,target,slot,written});
+        std::lock_guard lock(held_mu);
+        std::erase_if(held,[&](const Held& h) { return h.entity == entity && h.slot == slot; });
+        held.push_back({owner,entity,target,slot,written});
         out->held=1; out->slot=slot;
     };
     if (!w || !world()) { out->reason=stable("No server world"); return KILN_ERR_UNAVAILABLE; }
     if (!gate()) { if (mine) keep(mine->slot,mine->written); return no("Synchronous Gate data writes unavailable"); }
     if (!entity_exists(entity)) return KILN_ERR_NOT_FOUND;  // its entries are gone with it
     kiln::movement::Fields f(g_api,w,&seh_read);
-    if (!f.has(entity,"DynamicAggro")) { out->reason=stable("No threat memory (DynamicAggro)"); return KILN_ERR_UNAVAILABLE; }
-    const auto layout=aggro_layout(f);
-    if (!layout.why.empty()) { if (mine) keep(mine->slot,mine->written); return no(layout.why); }
+    if (!aggro_layout(f)) { if (mine) keep(mine->slot,mine->written); return no(f.why); }
+    const AggroMemory mem(w,entity);
+    if (!mem.first) { out->reason=kstr("No threat memory (DynamicAggro)"); return KILN_ERR_UNAVAILABLE; }
+    const auto& layout=mem.layout;
     if (mode == KILN_CREATURE_AGGRO_RELEASE) {
         if (!mine) return left("No entry of this caller names the target");
         bool changed=false; std::string why;
         out->slot=mine->slot;
-        if (!clear_slot(f,owner,entity,target,mine->slot,mine->written,layout.unknown,changed,why)) {
+        if (!clear_slot(mem,owner,entity,target,mine->slot,mine->written,changed,why)) {
             keep(mine->slot,mine->written); out->held=1; return no(why);
         }
         out->changed=changed?1:0;
@@ -493,47 +521,43 @@ KilnResult KILN_CALL aggro_hold_api(KilnOwner owner, KilnEntity entity, KilnEnti
         out->reason=stable(""); report("creatures.aggro_hold",true,""); return KILN_OK;
     }
     if (!entity_exists(target)) return left("The target is gone");
-    std::vector<AggroSlot> slots(layout.count);
-    for (uint32_t i=0; i<layout.count; ++i) if (!read_slot(f,entity,i,slots[i])) { if (mine) keep(mine->slot,mine->written); return no(f.why); }
     uint32_t slot=KILN_CREATURE_AGGRO_NO_SLOT;
-    for (uint32_t i=0; i<layout.count; ++i) if (slots[i].id == target) { slot=i; break; }
-    if (slot != KILN_CREATURE_AGGRO_NO_SLOT && !(mine && mine->slot == slot)) {
-        out->slot=slot; return left("The target has an entry of its own: left as it is");  // the game's (an enemy with a faction)
-    }
-    const bool refresh=slot != KILN_CREATURE_AGGRO_NO_SLOT;
-    if (!refresh) {  // a free slot (no entity, or Unknown), else the lowest aggro that names no player
-        for (uint32_t i=0; i<layout.count && slot == KILN_CREATURE_AGGRO_NO_SLOT; ++i)
-            if (!slots[i].id || slots[i].state == static_cast<uint8_t>(layout.unknown)) slot=i;
-        if (slot == KILN_CREATURE_AGGRO_NO_SLOT) {
-            for (uint32_t i=0; i<layout.count; ++i)
-                if (!f.has(slots[i].id,"PlayerState") && (slot == KILN_CREATURE_AGGRO_NO_SLOT || slots[i].aggro < slots[slot].aggro)) slot=i;
+    AggroSlot now;
+    bool refresh=false;
+    for (uint32_t i=0; i<layout.count; ++i) {
+        uint32_t id=0;
+        if (!seh_read(mem.slot(i)+layout.id,&id,4)) {
+            if (mine) keep(mine->slot,mine->written);
+            return no("DynamicAggro slot unavailable");
         }
-        if (slot == KILN_CREATURE_AGGRO_NO_SLOT)
-            return left("All "+std::to_string(layout.count)+" threat slots name players: left as they are");
+        if (id == target) {
+            out->slot=i;
+            if (!mine || mine->slot != i) return left("The target has an entry of its own: left as it is");
+            if (!mem.read(i,now)) { keep(i,mine->written); return no("DynamicAggro slot unavailable"); }
+            // A later HOLD must never adopt a raise as its own, even if aggro decays before RELEASE.
+            if (!(now.aggro <= mine->written)) return left("The game raised the entry's aggro: left as it is");
+            slot=i; refresh=true; break;
+        }
+        if (!id && slot == KILN_CREATURE_AGGRO_NO_SLOT) slot=i;
     }
-    const std::string p="targets["+std::to_string(slot)+"]";
-    std::vector<Edit> edits; uintptr_t address=0;
-    auto add=[&](const std::string& path, uint32_t n, uint64_t value) {
-        if (!location(f,entity,"DynamicAggro",path,n,address)) return false;
-        edits.push_back({address,n,value,MK_AGGRO}); return true;
-    };
-    const AggroSlot& now=slots[slot];
-    if ((!refresh || now.id != target) && !add(p+".entityId.id",4,target)) return no(f.why);
-    if ((!refresh || now.state != static_cast<uint8_t>(layout.alarmed)) && !add(p+".state",1,static_cast<uint8_t>(layout.alarmed))) return no(f.why);
-    if ((!refresh || now.aggro < kHeldAggro) && !add(p+".aggro",4,float_bits(kHeldAggro))) return no(f.why);
-    const float written=refresh ? std::max(now.aggro,kHeldAggro) : kHeldAggro;
+    if (slot == KILN_CREATURE_AGGRO_NO_SLOT) return left("No empty threat slot: existing threats left as they are");
+    const auto at=reinterpret_cast<uintptr_t>(mem.slot(slot));
+    Edit edits[3]; size_t count=0;
+    if (!refresh) edits[count++]={at+layout.id,4,target,MK_AGGRO};
+    if (!refresh || now.state != layout.alarmed) edits[count++]={at+layout.state,1,layout.alarmed,MK_AGGRO};
+    if (!refresh || now.aggro < kHeldAggro) edits[count++]={at+layout.aggro,4,float_bits(kHeldAggro),MK_AGGRO};
     bool maybe=false;
-    for (const auto& e : edits) {
-        const auto r=gate_raw(owner,e,"Creature.AggroHold");
+    for (size_t i=0; i<count; ++i) {
+        const auto r=gate_raw(owner,edits[i],"Creature.AggroHold");
         maybe=maybe || r.maybe;
         if (!r.applied) {
-            if (maybe) { mark_request(entity,MK_AGGRO); keep(slot,written); }  // what may be there is cleared by RELEASE
-            else if (refresh) keep(slot,written);
+            if (maybe) mark_request(entity,MK_AGGRO);
+            if (maybe || refresh) keep(slot,kHeldAggro);
             return no("Synchronous aggro hold refused by Gate");
         }
     }
-    if (!edits.empty()) mark_request(entity,MK_AGGRO);
-    keep(slot,written); out->changed=edits.empty()?0:1;
-    out->reason=stable(edits.empty() ? "Already held" : ""); report("creatures.aggro_hold",true,""); return KILN_OK;
+    if (count) mark_request(entity,MK_AGGRO);
+    keep(slot,kHeldAggro); out->changed=count?1:0;
+    out->reason=kstr(count ? "" : "Already held"); report("creatures.aggro_hold",true,""); return KILN_OK;
 }
 } // namespace kcr

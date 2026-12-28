@@ -969,9 +969,9 @@ typedef struct KilnCreaturesApi {
      * inside a program); attributed synchronous Gate writes under `owner` (NOW, removal KEEP), as calm does.
      *   KILN_CREATURE_AGGRO_HOLD: while `target` exists. When the target has an entry the caller did not write (the
      *     game's own, as for an enemy with a faction), it is left as it is. One the caller wrote is kept at Alarmed and
-     *     at least aggro 100 (call it at every step while it should hold). Otherwise the entry goes into a free slot
-     *     (no entity, or state Unknown), else into the slot with the lowest aggro that names no player; when every slot
-     *     names a player nothing is written. The slot is found by reflection (keen::ecs::AggroTarget), not a fixed size.
+     *     aggro 100 (call it at every step while it should hold). A raise above 100 seen on HOLD or RELEASE leaves
+     *     the entry to the game. Only an empty slot (entity id 0) can take a new entry, even if a named slot is
+     *     Unknown. With no room nothing is written. The slot layout comes from reflection (keen::ecs::AggroTarget).
      *   KILN_CREATURE_AGGRO_RELEASE: the entry this caller wrote for `target` is cleared (state Unknown, aggro 0, no
      *     entity), but only while its slot still names the target and its aggro is not above what was written: a slot
      *     calm emptied, or the game took over (a threat raised it), is left as it is. Every HOLD needs one RELEASE.

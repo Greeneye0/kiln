@@ -792,19 +792,18 @@ reason. Capability report: `creatures.rouse` (readiness and calls, coalesced to 
 game keeps a creature's pick only while its threat memory (`DynamicAggro`, six slots) has an entry for it, and a threat
 makes none for a target without a faction: a wolf sent at a door with the threat, the held pick and `rouse` went into
 Combat and out to ReturnHome at every step and never swung (kiln#501). `KILN_CREATURE_AGGRO_HOLD` writes that entry, as
-EMF's enemy orders did: while the target exists and has no entry the caller didn't write, into a free slot (no entity,
-or state Unknown), else into the slot with the lowest aggro that names no player, as `entityId` = the target, state
-Alarmed and aggro 100. An entry the caller wrote is kept at Alarmed and at least aggro 100 by the next HOLD (call it at
-every step while it should hold); one that is as written costs no write. The target's own entry (the game's, as for an
-enemy with a faction) is left as it is, and so are six slots that all name players: `KILN_OK` with `out.held` 0 and a
-reason. `KILN_CREATURE_AGGRO_RELEASE` clears the caller's entry (Unknown, aggro 0, no entity), but only while its slot
+EMF's enemy orders did. For a live target with no entry, HOLD puts its `entityId`, state Alarmed and aggro 100
+in an empty slot (entity id 0). No named slot is evicted, even in state Unknown. A full list or an existing entry
+from the game or another caller gives `KILN_OK` with `out.held` 0 and a reason. Call HOLD every step to refresh a
+decaying entry. An unchanged entry costs no write. If HOLD or RELEASE sees aggro above 100, it leaves the entry
+to the game even if the value falls again later. `KILN_CREATURE_AGGRO_RELEASE` clears the caller's entry (Unknown, aggro 0, no entity), but only while its slot
 still names the target and its aggro isn't above what was written: a slot `calm` emptied, or one the game raised with
 a threat of its own, is left. Entries are kept per caller, creature and target; an owner that retires has its entries
 cleared at the next Pre under kiln.creatures, and a stopping world forgets them. Slots are found by the reflected size
 of `keen::ecs::AggroTarget` and the state names by name; the writes go through the same attributed synchronous Gate
 write as `calm` (source `Creature.AggroHold`), and the threat memory is marked for replication. EMF's `enemy_order`
 holds the entry from the step after its threat and releases it at every end of the order. Capability report:
-`creatures.aggro_hold`. Host test: `tests/motion_test.cpp` (a free slot, the lowest non-player one, refresh, another
+`creatures.aggro_hold`. Host test: `tests/motion_test.cpp` (empty and full lists, refresh, another
 caller, the game's own entry, players only, `calm` emptied it, the game raised it, a retired owner, a stopped world, a
 creature gone, refused Gate writes, a missing state name, another field width).
 
