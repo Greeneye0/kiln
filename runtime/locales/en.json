@@ -3,6 +3,8 @@
     "steps": "Player {0} · Air currents differed on {1} steps."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Cosmetic glider",
+    "appearance": "Appearance",
     "no_answer": "The server didn't answer. Try again.",
     "loading": "Loading your equipment…",
     "waiting_for_server": "Waiting for the server…",

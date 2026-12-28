@@ -85,7 +85,7 @@ fn without_files(m: &bundle::RuntimeManifest) -> bundle::RuntimeManifest {
 pub fn urls(release: &str, file: &str) -> Vec<String> {
     vec![
         format!("https://frostdev.io/kiln/downloads/{release}/runtime/{file}"),
-        format!("https://github.com/frostdev-ops/kiln/releases/download/v{release}/{file}"),
+        format!("https://github.com/Kiln-Team/kiln/releases/download/v{release}/{file}"),
     ]
 }
 

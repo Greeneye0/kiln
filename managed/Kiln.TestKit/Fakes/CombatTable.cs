@@ -12,11 +12,11 @@ internal static unsafe class CombatAbi
     public const string Service = "kiln.combat";
     public const uint Version = 1;  // the v1 table only: attributes (v2) and the hold filter (dev.27) are not there
 
-    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Revived = 9;
+    public const uint Hurt = 1, Heal = 2, Damaged = 3, Died = 4, Respawned = 5, Revived = 9, Blocked = 10, Parried = 11;
     public const uint ForceInterrupt = 0x01, Silent = 0x02, AsGameHit = 0x04, Kill = 0x08, NoCredit = 0x10;
     public const uint Queued = 0, Held = 1, Applied = 2, Dropped = 3;
     public const byte OriginGame = 0, OriginKiln = 1, OriginOther = 2;
-    public const uint HitFlagKillingBlow = 0x2000, HitFlagHealing = 0x4000;
+    public const uint HitFlagKillingBlow = 0x2000, HitFlagHealing = 0x4000, HitFlagBlocked = 0x1, HitFlagBlockBroken = 0x4;
 
     public static uint Mask(uint kind) => 1u << (int)kind;
 
@@ -76,6 +76,8 @@ internal static unsafe class CombatAbi
         public float HitShapeDamageFactor;  // since mod API 0.2.80: custom joint-attached hit shape
         public byte HitShapePresent, R4, R5, R6;
         public fixed byte HitShapeName[64];
+        public int Stamina;  // since Kiln 1.0: BLOCKED and PARRIED
+        public uint WeaponCategoryId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -87,7 +89,7 @@ internal static unsafe class CombatAbi
         public ulong HitsSeen, HitsHeld, HitsReleased, HitsCanceled, HitsModified, KilnHits, GodBlocked, GodRestored, DeathsSeen, EventsDelivered;
         public uint Invulnerable, Reserved;
         public ulong GameDiedEvents, HitsDeferred, DropsSeen, DropsCanceled, RepeatHits;
-        public byte Falls, Regen, AttrHeals, Revives, R1, R2, R3, R4;
+        public byte Falls, Regen, AttrHeals, Revives, Blocks, Parries, R3, R4;
         public ulong FallsSeen, FallsCanceled, FallsModified, RegenSeen, RegenCanceled, AttrHealsSeen, AttrHealsCorrected, KnockbacksSeen,
             KnockbacksModified;
     }
@@ -320,6 +322,9 @@ internal sealed unsafe class CombatFake
 
     public static readonly string[] OfflineRows = ["combat.falls", "combat.regen", "combat.attr_heals", "combat.attributes", "combat.hold_filter"];
 
+    /// <summary>What a test said a player's body is made of (HarnessCombat.SetBodyMaterial).</summary>
+    internal readonly Dictionary<uint, uint> BodyMaterials = [];
+
     internal sealed class Hp
     {
         public int Current, Max;
@@ -448,6 +453,29 @@ internal sealed unsafe class CombatFake
             _events.Add(NewEvent(CombatAbi.Revived, player, reviver == player ? 0 : reviver, reviver == player ? 0 : reviver, 0, before,
                 hp.Current, hp.Max, CombatAbi.OriginOther));
         }
+    }
+
+    // A hit a guard took, as kiln.combat reports the game's HitEvent (since Kiln 1.0): at the next step, no health changed.
+    public void Block(uint blocker, uint attacker, uint source, int stamina, bool broken, uint guardMaterial, uint sourceMaterial,
+        byte attacks, WorldPosition? at)
+    {
+        var e = NewEvent(CombatAbi.Blocked, blocker, attacker, source, 0, -1, -1, -1, CombatAbi.OriginGame,
+            impactId: (uint)(Interlocked.Increment(ref _ids) & 0x00FFFFFF));
+        e.HitFlags = CombatAbi.HitFlagBlocked | (broken ? CombatAbi.HitFlagBlockBroken : 0);
+        e.Cause = broken ? (byte)1 : (byte)0;
+        e.Stamina = stamina;
+        e.MaterialA = sourceMaterial;
+        e.MaterialB = guardMaterial;
+        e.AttackCategory = attacks;
+        if (at is { } p) e.Position = new CombatAbi.Vec3 { X = p.X, Y = p.Y, Z = p.Z };
+        lock (_lock) _events.Add(e);
+    }
+
+    public void Parry(uint parrier, uint attacker, int stamina)
+    {
+        var e = NewEvent(CombatAbi.Parried, parrier, attacker, attacker, 0, -1, -1, -1, CombatAbi.OriginGame);
+        e.Stamina = stamina;
+        lock (_lock) _events.Add(e);
     }
 
     public IReadOnlyList<Hit> Hits
@@ -595,7 +623,8 @@ internal sealed unsafe class CombatFake
             s.Health = FakeTables.Off(HealthFeature) ? (byte)0 : (byte)1;
             s.Hits = FakeTables.Off(HitsFeature) ? (byte)0 : (byte)1;
             s.Deaths = FakeTables.Off(DeathsFeature) ? (byte)0 : (byte)1;
-            s.Revives = s.Deaths;  // the revives program rides on the deaths' queue (combat.revives)
+            // the revives, blocks and parries programs ride on the deaths' queue
+            s.Revives = s.Blocks = s.Parries = s.Deaths;
             s.Holding = (_interest & (CombatAbi.Mask(CombatAbi.Hurt) | CombatAbi.Mask(CombatAbi.Heal))) != 0 ? (byte)1 : (byte)0;
             s.Interest = _interest;
             s.HitsSeen = _seen;

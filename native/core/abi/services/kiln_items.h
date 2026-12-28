@@ -335,7 +335,9 @@ typedef struct KilnItemInfo {
     uint32_t level_max;
     uint8_t equip_slot;      /* EquipmentSlotType (13 head .. 17 feet, 1 melee weapon, ...) */
     uint8_t gear;            /* 1: every item is unique with its own item entity (level, perks, durability) */
-    uint8_t reserved[2];
+    uint8_t item_class;      /* since Kiln 1.0: the class the game names for the item (ItemInfo.itemClassAlignment): 0 none,
+                                1 Warrior, 2 Mage, 3 Ranger. Not a skill node's numbers (those start at 0 for Warrior) */
+    uint8_t reserved;
     KilnStr name;            /* the game's debug name, e.g. "Material_T1_Wood_Logs"; Kiln's copy, valid for the
                                 life of the process */
 } KilnItemInfo;

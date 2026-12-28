@@ -3,6 +3,8 @@
     "steps": "Jogador {0} · A corrente de ar foi diferente em {1} etapas."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Planador cosmético",
+    "appearance": "Aparência",
     "right_click_to_unequip": "Clique com o botão direito para desequipar.",
     "more_slots": "Mais espaços: {0}",
     "reach_slots": "Aperte o analógico direito para alcançar esses espaços."

@@ -97,18 +97,18 @@ internal static partial class Compiler
     }
 
     /// <summary>The parts of an animated look, checked: the right hand's model and graph, and the left hand's for a pair. <paramref name="owner"/>: the mod whose
-    /// cook steps the names are of, when it is not this block's.</summary>
-    private static (Guid Model, Guid Graph, Guid LeftModel, Guid LeftGraph) AnimatedParts(BlockContext ctx, AnimatedModel a, string path, bool twoHands, string? owner = null)
+    /// cook steps the names are of, when it is not this block's. Without <paramref name="graphNeeded"/> (a glider's wing, which has the starter's) a graph left out is the empty GUID.</summary>
+    private static (Guid Model, Guid Graph, Guid LeftModel, Guid LeftGraph) AnimatedParts(BlockContext ctx, AnimatedModel a, string path, bool twoHands, string? owner = null, bool graphNeeded = true)
     {
-        if (a.Model == null && a.Graph == null) throw new BlockError(ctx.Block, path, "an animated model needs its model and its graph");
+        if (a.Model == null && a.Graph == null) throw new BlockError(ctx.Block, path, graphNeeded ? "an animated model needs its model and its graph" : "an animated model needs its model");
         if (a.Model == null) throw new BlockError(ctx.Block, $"{path}.model", "a graph needs the skinned model it moves: give model");
-        if (a.Graph == null) throw new BlockError(ctx.Block, $"{path}.graph", "a skinned model needs the graph that plays its clip: give graph");
+        if (a.Graph == null && graphNeeded) throw new BlockError(ctx.Block, $"{path}.graph", "a skinned model needs the graph that plays its clip: give graph");
         if (!twoHands && (a.LeftModel != null || a.LeftGraph != null))
             throw new BlockError(ctx.Block, a.LeftModel != null ? $"{path}.leftModel" : $"{path}.leftGraph", "only daggers are held in both hands: leftModel and leftGraph are a pair's");
         if (a.LeftGraph != null && a.LeftModel == null) throw new BlockError(ctx.Block, $"{path}.leftModel", "a left graph needs the left model it moves: give leftModel");
         if (a.LeftModel != null && a.LeftGraph == null) throw new BlockError(ctx.Block, $"{path}.leftGraph", "a left model needs the graph that plays its clip: give leftGraph");
         var model = CookedGuid(ctx, a.Model, "model", $"{path}.model", owner);
-        var graph = CookedGuid(ctx, a.Graph, "graph", $"{path}.graph", owner);
+        var graph = a.Graph == null ? Guid.Empty : CookedGuid(ctx, a.Graph, "graph", $"{path}.graph", owner);
         var lm = a.LeftModel != null ? CookedGuid(ctx, a.LeftModel, "model", $"{path}.leftModel") : model;
         var lg = a.LeftGraph != null ? CookedGuid(ctx, a.LeftGraph, "graph", $"{path}.leftGraph") : graph;
         return (model, graph, lm, lg);

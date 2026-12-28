@@ -511,8 +511,9 @@ enum: Written, Unchanged, StaleSession, NoComponent, OutOfRange, Refused, Faulte
 ## PlayerGlideEvent — A player started or stopped gliding.
 - `Duration { get; } -> TimeSpan` — How long the glide lasted (wall time); zero at the start.
 - `Ended { get; } -> bool` — The glide ended (`PlayerGlideEvent.Started` is false).
-- `Glider { get; } -> PlayerItem` — The glider in the player's equipment slot.
+- `Glider { get; } -> PlayerItem` — The glider in the player's equipment slot: the one that flies, with its stats.
 - `Player { get; } -> Player` — The player who started or stopped gliding.
+- `ShownGlider { get; } -> PlayerItem` `1.0.0` — The glider everybody sees: `PlayerGlideEvent.Glider`, unless a cosmetic glider or a mod's `Visuals.Set` shows...
 - `Started { get; } -> bool` — True: the glide started.
 
 ## PlayerHotbarChangedEvent — The selected action bar slot or the item in hand changed: seen within 4 steps.

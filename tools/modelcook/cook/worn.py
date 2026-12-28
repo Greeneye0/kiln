@@ -108,7 +108,7 @@ def as_model_step(st, base_dir, mod_dir):
     rel = lambda f: os.path.relpath(Path(mod_dir) / f, base_dir)  # noqa: E731
     out = {"op": "model", "gltf": rel(st["model"]), "lods": [rel(f) for f in st.get("lods", [])], "skeleton": st.get("skeleton", "@player"),
            "name": name_of(st["model"]), "stem": stem_of(st["model"]), "mode": "new"}
-    for k in ("pixelSizes", "attach", "bones", "globalScale"):
+    for k in ("pixelSizes", "attach", "bones", "globalScale", "shapedInPose"):
         if k in st:
             out[k] = st[k]
     mapping = dict(st.get("materials") or {})

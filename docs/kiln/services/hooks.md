@@ -211,7 +211,7 @@ What a wrapper on a call cannot do:
 - A hook on the callee that asks who called it (`caller()`) sees your wrapper for this call, not the game's function.
 
 **A call without a name** can't be wrapped. Ask for it in an issue on
-[Kiln's repository](https://github.com/frostdev-ops/kiln/issues): the function it is in, the function it calls, and what
+[Kiln's repository](https://github.com/Kiln-Team/kiln/issues): the function it is in, the function it calls, and what
 your mod does with it. A function with only one caller needs no name: wrap the function.
 
 The catalog lists 959 functions, with 135 named calls on the client and 42 on the server.

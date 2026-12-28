@@ -5,7 +5,7 @@
 - `Delivery { get; init; } -> IDeliveryBlock?` — A flight of its own.
 - `Power { get; init; } -> int?` — The power it adds to the bow's.
 
-## AnimatedModel — A model that moves, for the hand, a chest or a door: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of `assets/cook.json`...
+## AnimatedModel — A model that moves, for the hand, a glider's wing, a chest or a door: the skinned model and the graph, each a GUID or the name of the `model` or `graph` step of...
 - `DisplayName { get; } -> string` `1.0.0` — Its name for people, never null or empty: `AnimatedModel.Model` as written, else "Animated model".
 - `Graph { get; init; } -> string?` — The graph that plays its clip: a GUID, or the name of its `graph` step.
 - `LeftGraph { get; init; } -> string?` — Daggers only: the left hand's graph.
@@ -14,6 +14,7 @@
 
 ## ArmorBlock — Something worn: its slot, its stats and its look.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the item is for: Warrior, Mage or Ranger.
 - `Look { get; init; } -> PartRef<WornLook>?` — What it looks like on the body: a model of the mod's own, skinned or on one joint, for both bodies...
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The piece's name, as players read it in its tooltip.
@@ -112,19 +113,20 @@ enum: Head, Hair, EyeBrow, Beard, Neck, Collar, Chest, Waist, Crotch, UpperArms,
 - `static readonly TwoHanded -> CarryStyle` — A two-handed weapon.
 - `static readonly Wand -> CarryStyle` — A wand.
 
-## CosmeticBlock — A piece for a vanity slot: it shows over what the player wears there, with no stats of its own and none taken away.
+## CosmeticBlock — A piece for a vanity slot, or a glider that is only looked at: it shows over what the player wears there, with no stats of its own and none taken away.
 - `Description { get; init; } -> string?` — The piece's description in its tooltip.
 - `Dyes { get; init; } -> bool` — Takes the game's dyes.
+- `ItemClass { get; init; } -> ItemClass?` `1.0.0` — The class the piece is for: Warrior, Mage or Ranger.
 - `Look { get; init; } -> PartRef<WornLook>` — What it looks like on the body.
 - `Loot { get; init; } -> LootBlock?` — Where else it can be found.
 - `Name { get; init; } -> string` — The piece's name, as players read it in its tooltip.
 - `Recipe { get; init; } -> RecipeBlock?` — How it is crafted.
-- `Slot { get; init; } -> CosmeticSlot` — The vanity slot it goes in.
+- `Slot { get; init; } -> CosmeticSlot` — The slot it goes in.
 - `Tweak { get; init; } -> FieldValues` — Game fields this block does not cover, set on the item it makes: `Tweak = { { GameFields.Items.MaxStackSize, 5 } }`.
 - `Was { get; init; } -> string?` — The name this block had before a rename.
 
-## CosmeticSlot — Which vanity slot it goes in.
-enum: Head, UpperBody, Arms, LowerBody, Feet
+## CosmeticSlot — Which slot it goes in.
+enum: Head, UpperBody, Arms, LowerBody, Feet, Glider `1.0.0`
 
 ## DropPlace — A place in the game's drop tables: where an item goes into a table the game already has.
 - `Chance { get; init; } -> double` — 0..1.

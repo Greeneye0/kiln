@@ -101,7 +101,9 @@ public sealed record ProgressionSnapshot(
 /// <param name="Id">The node's id (the game's SkillNodeId, an FNV-1a hash of its editor GUID).</param>
 /// <param name="Type">What kind of node it is.</param>
 /// <param name="LevelIndex">The node's level index in the game's skill tree data.</param>
-/// <param name="ClassAlignment">The class the node belongs to, as the game's ClassType: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.</param>
+/// <param name="ClassAlignment">The class the node belongs to, as the game's ClassType: 0 Warrior, 1 Mage, 2 Ranger, 3 Neutral.
+/// An item's class (<c>ItemInfo.Class</c>, <c>ItemClass</c> in Kiln.Items) counts from 1: use
+/// <c>ItemClassNames.FromSkillNode(node.ClassAlignment)</c>, never a cast.</param>
 /// <param name="Incoming">How many links lead into the node.</param>
 /// <param name="Outgoing">How many links lead out of the node.</param>
 /// <param name="Index">The node's position in the skill tree resource.</param>
@@ -981,7 +983,7 @@ public static unsafe class Progression
     {
         /// <summary>Lab: this entity (a player template, no client) counts as a player in game for <see cref="Get"/>,
         /// <see cref="UnlockedNodes"/> and changes. <see cref="EntityId.None"/> ends it.</summary>
-        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public static void LabPlayer(EntityId entity)
         {
@@ -1037,7 +1039,7 @@ public static unsafe class Progression
         }
 
         /// <summary>One step of <see cref="Simulate"/>.</summary>
-        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public enum SimOp : uint
         {
@@ -1052,13 +1054,13 @@ public static unsafe class Progression
         }
 
         /// <summary>What a simulated step gave (the game's own functions on a scratch node list).</summary>
-        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public readonly record struct SimResult(SimOp Op, uint Node, bool Ok, bool Reachable, bool Connected, int Level, int Spent, int Nodes);
 
         /// <summary>Runs the game's skill functions (link check, unlock/unlearn, tree rebuild, connectivity, points spent)
         /// on a scratch UnlockedSkillNodes that starts empty: no player needed. Tick thread.</summary>
-        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+        [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         [TickThreadOnly]
         public static IReadOnlyList<SimResult> Simulate(IReadOnlyList<(SimOp Op, uint Node)> steps)

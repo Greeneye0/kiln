@@ -608,3 +608,14 @@ override Kiln.ContainerUpgrade.ToString() -> string!
 static Kiln.ContainerUpgrade.operator !=(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
 static Kiln.ContainerUpgrade.operator ==(Kiln.ContainerUpgrade? left, Kiln.ContainerUpgrade? right) -> bool
 const Kiln.Stations.GemForge = "gem-forge" -> string!
+Kiln.CosmeticSlot.Glider = 5 -> Kiln.CosmeticSlot
+Kiln.WornLook.Animated.get -> Kiln.AnimatedModel?
+Kiln.WornLook.Animated.init -> void
+Kiln.ArmorBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.ArmorBlock.ItemClass.init -> void
+Kiln.CosmeticBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.CosmeticBlock.ItemClass.init -> void
+Kiln.WandBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WandBlock.ItemClass.init -> void
+Kiln.WeaponBlock.ItemClass.get -> Kiln.ItemClass?
+Kiln.WeaponBlock.ItemClass.init -> void

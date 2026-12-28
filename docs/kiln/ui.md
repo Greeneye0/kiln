@@ -2589,7 +2589,7 @@ rather than for the handle.
 
 **Where new APIs come from.** Hooks and call sites a mod author has found in the game (as XHL has for his native mods) are
 welcome as proposals for Kiln's general API, so that every mod can use them: a GitHub issue on
-[frostdev-ops/kiln](https://github.com/frostdev-ops/kiln/issues) naming the game function or data, how to find it (a
+[Kiln-Team/kiln](https://github.com/Kiln-Team/kiln/issues) naming the game function or data, how to find it (a
 pattern or the code around it), and what a mod would do with it. Kiln adds such a site as a sigdb feature with its own
 capability row ([services/caps.md](services/caps.md)), then a typed event or service member in the Kiln.* assembly it
 belongs to (a UI site in Kiln.Ui, a gameplay site in Kiln.Gameplay, and so on). Until then a mod reaches a site
@@ -3165,7 +3165,7 @@ being made is a tool's (the game can only ask once its `vkCreateDevice` returned
 afterwards; Kiln does not draw on a tool's queue, whatever its family. Until 0.2.0-dev.29.18 Kiln did not know such a
 queue and drew for the game's first queue family: its submit (and ImGui's texture upload before it) went to a queue of
 another family. In the player's report it failed with `VK_ERROR_UNKNOWN` and the game died right after (inbox 80; the
-most likely cause, not yet confirmed on his PC). Now kiln.log says how many queues a tool handed out when the device is
+most likely cause, not yet confirmed on that PC). Now kiln.log says how many queues a tool handed out when the device is
 made, Kiln draws nothing on them, and says so (since 0.2.0-dev.33.4 with the tool's name and what to do, and not offering
 the "draw it anyway" switch, which cannot draw there; [OptiScaler and frame generation](#optiscaler-and-frame-generation)):
 the Mods entry reads "Mods: the overlay's drawing is off: OptiScaler's frame generation is on (turn it off in OptiScaler.ini
@@ -4245,7 +4245,7 @@ every second from the game's UI tick; when Kiln.Ui stops it gives up the claim a
 Seen in a game on client 27234833 (single player): the lines of four EMF mods in the bottom left, bottom right and top right boxes, and nothing drawn at kiln-emf's old places. Not seen: the hand-back to kiln-emf's own drawing when Kiln.Ui stops, and the order when a line comes or goes.
 The game's own HUD pieces are arranged separately: see [The game's own HUD parts](#the-games-own-hud-parts).
 Native panel authors can use
-`kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/frostdev-ops/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
+`kiln.ui.hudpanels` v1 in [`native/core/abi/services/kiln_ui_hudpanels.h`](https://github.com/Kiln-Team/kiln/blob/main/native/core/abi/services/kiln_ui_hudpanels.h).
 Call `register_panel`, declare content with `set_visible` and unregister with `release`. Request frames through
 `kiln.render.acquire_frames` as usual. Call `read` inside the owner's `kiln.ui.subscribe_frame` callback.
 Draw ordinary content only on `KILN_OK` with `KILN_HUD_PANEL_VISIBLE` set.

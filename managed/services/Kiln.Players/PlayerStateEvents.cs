@@ -209,11 +209,12 @@ public sealed class PlayerGlideEvent : KilnEvent
 {
     static PlayerGlideEvent() => PlayerStateWatch.Start();
 
-    internal PlayerGlideEvent(Player p, bool started, PlayerItem glider, TimeSpan duration)
+    internal PlayerGlideEvent(Player p, bool started, PlayerItem glider, PlayerItem shown, TimeSpan duration)
     {
         Player = p;
         Started = started;
         Glider = glider;
+        ShownGlider = shown;
         Duration = duration;
     }
 
@@ -223,8 +224,13 @@ public sealed class PlayerGlideEvent : KilnEvent
     public bool Started { get; }
     /// <summary>The glide ended (<see cref="Started"/> is false).</summary>
     public bool Ended => !Started;
-    /// <summary>The glider in the player's equipment slot.</summary>
+    /// <summary>The glider in the player's equipment slot: the one that flies, with its stats. What the player is seen with
+    /// is <see cref="ShownGlider"/>.</summary>
     public PlayerItem Glider { get; }
+    /// <summary>The glider everybody sees: <see cref="Glider"/>, unless a cosmetic glider or a mod's
+    /// <c>Visuals.Set</c> shows another one. An effect that belongs to a glider's look goes by this one. It is the wing the
+    /// glide opened with, also when the glide ends. Since 1.0.</summary>
+    public PlayerItem ShownGlider { get; }
     /// <summary>How long the glide lasted (wall time); zero at the start.</summary>
     public TimeSpan Duration { get; }
 }
@@ -348,6 +354,7 @@ internal static unsafe class PlayerStateWatch
         public PlayerAction? Running;
         public long RunningSinceMs;
         public long GlideSinceMs;
+        public PlayerItem? GlideShown;   // includes the worn wing when there was no override at the start
         public PlayerStates.Native.Equipment Equip;
         public bool HasEquip;
         // the consumable in use, to see it go
@@ -945,11 +952,32 @@ internal static unsafe class PlayerStateWatch
         var on = ((now >> raw) & 1) != 0;
         if (on == (((was >> raw) & 1) != 0)) return;
         var dur = TimeSpan.Zero;
-        if (on) s.GlideSinceMs = Environment.TickCount64;
-        else if (s.GlideSinceMs != 0) dur = TimeSpan.FromMilliseconds(Environment.TickCount64 - s.GlideSinceMs);
+        // the wing is made as the glide starts and stays till its end, whatever is put on meanwhile
         var glider = PlayerStates.EquipmentOf(new EntityId(cur.Entity))?[PlayerEquipSlot.Glider] ?? default;
-        Events.Post(new PlayerGlideEvent(player, on, glider, dur));
+        if (on)
+        {
+            s.GlideSinceMs = Environment.TickCount64;
+            s.GlideShown = glider;
+            try
+            {
+                if (ShownGlider?.Invoke(new EntityId(cur.Entity)) is { } item && item > 0)
+                    s.GlideShown = new PlayerItem(item);
+            }
+            catch (Exception e) { ModLogOnce($"could not read the glider's look, using the worn glider: {e.Message}"); }
+        }
+        else if (s.GlideSinceMs != 0) dur = TimeSpan.FromMilliseconds(Environment.TickCount64 - s.GlideSinceMs);
+        var shown = s.GlideShown ?? glider;
+        if (!on)
+        {
+            s.GlideShown = null;
+            s.GlideSinceMs = 0;
+        }
+        Events.Post(new PlayerGlideEvent(player, on, glider, shown, dur));
     }
+
+    /// <summary>The item whose wing a player shows in place of the worn glider's, null for none (Kiln.Visuals, which references
+    /// this library, sets it).</summary>
+    internal static Func<EntityId, uint?>? ShownGlider;
 
     private static void PostChanges(Slot s, Player player, in PlayerStates.Native.Snapshot cur, ushort derivedOn, ushort derivedKnown, ulong step)
     {

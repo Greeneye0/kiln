@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 
 CHECKS, ROADMAP = "pipeline/checks/api.toml", "tools/release/roadmap/roadmap.json"
-URL = "https://github.com/frostdev-ops/kiln/releases/download/v{0}/Kiln.Api.{0}.nupkg"
+URL = "https://github.com/Kiln-Team/kiln/releases/download/v{0}/Kiln.Api.{0}.nupkg"
 STEP = re.compile(r'(?m)(?P<head>^\[step\.api-baseline\]\n(?:.*\n)*?run += "pipeline/run/fetch\.py file )(?P<url>\S+?)(?P<mid>"\n(?:.*\n)*?sha256 += ")(?P<sha>[0-9a-f]{64})')
 
 

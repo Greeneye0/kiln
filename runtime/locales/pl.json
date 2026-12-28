@@ -3,6 +3,8 @@
     "steps": "Gracz {0} · Liczba kroków z różnicą w prądzie powietrznym wynosi {1}."
   },
   "equipment_manager": {
+    "cosmetic_glider": "Lotnia kosmetyczna",
+    "appearance": "Wygląd",
     "right_click_to_unequip": "Kliknij prawym przyciskiem, aby zdjąć.",
     "more_slots": "Więcej miejsc: {0}",
     "reach_slots": "Wciśnij prawy drążek, aby przejść do tych miejsc."
