@@ -2197,12 +2197,16 @@ fn write_base(dirs: &DataDirs, pid: &str, r: &ReadPack, written: &Written) -> Re
 /// take its place, so there is always one (read_base falls back to base.old).
 pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
     let old = crate::util::with_suffix(dest, ".old");
-    let _ = std::fs::remove_dir_all(&old);
-    if dest.exists() {
+    // A crash may have stopped the previous swap after the first rename. In that
+    // case the backup is still the installed version, including any local edits.
+    if dest.try_exists()? {
+        if old.try_exists()? { std::fs::remove_dir_all(&old).map_err(crate::util::io_at(&old, "removing"))?; }
         std::fs::rename(dest, &old).map_err(crate::util::io_at(dest, "moving"))?;
     }
     if let Err(e) = std::fs::rename(staged, dest) {
-        let _ = std::fs::rename(&old, dest);
+        if old.try_exists()? {
+            std::fs::rename(&old, dest).map_err(crate::util::io_at(&old, "restoring"))?;
+        }
         return Err(crate::util::io_at(dest, "moving")(e));
     }
     let _ = std::fs::remove_dir_all(&old);
@@ -3898,6 +3902,17 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pack_review_failed_retry_preserves_the_only_pack_base() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pack-retry").unwrap();
+        let base = temp.path().join("base");
+        let old = temp.path().join("base.old");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("saved"), "intact").unwrap();
+        assert!(swap_in(&temp.path().join("missing"), &base).is_err());
+        assert_eq!(std::fs::read_to_string(base.join("saved")).unwrap(), "intact");
+    }
 
     #[test]
     fn review_capture_dotted_ini_section() {
