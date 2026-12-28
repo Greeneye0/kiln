@@ -10,6 +10,9 @@
 // An EMF mod's `keybind` setting (EmfKeys.cs) is a row too, though no KeyBinding: one keyboard key, no modifiers, no mouse, no
 // controller; its changes go through the setting's own channel (EmfSettingsStore), never keybinds.json. KeysModel.Build takes
 // those rows beside the bindings and KeyAction.Emf marks them.
+//
+// The key of ShroudForge's own window is a row too while that window runs (ShroudForgeMenu.WindowKey): ShroudForge reads the
+// keyboard itself, so the key works beside every binding on it. It is only shown here (KeyAction.External), never changed.
 #pragma warning disable KILNX033 // the redesign's own use of its experimental surface (tones, hint actions)
 
 namespace Kiln;
@@ -53,6 +56,9 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
     /// <summary>The <see cref="KeyBinding"/> instance this action came from (0 for menu, EMF, or plain test rows), without retaining the binding.</summary>
     internal long BindingToken { get; init; }
 
+    /// <summary>A key another program reads by itself (ShroudForge's own window): shown and compared, never changed here.</summary>
+    internal bool External { get; init; }
+
     internal KeyScope? Scope { get; init; }
     internal bool ClickModifier { get; init; }
     internal bool AnyModifiers { get; init; }
@@ -70,7 +76,10 @@ internal sealed record KeyAction(string Id, string Name, string Group, KeyChord 
         Key != DefaultOn(KeyDevice.Keyboard) || Pad != DefaultOn(KeyDevice.Controller);
 
     /// <summary>The column may be captured into (the menu's key is never a controller button).</summary>
-    public bool Accepts(KeyDevice d) => Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || ClickModifier || Window is not null) && d == KeyDevice.Controller);
+    public bool Accepts(KeyDevice d) => !External && (Emf is { } e ? d == KeyDevice.Keyboard && e.Locked is null : !((Menu || ClickModifier || Window is not null) && d == KeyDevice.Controller));
+
+    /// <summary>The Keyboard column only: the other one says so and takes no focus.</summary>
+    public bool KeyboardOnly => Emf is not null || ClickModifier || Window is not null || External;
 }
 
 /// <summary>A group of the Keys page: one owner's actions.</summary>
@@ -171,6 +180,35 @@ internal static partial class KeysModel
         var first = groups[0];
         var rest = groups.Skip(1).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase);
         return [new KeyGroup(first.Name, first.Actions), .. rest.Select(g => new KeyGroup(g.Name, g.Actions))];
+    }
+
+    /// <summary>The preferred id of the row of ShroudForge's own window.</summary>
+    internal const string WindowId = "shroudforge.window";
+
+    /// <summary>The groups with a row for the key ShroudForge's own window opens with (<paramref name="key"/>, ShroudForge's
+    /// form: "SDL:66"), in ShroudForge's group; the same groups for no key, or for one no Kiln binding can share (the left or
+    /// right mouse button, a chord with the Windows key).</summary>
+    internal static IReadOnlyList<KeyGroup> WithWindow(IReadOnlyList<KeyGroup> groups, string? key)
+    {
+        if (string.IsNullOrEmpty(key) || SfShortcuts.ToChords(key) is not { Count: > 0 } chords) return groups;
+        const string owner = "ShroudForge";
+        var id = WindowId;
+        while (groups.Any(g => g.Actions.Any(a => a.Id == id))) id = "@" + id;  // a mod may register any id
+        var row = new KeyAction(id, KilnText.T("keyspage.window.name"), owner, chords[0], chords[0], false, true)
+        {
+            External = true,
+            KeyboardSlots = chords.Select((k, i) => new KeyAssignment(i == 0 ? "keyboard" : "keyboard." + i, k, k, false)).ToArray(),
+        };
+        var list = groups.ToList();
+        var at = list.FindIndex(g => string.Equals(g.Name, owner, StringComparison.CurrentCultureIgnoreCase));
+        if (at >= 0) list[at] = new KeyGroup(list[at].Name, [row with { Group = list[at].Name }, .. list[at].Actions]);
+        else
+        {
+            // by name behind Kiln's group, as BuildCore orders them
+            at = list.FindIndex(Math.Min(1, list.Count), g => StringComparer.CurrentCultureIgnoreCase.Compare(g.Name, owner) > 0);
+            list.Insert(at < 0 ? list.Count : at, new KeyGroup(owner, [row]));
+        }
+        return list;
     }
 
     /// <summary>The groups whose owner's name (the mod's name, or Kiln) contains <paramref name="term"/>, any case, each with all its
@@ -325,6 +363,15 @@ internal static partial class KeysModel
             : KilnText.Plural("keyspage.shared_more", shared.Count - 1, ("owner", first.Group), ("action", first.Name));
     }
 
+    /// <summary>A row's second line: where the key of another program's row is changed, and who shares the key.</summary>
+    public static string SecondLine(KeyAction a, IReadOnlyList<KeyAction> shared)
+    {
+        var line = SharedLine(shared);
+        if (!a.External) return line;
+        var note = KilnText.T("keyspage.window.note");
+        return line.Length == 0 ? note : note + " · " + line;
+    }
+
     /// <summary>The controller button a pad chord shows as a glyph ("Pad:Y" -> Y), or null for a chord drawn as words (a
     /// combination, a stick, the d-pad).</summary>
     public static UiHintAction? Glyph(KeyChord k)
@@ -397,6 +444,7 @@ internal static partial class KeysModel
             return listening.Menu || listening.Emf is not null ? [KeysButton.Cancel] : [KeysButton.Cancel, KeysButton.Unbind];
         if (confirming) return [KeysButton.Keep, KeysButton.ResetGroup];
         if (selected is not { } a) return [];
+        if (a.External) return [KeysButton.Raw];  // its owner's reset would never touch it
         var list = new List<KeysButton>(4);
         var changed = !a.OneKey && index is { } i && a.Slot(column, i) is { } slot ? slot.IsOverridden : a.Changed;
         if (changed && a.Emf?.Locked is null) list.Add(KeysButton.Reset);

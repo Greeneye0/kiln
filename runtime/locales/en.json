@@ -1166,6 +1166,11 @@
     "listening": "Listening…",
     "pause_menu": "Pause menu",
     "keyboard_only": "Keyboard only",
+    "window": {
+      "name": "Open ShroudForge's window",
+      "note": "Set in ShroudForge",
+      "info": "This key is set in ShroudForge's own window, under Compatibility, Hotkeys. Kiln reads it when the game starts. The key of a mod that shares it can be changed here."
+    },
     "foot": {
       "idle": "Select a binding to change it."
     },
@@ -1724,6 +1729,10 @@
   },
   "saves": {
     "not_saved": "Kiln could not save some mod data; kiln.log says which."
+  },
+  "sharedkey": {
+    "notice": "{key} opens ShroudForge and also: {actions}. You can change it in the Kiln menu under Keys.",
+    "action": "{action} ({owner})"
   },
   "modstart": {
     "title": {

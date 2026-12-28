@@ -59,7 +59,7 @@ e.Visible = false;       // hide for now; e.Text = "…" relabels; e.Dispose() r
   - **Always shows** (the player must act, or it says what is wrong): the toast for mods that did not start (and a package's
     refusal); a server's refusal of this client; the do-not-save warning of a kiln-sfi start (the banner, and the line at the
     bottom of the main menu); the toast that the pause menu's scrolling was turned off after a crash; a ShroudForge mod's refused
-    change in a joined world. The notices of kiln.ui, the native core and the launcher do not read the switch at all: a broken
+    change in a joined world; the toast that ShroudForge's key also does something else (`shroudforge.md` "Shortcut"). The notices of kiln.ui, the native core and the launcher do not read the switch at all: a broken
     install, the prompt for a game build Kiln has not checked, the crash guard's and the overlay's reasons.
   - **The entry's precedence.** It shows only while the player's setting is on **and** no mod hid it: the player's off always
     hides it, and `KilnEntryVisible = true` never shows an entry the player hid (it only takes back your own hide, never another
