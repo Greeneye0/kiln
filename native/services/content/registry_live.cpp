@@ -922,6 +922,10 @@ bool ref_guid(const std::string& reg, const Value& v, uint8_t out[16]) {
     if (reg == "buffs")
         if (const auto n = g.in->nums.find(reg + "|" + v.t); n != g.in->nums.end() && n->second) {
             Entry e;
+            // a new item's first values are written before the world's buffs are read: the start knows the buff's id, and the bytes with
+            // that id name it whether or not it has a GUID of its own
+            if (const auto read = gd_section_read_hook(); g.initializing_entry && read && !read(gd_section_of(reg)))
+                return registry::buffref::bytes_with_fnv(n->second, out);
             if (!gd_section_entry(gd_section_of(reg), std::string(), n->second, &e)) return false;  // not a buff of this world
             if (std::any_of(e.guid, e.guid + 16, [](uint8_t x) { return x != 0; })) return std::memcpy(out, e.guid, 16), true;
             return registry::buffref::bytes_with_fnv(n->second, out);

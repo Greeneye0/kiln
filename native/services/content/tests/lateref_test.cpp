@@ -280,14 +280,17 @@ uint32_t map_count(uintptr_t map) {
 }
 void* near_alloc(uintptr_t, size_t n) { return fake::alloc(n ? n : 1); }
 void* near_alloc_between(uintptr_t target, uintptr_t, uintptr_t, size_t n) { return near_alloc(target, n); }
+// LATEREF_REAL_REGISTRY (first_world_items_test.cpp): the real store, registry back-end and kiln.gamedata are linked in place of these
+#ifndef LATEREF_REAL_REGISTRY
 void StoreMutex::lock() { m_.lock(); }
 void StoreMutex::unlock() { m_.unlock(); }
 bool StoreMutex::try_lock() { return m_.try_lock(); }
 StoreMutex g_store;
 StoreMutex& store_mutex() { return g_store; }
+std::string owner_label(KilnOwner o) { return o == 1 ? "kiln" : "mod test-items"; }
 PhaseTimer::PhaseTimer(Phase) {}
 PhaseTimer::~PhaseTimer() {}
-std::string owner_label(KilnOwner o) { return o == 1 ? "kiln" : "mod test-items"; }
+#endif
 std::string data_dir() { return "D:\\kiln\\data"; }
 bool path_exists(const std::string&) { return false; }
 const std::string& current_pack_dir() {
@@ -327,8 +330,10 @@ uint32_t type_size(const char* q) {
     return t == "keen::RecipeInputResource" ? 48 : t == "keen::RecipeItemStackResource" ? 24 : t == "keen::KnowledgeQueryData" ? 12 : 4;
 }
 bool enum_values(const char*, std::vector<std::pair<std::string, int64_t>>*) { return false; }
-bool self_relative_fields(const char*, std::vector<uint32_t>* out, std::string*) {
+std::vector<uint32_t> self_relative;  // where the made-up ItemInfo has lists (none here; first_world_items_test.cpp's has two)
+bool self_relative_fields(const char* q, std::vector<uint32_t>* out, std::string*) {
     out->clear();
+    if (std::string(q) == "keen::ItemInfo") *out = self_relative;
     return true;
 }
 // the one scalar field the null item's definition sets (fields.maxStackSize)
@@ -342,7 +347,7 @@ const Field kStackField = [] {
 }();
 bool encode(const Field& f, const KilnContentValue& v, uint8_t* out, std::string*) {
     if (f.bytes != 4) return false;
-    const int32_t x = static_cast<int32_t>(v.i);
+    const int32_t x = static_cast<int32_t>(v.type == KILN_CV_FLOAT ? v.f : static_cast<double>(v.i));  // as refl.cpp
     std::memcpy(out, &x, 4);
     return true;
 }
@@ -369,8 +374,10 @@ const Field kModelField = [] {
 #if KC_GAMEDATA
 uint64_t gd_template_generation() { return fake::template_gen; }
 uint64_t gd_definition_changes() { return fake::gamedata_changes; }
+#ifndef LATEREF_REAL_REGISTRY
 bool gd_own_lists(uintptr_t, bool, std::string*) { return true; }
 void gd_item_registered(uint32_t, const std::string&, const uint8_t*, uintptr_t) {}
+#endif
 #endif
 void kitbash(const Schema&, const std::string& key, const nlohmann::ordered_json& value, const ItemFind& find, const std::vector<uintptr_t>& items,
              KitbashOut* out, uintptr_t clone) {
@@ -410,6 +417,7 @@ void set_kitbash_mod(const std::string*) {}
 void set_kitbash_item(const uint8_t*) {}
 size_t placeholder_clear_programs(KitbashOut*) { return 0; }  // no placeholder here
 std::string near_alloc_report() { return "-"; }
+#ifndef LATEREF_REAL_REGISTRY
 uint64_t next_code_seq() { return 1; }
 bool store_put(KilnOwner, uint64_t, uint32_t, uint32_t, int32_t, int32_t, uintptr_t, uint8_t, const uint8_t*, const std::string&) {
     return false;
@@ -423,8 +431,10 @@ size_t store_follow_stand_ins(uintptr_t, uintptr_t, uint8_t, const uint32_t*) { 
 bool store_game_original(uintptr_t, uint8_t, uint8_t*) { return false; }
 // registry_live.cpp, as far as a definition's "registryFields" need it: a perk of a mod that is gone is no perk of this start
 // ("gone:..."). `perks_unprepared`: the identities wait for the active world's thread, as in a client world's early pass.
+#endif
 bool perks_unprepared = false;
 std::vector<std::string> initialized;  // the fields written into clones, in order
+#ifndef LATEREF_REAL_REGISTRY
 bool registry_live_prepare_entry_identities(const registry::json& fields, std::string* why) {
     if (!perks_unprepared || !fields.contains("perks")) return true;
     return *why = "stable entry identities need the world registration thread", false;
@@ -437,9 +447,12 @@ bool registry_live_initialize_entry(uint32_t, const Entry&, const std::string&, 
     return true;
 }
 // store.cpp: whether the game cuts stacks down to their item's max stack size
+#endif
 bool stack_guard = false;
+#ifndef LATEREF_REAL_REGISTRY
 bool guard_on() { return stack_guard; }
 bool guard_set(bool on, std::string*) { return stack_guard = on, true; }
+#endif
 }  // namespace kc
 
 // ============================================================================================= the cases =========
