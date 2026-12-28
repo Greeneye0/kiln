@@ -12,7 +12,7 @@ barber near. The API is experimental (`KILNX037`): opt in with `<NoWarn>$(NoWarn
 | `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
 | Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs` | `KeepsWholeDraft`; the same channel ([below](#a-draft-on-a-server-the-player-joined)) |
-| Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-10)); on a joined server the same channel says which it has |
+| Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
 | Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` |
@@ -296,13 +296,13 @@ void Hover(LookItemRef? chest)
   decides on Apply, as before.
 - **Not covered:** parts bound to bones of a mod's own, the journal's figure and the character list of the main menu. A free
   hair colour shows the game's nearest one. On client 26430625 `PreviewPartsAvailable` is `false`.
-- On Kiln 33.x the figure keeps the game's body; the parts show in the world once applied.
+- On an older Kiln the figure keeps the game's body; the parts show in the world once applied.
 
 ### A draft on a server the player joined
 
 [Tests only; not yet seen in the game]
 
-With Kiln 0.2.0-dev.33.42 on both sides, the server gets the whole draft when the barber is applied: the shape, custom parts, and a mod's
+With Kiln 0.2.0-dev.33.42 or newer on both sides, the server gets the whole draft when the barber is applied: the shape, custom parts, and a mod's
 preset, styles and colours. It is one `Barber` change, asked of the same handlers as on a hosted world.
 
 ```csharp
@@ -313,8 +313,8 @@ if (!CharacterEditor.KeepsWholeDraft)
 | Server | What it keeps | `KeepsWholeDraft` |
 |---|---|---|
 | hosted world, or the creator | everything | true |
-| joined, Kiln 0.2.0-dev.33.42 | everything it knows and its mods allow | true |
-| joined, Kiln 33.x or no Kiln | the game's own fields | false |
+| joined, Kiln 0.2.0-dev.33.42 or newer | everything it knows and its mods allow | true |
+| joined, an older Kiln or no Kiln | the game's own fields | false |
 
 - **The server decides.** It asks each mod content's unlock rule, also for one the drafting mod set itself: a client's word
   is no grant. A refused field stays as it was and the rest applies. To give a locked style, let the rule allow that player.
@@ -369,9 +369,9 @@ without the mod shows the base there and has its face back in a world with it.
 |---|---|---|
 | creator | yes | with the new character, for every Kiln world |
 | barber, hosted world | yes | yes |
-| barber, joined server with Kiln 0.2.0-dev.33.42 | the presets that server has too | yes |
-| barber, joined server with Kiln 33.x or no Kiln | no | - |
-| client build 26430625, a build Kiln hasn't checked, a 33.x client | no | - |
+| barber, joined server with Kiln 0.2.0-dev.33.42 or newer | the presets that server has too | yes |
+| barber, joined server with an older Kiln or none | no | - |
+| client build 26430625, a build Kiln hasn't checked, a client with an older Kiln | no | - |
 
 A player without Kiln sees the base's face. One with Kiln but without the mod's files sees the colours and styles they can draw, and the
 game's part where a model is missing.

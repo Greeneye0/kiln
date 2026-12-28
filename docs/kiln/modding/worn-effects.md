@@ -231,7 +231,7 @@ there already: ask `Visuals.Seen` once.
 ## Blocks and parries
 
 `HitBlockedEvent` and `AttackParriedEvent` come after the fact and change nothing: see
-[blocks and parries](../services/combat.md#blocks-and-parries-since-kiln-10). They exist on the server and on a host only, so
+[blocks and parries](../services/combat.md#blocks-and-parries-since-020-dev3342). They exist on the server and on a host only, so
 play the effect from there. With `Vfx.PlayAt` at `Position` it is where the two met; `Vfx.PlayOn(effect, e.Blocker, Slot.ArmL)`
 puts it on the arm that holds a shield.
 
