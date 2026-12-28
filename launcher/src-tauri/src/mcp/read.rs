@@ -82,7 +82,8 @@ pub fn tools() -> Vec<ToolDef> {
         read("servers_list", "List servers", "The dedicated servers the launcher knows: id, name, runner, folder, port. Remote and rented ones are listed but managed in the launcher only.",
             obj(json!({}), &[]), "server_list", |c, a| Box::pin(servers_list(c, a))),
         read("server_status", "Server status",
-            "A local server's state: running, pid, uptime, players, Kiln's version and boot, the game build, and its capability report \
+            "A local server's state: running, pid, uptime, players, Kiln's version and boot, the game build, waiting new building or terrain \
+             materials that need a restart (pendingMaterials: count and mods, when any wait), and its capability report \
              (what this run of Kiln can do): counts only by default (total, ok, pending, missing, failed, otherSide, notInVersion (not built in this version of Kiln), other, byReason). \
              capabilities: true (or \"all\") also lists every row (about 870 on a running server: large), \"not_ok\" every row not \
              available, \"missing\", \"failed\" (faulted) or \"pending\" only those; each row: name, state, reason, reasonText, source.",

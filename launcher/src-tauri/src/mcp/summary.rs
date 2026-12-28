@@ -190,7 +190,7 @@ fn states(list: Option<&Value>, field: &str, fine: &str, keep: &[&str]) -> Value
 /// plus the ones that did not load), the capability counts (no rows: [`ROWS_HINT`]), the build check and any notice.
 pub fn server(status: &Value, mods: Option<&Value>) -> Value {
     let mut out = pick(status, &["id", "state", "pid", "uptimeS", "lastStartS", "players", "kiln", "installed", "build", "endpoint",
-        "stillRunning", "pack", "kilnSilent"]);
+        "stillRunning", "pack", "kilnSilent", "pendingMaterials"]);
     let boot = &status["boot"];
     out["boot"] = if boot.is_object() {
         let mut b = pick(boot, &["kiln", "abi", "side", "started", "written", "bootMs", "policy", "unverifiedAllowed", "hooks", "safeIdle",
@@ -317,6 +317,12 @@ mod tests {
         // no boot, no report (a stopped server)
         let stopped = server(&json!({"id": "lab", "state": "stopped", "boot": null, "capabilities": null}), None);
         assert_eq!((stopped["boot"].clone(), stopped["capabilities"].clone(), stopped["mods"].clone()), (Value::Null, Value::Null, Value::Null));
+        // waiting materials stay on both server_status and the task summary
+        let mut with_pending = status();
+        let pending = json!({"count": 3, "mods": [{"id": "brick-pack", "name": "Brick Pack", "count": 3}]});
+        with_pending["pendingMaterials"] = pending.clone();
+        assert_eq!(server(&with_pending, None)["pendingMaterials"], pending);
+        assert_eq!(with_capabilities(with_pending, Rows::None)["pendingMaterials"], pending);
     }
 
     #[test]

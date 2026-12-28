@@ -4138,6 +4138,13 @@
       "noBundle": "Ripara richiede un runtime di Kiln per server nella pagina Runtime.",
       "repair": "Ripara"
     },
+    "pendingMaterials": {
+      "title": "Riavvio necessario",
+      "body": {
+        "one": "{count} nuovo materiale (da {mods}) attende il prossimo avvio. Fino ad allora nessuno con queste mod può unirsi.",
+        "other": "{count} nuovi materiali (da {mods}) attendono il prossimo avvio. Fino ad allora nessuno con queste mod può unirsi."
+      }
+    },
     "recent": {
       "title": "Recenti",
       "hint": "Cosa ha fatto questo launcher su qualsiasi server, dal più recente",

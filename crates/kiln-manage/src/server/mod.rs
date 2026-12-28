@@ -21,6 +21,8 @@ pub mod instance;
 /// (0.2.0-dev.32.25) The server Mods page's own changes: removals into the launcher's backups with an Undo, copies put
 /// there by hand replaced on the player's yes, and the plan that makes a server's mods match a profile.
 pub mod manage;
+/// (since 1.0.0) New building or terrain materials defined while a local server runs that wait for the next start.
+pub mod pending_materials;
 /// (0.2.0-dev.32.37) A server's Crucible pack for its players: its mods, the client-only mods picked for players, the
 /// settings of those mods and its game settings, never anything private.
 pub mod players_pack;
@@ -102,6 +104,11 @@ pub struct ServerStatus {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kiln_silent: Option<KilnSilent>,
+    /// (since 1.0.0) New building or terrain materials defined while this running local server is up that wait for the
+    /// next start (`pending_materials`): until a restart nobody with these mods can join. Absent when none wait, when
+    /// not running, when `status.json` is missing/stale/off, and for remote/rented servers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_materials: Option<pending_materials::PendingMaterials>,
 }
 
 /// (since 0.2.0-dev.32.17) A running managed local server whose run expected Kiln but never loaded it: Kiln's

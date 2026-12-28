@@ -4253,6 +4253,13 @@
       "noBundle": "Repair needs a Kiln runtime for servers on the Runtime page.",
       "repair": "Repair"
     },
+    "pendingMaterials": {
+      "title": "Restart needed",
+      "body": {
+        "one": "{count} new material (from {mods}) waits for the next start. Until then nobody with these mods can join.",
+        "other": "{count} new materials (from {mods}) wait for the next start. Until then nobody with these mods can join."
+      }
+    },
     "recent": {
       "title": "Recent",
       "hint": "What this launcher did on any server, newest first",

@@ -226,6 +226,15 @@ this server" with **Repair** (stop, `server_deploy` of the installed version's b
 start again), and a support report gets the finding `server-kiln-silent`. The Servers list's ··· menu offers **Reinstall
 Kiln** for a server on the newest Kiln (the same version again), where its **Update Kiln** used to stay greyed out.
 
+(1.0.0) When a running local server has loaded mods that defined new building or terrain materials while it ran,
+`ServerStatus.pendingMaterials` (`kiln_manage::server::pending_materials`) reports their count and mods (`id`, display
+`name` when known, `count`): `kiln/data/worldtables/pending/<mod>/<block>.json` entries (`buildingMaterials` or
+`terrainMaterials`) whose `(mod, block)` is not in this start's `kiln/data/worldtables/status.json` `materials` or
+`refused` (nor unchanged boot `errors`) and whose mod is loaded in a fresh `kiln/state/mods.json`. Absent when none
+wait, while stopped/starting, when `status.json` or `mods.json` is missing, stale, unreadable, or `off`, and for
+remote/rented servers. The server's pages show a "Restart needed" banner with the count, mod names and the page's own
+**Restart** button (`PendingMaterialsNotice.tsx`).
+
 Windows' "prefer system images" rule (the image-load mitigation PreferSystem32Images) makes the loader take a DLL from
 System32 before the exe's folder, and every process passes it on to the processes it starts; a creation attribute cannot
 turn it off for a child. A launcher that inherited it (from its installer, started by a program that had it) would start

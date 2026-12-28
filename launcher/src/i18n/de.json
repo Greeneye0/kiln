@@ -4369,6 +4369,13 @@
       "noBundle": "Zum Reparieren braucht es eine Kiln-Runtime für Server auf der Seite Runtime.",
       "repair": "Reparieren"
     },
+    "pendingMaterials": {
+      "title": "Neustart nötig",
+      "body": {
+        "one": "{count} neues Material (aus {mods}) wartet auf den nächsten Start. Bis dahin kann niemand mit diesen Mods beitreten.",
+        "other": "{count} neue Materialien (aus {mods}) warten auf den nächsten Start. Bis dahin kann niemand mit diesen Mods beitreten."
+      }
+    },
     "recent": {
       "title": "Zuletzt",
       "hint": "Was dieser Launcher auf den Servern getan hat, Neuestes zuerst",

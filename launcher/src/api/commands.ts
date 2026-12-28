@@ -1896,6 +1896,20 @@ export interface ServerStatus {
   /** (since 0.2.0-dev.32.17) Kiln is in the folder of this running local server, yet this run never loaded it: the
    * server page's warning with Repair (KilnSilentNotice). Absent otherwise. */
   kilnSilent?: KilnSilent | null;
+  /** (since 1.0.0) New building or terrain materials defined while this running local server is up that wait for the
+   * next start (PendingMaterialsNotice). Absent when none wait, while not running, and for remote/rented servers. */
+  pendingMaterials?: PendingMaterials | null;
+}
+/** kiln_manage::server::pending_materials::PendingMaterials: new building or terrain materials waiting for the next
+ * start on a running local server. */
+export interface PendingMaterials {
+  count: number;
+  mods: PendingMaterialMod[];
+}
+export interface PendingMaterialMod {
+  id: string;
+  name?: string | null;
+  count: number;
 }
 /** kiln_manage::server::KilnSilent: the run (`pid`, `started`) wrote no `kiln/logs/proxy.log` (`proxyLog`: the last
  * one, from an earlier start; null: none). Windows: whether the server process (`serverPrefersSystem32`) and this

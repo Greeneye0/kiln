@@ -4928,6 +4928,15 @@
       "noBundle": "Naprawa wymaga środowiska Kiln dla serwerów na stronie Środowisko.",
       "repair": "Napraw"
     },
+    "pendingMaterials": {
+      "title": "Wymagane ponowne uruchomienie",
+      "body": {
+        "one": "{count} nowy materiał (z {mods}) czeka na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć.",
+        "few": "{count} nowe materiały (z {mods}) czekają na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć.",
+        "many": "{count} nowych materiałów (z {mods}) czeka na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć.",
+        "other": "{count} nowego materiału (z {mods}) czeka na następne uruchomienie. Do tego czasu nikt z tymi modami nie może dołączyć."
+      }
+    },
     "recent": {
       "title": "Ostatnie",
       "hint": "Co ten launcher zrobił na dowolnym serwerze, od najnowszych",
