@@ -218,6 +218,8 @@ player there.
   plays where the wing was, and a lasting one on a fast wing doesn't play ([`Vfx.PlayOn`](../services/vfx.md)).
 - **If every player has your mod,** you can listen on the client instead: each game then finds the wing itself, also the one of
   a player who comes near in the middle of a glide.
+- **When you host,** your own game gets the new wing a moment after the server has it. An effect played on the wing at once waits
+  for that, up to a second, and then starts on it.
 - **When the wing closes,** its entity goes and what plays on it ends with it. `SeenGearChangedEvent` comes with `Now` empty.
   Stop your handles then, as the example does, or keep an effect alive for a moment by playing its ending with `PlayAt`.
 

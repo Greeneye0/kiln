@@ -92,7 +92,8 @@ enum {
     KILN_VFX_END_NONE = 0,
     KILN_VFX_END_FINISHED = 1,    /* the FxController dropped it: the lifetime ran out and the instance went */
     KILN_VFX_END_STOPPED = 2,     /* stop / stop_owner */
-    KILN_VFX_END_ENTITY_GONE = 3, /* ON: the entity is not in the client world */
+    KILN_VFX_END_ENTITY_GONE = 3, /* ON: the entity is not in the client world. In a hosting player's game, a play on an entity
+                                     that only the server's world has yet waits for it first, one second at most (since 1.0) */
     KILN_VFX_END_UNKNOWN_VFX = 4, /* the game has no VFX with that GUID: ignored */
     KILN_VFX_END_START_FAILED = 5,/* the FxController returned no handle (its pool is full) */
     KILN_VFX_END_TIMEOUT = 6,     /* waited 10 s: no FxController update (no client world) or the VFX system not ready */

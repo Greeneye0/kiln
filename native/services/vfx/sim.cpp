@@ -182,8 +182,19 @@ public:
             *out = KilnVec3{4, 5, 6};
             return true;
         }
+        if (entity == server_entity_ && client_has_it_) {
+            *out = KilnVec3{7, 8, 9};
+            return true;
+        }
         return false;
     }
+    bool server_has(uint32_t entity) override {
+        ++server_asks_;
+        return server_entity_ && entity == server_entity_;
+    }
+    uint32_t server_entity_ = 0;
+    bool client_has_it_ = false;
+    unsigned server_asks_ = 0;
     uint32_t create_direct(const Frame&, const uint8_t guid[16]) override {
         if (map_find(map(nullptr), guid) != 1) {
             guard_refused(guid, "VfxCreateInstance");
@@ -430,6 +441,11 @@ void sim_last_move(uint32_t* instance, WorldTransform* t) {
 WorldTransform sim_last_start_transform() { return sim()->last_start_transform; }
 void sim_set_can_move(bool on) { sim()->can_move_ = on; }
 void sim_set_usage_missing(bool missing) { sim()->usage_missing_ = missing; }
+void sim_set_server_entity(uint32_t entity, bool client_has_it) {
+    sim()->server_entity_ = entity;
+    sim()->client_has_it_ = client_has_it;
+}
+unsigned sim_server_asks() { return sim()->server_asks_; }
 void sim_renew_instances() { sim()->renew_instances(); }
 void sim_give_instances() { sim()->give_instances(); }
 bool sim_instance_block(uint32_t instance, uint32_t out[16]) { return sim()->instance_block(instance, out); }

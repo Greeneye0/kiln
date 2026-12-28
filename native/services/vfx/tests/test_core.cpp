@@ -223,6 +223,77 @@ static void test_real_guids(const char* path) {
     check(near == all.size(), "real set: every real GUID with one bit flipped is refused");
 }
 
+// 1.0: a hosting player's own server world has an entity a moment before their game does (an open wing). A play on it waits for the
+// copy, one second at most; an entity no world here has fails at once.
+static void test_wait_for_host_copy(const KilnVfxPlay& on) {
+    KilnVfxPlay p = on;
+    p.entity = 0x70000055;
+    sim_set_server_entity(p.entity, false);
+    const KilnVfx wing = core_play(1, &p);
+    const float size = 2.f;
+    ticks(3);
+    check(info(wing).state == KILN_VFX_PENDING, "host: an entity only the server's world has yet: the play waits");
+    check(core_set_param(wing, 1, 2, &size, sizeof size) == KILN_OK, "host: a value set meanwhile is taken");
+    sim_set_server_entity(p.entity, true);
+    ticks(1);
+    check(info(wing).state == KILN_VFX_PLAYING && (info(wing).flags & KILN_VFX_INFO_ATTACHED), "host: it starts on the entity once the client has it");
+    core_stop(wing, 1);
+    ticks(1);
+
+    sim_set_server_entity(p.entity, false);
+    const KilnVfx stopped = core_play(1, &p);
+    ticks(1);
+    core_stop(stopped, 0);
+    ticks(1);
+    check(info(stopped).state == KILN_VFX_STOPPED && info(stopped).reason == KILN_VFX_END_STOPPED, "host: a stop ends the wait");
+
+    const KilnVfx never = core_play(1, &p);
+    ticks(1);
+    g_ms_ahead += 900;
+    ticks(1);
+    check(info(never).state == KILN_VFX_PENDING, "host: still waiting after 0.9 s");
+    g_ms_ahead += 200;
+    ticks(1);
+    check(info(never).state == KILN_VFX_FAILED && info(never).reason == KILN_VFX_END_ENTITY_GONE, "host: a copy that doesn't come in a second: failed");
+
+    // the host's copy of a server's loop, which may fall back to a position, waits too and then plays there as before; a short effect
+    // plays at the position at once, as before
+    KilnVfxPlay verify = p;
+    verify.flags |= KILN_VFX_AT | KILN_VFX_VERIFY;
+    const KilnVfx relayed = core_play(1, &verify);
+    ticks(1);
+    check(info(relayed).state == KILN_VFX_PENDING, "host: a loop with a position waits for its entity first");
+    verify.lifetime_ns = 0;
+    const KilnVfx brief = core_play(1, &verify);
+    ticks(1);
+    check(info(brief).state == KILN_VFX_PLAYING && (info(brief).flags & KILN_VFX_INFO_UNMATCHED), "host: a short effect with a position doesn't wait");
+    core_stop(brief, 1);
+    g_ms_ahead += 1100;
+    ticks(1);
+    check(info(relayed).state == KILN_VFX_PLAYING && (info(relayed).flags & KILN_VFX_INFO_UNMATCHED), "host: then it plays at the position");
+    core_stop(relayed, 1);
+
+    // waiting plays don't use up the starts of an update, and the server's world is asked once for each
+    const unsigned asked = sim_server_asks();
+    std::vector<KilnVfx> many;
+    for (int i = 0; i < 100; ++i) many.push_back(core_play(1, &p));
+    ticks(4);
+    KilnVfxPlay here = on;
+    const KilnVfx last = core_play(1, &here);
+    ticks(1);
+    check(info(last).state == KILN_VFX_PLAYING, "host: a hundred waiting plays hold up no other");
+    check(sim_server_asks() == asked + 100, "host: the server's world is asked once for each play");
+    for (const KilnVfx h : many) core_stop(h, 1);
+    core_stop(last, 1);
+    ticks(1);
+
+    // no server world here (a player who joined), or it doesn't have it either
+    sim_set_server_entity(0, false);
+    const KilnVfx joined = core_play(1, &p);
+    ticks(1);
+    check(info(joined).state == KILN_VFX_FAILED && info(joined).reason == KILN_VFX_END_ENTITY_GONE, "joined client: failed at once, as before");
+}
+
 // Vfx.Usage: a snapshot of the last update, its peaks, and nothing where no world updates.
 static void test_usage(const uint8_t known[16]) {
     auto use = [] {
@@ -1426,6 +1497,8 @@ int main(int argc, char** argv) {
     const KilnVfx h10 = core_play(1, &gone);
     ticks(1);
     check(info(h10).state == KILN_VFX_FAILED && info(h10).reason == KILN_VFX_END_ENTITY_GONE, "on an entity that does not exist: failed");
+
+    test_wait_for_host_copy(on);
 
     KilnVfxPlay goes = on;
     goes.entity = kSimEntityGoes;

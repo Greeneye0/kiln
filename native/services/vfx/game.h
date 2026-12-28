@@ -59,5 +59,8 @@ constexpr uint32_t kSimEntity = 0x70000001u;
 constexpr uint32_t kSimEntityGoes = 0x70000002u;
 // This one exists, but its slots never resolve: the start keeps retrying and no instance comes, as on a body without that slot.
 constexpr uint32_t kSimEntityNoSlot = 0x70000003u;
+// The entity the simulated host's server world has (0: none, or a joined client), and whether the client's world has it too. Since 1.0.
+void sim_set_server_entity(uint32_t entity, bool client_has_it);
+unsigned sim_server_asks();  // how often the server's world was asked for an entity
 
 }  // namespace kvx
