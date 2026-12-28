@@ -159,7 +159,8 @@ fn the_launchers_cook_makes_a_packages_files_where_its_host_reads_them() {
 #[cfg(feature = "server")]
 fn server_cook(root: &Path, dirs: &DataDirs, shipped: &Path) {
     use kiln_manage::server::{instance, run};
-    let dir = root.join("server");
+    // The earlier manual package test already cooked in server/. Start with a fresh install here.
+    let dir = root.join("automatic-server");
     assert!(Command::new("python3").arg(repo().join("tools/modelcook/tests/fakegame.py")).arg(&dir)
         .args(["--side", "server", "--kiln-out"]).arg(root.join("out")).status().unwrap().success());
     std::fs::create_dir_all(dir.join("kiln/mods")).unwrap();

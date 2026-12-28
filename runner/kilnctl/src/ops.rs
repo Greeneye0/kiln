@@ -304,8 +304,7 @@ fn stop_booting_copy(inst: &Instance, child: &mut Child) -> Result<()> {
 #[cfg(unix)]
 fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launch: Launch, mut messages: Option<std::fs::File>) -> Result<()> {
     let t0 = Instant::now();
-    let mut ready_since = t0;
-    let mut was_cooking = false;
+    let mut clock = kiln_manage::server::autocook::ReadyClock::new(t0);
     loop {
         // The foreground runner writes to its run log even after we leave. Forward only its cook lines, including
         // those from fast jobs which started and finished between polls. systemd already has them in the journal.
@@ -336,12 +335,15 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
                 }
             }
         }
-        let cooking = kiln_manage::server::autocook::status(&inst.dir).is_some_and(|s| {
+        let preparing = kiln_manage::server::autocook::status(&inst.dir).is_some_and(|s| {
             s.cooking() && match &launch {
                 Launch::Detached(child) | Launch::Gate(child) => child.id() == s.pid,
                 Launch::Systemd(_) => true,
             }
         });
+        let cooking = preparing || procs::find_server(&inst.prefix)
+            .and_then(|pid| kiln_manage::server::autocook::in_server(&inst.dir, pid)).is_some();
+        let elapsed = clock.poll(Instant::now(), cooking);
         if kiln_manage::server::supervise::console_stop::asked() {
             // Never signal a pid read from a progress file. Only our unreaped child or the named unit can be stopped.
             if cooking {
@@ -353,9 +355,7 @@ fn wait_ready(inst: &Instance, mut watch: LogWatch, timeout: Duration, mut launc
             }
             bail!("stopped waiting for {}", inst.name);
         }
-        if cooking || was_cooking { ready_since = Instant::now(); }
-        was_cooking = cooking;
-        if !cooking && ready_since.elapsed() >= timeout {
+        if !cooking && elapsed >= timeout {
             if let Launch::Gate(child) = launch {
                 let stop = match stop_booting_copy(inst, child) {
                     Ok(()) => "the gate copy was stopped".to_string(),

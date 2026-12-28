@@ -130,7 +130,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         .filter(|b| current(b.pid) && crate::launch::written_after_start(boot_written, started));
     let endpoint = crate::admin::discover::endpoint(dir).ok().flatten().filter(|e| current(e.pid));
     let up = pid.and_then(uptime);
-    let cook = super::autocook::status(dir);
+    let mut cook = super::autocook::status(dir);
     let state = match pid {
         None if crate::proc::local_programs().is_err() => ServerState::Unknown,
         None if cook.as_ref().is_some_and(super::autocook::Status::cooking) => ServerState::Starting,
@@ -138,6 +138,10 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         Some(_) if world_runs(instance, dir, started) => ServerState::Running,
         Some(_) => ServerState::Starting,
     };
+    if state == ServerState::Starting && let Some(mut live) = pid.and_then(|p| super::autocook::in_server(dir, p)) {
+        if let Some(before) = cook { live.warnings = before.warnings; }
+        cook = Some(live);
+    }
     let players = if state == ServerState::Running {
         super::query::query(&format!("127.0.0.1:{}", instance.query_port), Duration::from_millis(600)).ok().map(|q| q.players)
     } else {
@@ -372,44 +376,56 @@ impl StartLogs {
 /// Waits for a new readiness line, reporting progress from the game log. Stage "world" once the process writes a log
 /// (the game's, or Kiln's from inside it): until then the start is at "process", the process spawned and Wine (or
 /// Windows) bringing it up.
-fn wait_ready(instance: &ServerInstance, mut logs: StartLogs, spawned: Instant, progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<()> {
+fn wait_ready(instance: &ServerInstance, mut logs: StartLogs, spawned: Instant, progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<Duration> {
+    let mut clock = super::autocook::ReadyClock::new(spawned);
+    let mut cooking = false;
     let mut loading = false;
     let mut recorded = false;
     loop {
         // (0.2.0-dev.32.14) the run record as soon as the server's own process is there (Wine starts it a moment after
         // its launcher): a launcher restarted from now on, even before the world runs, knows this run as its own
-        if !recorded && let Some(p) = scan(instance) {
+        let pid = scan(instance);
+        if !recorded && let Some(p) = pid {
             recorded = true;
             if let Err(e) = super::adopt::record_start(instance, p) {
                 progress.report(None, &format!("could not record the server's process (pid {p}): {}", e.message));
             }
         }
+        let dir = instance.local_dir()?;
+        let live = pid.and_then(|p| super::autocook::in_server(dir, p));
+        let elapsed = clock.poll(Instant::now(), live.is_some());
         if progress.canceled() {
+            if live.is_some() {
+                stop_local(instance, progress, pid)?;
+                return Err(Error::new(ErrorCode::Canceled, "server start canceled while preparing mods"));
+            }
             return Err(Error::new(ErrorCode::Canceled, "stopped waiting (the server keeps starting)"));
         }
         // Kiln's own readiness line can reach disk before the game flushes its log, especially on Windows.
         let kiln = logs.kiln.poll();
         if kiln.as_deref().is_some_and(kiln_world_started) {
-            return Ok(());
+            return Ok(elapsed);
         }
         let game = logs.game.poll();
-        if !loading && [&kiln, &game].into_iter().any(|t| t.as_deref().is_some_and(|t| !t.trim().is_empty())) {
-            loading = true;
-            progress.stage("world");
+        let was_loading = loading;
+        loading |= [&kiln, &game].into_iter().any(|t| t.as_deref().is_some_and(|t| !t.trim().is_empty()));
+        if cooking != live.is_some() || (!cooking && loading != was_loading) {
+            cooking = live.is_some();
+            progress.stage(if cooking { "cooking" } else if loading { "world" } else { "process" });
         }
         if let Some(text) = game {
             if text.contains(super::game::READY) {
-                return Ok(());
+                return Ok(elapsed);
             }
             if let Some(last) = text.lines().rev().find(|l| !l.trim().is_empty()) {
-                let secs = spawned.elapsed().as_secs_f32();
+                let secs = elapsed.as_secs_f32();
                 progress.report(Some((secs / 60.0).min(0.95)), last.trim().chars().take(140).collect::<String>().as_str());
             }
         }
         if let Some(why) = exited() {
             return Err(Error::new(ErrorCode::Io, format!("{} exited during the start: {why}", instance.id)));
         }
-        if spawned.elapsed() > START_TIMEOUT {
+        if !cooking && elapsed > START_TIMEOUT {
             return Err(Error::new(ErrorCode::Timeout, format!("no \"{}\" in {} after {} s; the server keeps running", super::game::READY, logs.game.path().display(), START_TIMEOUT.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(500));
@@ -421,8 +437,7 @@ pub(super) fn await_start(instance: &ServerInstance, logs: StartLogs, capture: &
                           progress: &mut dyn Progress, exited: &mut dyn FnMut() -> Option<String>) -> Result<ServerStatus> {
     progress.stage("process");
     progress.report(Some(0.02), message);
-    wait_ready(instance, logs, spawned, progress, exited)?;
-    let elapsed = spawned.elapsed();
+    let elapsed = wait_ready(instance, logs, spawned, progress, exited)?;
     // the run record, when the wait did not see the server's process yet (adopt.rs)
     if let Some(p) = scan(instance) {
         let _ = super::adopt::record_start(instance, p);
@@ -879,8 +894,15 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
         remote_kilnctl(instance, "stop")?;
         return status(instance);
     }
+    stop_local(instance, progress, None)
+}
+
+fn stop_local(instance: &ServerInstance, progress: &mut dyn Progress, expected: Option<u32>) -> Result<ServerStatus> {
     check_local(instance)?;
     let found = super::adopt::identify(instance);
+    if expected.is_some() && found.pid() != expected {
+        return Err(Error::new(ErrorCode::Canceled, "the starting server is gone"));
+    }
     if found.pid().is_none() {
         progress.report(Some(1.0), &format!("{} is not running", instance.id));
         return status(instance);
