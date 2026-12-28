@@ -579,26 +579,18 @@ public sealed class CharacterEditorPresetsTests : IDisposable
         {
             Join();
             ServerSays();
+            Barber();   // the colour alone, without the face: refused
+            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ember) });
+            Close(true);
+            Arrive();
+            Assert.NotEqual(new CharacterColorRef(ember), Worn.Skin);
         }
-        Barber();
+        Barber(hosted ? null : _looks.GameLook(P.Value));
         Pick(Fox);
         Close(true);
         if (hosted) Tick();
         else Arrive();
         Assert.Equal((new CharacterPresetRef(Fox), new LookItemRef(braid), new CharacterColorRef(ember)), (Worn.Preset, Worn.Hair, Worn.Skin));
-
-        if (hosted) return;   // mods on this game are never held back
-        PickAnother();
-        Assert.NotEqual(new CharacterColorRef(ember), Worn.Skin);
-
-        void PickAnother()   // the colour alone, without the face: refused as before
-        {
-            Barber(_looks.GameLook(P.Value));
-            PickGame(1);
-            CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Skin = new(ember) });
-            Close(true);
-            Arrive();
-        }
     }
 
     [Fact]
