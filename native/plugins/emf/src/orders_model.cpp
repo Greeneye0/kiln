@@ -131,6 +131,8 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
 void Orders::end_order(Order& o) {
     if (o.rule) d_.finish_rule(o.rule, 0);
     o.rule = 0;
+    if (o.held && d_.hold) d_.hold(o.enemy, o.target, false, o.tag);  // only the entry this order wrote
+    o.held = false;
     if (o.asserted) d_.prefer(o.enemy, 0, 0);
     // this order put it in Combat: back to Idle if no target is left (a fight the game found itself goes on)
     if (o.asserted && o.roused && d_.rouse) d_.rouse(o.enemy, false, o.tag);
@@ -175,11 +177,14 @@ int Orders::tick_order(Order& o, uint64_t now) {
     if (v.state != LeaseState::Active) o.roused = false;  // whoever drives it now owns its state
     if (v.state == LeaseState::Ended) return 1;
     if (v.state != LeaseState::Active) {  // preempted (a ride) or not yet granted: nothing is held meanwhile
+        if (o.held && d_.hold) d_.hold(o.enemy, o.target, false, o.tag);
+        o.held = false;
         if (o.asserted) d_.prefer(o.enemy, 0, 0);
         o.asserted = 0;
         return 0;
     }
-    if (o.asserted != v.sequence || o.renewed) {
+    const bool first = o.asserted != v.sequence || o.renewed;  // the threat goes out at this step
+    if (first) {
         o.renewed = false;
         const double left = o.until ? static_cast<double>(o.until - now) / 1000.0 : 24.0 * 3600.0;
         d_.prefer(o.enemy, o.target, left);
@@ -190,6 +195,10 @@ int Orders::tick_order(Order& o, uint64_t now) {
         d_.threat(o.enemy, o.target);  // out of its fight with the target: the threat puts it back in Combat
         o.last_threat = now;
     }
+    // A target without a faction (a door, a dummy) gets no entry in its threat memory from the threat, and the game
+    // drops a pick that has none at the next step (#501). From the step after the threat, so that a target with a
+    // faction has the game's own entry by then and nothing is written for it: the order's entry, at every step.
+    if (!first && d_.hold) o.held = d_.hold(o.enemy, o.target, true, o.tag);
     // At rest (idle, roaming, at home, asleep, ...) a threat alone does not start a fight with a target that has no
     // faction (a dummy, a door): while its pick is the order's target, its fight state, at every step (the game may put
     // it back). Another mod's target_prefer that won keeps the creature that mod's.

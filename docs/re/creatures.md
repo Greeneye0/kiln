@@ -780,7 +780,13 @@ the old server 1273043 and the client exe 26404966) and checked by `mods/tests/c
   `StopGuardingEvent` clears it; `AddThreatTargetEvent` → state Combat and `SelectedTargets[0]` = the target (a
   PlayerAlly Vukah; it targeted back). A target without a faction is another matter: a tamed wolf sent at an invisible
   training dummy with the threat and the held pick ran about and never hit it (kiln#500); EMF had written Combat for a
-  creature at rest, which `kiln.creatures` `rouse` now does (services/creatures.md).
+  creature at rest, which `kiln.creatures` `rouse` now does (services/creatures.md). **[rt]** With `rouse` alone the
+  wolf went into Combat and out to ReturnHome at every step (kiln#501): `DynamicAggro` held no entry for the door and
+  `SelectedTargets[0]` was the door on one step and 0 on the next, so the game drops a pick its threat memory doesn't
+  back, and AddThreatTargetEvent makes no entry for a target without a faction. An entry written beside the order
+  (the door, Alarmed, aggro 100) held Combat for 720 of 721 steps, and the wolf walked 6 m and swung every 2.8 s, as on
+  EMF 0.6.21. `kiln.creatures` `aggro_hold` writes it now. Going home after the order needs nothing: ReturnHome, then
+  Idle at its place 1.4 to 5.4 s later.
 - **Attributes [data] [rt].** DamageSusceptibility's Physical/Cut/Pierce/Blunt calcs are only clamps of their own value
   (0..100): direct slot writes stay. DamageMod = `Base · Multiplier + Adder`; enemy_scaling's update keeps a written
   Multiplier (`DamageFactor 1.5 holds after an enemy_scaling update`). Level's calc clamps to Level_Max. Health at

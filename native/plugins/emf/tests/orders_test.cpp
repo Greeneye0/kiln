@@ -62,7 +62,7 @@ bool seh_copy(void* dst, const void* src, size_t n) {
 using namespace kemf;
 
 // enemy01::State and FactionType of the fake kiln.types (the game's numbers, or renumbered: main)
-static uint8_t ST_IDLE, ST_COMBAT, ST_ROAMING, ST_GUARD, ST_SLEEP, ST_HIT, ST_FALLING, ST_ATTACK, kPlayerAlly;
+static uint8_t ST_IDLE, ST_COMBAT, ST_ROAMING, ST_GUARD, ST_SLEEP, ST_HIT, ST_FALLING, ST_ATTACK, ST_RETURN, kPlayerAlly;
 static fake_game_types::Catalog game_types;
 static KilnTypesApi types_api;
 constexpr uint8_t kWaypoint[16] = {0x0d, 0xf7, 0x71, 0x6d, 0x2c, 0x60, 0x55, 0x4d,
@@ -157,9 +157,13 @@ static KilnResult KILN_CALL cr_template_get(const KilnGuid* g, KilnCreatureTempl
     out->flags = KILN_CREATURE_T_BOSS;
     return KILN_OK;
 }
+// The threat memory (DynamicAggro) by creature: target -> who wrote the entry (0: the game). The game makes one for a threat
+// at a creature (it has a faction), none for a thing without one (a door, a dummy) (#501).
+static std::map<KilnEntity, std::map<KilnEntity, KilnOwner>> aggro;
 static KilnResult KILN_CALL cr_command(const KilnCreatureCommand* c) {
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
     cmds.push_back({c->kind, c->entity, c->target, c->value});
+    if (c->kind == KILN_CREATURE_CMD_ATTACK && ents.count(c->target) && ents[c->target].ai) aggro[c->entity].try_emplace(c->target, 0);
     return KILN_OK;
 }
 static KilnResult KILN_CALL cr_prefer(KilnOwner owner, KilnEntity e, KilnEntity target, float seconds) {
@@ -355,6 +359,38 @@ static KilnResult KILN_CALL cr_rouse_ready(KilnStr* why) {
     *why = KilnStr{"", 0};
     return KILN_OK;
 }
+// aggro_hold (#501), as kiln.creatures answers it: HOLD writes the caller's entry while the target exists and has none of
+// its own; RELEASE clears the caller's own. Installed only for test_order_door.
+static size_t holds_written = 0, holds_cleared = 0;
+static uint32_t wolf_of_test = 0;
+static KilnResult KILN_CALL cr_aggro_hold(KilnOwner owner, KilnEntity e, KilnEntity target, uint32_t mode, KilnCreatureAggroResult* out) {
+    CHECK(out && out->size == sizeof *out && g_api->on_tick_thread() && owner != 0);
+    out->changed = out->held = 0;
+    out->slot = KILN_CREATURE_AGGRO_NO_SLOT;
+    if (!ents.count(e)) return KILN_ERR_NOT_FOUND;
+    auto& list = aggro[e];
+    const auto it = list.find(target);
+    if (mode == KILN_CREATURE_AGGRO_RELEASE) {
+        if (it == list.end() || it->second != owner) return KILN_OK;
+        list.erase(it);
+        ++holds_cleared;
+        out->changed = 1;
+        return KILN_OK;
+    }
+    if (!ents.count(target)) return KILN_OK;
+    if (it != list.end() && it->second != owner) return KILN_OK;  // the game's own
+    if (it == list.end()) {
+        list[target] = owner;
+        ++holds_written;
+        out->changed = 1;
+    }
+    out->held = 1;
+    return KILN_OK;
+}
+static KilnResult KILN_CALL cr_aggro_hold_ready(KilnStr* why) {
+    *why = KilnStr{"", 0};
+    return KILN_OK;
+}
 static KilnCreatureControlApi control_api{};
 static bool control_published = true;
 static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
@@ -368,9 +404,25 @@ static const void* KILN_CALL api_service(KilnStr name, uint32_t) {
 static EmfWorld* W() { return reinterpret_cast<EmfWorld*>(server_ptr); }
 static EmfWorld* CW() { return reinterpret_cast<EmfWorld*>(client_ptr); }
 // one server step: the broker's Pre, then kiln-emf's after-step
+// #501, as seen in the game: a pick without an entry in the threat memory is dropped at the next step, and Combat with no
+// pick goes home; target_prefer's hold puts the pick back for a creature out of Combat. Off but for test_order_door.
+static bool game_drops_unbacked_picks = false;
+static void game_step() {
+    if (!game_drops_unbacked_picks) return;
+    for (auto& [e, x] : ents) {
+        if (!x.ai || x.dead) continue;
+        if (x.state == ST_COMBAT && x.target && !aggro[e].count(x.target)) {
+            x.target = 0;
+            x.state = ST_RETURN;
+        } else if (x.state != ST_COMBAT && held.count(e)) {
+            x.target = held[e];
+        }
+    }
+}
 static void step(uint64_t ms = 100) {
     clock_ms += ms;
     broker_pre();
+    game_step();
     orders_after_step(W(), EMF_WORLD_SERVER);
 }
 
@@ -578,6 +630,109 @@ static void test_order_rouse(EmfApi& t) {
     creatures_api.rouse_ready = nullptr;
 }
 
+// #501: a game wolf ordered at a door went into Combat and out of it at every step and never swung: the door, with no
+// faction, gets no entry in its threat memory from the threat, so the game dropped the pick each time. While the order
+// holds, kiln.creatures aggro_hold writes that entry (from the second step: a creature with a faction has the game's own
+// entry by then, and nothing is written); every end of the order clears it.
+static void test_order_door(EmfApi& t) {
+    calling = &mod_a;
+    mod_a.status = EMF_MOD_LOADED;
+    creatures_api.rouse = &cr_rouse;
+    creatures_api.rouse_ready = &cr_rouse_ready;
+    creatures_api.aggro_hold = &cr_aggro_hold;
+    creatures_api.aggro_hold_ready = &cr_aggro_hold_ready;
+    game_drops_unbacked_picks = true;
+    aggro.clear();
+    holds_written = holds_cleared = 0;
+    auto start = [&](uint32_t e, uint32_t to, float seconds = 0) {
+        auto req = order_req(e, to, seconds);
+        const uint32_t id = t.enemy_order(W(), &req);
+        CHECK(id != 0 && req.why[0] == 0);
+        return id;
+    };
+    auto run = [&](int steps) {  // steps out of Combat
+        int out = 0;
+        for (int i = 0; i < steps; ++i) {
+            step();
+            out += ents[wolf_of_test].state != ST_COMBAT;
+        }
+        return out;
+    };
+    const uint32_t wolf = creature(60, 40), door = thing(66, 40);
+    wolf_of_test = wolf;
+    // the door ordered: 720 steps, never out of Combat; the entry is the order's, and nothing is left after it
+    const uint32_t o1 = start(wolf, door, 0);
+    step();
+    step();
+    CHECK(run(720) == 0);
+    CHECK(aggro[wolf].count(door) == 1 && aggro[wolf][door] == (mod_a.owner ? mod_a.owner : g_owner) && holds_written == 1);
+    CHECK(t.enemy_order_cancel(o1) && aggro[wolf].empty() && holds_cleared == 1);
+    step();
+    // an order that runs out clears it too, and so does one whose door goes
+    ents[wolf].state = ST_IDLE;
+    start(wolf, door, 2.0f);
+    for (int i = 0; i < 10; ++i) step();
+    CHECK(aggro[wolf].count(door) == 1);
+    for (int i = 0; i < 20; ++i) step();
+    CHECK(aggro[wolf].empty() && holds_cleared == 2);
+    const uint32_t door2 = thing(70, 40);
+    ents[wolf].state = ST_IDLE;
+    start(wolf, door2);
+    for (int i = 0; i < 5; ++i) step();
+    CHECK(aggro[wolf].count(door2) == 1);
+    ents.erase(door2);
+    step();
+    CHECK(holds_cleared == 3);
+    step();
+    // replaced by an order at another door: the first entry goes, the new one comes
+    ents[wolf].state = ST_IDLE;
+    start(wolf, door);
+    for (int i = 0; i < 5; ++i) step();
+    const uint32_t door3 = thing(64, 40);
+    const uint32_t o4 = start(wolf, door3);
+    for (int i = 0; i < 5; ++i) step();
+    CHECK(aggro[wolf].count(door) == 0 && aggro[wolf].count(door3) == 1);
+    CHECK(t.enemy_order_cancel(o4) && aggro[wolf].empty());
+    step();
+    // preempted (a ride): whoever drives it owns it now, the entry goes
+    ents[wolf].state = ST_IDLE;
+    const uint32_t o5 = start(wolf, door);
+    for (int i = 0; i < 5; ++i) step();
+    CHECK(aggro[wolf].count(door) == 1);
+    lease_of(wolf, KILN_CONTROL_ROLE_PET_COMBAT)->state = KILN_CONTROL_PREEMPTED;
+    step();
+    CHECK(aggro[wolf].empty());
+    CHECK(t.enemy_order_cancel(o5));
+    step();
+    // an order at a boar runs as today: the game's own entry from the threat, nothing written, nothing cleared
+    const uint32_t boar = creature(62, 40);
+    ents[wolf].state = ST_IDLE;
+    const size_t written = holds_written, cleared = holds_cleared;
+    const uint32_t o6 = start(wolf, boar);
+    step();
+    step();
+    CHECK(run(50) == 0);
+    CHECK(holds_written == written && aggro[wolf].count(boar) == 1 && aggro[wolf][boar] == 0);
+    CHECK(t.enemy_order_cancel(o6) && holds_cleared == cleared && aggro[wolf].count(boar) == 1);
+    step();
+    aggro[wolf].clear();
+    // an older kiln.creatures (its table ends before aggro_hold): as before, in and out of Combat at every step
+    creatures_api.header.size = offsetof(KilnCreaturesApi, aggro_hold);
+    ents[wolf].state = ST_IDLE;
+    const uint32_t o7 = start(wolf, door);
+    step();
+    step();
+    CHECK(run(100) >= 45 && aggro[wolf].empty());
+    CHECK(t.enemy_order_cancel(o7));
+    step();
+    creatures_api.header.size = sizeof creatures_api;
+    creatures_api.aggro_hold = nullptr;
+    creatures_api.aggro_hold_ready = nullptr;
+    creatures_api.rouse = nullptr;
+    creatures_api.rouse_ready = nullptr;
+    game_drops_unbacked_picks = false;
+}
+
 static void test_order_damage(EmfApi& t) {
     const int first_check = checks;
     calling = &mod_a;
@@ -778,6 +933,7 @@ int main(int argc, char** argv) {
     ST_HIT = num("keen::enemy01::State", "Hit");
     ST_FALLING = num("keen::enemy01::State", "Falling");
     ST_ATTACK = num("keen::enemy01::State", "ControlledByAttack");
+    ST_RETURN = num("keen::enemy01::State", "ReturnHome");
     kPlayerAlly = num("keen::FactionType", "PlayerAlly");
     types_api = fake_game_types::api(&game_types);
     KilnApi api{};
@@ -1427,6 +1583,7 @@ int main(int argc, char** argv) {
 
     CHECK(unsupported_calls.empty());
     test_order_rouse(t);
+    test_order_door(t);
     test_order_damage(t);
     std::printf("orders_test (EmfApi v39 enemy orders, v40 move orders on Kiln): %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
