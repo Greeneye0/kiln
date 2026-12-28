@@ -827,6 +827,33 @@ public static unsafe partial class PlayerStates
         return t->GetEquipment(player.Value, &q) == Native.Ok ? new PlayerEquipment(in q) : null;
     }
 
+    // Worn effects need just the actor flags and health. A guest may see another player's body but not their state.
+    internal static bool? CanShowWorn(EntityId player)
+    {
+        var t = T;
+        if (t == null || t->Scan == null) return null;
+        Native.Snapshot s = default;
+        s.Size = (uint)sizeof(Native.Snapshot);
+        var e = player.Value;
+        if (t->Scan(&e, 1, Native.WantActor | Native.WantVitals, &s) != Native.Ok) return null;
+        if (s.HasVitals != 0 && s.Health == 0) return false;
+        if (s.Known == 0) return null;
+        if (Evaluate(in s, 0, 0, PlayerStateId.Invisible) == true) return false;
+        return !Evaluate(in s, 0, 0, PlayerStateId.Dead);
+    }
+
+    // Only the ten vanity and armour ids, without allocating a PlayerEquipment and its array for each remote body.
+    internal static bool TryGetWornItems(EntityId player, Span<uint> items)
+    {
+        var t = T;
+        if (t == null || t->GetEquipment == null) return false;
+        Native.Equipment q = default;
+        q.Size = (uint)sizeof(Native.Equipment);
+        if (t->GetEquipment(player.Value, &q) != Native.Ok || items.Length > Native.Slots || q.Count < items.Length) return false;
+        new ReadOnlySpan<uint>(q.Items, items.Length).CopyTo(items);
+        return true;
+    }
+
     /// <summary>Zero-allocation read of a player's spell slot, ranged weapon slot and held item (Kiln.Abilities' aim
     /// cache and GroundCursor.Holds). Sets <paramref name="unavailable"/> when equipment reads are off on this build or
     /// cannot be queried on this thread; returns false with <paramref name="unavailable"/> == false when the player has

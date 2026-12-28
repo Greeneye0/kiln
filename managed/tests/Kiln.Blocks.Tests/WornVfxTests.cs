@@ -88,6 +88,33 @@ public sealed class WornVfxTests
     }
 
     [Fact]
+    public void Sixteen_wearers_share_one_watch_and_steady_effects_do_not_allocate_or_double()
+    {
+        using var viewer = new Viewer();
+        var mod = Mod();
+        var players = WornViewer.JoinedPlayers(Other, stackalloc EntityId[17]);
+        foreach (var place in Enum.GetValues<CosmeticSlot>())
+        {
+            var item = viewer.Commit(mod, $"piece{(int)place}", Piece(place, "glow"));
+            foreach (var wearer in players)
+                viewer.Visible[(wearer, place)] = item;
+        }
+        Assert.Equal(1, viewer.Watches);
+        viewer.Tick!(1);
+        viewer.Tick(7);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (ulong i = 0; i < 100; i++) viewer.Tick(13 + 6 * i);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(102, viewer.Reads);
+        Assert.Equal(16 * 8, viewer.Plays.Count);
+        Assert.Empty(viewer.Stops);
+        Assert.Equal(0, allocated);
+        WornVfx.Forget(mod);
+        Assert.Equal(16 * 8, viewer.Stops.Distinct().Count());
+        Assert.Null(viewer.Tick);
+    }
+
+    [Fact]
     public void An_unused_look_and_a_plain_item_need_no_viewer()
     {
         using var viewer = new Viewer();

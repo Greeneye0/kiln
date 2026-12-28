@@ -166,20 +166,29 @@ internal static class WornVfx
         lock (Gate)
         {
             if (Pieces.Count == 0) return;
-            if (Pieces.Values.Any(p => p.Mod.Revoked))
+            ulong? owner = null;
+            var revoked = false;
+            foreach (var (key, piece) in Pieces)
             {
-                foreach (var (key, p) in Pieces.ToArray())
-                    if (p.Mod.Revoked) Pieces.Remove(key);
+                if (piece.Mod.Revoked)
+                {
+                    Pieces.Remove(key);
+                    revoked = true;
+                }
+                else owner ??= piece.Mod.Owner;
+            }
+            if (revoked)
+            {
                 Prune();
                 UnwatchIfEmpty();
-                if (_watch == null) return;
             }
+            if (owner == null) return;
             var session = Viewer.Session;
             if (_session != session) Clear();
             _session = session;
             if (session == 0) return;
             Visible.Clear();
-            Viewer.Read(Pieces.Values.First().Mod.Owner, step, Visible);
+            Viewer.Read(owner.Value, step, Visible);
             Prune();
             foreach (var ((wearer, place), item) in Visible)
             {

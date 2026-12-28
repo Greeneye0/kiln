@@ -59,6 +59,8 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
     {
         ++_fullReads;
         q->Count = entity == 2 ? 12u : 16u;
+        q->Items[0] = 71;
+        q->Items[9] = 18;
         q->Items[15] = 10;
         return 0;
     }
@@ -106,7 +108,40 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         Assert.True(unavailable);
     }
 
-    private static uint _handle;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int WornState(uint* entities, uint count, uint want, PlayerStates.Native.Snapshot* snapshot)
+    {
+        if (count != 1 || want != (PlayerStates.Native.WantActor | PlayerStates.Native.WantVitals)) return 1;
+        if (*entities == 1) snapshot->HasVitals = 1;  // zero health, even with the actor flags missing
+        return 0;
+    }
+
+    [Fact]
+    public void Worn_reads_need_no_full_snapshot_and_distinguish_zero_health_from_unknown()
+    {
+        var table = new PlayerStates.Native.Table
+        {
+            Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(PlayerStates.Native.Table) },
+            GetStatus = &PlayerStateTestTable.GetStatus, GetEquipment = &Full, Scan = &WornState,
+        };
+        _backend.Tables["kiln.playerstate"] = (nint)(&table);
+        var who = new EntityId(1);
+        Span<uint> slots = stackalloc uint[10];
+        Assert.True(PlayerStates.TryGetWornItems(who, slots));
+        Assert.Equal(71u, slots[0]);
+        Assert.Equal(18u, slots[9]);
+        Assert.False(PlayerStates.CanShowWorn(who));
+        Assert.Null(PlayerStates.CanShowWorn(new EntityId(2)));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (var n = 0; n < 100; n++)
+        {
+            PlayerStates.TryGetWornItems(who, slots);
+            PlayerStates.CanShowWorn(who);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private static uint _handle, _gameplay;
     private static ulong _joined;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -118,7 +153,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
             rows[i] = new Players.NativePlayer
             {
                 Entity = i + 1, Slot = i, State = (uint)PlayerState.InGame, AccountId = i + 1,
-                Handle = i == 15 ? _handle : i + 1, JoinedStep = i == 15 ? _joined : 1,
+                Flags = _gameplay, Handle = i == 15 ? _handle : i + 1, JoinedStep = i == 15 ? _joined : 1,
             };
         return 0;
     }
@@ -133,6 +168,7 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
         try
         {
             field.SetValue(null, System.Reflection.Pointer.Box(table, field.FieldType));
+            _gameplay = 0;
             _handle = 16;
             _joined = 1;
             var first = Players.InGameIdentities();
@@ -149,6 +185,11 @@ public sealed unsafe class PlayerStateTablePrefixTests : IDisposable
             _handle = 80;
             Assert.Equal(80u, Players.InGameIdentities()[15].Handle);
             Assert.Equal(16u, again[15].Handle);
+            _gameplay = 0x40;  // the roster now knows that this body is still loading
+            Assert.True(Players.InGameIdentities()[15].IsInGameplayKnown);
+            Assert.False(Players.InGameIdentities()[15].IsInGameplay);
+            _gameplay |= 0x80;
+            Assert.True(Players.InGameIdentities()[15].IsInGameplay);
         }
         finally { field.SetValue(null, saved); }
     }

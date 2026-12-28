@@ -43,7 +43,10 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         return item;
     }
 
-    private readonly record struct Sample(PlayerEquipment Slots, PlayerGearSlots Shown, ulong ConfirmAt);
+    [System.Runtime.CompilerServices.InlineArray((int)PlayerEquipSlot.ArmourFeet + 1)]
+    private struct WornSlots { private uint _first; }
+
+    private readonly record struct Sample(WornSlots Slots, PlayerGearSlots Shown, ulong ConfirmAt);
     private readonly Dictionary<EntityId, Sample> _equipment = [];
     private readonly HashSet<EntityId> _seen = [];
     private readonly List<IDisposable> _subscriptions = [];
@@ -164,16 +167,19 @@ internal sealed class WornViewer : IWornViewer, IDisposable
         var host = Client.IsHosting;
         if (host && Players.Available)
         {
-            foreach (var player in Players.All)
+            var players = Players.InGameIdentities();
+            for (var i = 0; i < players.Count; i++)
+            {
+                var player = players[i];
                 if (player.InGame && (!player.IsInGameplayKnown || player.IsInGameplay)) Visit(player.Entity);
+            }
         }
         else
         {
             foreach (var who in JoinedPlayers(local, stackalloc EntityId[17])) Visit(who);
         }
-        if (_equipment.Count > _seen.Count || _equipment.Keys.Any(id => !_seen.Contains(id)))
-            foreach (var id in _equipment.Keys.ToArray())
-                if (!_seen.Contains(id)) _equipment.Remove(id);
+        foreach (var id in _equipment.Keys)
+            if (!_seen.Contains(id)) _equipment.Remove(id);
 
         void Visit(EntityId who)
         {
@@ -184,7 +190,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
             // sample is silent. Confirm once after its roster (60 steps) and gear (4) have warmed up.
             var watched = host || who == local;
             var cached = _equipment.TryGetValue(who, out var sample);
-            PlayerEquipment? slots;
+            WornSlots slots = default;
+            var haveSlots = true;
             PlayerGearSlots shown;
             if (cached && step < sample.ConfirmAt)
             {
@@ -196,13 +203,11 @@ internal sealed class WornViewer : IWornViewer, IDisposable
                 _equipment.Remove(who);
                 // A guest's game may not know another player's state. What it draws of them (the masks below) says what
                 // shows then; only their own body, and a host's roster, waits until it can be read.
-                var state = PlayerStates.Read(who);
-                if (watched ? state?.Check(PlayerStateId.Dead) != false : state?.Check(PlayerStateId.Dead) == true) return;
-                if (state != null && (state.Is(PlayerStateId.Invisible) || state.Health == 0)) return;
+                if (!(PlayerStates.CanShowWorn(who) ?? !watched)) return;
                 var flags = PlayerStates.GearVisibilityOf(who);
                 shown = flags?.Shown ?? (watched ? PlayerGearSlots.None : PlayerGearSlots.All);
-                slots = PlayerStates.EquipmentOf(who);
-                if (watched && slots != null && flags != null)
+                haveSlots = PlayerStates.TryGetWornItems(who, slots);
+                if (watched && haveSlots && flags != null)
                     _equipment[who] = new(slots, shown, cached ? ulong.MaxValue : step + 64);
             }
             if (shown == PlayerGearSlots.None) return;
@@ -222,8 +227,8 @@ internal sealed class WornViewer : IWornViewer, IDisposable
             for (var n = 0; n < Flags.Length; n++)
             {
                 var place = (CosmeticSlot)n;
-                var vanity = slots?[(PlayerEquipSlot)n].Id ?? 0;
-                var armor = slots?[(PlayerEquipSlot)(n + Flags.Length)].Id;
+                var vanity = slots[n];
+                uint? armor = haveSlots ? slots[n + Flags.Length] : null;
                 // A remote inventory may be private even when its SlotSelection is replicated.
                 if (!watched && armor == 0) armor = null;
                 var item = Visible(place, shown, mask, vanity, armor, hasVisuals ? layout.Visual(_bytes, place) : 0,
