@@ -977,6 +977,21 @@ public sealed class CharacterEditorDraftNetTests : IDisposable
     }
 
     [Fact]
+    public void A_game_part_comes_only_with_the_preset_that_names_it_and_only_in_its_slot()
+    {
+        var heads = CharacterCatalog.Parts(BodyPartSlot.Head).Where(p => !p.IsMod).Select(p => p.Id).Take(2).ToArray();
+        ModLooks.Register(new ModPreset("faces", "old", Locked, "Old", null, _original.Preset, _original with { Preset = new(Locked) },
+            new Dictionary<BodyPartSlot, LookItemRef> { [BodyPartSlot.Head] = heads[0] }, null, null, LookUnlock.Always));
+        LookOverlayValue Said(uint preset, string slot, LookItemRef item) =>
+            CharacterEditorDraftNet.Known(new() { Preset = preset, Parts = new() { [slot] = item.Value } }, out _);
+        Assert.Equal(heads[0].Value, Said(Locked, "Head", heads[0]).Parts!["Head"]);
+        Assert.Null(Said(Locked, "Head", heads[1]).Parts);
+        Assert.Null(Said(Locked, "Feet", heads[0]).Parts);
+        Assert.Null(Said(0, "Head", heads[0]).Parts);
+        Assert.Null(Said(ModLooksTests.Tiefling, "Head", heads[0]).Parts);
+    }
+
+    [Fact]
     public void A_preset_that_left_takes_its_base_and_what_it_hid_along()
     {
         CharacterCatalog.RegisterPart(new(ModFeet), BodyPartSlot.Feet, "m:boots", "Boots", "m");

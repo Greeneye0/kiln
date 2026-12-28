@@ -478,9 +478,12 @@ internal static class CharacterEditorDraftNet
             o.Shape = LookShapeValue.From(size) ?? new();
             o.NormalShape = size.IsNormal;
         }
+        // A mod's preset may name one of the game's parts: then this server's own copy of the preset defines it, for that slot.
+        var given = ModLooks.Preset(o.Preset)?.Parts;
         foreach (var (name, item) in said.Parts ?? [])
         {
-            if (LookOverlayValue.TryParsePartKey(name, out var slot) && (item == 0 || CharacterCatalog.Part(new(item)) is { IsMod: true }))
+            if (LookOverlayValue.TryParsePartKey(name, out var slot) && (item == 0 || CharacterCatalog.Part(new(item)) is { IsMod: true } ||
+                    given is not null && given.TryGetValue(slot, out var part) && part.Value == item))
                 (o.Parts ??= new(StringComparer.OrdinalIgnoreCase))[slot.ToString()] = item;
             else left.Add("a body part");
         }
