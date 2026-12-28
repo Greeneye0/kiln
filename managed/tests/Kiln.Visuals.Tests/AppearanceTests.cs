@@ -9,7 +9,7 @@ namespace VisualsTests;
 [Collection("VisualsRuntime")]
 public sealed class AppearanceTests : IDisposable
 {
-    private sealed class FakeLookHost : IAppearanceHost
+    internal sealed class FakeLookHost : IAppearanceHost
     {
         public readonly List<EntityId> PlayerList = [];
         public readonly Dictionary<uint, byte[]> Setups = new();

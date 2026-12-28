@@ -1297,6 +1297,19 @@ internal static class AppearanceRuntime
         if (look.Skin != old.Skin && Refuses(p, ModLooks.Color(look.Skin.Value)?.Unlock, what)) look = look with { Skin = old.Skin };
         if (look.EyeBrows != old.EyeBrows && Refuses(p, ModLooks.Color(look.EyeBrows.Value)?.Unlock, what)) look = look with { EyeBrows = old.EyeBrows };
         if (look.Eyes != old.Eyes && Refuses(p, ModLooks.Color(look.Eyes.Value)?.Unlock, what)) look = look with { Eyes = old.Eyes };
+        // A hairstyle can be named as another part of the body, and a place has a rule of its own.
+        foreach (var (slot, item) in look.Parts.ToArray())
+        {
+            LookItemRef? was = old.Parts.TryGetValue(slot, out var had) ? had : null;
+            if (was != item && Refuses(p, ModLooks.Style(item.Value)?.Unlock, what))
+                look = was is { } back ? look.WithPart(slot, back) : look.WithoutPart(slot);
+        }
+        foreach (var (place, part) in look.Places.ToArray())
+        {
+            var was = old.Places.GetValueOrDefault(place);
+            if (!part.Equals(was) && Refuses(p, BodyPlaceCatalog.Place(place.Key)?.Unlock, what))
+                look = was is not null ? look.WithPlace(place, was) : look.WithoutPlace(place);
+        }
         return look;
     }
 

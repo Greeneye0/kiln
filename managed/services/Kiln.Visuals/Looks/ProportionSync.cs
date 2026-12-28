@@ -240,7 +240,7 @@ internal static class ProportionSync
             else Shapes[entity.Value] = rows;
             if (_host.IsClient) GiveLocked(entity.Value, rows);
         }
-        CharacterEditorShape.OwnMayHaveChanged();
+        CharacterEditorShape.OwnMayHaveChanged(any: true);
         var limit = _host.MaxMessageBytes;
         var clear = rows.Length == 0;
         var frames = clear ? BodyShapeWire.EncodeClear([entity.Value], limit)
@@ -283,9 +283,11 @@ internal static class ProportionSync
     /// <summary>A joined client: a frame from the server. False when it was dropped (malformed, or sent to the server).</summary>
     internal static bool OnFrame(bool fromServer, ushort message, ReadOnlySpan<byte> body)
     {
-        var taken = Take(fromServer, message, body);
-        CharacterEditorShape.OwnMayHaveChanged();
-        return taken;
+        if (!Take(fromServer, message, body)) return false;
+        bool any;
+        lock (Gate) any = Received.Count != 0;
+        CharacterEditorShape.OwnMayHaveChanged(any);
+        return true;
     }
 
     private static bool Take(bool fromServer, ushort message, ReadOnlySpan<byte> body)
@@ -366,6 +368,7 @@ internal static class ProportionSync
     {
         Received.Clear();
         _clientSession = 0;
+        CharacterEditorShape.OwnMayHaveChanged(any: false);
         FollowSinkLocked();
         foreach (var e in Given.Where(e => !Shapes.ContainsKey(e)).ToArray()) GiveLocked(e, []);   // a host's own stay
     }

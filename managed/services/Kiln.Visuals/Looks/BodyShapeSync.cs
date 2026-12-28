@@ -266,7 +266,7 @@ internal static unsafe class BodyShapeSync
             if (normal ? !Shapes.Remove(entity.Value) : Shapes.TryGetValue(entity.Value, out var was) && was == shape) return;
             if (!normal) Shapes[entity.Value] = shape!;
         }
-        CharacterEditorShape.OwnMayHaveChanged();
+        CharacterEditorShape.OwnMayHaveChanged(any: true);
         var row = new BodyShapeRow(entity.Value, normal ? BodyShape.Normal : shape!);
         if (_host.IsClient) NativeClient([row], replace: false);   // a host draws and predicts its own world from the same rows
         var limit = _host.MaxMessageBytes;
@@ -316,9 +316,11 @@ internal static unsafe class BodyShapeSync
     /// <summary>A joined client: a frame from the server. False when it was dropped (malformed, or sent to the server).</summary>
     internal static bool OnFrame(bool fromServer, ushort message, ReadOnlySpan<byte> body)
     {
-        var taken = Take(fromServer, message, body);
-        CharacterEditorShape.OwnMayHaveChanged();
-        return taken;
+        if (!Take(fromServer, message, body)) return false;
+        bool any;
+        lock (Gate) any = Received.Count != 0;
+        CharacterEditorShape.OwnMayHaveChanged(any);
+        return true;
     }
 
     private static bool Take(bool fromServer, ushort message, ReadOnlySpan<byte> body)
@@ -386,10 +388,16 @@ internal static unsafe class BodyShapeSync
                 _clientSession = 0;
             }
         }
-        if (drop) NativeClient([], replace: true);
+        if (!drop) return;
+        NativeClient([], replace: true);
+        CharacterEditorShape.OwnMayHaveChanged(any: false);
     }
 
-    private static void OnClientTick(in TickInfo _) => ClientTick();
+    private static void OnClientTick(in TickInfo _)
+    {
+        ClientTick();
+        CharacterEditorShape.StartIfWanted();
+    }
 
     /// <summary>A joined client left its server: what it sent goes.</summary>
     internal static void Disconnected()
@@ -400,6 +408,7 @@ internal static unsafe class BodyShapeSync
             _clientSession = 0;
         }
         if (!_host.IsServer) NativeClient([], replace: true);
+        CharacterEditorShape.OwnMayHaveChanged(any: false);
     }
 
     private static void AdoptSessionLocked()

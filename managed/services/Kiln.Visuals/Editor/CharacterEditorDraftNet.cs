@@ -149,7 +149,7 @@ internal static class CharacterEditorDraftNet
     {
         if (!ReferenceEquals(from, Server)) return;
         lock (Sync) (_own, _ownFrom) = (Read<LookShapeValue>(m.Shape)?.ToShape(), from);
-        CharacterEditorShape.OwnMayHaveChanged();
+        CharacterEditorShape.OwnMayHaveChanged(any: false);  // what is drawn comes with everybody's frames
     }
 
     // ---- Server ----

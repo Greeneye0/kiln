@@ -31,7 +31,7 @@ internal static class CharacterEditorShape
     private static DrawnShape _sent = DrawnShape.Game;
     private static HudScreen _hud;
     private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player) _seen;
-    private static int _changed;
+    private static int _changed, _wanted;
 
     /// <summary>The HUD pages whose figure is the player's own character. Others can show somebody else.</summary>
     private static bool ShowsOwnFigure(HudScreen hud) => hud is HudScreen.InGameMenu or HudScreen.Character or HudScreen.Backpack or
@@ -75,8 +75,20 @@ internal static class CharacterEditorShape
         Refresh();
     }
 
-    /// <summary>Any thread, any lock held: a character's shape in the world changed. Looked at with the next UI frame.</summary>
-    internal static void OwnMayHaveChanged() => Volatile.Write(ref _changed, 1);
+    /// <summary>Any thread, any lock held: the shape of a character in the world changed. Looked at with the next UI frame.
+    /// The first one there is (<paramref name="any"/>) starts looking: until then nobody's figure needs one.</summary>
+    internal static void OwnMayHaveChanged(bool any)
+    {
+        Volatile.Write(ref _changed, 1);
+        if (any) Volatile.Write(ref _wanted, 1);
+    }
+
+    /// <summary>Each client tick, no lock held (the start takes the editor's, a shape can change inside the look layer's).</summary>
+    internal static void StartIfWanted()
+    {
+        if (Volatile.Read(ref _wanted) == 0 || Interlocked.Exchange(ref _wanted, 0) == 0) return;
+        if (CharacterEditorRuntime.Host.PreviewShapeAvailable) CharacterEditorRuntime.EnsureStarted();
+    }
 
     /// <summary>Each UI frame: another page, another world, another shape of the character's own.</summary>
     internal static void OnUiFrame(HudScreen hud, CharacterEditorMode mode)
@@ -118,5 +130,6 @@ internal static class CharacterEditorShape
         _hud = default;
         _seen = default;
         _changed = 0;
+        _wanted = 0;
     }
 }
