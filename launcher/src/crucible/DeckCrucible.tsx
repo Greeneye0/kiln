@@ -39,7 +39,7 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   const needsSignIn = (!signedIn && !!(s?.requiresSignIn ?? s?.pack.owner?.id)) || run?.error?.code === "auth_failed";
   const changed = s?.changed && anyChange(countsOf(s.changed)) ? s.changed : null;
   const uploading = !!run && !run.result && !run.error;
-  const pending = s?.pending && !run?.result && !changed;
+  const pending = s?.pending && !run?.result;
   // A new unlisted link asks what goes up, then A shares without a login; old account shares keep their sign-in.
   const confirm = !!status.data && !shared.isLoading && !s && !run;
   const pack = run?.result?.pack ?? s?.pack ?? null;
@@ -59,7 +59,10 @@ export function DeckShareDialog({ profileId, profileName, onClose }: { profileId
   } else if (run?.error && run.error.code !== "auth_failed") {
     body = <p className="deck-line" data-testid="deck-crucible-error"><Word tone="err">{crucibleError(run.error, true)}</Word></p>;
   } else if (pending) {
-    body = <p className="deck-line">{t("crucible.share.unconfirmed")}</p>;
+    body = <div className="deck-list">
+      <p className="deck-line">{t("crucible.share.unconfirmed")}</p>
+      {changed && <p className="deck-line" data-testid="deck-crucible-changed">{t("crucible.share.updateAsk", { changes: changeWords(changed) })}</p>}
+    </div>;
   } else if (pack) {
     body = (
       <div className="kcr-deck-share" data-testid="deck-crucible-shared">

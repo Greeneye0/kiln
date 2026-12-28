@@ -524,7 +524,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     if ((FLAGS.has("shared") || FLAGS.has("pending")) && d.profiles.has("ember-run")) {
       share({ profile: "ember-run" });
       const s = shared.get("ember-run")!;
-      if (!FLAGS.has("pending")) s.snapshot = s.snapshot.filter((x) => !x.startsWith("kiln/weather-plus@")).map((x) => (x.startsWith("kiln/night-sky@") ? "kiln/night-sky@0.2.0" : x));
+      if (FLAGS.has("shared")) s.snapshot = s.snapshot.filter((x) => !x.startsWith("kiln/weather-plus@")).map((x) => (x.startsWith("kiln/night-sky@") ? "kiln/night-sky@0.2.0" : x));
       s.version.published = ago(3);
     }
   }

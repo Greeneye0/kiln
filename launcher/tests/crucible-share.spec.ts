@@ -233,3 +233,10 @@ test("a pending share offers Retry after reopening before showing the link", asy
   await expect(page.getByTestId("crucible-code")).toHaveText("H7QK-3MZP", { timeout: 15_000 });
   expect((await requests(page)).filter((r) => r.cmd === "crucible_share")).toHaveLength(1);
 });
+
+test("an edited pending share keeps the update choice without an unconfirmed link", async ({ page }) => {
+  await open(page, "/?mock=1&discord=in&crucible=pending,shared#/");
+  await page.getByTestId("crucible-share").click();
+  await expect(page.getByTestId("crucible-update-link")).toBeVisible();
+  await expect(page.getByTestId("crucible-code")).toHaveCount(0);
+});

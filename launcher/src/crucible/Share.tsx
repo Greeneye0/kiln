@@ -290,7 +290,7 @@ function SharePanel({ profileId, profileName }: { game: GameInstall; profileId: 
           ) : <Button size="s" variant="primary" onClick={() => void startShare(qc, profileId)} data-testid="crucible-update-link">{t("crucible.share.updateLink")}</Button>}
         </div>
       ) : just ? <p className="kcr-p" data-testid="crucible-share-done">{run?.copied ? t("crucible.share.pasteIt") : t("crucible.share.copyIt")}</p> : null}
-      <LinkRows url={pack.url} code={pack.code} />
+      {s?.pending && !result ? <p className="k-hint">{t("crucible.share.unconfirmed")}</p> : <LinkRows url={pack.url} code={pack.code} />}
       <div className="kcr-pop-actions">{saveButton}{just && result && <span className="k-hint">{t("crucible.share.versionLine", { number: result.version.number })}</span>}</div>
     </Panel>
   );
