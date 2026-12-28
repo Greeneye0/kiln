@@ -19,6 +19,7 @@ add_executable(greeneye-chain-test EXCLUDE_FROM_ALL tests/chain_test.cpp
     ../../core/src/services/game_functions_core.cpp
     ../../core/src/services/hooks_chain.cpp
     ../../core/src/services/hooks_chain_asm.cpp
+    ../../core/src/services/hooks_fingerprint.cpp
     ../../core/src/services/hooks_seh.cpp)
 target_include_directories(greeneye-chain-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/core/src" "${CMAKE_SOURCE_DIR}/third_party" "${KILN_GENERATED_DIR}")

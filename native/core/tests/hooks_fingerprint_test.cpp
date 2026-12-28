@@ -560,6 +560,56 @@ void test_pdata() {
     check(!fp::pdata_init(&q, img.data(), img.size()) && !fp::pdata_init(&q, nullptr, 0), "not a PE image: no table");
 }
 
+// kiln.hooks before it writes a detour (hooks_chain.cpp jump_into): does the function jump into the replaced bytes?
+void test_jumps_into() {
+    std::puts("-- jumps of a function into the bytes a detour replaces");
+    // A [0x2000,0x2040), A's chained part [0x2040,0x2080), a gap, B [0x2100,0x2140), C [0x2200,0x2210)
+    std::vector<uint8_t> img =
+        pdata_image({{0x2000, 0x2040, 0x1100}, {0x2040, 0x2080, 0x1110}, {0x2100, 0x2140, 0x1100}, {0x2200, 0x2210, 0x1100}});
+    std::fill(img.begin() + 0x1FF0, img.end(), uint8_t{0x90});
+    const auto put = [&](size_t at, std::initializer_list<uint8_t> b) { std::copy(b.begin(), b.end(), img.begin() + static_cast<long>(at)); };
+    // the place: 0x2010, instructions at +0 (3 bytes), +3 (3), +6 (5), +11 (3): 6 bytes for the short jump, 14 for the long
+    const std::initializer_list<uint8_t> place = {0x8D, 0x41, 0x01, 0x83, 0xC0, 0x02, 0xBA, 0x05, 0x00, 0x00, 0x00, 0x83, 0xC0, 0x10};
+    for (size_t at : {0x2010, 0x2090, 0x2110, 0x2220}) put(at, place);
+    fp::Pdata p;
+    check(fp::pdata_init(&p, img.data(), img.size()) && p.count == 4, "the directory is found");
+    const fp::CodeReader read = [](void* ctx, uint64_t rva, uint8_t* out, size_t n) {
+        const auto& i = *static_cast<const std::vector<uint8_t>*>(ctx);
+        if (rva > i.size() || n > i.size() - rva) return false;
+        std::memcpy(out, i.data() + rva, n);
+        return true;
+    };
+    uint64_t from = 0, to = 0;
+    const auto look = [&](uint64_t rva, size_t size) {
+        from = to = 0;
+        return fp::jumps_into(p, rva, size, read, &img, &from, &to);
+    };
+    check(look(0x2010, 14) == fp::Inward::None, "no jump: none");
+    put(0x2008, {0x75, 0x06});  // jne 0x2010
+    check(look(0x2010, 14) == fp::Inward::None, "a jump to the place itself is right: it runs the detour");
+    put(0x2008, {0x75, 0x07});  // jne 0x2011
+    check(look(0x2010, 14) == fp::Inward::None, "one that lands inside an instruction is data read as code");
+    put(0x2008, {0x75, 0x14});  // jne 0x201E
+    check(look(0x2010, 14) == fp::Inward::None, "one right behind the replaced bytes is none either");
+    put(0x2008, {0x75, 0x11});  // jne 0x201B
+    check(look(0x2010, 14) == fp::Inward::Found && from == 0x2008 && to == 0x201B, "a short jump to +11");
+    check(look(0x2010, 6) == fp::Inward::None, "it does not touch the short detour's 6 bytes");
+    put(0x2008, {0x90, 0x90});
+    put(0x2060, {0x0F, 0x84, 0xB0, 0xFF, 0xFF, 0xFF});  // je 0x2016, in the chained part
+    check(look(0x2010, 14) == fp::Inward::Found && from == 0x2060 && to == 0x2016, "a near one from the function's chained part");
+    put(0x2060, {0xE8, 0xAE, 0xFF, 0xFF, 0xFF, 0x90});  // call 0x2013
+    check(look(0x2010, 6) == fp::Inward::Found && from == 0x2060 && to == 0x2013, "a call, into the short detour's bytes");
+    put(0x2060, {0x90, 0x90, 0x90, 0x90, 0x90, 0x90});
+    put(0x2016, {0xEB, 0xFB, 0x90, 0x90, 0x90});  // jmp 0x2013, inside the replaced bytes
+    check(look(0x2010, 14) == fp::Inward::None, "one from inside the replaced bytes runs in the trampoline");
+    put(0x2130, {0x74, 0xE9});  // je 0x211B
+    check(look(0x2110, 14) == fp::Inward::Found && from == 0x2130 && to == 0x211B, "another function, a jump back");
+    put(0x20A8, {0x74, 0xF1});  // je 0x209B
+    check(look(0x2090, 14) == fp::Inward::Found && from == 0x20A8, "a leaf function between two entries");
+    check(look(0x2220, 14) == fp::Inward::Unknown, "behind the last entry: not known");
+    check(look(0x2FF8, 14) == fp::Inward::Unknown, "bytes that cannot be read: not known");
+}
+
 // Since 0.2.0-dev.32.15 (pr-q3): where an entry detour may land. A function starts at the begin of an entry that is not
 // a chained part, or, for a leaf function (no unwind data), in no entry at a 16-byte boundary behind int3/ret padding
 // or right where the entry before it ends. Anything else is no start; no table decides nothing.
@@ -1010,6 +1060,7 @@ int main(int argc, char** argv) {
     test_check();
     test_parse();
     test_pdata();
+    test_jumps_into();
     test_entry_of();
     test_site_pass();
     test_site_parts();

@@ -90,7 +90,12 @@ void set_entry_check(EntryCheck check);
 // site contracts of the owner's own definitions (sigdb::site_check), which also hold its features of the symbol there.
 // Null (the default): no check.
 void set_site_check(EntryCheck check);
-// Why this thread's last install was refused by the entry check; empty when it was not (cleared by every install).
+// Which owners are Kiln's own services; every other one but 0 is a mod or a plugin, whose new mid link is checked once for
+// jumps of the game into the bytes it replaces (one warning in kiln.log, never a refusal). Null (the default): not checked.
+using OwnOwner = bool (*)(KilnOwner owner);
+void set_own_owner(OwnOwner own);
+// Why this thread's last install was refused by the entry check, or because its detour would have needed 14 bytes that the
+// game jumps into (no free memory near the target); empty when it was not (cleared by every install).
 const std::string& entry_refusal();
 
 KilnResult install_raw(KilnOwner owner, uintptr_t target, const Order& order, void* fn, void** original,
