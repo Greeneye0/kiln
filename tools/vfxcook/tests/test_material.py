@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+import zlib
 from pathlib import Path
 
 from test_vfxcook import DEC, ENC, GAME, HAS_GAME, NS, REPO, Base, Mod, cook, png, run, validate
@@ -41,6 +42,15 @@ def checker(w, h, a=255):
         for x in range(w):
             rows += bytes((255, 128, 32, 255)) if (x // 4 + y // 4) % 2 else bytes((16, 64, 200, a))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows))) + chunk(b"IEND", b"")
+
+
+def painted(w, h, pixel):
+    """A PNG from pixel(x, y) -> (r, g, b, a)."""
+    rows = b"".join(b"\0" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
+    head = png(w, h)
+    at = head.index(b"IDAT") - 4
+    data = zlib.compress(rows)
+    return head[:at] + struct.pack(">I", len(data)) + b"IDAT" + data + struct.pack(">I", zlib.crc32(b"IDAT" + data)) + head[-12:]
 
 
 class MatMod(Mod):
@@ -76,6 +86,32 @@ def bc1_endpoints(block):
     def rgb(c):
         return ((c >> 11) / 31, ((c >> 5) & 63) / 63, (c & 31) / 31)
     return rgb(c0), rgb(c1)
+
+
+def bc4_pixels(blob, w, h):
+    """Level 0 of a BC4 chain as the graphics chip reads it: rows of 0..1."""
+    out = [[0.0] * w for _ in range(h)]
+    for by in range(h // 4):
+        for bx in range(w // 4):
+            at = (by * (w // 4) + bx) * 8
+            a, b = blob[at] / 255, blob[at + 1] / 255
+            if a > b:
+                values = [a, b] + [((7 - i) * a + i * b) / 7 for i in range(1, 7)]
+            else:
+                values = [a, b] + [((5 - i) * a + i * b) / 5 for i in range(1, 5)] + [0.0, 1.0]
+            bits = int.from_bytes(blob[at + 2:at + 8], "little")
+            for i in range(16):
+                out[by * 4 + i // 4][bx * 4 + i % 4] = values[bits >> 3 * i & 7]
+    return out
+
+
+def tinted(albedo, colours, masks):
+    """What the game's G-buffer shader makes of an albedo (docs/re/vfx.md 5.4): colours as the instance has them, 0..255; masks by bit."""
+    t = [sum(colours[i][k] / 255 * m for i, m in masks.items()) for k in range(3)] + [sum(masks.values())]
+    if t[3] <= 0:
+        return list(albedo)
+    keep = min(max(1 - t[3], 0), 1)
+    return [a * min(max(keep + t[k], 0), 1) for k, a in enumerate(albedo)]
 
 
 def bc5_flat(block):
@@ -461,6 +497,184 @@ class Fields(Base):
         self.assertEqual(run("id", "m", "material", "old_name").stdout.strip(), guid_of("m", "old_name"))
 
 
+class TintMask(Base):
+    """tintMask: one PNG whose R, G and B say where the instance's colours 0, 1 and 2 land (skin, eyebrow and eye colour; an item's dyes)."""
+    TINT = (0x70, 0x74, 0x78)
+    MAPS = [checks.ALBEDO, checks.NORMAL, checks.PARAMS]
+
+    def one(self, block, files=None, folder="x", **kw):
+        return cook(MatMod(self.tmp / folder, "m", {"x": block}, files=files), tmp=self.tmp / folder, **kw)
+
+    def masks(self, c, name="x", mod="m"):
+        """Its bits, its image slots and feedback list, and the decoded masks by colour."""
+        v = decoded(c, mod, name)
+        self.assertEqual(checks.check_material(guid_of(mod, name), v, strict=True), [])
+        got = {}
+        for i in v["images"]:
+            if i["dataOffset"] in self.TINT:
+                t = i["texture"]
+                self.assertEqual(t["format"], "BC4_unorm_block")
+                got[self.TINT.index(i["dataOffset"])] = bc4_pixels(c.blob(t["content"]["hash"]), t["width"], t["height"])
+        return block_fields(v)[2](0x6c), [i["dataOffset"] for i in v["images"]], v["textureFeedbacks"], got
+
+    def test_the_channels_that_are_painted_and_no_others(self):
+        for i, used in enumerate(((0,), (1,), (2,), (0, 1), (1, 2), (0, 2), (0, 1, 2))):
+            with self.subTest(used):
+                # each channel in a quarter of its own, so that no two are the same
+                c = self.one({"tintMask": "m.png"}, {"m.png": painted(16, 16, lambda x, y: tuple(255 if k in used and x // 4 == k else 0 for k in range(3)) + (255,))}, f"c{i}")
+                bits, slots, feedback, got = self.masks(c)
+                self.assertEqual(bits, sum(1 << k for k in used))
+                self.assertEqual(slots, self.MAPS + [self.TINT[k] for k in used])
+                self.assertEqual(feedback, [{"dataOffset": 0x64, "renderMaterialImageIndices": list(range(3 + len(used)))}])
+                for k in used:
+                    self.assertEqual([[p for p in row] for row in got[k]], [[1.0 if x // 4 == k else 0.0 for x in range(16)] for _ in range(16)])
+                m = blocks_in(c)["x"]
+                self.assertEqual((m["textures"], m["tintChannels"]), (3 + len(used), list(used)))
+                self.assertEqual(c.report["budget"]["streamedTextures"]["mods"], 3 + len(used))
+                self.assertEqual(c.report["warnings"], [])
+
+    def test_only_the_tint_fields_differ_from_the_block_without_one(self):
+        plain = decoded(self.one({"kind": "cloth", "tint": "#e0d0c0"}, folder="plain"), "m", "x")
+        masked = decoded(self.one({"kind": "cloth", "tint": "#e0d0c0", "tintMask": "m.png"}, {"m.png": painted(16, 16, lambda x, y: (x * 16, 255 - x * 16, y * 16, 255))}, "masked"), "m", "x")
+        a, b = block_fields(plain)[0], block_fields(masked)[0]
+        self.assertEqual((a[:0x6c], a[0x70:]), (b[:0x6c], b[0x70:]))
+        self.assertEqual((a[0x6c:0x70], b[0x6c:0x70]), (bytes(4), bytes((7, 0, 0, 0))))
+        self.assertEqual(plain["images"], masked["images"][:3])
+        self.assertEqual((plain["flags"], plain["dataTypeSignature"]), (masked["flags"], masked["dataTypeSignature"]))
+
+    def test_the_masks_come_after_every_other_map(self):
+        c = self.one({"emissive": "#ff0000", "tintMask": "m.png"}, {"m.png": painted(16, 16, lambda x, y: (x * 16, 255 - x * 16, y * 16, 255))})
+        bits, slots, feedback, _ = self.masks(c)
+        self.assertEqual((bits, slots), (7, [checks.EMISSIVE] + self.MAPS + list(self.TINT)))
+        self.assertEqual(feedback[0]["renderMaterialImageIndices"], list(range(7)))  # the loader takes eight
+
+    def test_a_grey_png_is_a_mask_for_colour_0(self):
+        ramp = painted(16, 16, lambda x, y: (x * 17, x * 17, x * 17, 255))
+        for i, data in enumerate((ramp, png(16, 16, (200,), 0))):  # RGBA with three equal channels; a PNG with one channel
+            with self.subTest(i):
+                bits, slots, _, got = self.masks(self.one({"tintMask": "m.png"}, {"m.png": data}, f"g{i}"))
+                self.assertEqual((bits, slots), (1, self.MAPS + [0x70]))
+                for x in range(16):
+                    self.assertAlmostEqual(got[0][0][x], (x * 17 if i == 0 else 200) / 255, delta=2.5 / 255)
+
+    def test_what_is_see_through_is_not_painted(self):
+        # green lies under the see-through half: an image program keeps colour there
+        c = self.one({"tintMask": "m.png"}, {"m.png": painted(16, 16, lambda x, y: (255, 0, 0, 255) if x < 4 else (255, 0, 0, 128) if x < 8 else (255, 255, 0, 0))})
+        bits, _, _, got = self.masks(c)
+        self.assertEqual(bits, 1)
+        self.assertEqual([round(v * 255) for v in got[0][0]], [255] * 4 + [128] * 4 + [0] * 8)
+
+    def test_a_grey_png_with_colour_under_the_see_through_part_stays_grey(self):
+        c = self.one({"tintMask": "m.png"}, {"m.png": painted(16, 16, lambda x, y: (255, 255, 255, 255) if x < 8 else (0, 200, 90, 0))})
+        self.assertEqual(self.masks(c)[0], 1)
+
+    def test_nothing_painted_is_the_material_without_a_mask_and_a_warning(self):
+        plain = self.one({"tint": "#c0a090"}, folder="plain").resource(guid_of("m", "x"), MATERIAL)
+        for i, data in enumerate((png(16, 16, (0, 0, 0, 255)), png(16, 16, (255, 0, 0, 0)))):
+            c = self.one({"tint": "#c0a090", "tintMask": "m.png"}, {"m.png": data}, f"n{i}")
+            self.assertEqual(c.resource(guid_of("m", "x"), MATERIAL), plain)
+            self.assertNotIn("tintChannels", blocks_in(c)["x"])
+            self.assertEqual(c.report["budget"]["streamedTextures"]["mods"], 3)
+            self.assertEqual(len([w for w in c.report["warnings"] if "materials.x.tintMask: m.png has nothing painted" in w]), 1, c.report["warnings"])
+
+    def test_the_mask_may_have_its_own_size(self):
+        c = self.one({"albedo": "a.png", "tintMask": "m.png"}, {"a.png": checker(256, 256), "m.png": painted(32, 64, lambda x, y: (y * 4, 0, 0, 255))})
+        self.assertEqual({i["dataOffset"]: (i["texture"]["width"], i["texture"]["height"]) for i in decoded(c, "m", "x")["images"] if i["dataOffset"] in (0x14, 0x70)},
+                         {0x14: (256, 256), 0x70: (32, 64)})
+        self.assertEqual(self.masks(c)[0], 1)
+
+    def test_every_blob_and_the_mip_tail(self):
+        c = self.one({"tintMask": "m.png"}, {"m.png": painted(256, 256, lambda x, y: (x, y, 0, 255))})
+        for i in decoded(c, "m", "x")["images"]:
+            chain, tail = (c.blob(i["texture"][k]["hash"]) for k in ("content", "mipTailContent"))
+            self.assertEqual(chain[-len(tail):], tail)
+        # the smallest level is the mean of the largest: a mask is numbers, not a colour with a curve
+        chain = c.blob(next(i["texture"] for i in decoded(c, "m", "x")["images"] if i["dataOffset"] == 0x70)["content"]["hash"])
+        self.assertAlmostEqual(chain[-8], 127.5, delta=2)
+
+    def test_a_colour_lands_on_a_painted_pixel_as_the_shader_says(self):
+        # brow painted over skin at the top, an eye with nothing but its own colour at the bottom, bare metal at the right
+        def paint(x, y):
+            if x >= 24:
+                return (0, 0, 0, 255)
+            return (96, 159, 0, 255) if y < 8 else (0, 0, 255, 255) if y >= 24 else (255, 0, 0, 255)
+        _, _, _, got = self.masks(self.one({"tintMask": "m.png"}, {"m.png": painted(32, 32, paint)}))
+        albedo = (0.85, 0.8, 0.78)
+        for skin, brow, eye in (((255, 255, 255),) * 3, ((226, 178, 150), (60, 40, 30), (70, 130, 190)), ((92, 58, 44), (20, 16, 14), (110, 80, 40))):
+            for x, y in ((4, 4), (4, 16), (4, 28), (28, 16)):
+                with self.subTest(skin=skin, x=x, y=y):
+                    here = tinted(albedo, (skin, brow, eye), {k: m[y][x] for k, m in got.items()})
+                    meant = tinted(albedo, (skin, brow, eye), {k: paint(x, y)[k] / 255 for k in range(3)})
+                    for a, b in zip(here, meant):
+                        self.assertAlmostEqual(a, b, delta=2 / 255)
+        self.assertEqual(tinted(albedo, ((92, 58, 44),) * 3, {k: m[16][28] for k, m in got.items()}), list(albedo))
+        for a, b in zip(tinted(albedo, ((92, 58, 44), (0, 0, 0), (0, 0, 0)), {k: m[16][4] for k, m in got.items()}), (0.85 * 92 / 255, 0.8 * 58 / 255, 0.78 * 44 / 255)):
+            self.assertAlmostEqual(a, b, places=5)
+
+    def test_every_kind_on_the_pbr_shaders_takes_one(self):
+        mask = painted(16, 16, lambda x, y: (x * 16, 0, 0, 255))
+        c = cook(MatMod(self.tmp, "m", {k: {"kind": k, "tintMask": "m.png"} for k in Kinds.PIPELINES}, files={"m.png": mask}), tmp=self.tmp)
+        for kind, pipelines in Kinds.PIPELINES.items():
+            self.assertEqual(self.masks(c, kind)[0], 1, kind)
+            self.assertEqual(tuple(blocks_in(c)[kind]["pipelines"]), pipelines)
+
+    def test_two_mods_with_one_mask_share_its_texture(self):
+        mask = painted(64, 64, lambda x, y: (x * 4, 0, y * 4, 255))
+        c = cook(*[MatMod(self.tmp, mod, {"x": {"tintMask": "m.png"}}, files={"m.png": mask}) for mod in ("a", "b")], tmp=self.tmp)
+        self.assertEqual([self.masks(c, mod=mod)[0] for mod in ("a", "b")], [5, 5])
+        self.assertEqual((c.report["budget"]["materials"]["mods"], c.report["budget"]["streamedTextures"]["mods"]), (2, 5))
+
+    def test_one_in_place_of_a_game_material(self):
+        guid = "c0ffee00-0000-0000-0000-000000000000"
+        sys.path.append(str(REPO / "tools" / "kfc" / "tests"))
+        from test_kfc import build_kfc
+        from kfc.util import fnv1a32
+        (self.tmp / "game").mkdir()
+        build_kfc(self.tmp / "game", [(guid, fnv1a32(MATERIAL), 0, b"one material")], [b"unused"], chunk_size=4096)
+        c = self.one({"replaces": guid, "tintMask": "m.png"}, {"m.png": painted(16, 16, lambda x, y: (x * 16, 0, 0, 255))}, extra=["--kfc", self.tmp / "game/test.kfc"])
+        self.assertEqual(block_fields(c.decoded(guid, MATERIAL))[2](0x6c), 1)
+
+    def test_mistakes(self):
+        spv = {"g.spv": SPV, "m.png": png(8, 8)}
+        for i, (block, want, files) in enumerate((
+            ({"tintMask": 3}, "materials.x.tintMask: expected a path", None),
+            ({"tintMask": {"map": "m.png"}}, "materials.x.tintMask: expected a path", None),
+            ({"tintMask": "m.jpg"}, "materials.x.tintMask", None),
+            ({"tintMask": "no.png"}, "materials.x.tintMask: no.png: can't read it", None),
+            ({"tintMask": "../up.png"}, "materials.x.tintMask: ../up.png: must be relative", None),
+            ({"tintMask": "m.png"}, "materials.x.tintMask: m.png: 12x16 is not a power of two", {"m.png": png(12, 16)}),
+            ({"kind": "transparent", "shader": "g.spv", "tintMask": "m.png"}, "materials.x.tintMask: a transparent material draws with its own shader", spv),
+        )):
+            with self.subTest(want):
+                c = self.one(block, files, f"bad{i}", ok=(1,))
+                self.assertTrue(any(want in e for e in c.report["errors"]), c.report["errors"])
+                self.assertEqual(c.report["materials"], [])
+
+    def test_the_last_mask_that_fits_and_the_next(self):
+        files = {"m.png": painted(16, 16, lambda x, y: (x * 16, 255 - x * 16, y * 16, 255))}
+        c = self.one({"tintMask": "m.png"}, files, "fits", extra=("--counts", "streamedTextures=16377"))
+        self.assertEqual(c.report["budget"]["streamedTextures"]["mods"], 6)
+        c = self.one({"tintMask": "m.png"}, files, "over", extra=("--counts", "streamedTextures=16378"), ok=(1,))
+        self.assertIn("streamed textures: needs 6, 5 left", c.report["refusedMods"][0])
+
+    def test_a_material_without_one_is_what_it_was(self):
+        # every file the cook wrote for these blocks before it knew tintMask (Kiln 1.0, 574c3898138), by name and content
+        files = {"tex/a.png": checker(64, 64), "tex/n.png": checker(32, 16), "tex/e.png": checker(16, 16)}
+        c = cook(MatMod(self.tmp, "m", {
+            "plain": {"tint": "#ff0000"},
+            "steel": {"kind": "metal", "albedo": "tex/a.png", "normal": "tex/n.png", "roughness": 0.3, "tint": "#bfe0ff"},
+            "leaf": {"kind": "foliage", "albedo": "tex/a.png", "dissolve": True},
+            "rune": {"kind": "emissive", "albedo": "tex/a.png", "occlusion": "tex/e.png", "emissive": {"map": "tex/e.png", "color": "#7fd4ff", "strength": 8}},
+        }, files=files), tmp=self.tmp)
+        import hashlib
+        h = hashlib.sha256()
+        for name in sorted(blocks_in(c)):
+            h.update(c.resource(guid_of("m", name), MATERIAL))
+            for i in decoded(c, "m", name)["images"]:
+                h.update(c.blob(i["texture"]["content"]["hash"]) + c.blob(i["texture"]["mipTailContent"]["hash"]))
+        self.assertEqual(h.hexdigest(), "SHA_BEFORE")
+
+
 class Particles(Base):
     def test_a_particle_takes_the_materials_albedo_tint_and_light(self):
         c = cook(MatMod(self.tmp, "m", {"steel": {"kind": "metal", "albedo": "a.png", "tint": "#808080"}},
@@ -677,6 +891,7 @@ class Schema(Base):
 
     def test_transparent_mistakes_the_schema_catches_too(self):
         for block in ({"kind": "transparent"}, {"kind": "transparent", "shader": "s.png"}, {"kind": "transparent", "shader": "s.spv", "albedo": "a.png"},
+                      {"kind": "transparent", "shader": "s.spv", "tintMask": "a.png"},
                       {"kind": "transparent", "shader": "s.spv", "replaces": "00000000-0000-0000-0000-000000000000"},
                       {"kind": "transparent", "shader": "s.spv", "shaderConstants": [0] * 17}, {"kind": "transparent", "shader": "s.spv", "shaderConstants": ["a"]},
                       {"shader": "s.spv"}, {"kind": "opaque", "shaderConstants": [1]}):
@@ -684,7 +899,7 @@ class Schema(Base):
                 self.assertTrue(self.check(block))
 
     def test_what_the_schema_takes_the_builder_takes(self):
-        block = {"kind": "metal", "albedo": "t.png", "tint": "#fff", "normal": {"map": "t.png", "strength": 2, "yDown": True, "comment": "x"}, "metallicRoughness": "t.png", "occlusion": "t.png",
+        block = {"kind": "metal", "albedo": "t.png", "tint": "#fff", "normal": {"map": "t.png", "strength": 2, "yDown": True, "comment": "x"}, "metallicRoughness": "t.png", "occlusion": "t.png", "tintMask": "t.png",
                  "roughness": 0.5, "metallic": 0.5, "reflectance": 0.5, "emissive": {"map": "t.png", "color": "#000", "strength": 2, "exposure": 0.5, "comment": 1}, "alphaTest": 0.5, "doubleSided": True,
                  "shadows": False, "contactShadows": False, "frost": False, "snow": False, "wetness": False, "vertexColor": True, "translucent": 0.5,
                  "dissolve": {"color": "#fff", "width": 0.1, "noiseTiling": 1, "noiseBlend": 0.5, "comment": 1}, "uvScale": [1, 2], "was": "old", "comment": "y"}
@@ -693,7 +908,7 @@ class Schema(Base):
         self.assertEqual(list(blocks_in(c)), ["x"])
 
     def test_mistakes_the_schema_catches_too(self):
-        for block in ({"typo": 1}, {"kind": "plastic"}, {"albedo": "a.tga"}, {"tint": "red"}, {"roughness": 2}, {"emissive": 3}, {"alphaTest": 0}, {"dissolve": {"width": 0}}, {"uvScale": "big"}):
+        for block in ({"typo": 1}, {"kind": "plastic"}, {"albedo": "a.tga"}, {"tintMask": "a.tga"}, {"tintMask": 1}, {"tint": "red"}, {"roughness": 2}, {"emissive": 3}, {"alphaTest": 0}, {"dissolve": {"width": 0}}, {"uvScale": "big"}):
             with self.subTest(block):
                 self.assertTrue(self.check(block))
 
