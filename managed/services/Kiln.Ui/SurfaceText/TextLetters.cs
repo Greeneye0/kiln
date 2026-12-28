@@ -25,6 +25,21 @@ internal sealed class TextLetters
 
     private readonly object _lock = new();
     private readonly Dictionary<UiFont, Face> _faces = [];
+    private int _version;
+    private ulong _generation;
+
+    // Only copied pixels cross the render thread boundary. A rebuilt set of fonts invalidates
+    // layouts too, including letters that used to be present in the requested font.
+    internal void Fonts(ulong generation)
+    {
+        lock (_lock)
+        {
+            if (_generation == generation) return;
+            _generation = generation;
+            _faces.Clear();
+            _version++;
+        }
+    }
 
     /// <summary>Letters wait to be read: the overlay's frame is needed.</summary>
     internal bool Waiting { get { lock (_lock) return _faces.Values.Any(f => f.Wanted.Count > 0); } }
@@ -35,7 +50,7 @@ internal sealed class TextLetters
     {
         lock (_lock)
         {
-            if (!_faces.TryGetValue(font, out var face)) _faces[font] = face = new();
+            if (!_faces.TryGetValue(font, out var face)) _faces[font] = face = new() { Version = _version };
             var ink = new Dictionary<int, GlyphInk>();
             var whole = true;
             foreach (var letter in TextLayout.Needs(text))
@@ -49,7 +64,7 @@ internal sealed class TextLetters
 
     internal int VersionOf(UiFont font)
     {
-        lock (_lock) return _faces.TryGetValue(font, out var face) ? face.Version : 0;
+        lock (_lock) return _faces.TryGetValue(font, out var face) ? face.Version : _version;
     }
 
     /// <summary>What to read next: up to <paramref name="most"/> letters of one font.</summary>
@@ -70,20 +85,21 @@ internal sealed class TextLetters
             if (!_faces.TryGetValue(font, out var face)) return;
             if (_faces.Values.Sum(f => f.Ink.Count) > Kept)
             {
-                face.Ink.Clear();
-                face.Lent.Clear();
+                var full = _faces.Values.MaxBy(f => f.Ink.Count)!;
+                full.Ink.Clear();
+                full.Lent.Clear();
             }
             var changed = face.Line > 0 && face.Line != line;
             face.Line = line;
             foreach (var (letter, ink, lent) in letters)
             {
                 face.Wanted.Remove(letter);
-                if (face.Lent.Contains(letter) && !lent) changed = true;
+                if (face.Lent.Contains(letter) && (!lent || face.Ink[letter].Found != ink.Found)) changed = true;
                 if (lent) face.Lent.Add(letter);
                 else face.Lent.Remove(letter);
                 face.Ink[letter] = ink.Found ? ink : TextLayout.Missing(line);
             }
-            if (changed) face.Version++;
+            if (changed) face.Version = ++_version;
             if (face.Lent.Count > 0 && face.Next == 0) face.Next = now + AgainEvery;
         }
     }

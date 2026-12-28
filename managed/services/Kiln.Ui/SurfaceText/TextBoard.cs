@@ -152,7 +152,11 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
 
     private void Drop(ulong key)
     {
-        if (_texts.Remove(key, out var e)) Hide(e);
+        if (_texts.Remove(key, out var e))
+        {
+            Hide(e);
+            if (_texts.Count == 0) Clear();
+        }
     }
 
     /// <summary>Everything goes at once: another world, or nobody has texts any more.</summary>
@@ -161,6 +165,7 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         lock (_lock)
         {
             foreach (var e in _drawn.ToArray()) Hide(e);
+            _near.Clear();
             _texts.Clear();
             _laid.Clear();
             _pictures.Clear();
@@ -189,6 +194,11 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
                 var pixels = height / (2 * MathF.Tan(camera.FovY / 2));
                 foreach (var e in _near) Show(e, pixels, now, ref letters);
             }
+            else
+            {
+                foreach (var e in _near) Hide(e);
+                _near.Clear();
+            }
             Tidy(now);
             Letters.Again(now);
             Wants(_drawn.Any(e => !e.Text.Style.Glows), Letters.Waiting);
@@ -203,7 +213,8 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
 
     private void Choose(in RenderCamera camera, float width, float height)
     {
-        foreach (var e in _near) e.Chosen = false;
+        var previous = _near.ToArray();
+        foreach (var e in previous) e.Chosen = false;
         _near.Clear();
         var forward = camera.Forward;
         var up = MathF.Tan(camera.FovY / 2);
@@ -227,7 +238,8 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
             _near.RemoveRange(Most, _near.Count - Most);
         }
         foreach (var e in _near) e.Chosen = true;
-        foreach (var e in _drawn.Where(e => !e.Chosen).ToArray()) Hide(e);
+        // Even an entry that never got a surface can hold a reservation for its first upload.
+        foreach (var e in previous) if (!e.Chosen) Hide(e);
     }
 
     private void Show(Entry e, float pixels, long now, ref int letters)
@@ -274,7 +286,12 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
         if (shown.Key.Item1 != look) return;
         var opacity = MathF.Min(1, (1 - e.Distance / style.SeenFrom) / Fade);
         opacity = MathF.Ceiling(MathF.Max(0, opacity) * Shades) / Shades;
-        if (e.Surface is null) (e.Since, e.Lit) = (now, false);
+        if (e.Surface is null)
+        {
+            (e.Since, e.Lit) = (now, false);
+            // Bind the light to the first draw too. An unknown meter must not leave a sign unlit.
+            if (!style.Glows && !_light) Wants(true, _frames);
+        }
         if (!e.Lit && !style.Glows)
         {
             // first a reading of the light, then the text: else it flashes in the dark
@@ -313,7 +330,7 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
     private Picture? PictureOf(Look look, TextFitted fit, int factor, Color paint, long now)
     {
         // one that is wider than an image can be gets fewer pixels, not a cut
-        for (; factor <= 64; factor *= 2)
+        for (; ; factor *= 2)
         {
             var (w, h) = TextLayout.SizeAt(fit, factor);
             if (Math.Max(w, h) + 2 * SheetRows.Clear <= TextSheet.Largest) break;
@@ -349,8 +366,12 @@ internal sealed class TextBoard(ITextStage stage) : ISurfaceTexts
     private (TextSheet Sheet, SheetRect At)? Room(int w, int h, long now)
     {
         var place = Find();
-        if (place is not null || _sheets.Count >= MostSheets && !Forget(now, 0)) return place;
-        if (Find() is { } freed) return freed;
+        if (place is not null) return place;
+        if (_sheets.Count >= MostSheets)
+        {
+            if (!Forget(now, 0)) return null;
+            if (Find() is { } freed) return freed;
+        }
         if (_sheets.Count >= MostSheets || now < _noImageUntil) return null;
         int width = Math.Max(TextSheet.UsualWidth, (w + 2 * SheetRows.Clear + 63) / 64 * 64);
         int height = Math.Max(TextSheet.UsualHeight, (h + 2 * SheetRows.Clear + 63) / 64 * 64);

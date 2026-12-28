@@ -37,6 +37,8 @@ typedef struct KilnUiGlyphsApi {
     KilnServiceHeader header; /* { sizeof(KilnUiGlyphsApi), 1 } */
     KilnResult(KILN_CALL* read)(uint32_t font, float em, KilnGlyphPicture* glyphs, uint32_t count, uint8_t* coverage,
                                 uint32_t capacity, uint32_t* done, float line[2]);
+    uint64_t(KILN_CALL* generation)(void);  /* font and look changes, any thread */
+    uint32_t(KILN_CALL* caret_end)(void);   /* draw callback, just after the active text field */
 } KilnUiGlyphsApi;
 
 #ifdef __cplusplus

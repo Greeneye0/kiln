@@ -599,6 +599,7 @@ size_t style_depth();                        // looks pushed now (render thread)
 void style_frame_begin();                    // render thread, before NewFrame: fonts, colours, looks and textures
 void style_frame_end();                      // render thread, after the frame: unbalanced pushes
 float style_scale();
+uint64_t KILN_CALL style_generation();  // changes to the overlay's looks and font sources, any thread
 float user_scale();                          // the player's scale (set_look), any thread
 bool style_push_font_handle(KilnHandle font);  // inside a frame: a mod font; false = not in the atlas (nothing pushed)
 KilnResult theme_create(KilnOwner owner, const KilnUiThemeDef* def, KilnHandle* out);  // any thread

@@ -16,7 +16,8 @@ internal static class TextWindow
     private static UiWindow? _window;
     private static TextAsk? _ask;
     private static string _text = "", _told = "";
-    private static bool _waiting, _focus;
+    private static bool _waiting, _focus, _caret;
+    private static UiLetterBoard? _pad;
     private static long _sentAt;
 
     internal static void Show(TextAsk ask)
@@ -29,7 +30,9 @@ internal static class TextWindow
             _text = ask.Text;
             _told = "";
             _waiting = false;
-            _focus = true;
+            _focus = _caret = true;
+            _pad?.Close();
+            _pad = null;
             w = _window;
         }
         if (w is null)
@@ -58,7 +61,12 @@ internal static class TextWindow
             if (a.Token != 0)
             {
                 _waiting = false;
-                if (a.Ok) (close, _ask) = (_window, null);
+                if (a.Ok)
+                {
+                    (close, _ask) = (_window, null);
+                    _pad?.Close();
+                    _pad = null;
+                }
                 else _told = a.Text;
             }
         }
@@ -69,22 +77,27 @@ internal static class TextWindow
     internal static void Close()
     {
         UiWindow? w;
-        lock (Gate) (w, _ask, _waiting) = (_window, null, false);
+        lock (Gate)
+        {
+            (w, _ask, _waiting) = (_window, null, false);
+            _pad?.Close();
+            _pad = null;
+        }
         if (w is not null) w.Open = false;
     }
 
     /// <summary>What the button does (tests press it without a screen).</summary>
-    internal static void Confirm(Func<TextWrite, bool> send, long now)
+    internal static void Confirm(Func<TextWrite, bool> send, long now, TextAsk? expected = null)
     {
         TextWrite m;
         lock (Gate)
         {
-            if (_ask is null || _waiting) return;
+            if (_ask is null || _waiting || expected is not null && expected != _ask) return;
             m = new TextWrite(_ask.Token, _text);
             (_waiting, _sentAt, _told) = (true, now, "");
         }
         if (send(m)) return;
-        lock (Gate) (_waiting, _told) = (false, TextTexts.NotSent.ToString());
+        lock (Gate) if (_ask?.Token == m.Token) (_waiting, _told) = (false, TextTexts.NotSent.ToString());
     }
 
     /// <summary>No answer: the player gets their button back.</summary>
@@ -107,27 +120,61 @@ internal static class TextWindow
             Close();
             return;
         }
-        bool focus;
-        lock (Gate) (focus, _focus) = (_focus, false);
-        if (focus) d.FocusKeyboardHere();
-        var most = Math.Min(ask.Letters * 4 + ask.Lines + 64, 1 << 16);
-        if (ask.Text.Length > 0) most = Math.Max(most, Encoding.UTF8.GetByteCount(ask.Text) + 64);
-        var changed = ask.Lines == 1 ? d.InputText("##kiln-text", ref text, most)
-            : d.InputMultiline("##kiln-text", ref text, most, -1, Math.Clamp(ask.Lines, 2, 12) * 24 * d.Scale + 12 * d.Scale);
-        if (changed) lock (Gate) _text = text;
+        // Do not take a keystroke meant for chat. Keep both the draft and the focus request.
+        if (UiNative.ChatInput() is not null) return;
+        // A replacement window must not inherit the active buffer, undo history or capacity of the old one.
+        using var id = d.Id(ask.Token.ToString(CultureInfo.InvariantCulture));
+        var most = Math.Min(Math.Max(ask.Letters * 4 + ask.Lines, Encoding.UTF8.GetByteCount(ask.Text)) + 64, 1 << 16);
+        var controller = UiWidgets.Input.Device == UiInputDevice.Gamepad;
+        UiLetterBoard? pad;
+        bool focus, caret;
+        lock (Gate)
+        {
+            if (_ask != ask) return;
+            if (_focus && controller)
+            {
+                _pad = new UiLetterBoard(most);
+                _pad.Open(text);
+            }
+            (focus, caret, pad, _focus) = (_focus, _caret, _pad, false);
+        }
+        bool submit = false;
+        if (pad is not null)
+        {
+            var result = pad.Draw(d, TextTexts.Confirm.ToString());
+            if (result == UiLetterBoardResult.Cancelled) { Close(); return; }
+            submit = result == UiLetterBoardResult.Submitted;
+            text = pad.Text;
+        }
+        else
+        {
+            if (d.KeyPressed(UiKey.Escape, claim: true) || d.KeyPressed(UiKey.GamepadB, claim: true)) { Close(); return; }
+            if (focus) d.FocusKeyboardHere();
+            if (ask.Lines == 1) d.InputText("##kiln-text", ref text, most);
+            else d.InputMultiline("##kiln-text", ref text, most, -1, Math.Clamp(ask.Lines, 2, 12) * 24 * d.Scale + 12 * d.Scale);
+            if (caret && TextGlyphs.CaretEnd()) lock (Gate) if (_ask == ask) _caret = false;
+        }
+        lock (Gate)
+        {
+            if (_ask != ask) return;
+            if (!waiting) _text = text;
+        }
         var count = PlainText.Letters(PlainText.Of(text, 20_000, ask.Lines));
         var words = string.Format(CultureInfo.CurrentCulture, TextTexts.Letters.ToString(), count, ask.Letters);
         var over = count > ask.Letters;
         if (over) d.Text(new Color(230, 90, 70), words);
         else d.TextDisabled(words);
         if (told.Length > 0) d.TextWrapped(told);
-        if (d.Button($"{TextTexts.Confirm}##kiln-text-ok") && !over && !waiting) Confirm(TextNet.SendWrite, Environment.TickCount64);
+        if (pad is null) submit = d.Button($"{TextTexts.Confirm}##kiln-text-ok");
+        if (submit && !over && !waiting) Confirm(TextNet.SendWrite, Environment.TickCount64, ask);
+        if (pad is not null) return;
         d.SameLine();
         if (d.Button($"{TextTexts.Cancel}##kiln-text-no")) Close();
     }
 
     internal static void ResetForTests()
     {
+        Close();
         lock (Gate) (_window, _ask, _text, _told, _waiting, _focus) = (null, null, "", "", false, false);
     }
 }
@@ -148,6 +195,7 @@ internal static class PlacedTextView
 
     internal static void Apply(TextUpdate m)
     {
+        bool watch;
         lock (Gate)
         {
             if (m.Reset) Clear();
@@ -161,8 +209,9 @@ internal static class PlacedTextView
                 Rows[key] = row;
                 Drawing.Set(Place(row, style));
             }
+            watch = Rows.Count > 0;
         }
-        if (Rows.Count > 0) Watch();
+        if (watch) Watch();
     }
 
     /// <summary>The connection closed: another server's texts must not hang in the next world.</summary>

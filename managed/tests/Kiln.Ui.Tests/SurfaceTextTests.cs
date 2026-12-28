@@ -137,6 +137,81 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         Assert.True(letters.Waiting);  // the first went when there were too many
     }
 
+    [Fact]
+    public void One_full_font_does_not_make_another_reload_every_frame()
+    {
+        var letters = new TextLetters();
+        var many = string.Concat(Enumerable.Range(0x4e00, TextLetters.Kept + 1).Select(c => (char)c));
+        void Load(UiFont font, string text)
+        {
+            letters.For(font, text);
+            while (letters.Next(64) is { } n)
+                letters.Take(n.Font, Line, n.Letters.Select(l => new TextLetters.Read(l, Ink(l), false)), 0);
+        }
+        Load(UiFont.Game, many);
+        Load(UiFont.Default, "first");
+        Load(UiFont.Default, "second");
+        Assert.NotNull(letters.For(UiFont.Default, "firstsecond"));
+    }
+
+    [Fact]
+    public void A_language_that_arrives_after_a_missing_glyph_replaces_the_box_even_in_the_fallback_face()
+    {
+        var letters = new TextLetters();
+        letters.For(UiFont.Game, "a");
+        var next = letters.Next(64)!.Value;
+        letters.Take(next.Font, Line, next.Letters.Select(l => new TextLetters.Read(l, Ink(l) with { Found = l != 'a' }, l == 'a')), 0);
+        var version = letters.VersionOf(UiFont.Game);
+        letters.Again(5000);
+        letters.Take(UiFont.Game, Line, [new('a', Ink('a'), true)], 5000);
+        Assert.NotEqual(version, letters.VersionOf(UiFont.Game));
+        var loaded = letters.VersionOf(UiFont.Game);
+        letters.Fonts(2);
+        Assert.NotEqual(loaded, letters.VersionOf(UiFont.Game));
+        Assert.Null(letters.For(UiFont.Game, "a"));
+    }
+
+    [Fact]
+    public void Losing_the_camera_stops_reading_the_world_and_releases_sheets()
+    {
+        var board = Board();
+        board.Set(Text(1, "Daylight"));
+        Look(board, 6);
+        Assert.True(_stage.LightOn);
+        _stage.Sees = false;
+        Look(board, 180);
+        Assert.False(_stage.LightOn);
+        Assert.Empty(_stage.Surfaces);
+        Assert.Equal(0, _stage.Live);
+        _stage.Sees = true;
+        Look(board, 6);
+        Assert.Single(_stage.Surfaces);
+    }
+
+    [Fact]
+    public void Leaving_before_the_first_upload_does_not_pin_a_sheet()
+    {
+        var board = Board();
+        board.Set(Text(1, "Just passing", z: 15));
+        Look(board, 2);
+        Assert.Empty(_stage.Surfaces);
+        Assert.Single(_stage.Images);
+        _stage.Yaw = MathF.PI;
+        Look(board, 180);
+        Assert.Equal(0, _stage.Live);
+        Assert.Equal(0, board.Stats.Pictures);
+    }
+
+    [Fact]
+    public void A_long_notice_still_fits_the_largest_sheet()
+    {
+        var board = Board();
+        board.Set(Text(1, new string('a', 16000), style: Style(width: 100, height: 1, lines: 1, size: 0.005f, smallest: 0.005f)));
+        Look(board, 6);
+        Assert.True(Assert.Single(_stage.Images).Bytes <= new Image(TextSheet.Largest, 512).Bytes);
+    }
+
+
     // ---- sheets ----
 
     [Fact]
@@ -217,6 +292,7 @@ public sealed class SurfaceTextTests(ITestOutputHelper output)
         }
         ITextSurface ITextStage.Surface(TextQuad quad)
         {
+            Assert.True(quad.Glows || LightOn);
             var s = new Surface(this) { Quad = quad };
             Surfaces.Add(s);
             Made++;

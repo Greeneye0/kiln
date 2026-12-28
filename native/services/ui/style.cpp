@@ -1227,6 +1227,7 @@ void keep_cursor(ImGuiStyle& st, float scale) {
 }
 
 float style_scale() { return g_scale; }
+uint64_t KILN_CALL style_generation() { return g_gen.load(std::memory_order_acquire); }
 float user_scale() { return g_user_scale.load(std::memory_order_relaxed); }
 
 void style_apply_base(float scale) {

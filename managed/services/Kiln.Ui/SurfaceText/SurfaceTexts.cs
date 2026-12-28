@@ -79,6 +79,7 @@ internal sealed class GameTextStage : ITextStage
     {
         (camera, width, height) = (default, 0, 0);
         if (!Client.InGame) return false;
+        Letters.Fonts(TextGlyphs.Generation);
         if (_lit) KeepLight();
         var status = Ui.Status;
         (width, height) = (status.Width, status.Height);
@@ -109,6 +110,7 @@ internal sealed class GameTextStage : ITextStage
         }
         _light?.Dispose();
         _light = null;
+        _lightAgain = 0;
     }
 
     // One small picture of the world four times a second for all texts together: how bright it is where each stands.
@@ -204,11 +206,28 @@ internal static unsafe class TextGlyphs
     {
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<uint, float, Picture*, uint, byte*, uint, uint*, float*, int> Read;
+        public delegate* unmanaged[Cdecl]<ulong> Generation;
+        public delegate* unmanaged[Cdecl]<uint> CaretEnd;
     }
 
     [ThreadStatic] private static byte[]? _coverage;
 
     internal static bool Available => Find() != null;
+
+    internal static ulong Generation
+    {
+        get
+        {
+            var table = Find();
+            return table != null && table->Generation != null ? table->Generation() : 0;
+        }
+    }
+
+    internal static bool CaretEnd()
+    {
+        var table = Find();
+        return table != null && table->CaretEnd != null && table->CaretEnd() != 0;
+    }
 
     private static Table* Find()
     {

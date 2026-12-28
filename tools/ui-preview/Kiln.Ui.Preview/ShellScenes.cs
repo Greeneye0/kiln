@@ -264,6 +264,7 @@ internal static unsafe class ShellScenes
         ["mods-page-max-ja"] = new(1920, 1080, r => ModsSizes(r, "ja")) { UiScale = 1.5f, TextScale = 1.4f },
         // signs players write on (SignScenes.cs): the window, a refusal in it, and texts on boards
         ["sign-window"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy\nopen until dusk")),
+        ["sign-window-pad"] = new(1920, 1080, SignScenes.Pad) { Input = "xbox" },
         ["sign-window-refused"] = new(1920, 1080, r => SignScenes.Window(r, "Smithy", TextTexts.NotAllowed.ToString())),
         ["sign-boards"] = new(1920, 1080, SignScenes.Boards),
         // the shell's other pages at those sizes (the plates' fixtures)

@@ -1048,7 +1048,7 @@ KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyp
         return KILN_ERR_INTERNAL;
     }
 }
-const KilnUiGlyphsApi kGlyphsTable = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read};
+const KilnUiGlyphsApi kGlyphsTable = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &style_generation, &kui::glyphs::caret_end};
 }  // namespace
 
 namespace kui {

@@ -189,7 +189,7 @@ KilnResult KILN_CALL glyphs_read(uint32_t font, float em, KilnGlyphPicture* glyp
     return kui::glyphs::read(font == KILN_UI_FONT_DEFAULT ? other : kui::style_font(font), other, em, glyphs, count, coverage,
                              capacity, done, line);
 }
-constexpr KilnUiGlyphsApi kGlyphs = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read};
+constexpr KilnUiGlyphsApi kGlyphs = {{sizeof(KilnUiGlyphsApi), 1}, &glyphs_read, &kui::style_generation, &kui::glyphs::caret_end};
 
 const void* KILN_CALL k_service(KilnStr name, uint32_t) {
     if (const void* t = kiln_preview_theme_service(name)) return t;

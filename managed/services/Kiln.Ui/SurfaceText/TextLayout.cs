@@ -64,6 +64,7 @@ internal static class TextLayout
         // no size named: the lines it may have fill the height
         var largest = style.LetterSize > 0 ? style.LetterSize : style.Height / (style.Lines * lineEm);
         var smallest = Math.Min(style.Smallest, largest);
+        if (!(smallest / EmPixels > 0)) return null;
         for (var size = largest; ; size = Math.Max(smallest, size * Shrink))
         {
             var room = style.Width / size * EmPixels;
@@ -188,7 +189,10 @@ internal static class TextLayout
         left = MathF.Floor(left);
         top = MathF.Floor(top);
         for (var i = 0; i < glyphs.Count; i++) glyphs[i] = glyphs[i] with { X = glyphs[i].X - left, Y = glyphs[i].Y - top };
-        return new(size, left * pixels, top * pixels, (int)MathF.Ceiling(right - left), (int)MathF.Ceiling(bottom - top), glyphs, shortened);
+        var w = MathF.Ceiling(right - left);
+        var h = MathF.Ceiling(bottom - top);
+        if (!(w is > 0 and < int.MaxValue && h is > 0 and < int.MaxValue)) return null;
+        return new(size, left * pixels, top * pixels, (int)w, (int)h, glyphs, shortened);
 
         void Add(GlyphInk g, float x, float y)
         {
@@ -220,7 +224,7 @@ internal static class TextLayout
             }
         }
         var picture = new byte[sum.Length];
-        var area = factor * factor;
+        var area = (long)factor * factor;
         for (var i = 0; i < sum.Length; i++) picture[i] = (byte)Math.Min(255, (sum[i] + area / 2) / area);  // two letters that touch add up
         return picture;
     }

@@ -6,11 +6,26 @@ namespace Kiln.UiPreview;
 
 internal static unsafe class SignScenes
 {
+    public static void Pad(PlateRun r)
+    {
+        TextWindow.Show(new TextAsk(9, "Hanging Sign", "Smithy", 80, 3));
+        r.Settle();
+        if (!UiLetterBoard.IsLive) throw new InvalidOperationException("The sign needs a controller keyboard.");
+    }
+
     public static void Window(PlateRun r, string text, string? told = null)
     {
-        TextWindow.Show(new TextAsk(7, "Hanging Sign", text, 80, 3));
+        // Type the final letter through the overlay. Both types of field should append it on opening.
+        var multi = text.Contains('\n');
+        TextWindow.Show(new TextAsk(7, "Hanging Sign", text[..^1], 80, multi ? 3 : 1));
         if (told != null) TextWindow.Answered(new TextAnswer(7, false, told));
         r.Settle();
+        var type = (delegate* unmanaged[Cdecl]<byte*, void>)System.Runtime.InteropServices.NativeLibrary.GetExport(Plates.Lib, "kiln_preview_chars");
+        fixed (byte* last = System.Text.Encoding.UTF8.GetBytes(text[^1] + "\0")) type(last);
+        r.Frame();
+        r.Frame();
+        if (TextWindow.State.Text != text)
+            throw new InvalidOperationException($"Opening the sign and typing should give '{text}', got '{TextWindow.State.Text}'");
     }
 
     // each: the text, its style, how light it is there (1 noon, 0.12 a clear night)

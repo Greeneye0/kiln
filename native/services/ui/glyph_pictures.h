@@ -9,10 +9,24 @@
 
 #include "font_metrics.h"
 #include "glyphs_internal.h"
+#include "imgui_internal.h"
+
+namespace kui { bool in_frame(); }
 
 namespace kui::glyphs {
 
 inline constexpr uint32_t kMaxSide = 512;
+
+// Keyboard focus takes effect on a later frame. Only touch the field just drawn, once it
+// actually owns input. SetSelection also moves the caret (offsets in UTF-8 bytes).
+inline uint32_t KILN_CALL caret_end() {
+    if (!in_frame() || !ImGui::IsItemActiveAsInputText()) return 0;
+    auto& state = GImGui->InputTextState;
+    state.SetSelection(state.TextLen, state.TextLen);
+    state.CursorFollow = true;
+    state.CursorAnimReset();
+    return 1;
+}
 
 // One letter of `font` at `pixels` (Dear ImGui's size). False: the font lacks it, or its atlas has no pixels now.
 // *fits false: its picture needs more than `room` bytes, nothing was written.
