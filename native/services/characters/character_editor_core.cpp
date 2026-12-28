@@ -106,6 +106,7 @@ void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_p
     }
     images_.erase(std::remove_if(images_.begin(), images_.end(), [owner](const ImageAsset& a) { return a.owner == owner; }),
                   images_.end());
+    presets_.clear(&owner);
     // Retirement can beat the managed cancel. Its NOT_FOUND then promises a result, even for an unasked request.
     if (open_.id && open_.owner == owner && !open_.asked) end_open_locked(KILN_CHAR_EDITOR_OPEN_MOD_UNLOADED);
 }
@@ -220,11 +221,41 @@ KilnResult Core::set_preview(KilnOwner owner, uint32_t layer, const KilnCharEdit
 KilnResult Core::set_draft(const uint8_t* setup44) {
     if (!setup44) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(mu_);
+    return set_draft_locked(setup44);
+}
+
+KilnResult Core::draft_preset(const uint8_t* setup44, uint64_t pick) {
+    if (!setup44) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(mu_);
+    return pick == presets_.pick() ? set_draft_locked(setup44) : KILN_ERR_NOT_FOUND;
+}
+
+KilnResult Core::set_draft_locked(const uint8_t* setup44) {
     if (mode_ == KILN_CHAR_EDITOR_MODE_NONE) return KILN_ERR_UNAVAILABLE;
     std::memcpy(pending_draft_.data(), setup44, KILN_CHAR_EDITOR_SETUP_BYTES);
     has_pending_draft_ = true;
     std::memcpy(draft_.data(), setup44, KILN_CHAR_EDITOR_SETUP_BYTES);
     return KILN_OK;
+}
+
+uint64_t Core::begin_pick(uint64_t key) {
+    std::lock_guard lk(mu_);
+    has_pending_draft_ = false;
+    need_sync_vanilla_selections_ = false;
+    return presets_.picked(key);
+}
+
+void Core::push_pick(uint32_t kind, uint64_t key, uint64_t pick) {
+    std::lock_guard lk(mu_);
+    KilnCharEditorEvent ev{};
+    ev.size = sizeof(ev);
+    ev.kind = kind;
+    ev.mode = mode_;
+    ev.tab_id = key;
+    ev.row_id = pick;
+    ev.slot = slot_;
+    std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
+    push_event_locked(ev);
 }
 
 KilnResult Core::supply_image(KilnOwner owner, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8,
@@ -503,6 +534,7 @@ void Core::on_creator_begin(uint16_t slot, const uint8_t guid[16], const uint8_t
     KilnCharEditorEvent ev{};
     ev.size = sizeof(ev);
     ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
+    ev.row_id = presets_.picked(0);
     ev.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
     ev.slot = slot_;
     ev.has_guid = has_guid_ ? 1u : 0u;
@@ -603,6 +635,7 @@ void Core::push_barber_opened_locked() {
     KilnCharEditorEvent ev{};
     ev.size = sizeof(ev);
     ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
+    ev.row_id = presets_.picked(0);
     ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
     ev.owner = opener_;
     ev.tab_id = opener_id_;
@@ -738,6 +771,7 @@ void Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::
         KilnCharEditorEvent ev{};
         ev.size = sizeof(ev);
         ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
+        ev.row_id = presets_.picked(0);
         ev.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
         ev.slot = slot_;
         ev.has_guid = has_guid_ ? 1u : 0u;

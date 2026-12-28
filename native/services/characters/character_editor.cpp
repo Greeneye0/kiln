@@ -40,6 +40,7 @@ constexpr const char* kCapRoot = "ui.character_editor";
 constexpr const char* kCapNative = "ui.character_editor.native";
 constexpr const char* kCapPreview = "ui.character_editor.preview";
 constexpr const char* kCapOpen = "ui.character_editor.open";
+constexpr const char* kCapPresets = "ui.character_editor.presets";
 
 constexpr uintptr_t kMinUserAddr = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard page floor
 constexpr size_t kFrameBufCap = 0x80;        // kiln-game-value: sigdb ui/frame.lastByte (checked at ready: the frame must fit)
@@ -64,6 +65,7 @@ static_assert(kTabOptionsInlineOff + kTabOptionsInlineCap * kTabOptionStride <= 
 // Layout offsets inside CustomizationTabBar's stack frame at ui/CustomizationTabBarIconTap (pinned by pattern in character-editor-ui.json)
 constexpr intptr_t kTabBarFrameFromRbp = -0x50;  // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (lea rcx, [rbp-0x50])
 constexpr intptr_t kTabBarIdxFromRsp = 0x60;     // kiln-game-value: sigdb ui/CustomizationTabBarIconTap (entry.tab_index at [rsp+0x60])
+constexpr intptr_t kTileFrameFromRsp = 0x40;     // kiln-game-value: sigdb ui/CustomizationTilePictureTap (lea rcx, [rsp+0x40])
 
 // Layout of SmallDynamicArray header (data +0, count +8, cap +0x10, grow +0x18, alloc +0x20)
 struct SmallArrayHeader {
@@ -98,6 +100,7 @@ struct Layout {
     int64_t camera_bundle = 0, cam_creation_head = 0, cam_barber_head = 0, cam_creation_eyes = 0, cam_barber_eyes = 0,
             cam_barber_body = 0;
     int64_t barber_draft = 0;
+    PresetLayout presets{};
 
     // Save slots
     int64_t rec_name = 0, rec_guid = 0, rec_setup = 0;
@@ -131,6 +134,8 @@ struct HookSubs {
     gf::Subscription ap_after;
     gf::Subscription preview_gradient_tap;
     gf::Subscription open_insert_tap;  // taken at the first open()
+    // Taken with the first tile a mod asks for, or the first draft with more than the game's fields.
+    gf::Subscription tile_picture_tap, tile_end_tap, barber_changed_tap;
 };
 
 const KilnApi* g_api = nullptr;
@@ -147,6 +152,8 @@ std::atomic<bool> g_preview_faulted{false};
 std::mutex g_reason_mu;
 std::string g_reason = "not initialized";
 
+std::atomic<bool> g_presets_ready{false};  // the three places above are taken
+
 // Native image pool (lazily created on first image supply/resolve)
 std::mutex g_img_mu;
 const KilnNativeImageApi* g_nimg = nullptr;
@@ -162,6 +169,7 @@ struct PageTls {
     void* draft = nullptr;
     uint32_t prev_tab = 0;
     uint8_t reset = 0;
+    uint64_t reset_pick = 0;  // the barber's Reset ran before this frame
     // This frame's tab list as BuildCustomizationTabs left it (after Kiln's append): the page indexes it with its
     // current tab without a bounds check, so a stale Kiln index is moved back before the page reads it.
     uintptr_t tabs_data = 0;
@@ -176,6 +184,17 @@ struct PageTls {
     std::deque<std::string> text_prev;
 };
 thread_local PageTls t_page;
+
+// Mods' presets in this frame's first tab. Only the game's UI thread comes here.
+struct PresetFrame {
+    PresetPage page;
+    bool on = false;        // the tiles may stand in this frame's list
+    bool in_grid = false;   // the game draws the preset tab's grid right now
+    uint64_t pictured = 0;  // the option (+1) that just got its own picture
+    bool picked = false;    // told when the page has the new draft
+    uint64_t key = 0, pick = 0;
+};
+PresetFrame* g_tiles = nullptr;
 
 struct SaveOpTls {
     bool valid = false;
@@ -393,6 +412,14 @@ void disable_preview(const char* why) {
     report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
 }
 
+void disable_presets(const char* why) {
+    if (!(g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_PRESETS)) return;
+    g_presets_ready.store(false, std::memory_order_relaxed);
+    g_core.presets().clear();
+    logf(KILN_LOG_WARN, "character_editor: mods' presets in the first tab are off for this session: %s", why);
+    report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
+}
+
 // ---- Opening the barber screen (docs/re/character-editor-creator.md "Opening and closing the barber screen") ----
 void disable_open(const char* why) {
     if (!(g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_OPEN, std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_OPEN)) return;
@@ -561,6 +588,11 @@ public:
     }
 
     bool draw_text(std::string_view text, uint32_t abgr, bool small_text, bool centered) override {
+        return draw_text_at(text, abgr, small_text, centered ? 0x0202u : 0x0101u);
+    }
+
+    // align: across in the low byte, down in the high one; 1 start, 2 middle, 3 end.
+    bool draw_text_at(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) {
         if (faulted_ || text.empty()) return false;
         const uintptr_t style = text_style_ptr();
         if (!style) return false;
@@ -572,7 +604,6 @@ public:
         void* node = nullptr;
         std::memcpy(&node, obj + g_l.desc_node, sizeof(node));
         obj[g_l.desc_shown] = 1;
-        const uint16_t align = centered ? 0x0202u : 0x0101u;
         if (node) {
             gf::ui::nodeAlign::call(api_, g_owner, node, &align);
             std::memcpy(obj + g_l.desc_align, &align, 2);
@@ -630,7 +661,7 @@ private:
 // ---- Helpers for game state manipulation inside CustomizationPage ----
 
 // Sync vanilla tabs' selected indices (state->selected[0..8]) to match draft.B after a mod called SetDraft.
-void sync_vanilla_selections_from_draft(void* state_ptr, SmallArrayHeader* tabs_hdr, const uint8_t draft_b[44]) {
+void sync_vanilla_selections_from_draft(void* state_ptr, const SmallArrayHeader* tabs_hdr, const uint8_t draft_b[44]) {
     if (!state_ptr || !tabs_hdr || !tabs_hdr->data) return;
     SmallArrayHeader sel_hdr{};
     if (!rd(reinterpret_cast<uintptr_t>(state_ptr), sel_hdr) || !sel_hdr.data || sel_hdr.count < kVanillaTabCount) return;
@@ -697,6 +728,51 @@ void apply_camera_preset(void* view_out, uint32_t mode, uint32_t cam) {
     seh_write(reinterpret_cast<uintptr_t>(view_out), out, sizeof(out));
 }
 
+// ---- Mods' presets as tiles of the first tab (preset_tiles.h) ----
+void hk_tile_picture(const gf::ui::customizationOptionGrid::tap_tilePicture::Event& ev) {
+    if (!g_tiles->in_grid || ev.tabType != 0 || !ev.imageIdPtr || !ev.stack) return;
+    const PresetTile* t = g_tiles->page.tile(ev.option);
+    if (!t || !t->image_key) return;
+    const void* widget = reinterpret_cast<const void*>(reinterpret_cast<uintptr_t>(ev.stack) + kTileFrameFromRsp);
+    const uint32_t ui_id = resolve_native_image_for_widget(g_core.presets().owner(), t->image_key, widget);
+    if (ui_id != 0 && wr(reinterpret_cast<uintptr_t>(ev.imageIdPtr), ui_id)) g_tiles->pictured = ev.option + 1;
+}
+
+// A tile without a picture of its own shows its base's: the name tells it apart.
+void hk_tile_end(const gf::ui::customizationOptionGrid::tap_tileEnd::Event& ev) {
+    if (!g_tiles->in_grid || ev.tabType != 0) return;
+    const PresetTile* t = g_tiles->page.tile(ev.option);
+    if (!t || t->name.empty() || g_tiles->pictured == ev.option + 1) return;
+    GameUiOps ops(gf_api());
+    ops.draw_text_at(t->name, 0xffffffffu, true, 0x0302u);
+    if (ops.faulted()) disable_presets("a native UI call faulted while writing a tile's name");
+}
+
+void hk_barber_changed(gf::ui::barberPage::tap_changed::ModifyEvent& ev) {
+    if (g_core.presets().has_more()) ev.changed = 1;
+}
+
+// UI thread, between two frames of the game's UI.
+void install_presets() {
+    if (g_presets_ready.load(std::memory_order_relaxed)) return;
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_PRESETS)) return;
+    const auto* gf = gf_api();
+    const auto off = [](KilnHandle) { disable_presets("a hook of the option tiles or the barber's Apply faulted"); };
+    if (!g_tiles) g_tiles = new PresetFrame{PresetPage(Mem{&seh_read, &seh_write}, g_l.presets)};
+    g_subs.tile_picture_tap =
+        gf::ui::customizationOptionGrid::tap_tilePicture::observe(gf, g_owner, &hk_tile_picture, 0, 0, "chareditor.tile.picture", off);
+    g_subs.tile_end_tap =
+        gf::ui::customizationOptionGrid::tap_tileEnd::observe(gf, g_owner, &hk_tile_end, 0, 0, "chareditor.tile.end", off);
+    g_subs.barber_changed_tap =
+        gf::ui::barberPage::tap_changed::modify(gf, g_owner, &hk_barber_changed, 0, 0, "chareditor.barber.changed", off);
+    if (g_subs.tile_picture_tap.ok() && g_subs.tile_end_tap.ok() && g_subs.barber_changed_tap.ok()) {
+        g_presets_ready.store(true, std::memory_order_relaxed);
+        return;
+    }
+    for (gf::Subscription* s : {&g_subs.tile_picture_tap, &g_subs.tile_end_tap, &g_subs.barber_changed_tap}) s->reset();
+    disable_presets("kiln.gate.functions refused a place in the option tiles or the barber");
+}
+
 // ---- Hook callbacks ----
 
 void hk_game_ui_frame_after(gf::ui::gameUiFrame::AfterEvent& ev) {
@@ -706,6 +782,7 @@ void hk_game_ui_frame_after(gf::ui::gameUiFrame::AfterEvent& ev) {
         g_core.check_open_world(client_session());  // even on frames without a published UiApp
         if (g_core.open_waiting()) install_open();
     }
+    if (g_core.presets().any() || g_core.presets().has_more()) install_presets();
     g_core.on_ui_frame_tick(f);
     pump_image_uploads();
 }
@@ -743,6 +820,19 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
     t_page.text_cur.clear();
 
+    // The barber's Reset: the draft is the setup it opened with again. The first frame of an opening asks for it too, and a
+    // page just opened has no tiles yet: the character's own has to be known first.
+    const bool open = g_core.current_mode() == t_page.mode;
+    const bool was_reset = ev.reset && open && t_page.mode == KILN_CHAR_EDITOR_MODE_BARBER;
+    t_page.reset_pick = was_reset ? g_core.begin_pick(0) : 0;
+    if (g_tiles) {
+        g_tiles->page.begin();
+        g_tiles->on = open && g_presets_ready.load(std::memory_order_relaxed) && g_core.presets().any();
+        g_tiles->in_grid = false;
+        g_tiles->pictured = 0;
+        g_tiles->picked = false;
+    }
+
     // Apply any pending mod SetDraft right before the page draws so draft A & B are up to date for this frame!
     uint8_t new_setup[KILN_CHAR_EDITOR_SETUP_BYTES]{};
     if (ev.draft && g_core.consume_pending_draft(new_setup)) {
@@ -771,6 +861,7 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     const uint8_t reset = t_page.reset;
     t_page.active = false;
     if (ev.unwinding()) return;
+    if (g_tiles) g_tiles->page.after_page(reinterpret_cast<uintptr_t>(ev.draft));
 
     uint64_t cur_tab = 0;
     if (state) {
@@ -796,6 +887,9 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     if (mode == KILN_CHAR_EDITOR_MODE_BARBER && g_core.open_waiting()) g_core.check_open_world(client_session());
     if (mode == KILN_CHAR_EDITOR_MODE_BARBER && have_b) g_core.on_barber_page(draft_b, frame);
     g_core.on_customization_page(mode, have_b ? draft_b : nullptr, name, static_cast<uint32_t>(cur_tab), frame);
+    // Now that the page's draft is the one the pick or the Reset left.
+    if (t_page.reset_pick) g_core.push_pick(KILN_CHAR_EDITOR_EV_RESET, 0, t_page.reset_pick);
+    if (g_tiles && g_tiles->picked) g_core.push_pick(KILN_CHAR_EDITOR_EV_PRESET, g_tiles->key, g_tiles->pick);
 }
 
 void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
@@ -808,15 +902,8 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     // Recorded even when Kiln appends nothing (faulted, no mod tabs): the tab bar hook moves a stale Kiln index back.
     t_page.tabs_data = reinterpret_cast<uintptr_t>(hdr.data);
     t_page.tab_count = hdr.count;
+    if (g_tiles && g_tiles->on) g_tiles->page.append(t_page.tabs_data, hdr.count, g_core.presets().list());
     if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count < kVanillaTabCount || hdr.cap < kMaxInlineTabs) return;
-
-    // If a mod called SetDraft, synchronize vanilla tabs' selected indices to draft.B.
-    if (t_page.state && t_page.draft && g_core.take_sync_vanilla_selections_flag()) {
-        uint8_t draft_b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
-        if (seh_read(draft_b, reinterpret_cast<uintptr_t>(t_page.draft) + static_cast<uintptr_t>(g_l.draft_shown), sizeof(draft_b))) {
-            sync_vanilla_selections_from_draft(t_page.state, &hdr, draft_b);
-        }
-    }
 
     const auto slots = g_core.compute_slots(mode);
     if (slots.empty()) return;
@@ -875,10 +962,34 @@ void move_stale_tab_back(void* state) {
     wr(at, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
 }
 
+// After a mod's SetDraft the game's tabs still mark the old choices, and the next pick would write them back into the draft.
+// Here the page has its state and its list, and nothing has read an index yet.
+void sync_page_to_draft(void* state) {
+    if (!state || !t_page.draft || !t_page.tabs_data || !g_core.take_sync_vanilla_selections_flag()) return;
+    const auto st = reinterpret_cast<uintptr_t>(state);
+    uint8_t draft_b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
+    if (!seh_read(draft_b, reinterpret_cast<uintptr_t>(t_page.draft) + static_cast<uintptr_t>(g_l.draft_shown), sizeof(draft_b))) return;
+    uint64_t cur = 0, before = 0, after = 0;
+    uintptr_t picks = 0;
+    const bool shown = rd(st, picks) && rd(st + static_cast<uintptr_t>(g_l.page_current_tab), cur) && cur < kVanillaTabCount &&
+                       rd(picks + cur * sizeof(uint64_t), before);
+    SmallArrayHeader hdr{};
+    hdr.data = reinterpret_cast<void*>(t_page.tabs_data);
+    hdr.count = t_page.tab_count;
+    sync_vanilla_selections_from_draft(state, &hdr, draft_b);
+    // The grid on screen keeps its own last index and would put it back.
+    if (shown && g_l.presets.page_resync && rd(picks + cur * sizeof(uint64_t), after) && after != before)
+        wr(st + g_l.presets.page_resync, uint8_t{1});
+}
+
 void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
     if (t_page.active) {
         t_page.state = ev.state;
         move_stale_tab_back(ev.state);  // before the faulted / no-tabs checks: those are exactly when a Kiln index goes stale
+        sync_page_to_draft(ev.state);
+        if (g_tiles && g_tiles->on)
+            g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
+                                      g_core.presets().marked());
     }
     if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !g_core.has_tabs_for_mode(t_page.mode)) {
         ev.call_original();
@@ -953,7 +1064,21 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
         return;
     }
     if (tab_type < kVanillaTabCount) {
+        uint64_t before = 0;
+        if (tab_type != 0 || !g_tiles || !g_tiles->on || !g_tiles->page.index(before)) {
+            ev.call_original();
+            return;
+        }
+        g_tiles->in_grid = true;
         ev.call_original();
+        g_tiles->in_grid = false;
+        const PresetPick pick = g_tiles->page.after_grid(reinterpret_cast<uintptr_t>(t_page.draft), before);
+        if (pick.refused) ev.set_result(false);  // nothing to commit
+        if (pick.any) {
+            g_tiles->picked = true;
+            g_tiles->key = pick.key;
+            g_tiles->pick = g_core.begin_pick(pick.key);
+        }
         return;
     }
     // A Kiln entry (type >= 10) never reaches the game's grid, even after a fault turned native tabs off.
@@ -1212,6 +1337,16 @@ KilnResult KILN_CALL api_open(KilnOwner owner, uint64_t* out_id) {
 }
 KilnResult KILN_CALL api_cancel_open(KilnOwner owner, uint64_t id) { return g_core.cancel_open(owner, id); }
 
+KilnResult KILN_CALL api_set_presets(KilnOwner owner, const KilnCharEditorPresetTile* tiles, uint32_t count) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_PRESETS)) return KILN_ERR_UNAVAILABLE;
+    return g_core.presets().set(owner, tiles, count);
+}
+KilnResult KILN_CALL api_mark_preset(uint64_t key, uint64_t pick, uint32_t flags) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_PRESETS)) return KILN_ERR_UNAVAILABLE;
+    return g_core.presets().mark(key, pick, flags);
+}
+KilnResult KILN_CALL api_draft_preset(const uint8_t* setup44, uint64_t pick) { return g_core.draft_preset(setup44, pick); }
+
 const KilnCharacterEditorApi kTable = {
     {sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION},
     &api_status,
@@ -1226,6 +1361,9 @@ const KilnCharacterEditorApi kTable = {
     &api_poll_events,
     &api_open,
     &api_cancel_open,
+    &api_set_presets,
+    &api_mark_preset,
+    &api_draft_preset,
 };
 
 // ---- Sigdb resolution & hook installation ----
@@ -1319,6 +1457,9 @@ bool load_preview_layout(std::string* why) {
 void shutdown() {
     g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_OPEN, std::memory_order_relaxed);
     g_core.disable_open();
+    g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed);
+    g_presets_ready.store(false, std::memory_order_relaxed);
+    g_core.presets().clear();
 }
 
 void initialize(const KilnApi* api, KilnOwner owner) {
@@ -1339,6 +1480,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
+        report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client only");
         return;
     }
 
@@ -1355,6 +1497,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         report_cap(kCapNative, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         report_cap(kCapOpen, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
+        report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "kiln.gate.functions unavailable");
         return;
     }
 
@@ -1459,6 +1602,34 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         } else {
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_OPEN, std::memory_order_relaxed);
             report_cap(kCapOpen, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
+        }
+    }
+
+    // Mods' presets in the first tab: every route of a pick has to be closed, or no tile is offered. Nothing is hooked here.
+    {
+        const char* why = nullptr;
+        uint32_t code = KILN_CAP_REASON_SYMBOL_MISSING;
+        int64_t resync = 0;
+        if (g_caps && kiln_caps_held(g_caps, ks(kCapPresets))) {
+            why = "held by client policy";
+            code = KILN_CAP_REASON_POLICY;
+        } else if (!g_subs.build_tabs_after.ok() || !g_subs.tab_bar_override.ok() || !g_subs.option_grid_override.ok()) {
+            why = "the hooks of the page's tabs are off (ui.character_editor.native)";
+        } else if (!feat(kCapPresets) || !cst("ui/customization_page.grid_resync", &resync) || resync <= 0 ||
+                   !gf::ui::customizationOptionGrid::tap_tilePicture::is_resolved(gf) ||
+                   !gf::ui::customizationOptionGrid::tap_tileEnd::is_resolved(gf) ||
+                   !gf::ui::barberPage::tap_changed::is_resolved(gf)) {
+            why = "sigdb feature ui.character_editor.presets did not resolve on this client build";
+        }
+        if (why) {
+            report_cap(kCapPresets, KILN_CAP_UNAVAILABLE, code, why);
+            logf(KILN_LOG_INFO, "character_editor: mods' presets in the first tab unavailable (%s)", why);
+        } else {
+            g_l.presets.tab_stride = static_cast<size_t>(g_l.tab_stride);
+            g_l.presets.page_tab = static_cast<size_t>(g_l.page_current_tab);
+            g_l.presets.page_resync = static_cast<size_t>(resync);
+            g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed);
+            report_cap(kCapPresets, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
         }
     }
 

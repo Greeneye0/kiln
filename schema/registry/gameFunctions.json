@@ -25982,7 +25982,60 @@
           "reg": "rdx"
         }
       ],
-      "returns": "bool"
+      "returns": "bool",
+      "taps": [
+        {
+          "name": "tilePicture",
+          "symbol": "ui/CustomizationTilePictureTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "imageIdPtr",
+              "reg": "rax",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "option",
+              "reg": "rdi",
+              "type": "u64"
+            },
+            {
+              "name": "tabType",
+              "reg": "r13b",
+              "type": "u8"
+            },
+            {
+              "name": "stack",
+              "reg": "rsp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "Before an option tile's picture is drawn inside CustomizationOptionGrid: rax points to the stack u32 image id, rsp+0x40 is the tile's UiChildFrame, rdi the option's index in the tab."
+        },
+        {
+          "name": "tileEnd",
+          "symbol": "ui/CustomizationTileEndTap",
+          "mode": "observe",
+          "checked": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "option",
+              "reg": "rdi",
+              "type": "u64"
+            },
+            {
+              "name": "tabType",
+              "reg": "r13b",
+              "type": "u8"
+            }
+          ],
+          "notes": "After an option tile's picture, lock and border are drawn and before its click test, inside the tile's frame: rdi is the option's index in the tab."
+        }
+      ]
     },
     {
       "id": "ui.barberPage",
@@ -26010,7 +26063,31 @@
           "reg": "rdx"
         }
       ],
-      "returns": "void"
+      "returns": "void",
+      "taps": [
+        {
+          "name": "changed",
+          "symbol": "ui/BarberChangedTap",
+          "mode": "modify",
+          "checked": true,
+          "capability": "ui.character_editor.presets",
+          "reads": [
+            {
+              "name": "changed",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "writes": [
+            {
+              "name": "changed",
+              "reg": "r15b",
+              "type": "u8"
+            }
+          ],
+          "notes": "After the barber compared the draft with the setup it opened with: changed (0 or 1) enables Apply and Reset and makes leaving ask first."
+        }
+      ]
     },
     {
       "id": "ui.pushCustomizationUpdate",
