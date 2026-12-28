@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <future>
 #include <map>
 #include <set>
 #include <string>
@@ -1283,12 +1284,33 @@ void review_owner_creation() {
           "retirement between the liveness check and insertion: no orphan layer");
 }
 
+void terrain_while_creating() {
+    reset();
+    Want w;
+    auto d = desc("Dungeon");
+    d.flags = KILN_MAP_LAYER_HIDE_TERRAIN;
+    KilnHandle h = 0;
+    std::future<bool> mid;
+    // The second owner check runs under the writer's lock. The terrain mid must read the
+    // previously published state even if a mod's registration thread stalls there.
+    eng.after_owner_check = [&] {
+        eng.after_owner_check = [&] {
+            mid = std::async(std::launch::async, [] { return g_layers->hides_terrain(); });
+            CHECK(mid.wait_for(std::chrono::seconds(2)) == std::future_status::ready, "terrain never waits on a writer");
+        };
+    };
+    CHECK(g_layers->create(77, &d, &draw_cb, nullptr, &w, &h) == KILN_OK, "terrain layer created");
+    CHECK(mid.valid() && !mid.get() && g_layers->hides_terrain(), "terrain sees a whole publication");
+    g_layers->destroy(h);
+}
+
 }  // namespace
 
 int main(int argc, char**) {
     Layers layers(eng);
     g_layers = &layers;
     review_owner_creation();
+    terrain_while_creating();
     review_fault_name();
     if (argc > 1) {
         std::printf("map layers review: %d passed, %d failed\n", g_pass, g_fail);

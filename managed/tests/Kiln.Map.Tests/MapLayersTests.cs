@@ -278,6 +278,24 @@ public sealed unsafe class MapLayersTests : MapTestBase, IDisposable
         Assert.Equal(1f, Created[3].Desc.Transparency);
     }
 
+    // since 1.0 (kiln#453): the flag goes only to a kiln.map that knows it; an older one would refuse the whole desc
+    [Fact]
+    public void HidesTerrainReachesAKilnMapThatKnowsIt()
+    {
+        var hides = new MapLayerOptions("Dungeon") { HidesTerrain = true };
+        Assert.True(Add(options: hides).HidesTerrain);
+        Assert.Equal(0u, Created[0].Desc.Flags);                                  // kiln.map v4: left out
+        _table->Header.Size = (uint)sizeof(MapHoldNative.Table);                  // only the size is read
+        var layer = Add(options: hides);
+        Assert.Equal(2u, Created[1].Desc.Flags);                                  // KILN_MAP_LAYER_HIDE_TERRAIN
+        layer.Visible = false;
+        Assert.Equal(3u, Updates[^1].Desc.Flags);
+        layer.HidesTerrain = false;
+        Assert.Equal(MapLayersNative.Hidden, Updates[^1].Desc.Flags);
+        Assert.False(Add("Plain").HidesTerrain);
+        Assert.Equal(0u, Created[2].Desc.Flags);
+    }
+
     [Fact]
     public void ADisplayNameIsRequiredAndTheOptionsChecked()
     {

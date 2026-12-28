@@ -88,6 +88,18 @@ KilnResult game_rules_set(KilnOwner owner, const KilnMarkerGameRule* rules, uint
 KilnResult game_rows_detail_copy(KilnMarkerGameRowDetail* rows, uint32_t capacity, uint32_t* count, uint64_t* step);
 KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step);  // admission, visibility notes (appended), the native map list, the frame snapshot
 
+// kiln.markers.map v5 (surfaces.cpp): rules for single markers, the markers not found yet, a mod's own kinds
+KilnResult marker_rules_set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t count);
+KilnResult marker_rule_hits_copy(KilnMarkerRuleHit* hits, uint32_t capacity, uint32_t* count, uint64_t* step);
+KilnResult hidden_watch_set(KilnOwner owner, uint32_t on);
+KilnResult kind_add(KilnOwner owner, const KilnMarkerKind* kind, uint32_t* type);
+KilnResult kind_remove(KilnOwner owner, uint32_t type);
+KilnResult kinds_copy(KilnMarkerKind* kinds, uint32_t capacity, uint32_t* count);
+KilnResult kind_set_on(uint32_t type, uint32_t on);
+KilnResult kind_subscribe(KilnOwner owner, KilnMarkerKindFilterFn fn, void* user);
+// A game client's Store icon check: the catalog's answer, and yes for a kind of a mod's own.
+IconAnswer icon_answer(uint32_t id, void* ctx);
+
 // kiln.markers.map v4 (pin_size.cpp): the size of the player's own map pins
 KilnResult pin_scale_set(KilnOwner owner, double scale);
 KilnResult pin_scale_get(double* scale);

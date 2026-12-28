@@ -4,23 +4,36 @@
 - `static AddLayer(MapLayerOptions options, MapLayerDrawHandler draw) -> MapLayer` `0.2.49` — Adds a layer owned by the calling mod: Kiln calls `draw` each frame the map shows it.
 - `static Available { get; } -> bool` — The map view is read on this client (capability `map.view`).
 - `static CanControl(MapOperation operation) -> bool` `0.2.39` — `operation` is available on this game build and Kiln.
+- `static CanHideTerrain { get; } -> bool` `1.0.0` — A layer's `MapLayerOptions.HidesTerrain` works on this client and game version (capability `map.hide_terrain`).
 - `static CanSetZoomSteps { get; } -> bool` `0.2.41` — `Map.SetZoomSteps` works here (capability `map.zoom`).
+- `static CanTintPlayerArrows { get; } -> bool` `1.0.0` — `Map.TintPlayerArrows` works on this client and game version (capability `map.arrow_tint`).
 - `static CanvasesAvailable { get; } -> bool` `0.2.61` — Map canvases draw on this client and game version (capability `map.canvas`).
 - `static CanvasesUnavailableReason { get; } -> string` `0.2.61` — Why `Map.CanvasesAvailable` is false, in plain words; "" when it is true.
 - `static CanvasRotationAvailable { get; } -> bool` `1.0.0` — A map canvas can be turned (`MapCanvasView.Rotation`) on this client and game version (capability...
+- `static Card { get; } -> MapCard?` `1.0.0` — The hover card the map showed in its last frame, with the texts as the player reads them (a name a mod gave the...
+- `static CardAvailable { get; } -> bool` `1.0.0` — The world map's hover card can be read here (capability `map.card`).
 - `static CenterOn(WorldPosition position, int? zoomStep = null, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Centres the map that shows on `position` with the map's own focus, the one the game's map uses to show a marker: the...
+- `static ClearSelection() -> MapSelectResult` `1.0.0` — Selects nothing on the open map and closes the selected marker's menu.
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
 - `static Close() -> Task<MapControlResult>` `0.2.39` — Closes the map that shows now, with the game's own close: as if the player pressed Escape (the game's close sound...
 - `static Close(MapScreen screen) -> Task<MapControlResult>` `0.2.39` — Closes the map only while `screen` still shows (a handle from `Map.State` or a click's `MapView.Screen`): once the...
 - `static ControlUnavailableReason(MapOperation operation) -> string` `0.2.39` — Why `operation` is not available here ("" when it is).
 - `static CursorPosition { get; } -> WorldPosition?` `0.2.47` — The current foreground game-window pointer on the open map, in world metres (height zero), or null outside the...
 - `static DrawCanvas(MapCanvasView view) -> MapCanvas` `0.2.61` — Shows a part of the game's world map in a rectangle of the HUD, owned by the calling mod: from the next UI frame of...
+- `static Filters { get; } -> IReadOnlyList<MapFilterState>?` `1.0.0` — The world map's marker filters as the player has them now, in the game's order; also with the map closed.
+- `static FiltersAvailable { get; } -> bool` `1.0.0` — `Map.Filters` can be read here (capability `map.filters`).
 - `static GameMarkersAvailable { get; } -> bool` `0.2.40` — This game build's map hover is read here: `MapView.GameMarker` names the game's marker under the cursor while the...
 - `static GameMarkersUnavailableReason { get; } -> string` `0.2.40` — Why `Map.GameMarkersAvailable` is false ("" when it is true).
+- `static Hold() -> MapHold` `1.0.0` — Holds the open world map while the calling mod drags something over it: the map does not move, zoom or glide, a...
+- `static HoldAvailable { get; } -> bool` `1.0.0` — `Map.Hold` works on this client and game version (capability `map.hold`).
+- `static HoldUnavailableReason { get; } -> string` `1.0.0` — Why `Map.HoldAvailable` is false, in plain words; "" when it is true.
+- `static IsHeld { get; } -> bool` `1.0.0` — A mod (any) holds the world map now.
 - `static IsOpen { get; } -> bool` — The game's world map is open now (the M screen or the in-game menu's map tab).
 - `static LayersAvailable { get; } -> bool` `0.2.49` — Map layers draw on this client and game version (capability `map.layers`).
 - `static LayersUnavailableReason { get; } -> string` `0.2.49` — Why `Map.LayersAvailable` is false, in plain words; "" when it is true.
 - `static LimitPan(MapWorldBounds bounds) -> IDisposable` `0.2.61` — Keeps the world map inside `bounds`, owned by the calling mod: from the map's next frame on, whatever moves the map...
+- `static MarkerSelectionAvailable { get; } -> bool` `1.0.0` — `Map.PointAt`, `Map.Select` and `Map.Selection` work on this client and game version (capability `map.select`).
+- `static MarkerSelectionUnavailableReason { get; } -> string` `1.0.0` — Why `Map.MarkerSelectionAvailable` is false, in plain words; "" when it is true.
 - `const MaxZoomSteps = 32 -> int` `0.2.41` — The largest number of scales `Map.SetZoomSteps` takes.
 - `static Open(MapScreenKind kind = MapScreenKind.Standalone) -> Task<MapControlResult>` `0.2.39` — Opens the map as the game's own UI asks for a screen: `MapScreenKind.Standalone` as the map key opens it...
 - `static OpenMenu(MapMenuTab tab) -> Task<MapControlResult>` `0.2.63` — Opens the in-game menu directly on `tab` from the game's HUD.
@@ -28,9 +41,16 @@
 - `static PanLimitOf(IDisposable limit) -> MapWorldBounds?` `1.0.0` — The bounds `limit` keeps the world map in now: a `Map.LimitPan` answer, as kiln.map holds it (the map keeps to the...
 - `static PanLimitsAvailable { get; } -> bool` `0.2.61` — Pan limits act on this client and game version (capability `map.pan_bounds`).
 - `static PanLimitsUnavailableReason { get; } -> string` `0.2.61` — Why `Map.PanLimitsAvailable` is false, in plain words; "" when it is true.
+- `static PlayerArrows { get; } -> IReadOnlyList<MapPlayerArrow>?` `1.0.0` — The player arrows as the world map draws them now, this player's and the others', built by the game's own function...
+- `static PlayerArrowsAvailable { get; } -> bool` `1.0.0` — `Map.PlayerArrows` can be read here (capability `map.players`).
+- `static PlayerArrowTint { get; } -> MapArrowTint?` `1.0.0` — The tint the player arrows have now, every mod's together (white: the game's own look), or null where tints do not...
+- `static PointAt(MapMarkerPick marker) -> MapHold` `1.0.0` — Makes the open map show its hover card for one marker as if the cursor were on it, for example for the row the...
+- `static Select(MapMarkerPick marker) -> MapSelectResult` `1.0.0` — Selects a marker on the open map as a click on it does: the map opens the marker's menu in its next frame.
+- `static Selection { get; } -> MapSelection?` `1.0.0` — What the open world map has selected now, and which of its menus is open; null while the map is not open or where...
 - `static SetZoomSteps(params float[] scales) -> IDisposable` `0.2.41` — Gives the map other zoom steps than the game's (its own are 2, 4, 8 and 16 on the measured builds, in the game's...
 - `static State { get; } -> MapState` `0.2.39` — The map's screen state of the last UI frame (see `MapState`).
 - `static SwitchTab(MapMenuTab tab, MapScreen screen = default(MapScreen)) -> Task<MapControlResult>` `0.2.39` — Switches the in-game menu (also the map key's map) to `tab`, as the game's own tab keys do; with `screen` only while...
+- `static TintPlayerArrows(MapArrowTint tint) -> IDisposable` `1.0.0` — Tints the player arrows on the world map until the handle is disposed or the mod unloads.
 - `static View { get; } -> MapView?` — The map's view now, in the game window's client pixels, or null while it is not open (or not `Map.Available`).
 - `static ZoomSteps { get; } -> IReadOnlyList<float>?` `1.0.0` — The calling mod's zoom steps: the scales of its newest `Map.SetZoomSteps` while that call's handle is held, as it...
 
@@ -82,6 +102,11 @@
 ## MapActionStatus `0.2.33` — How a map action ended.
 enum: Ok, Refused, Failed
 
+## MapArrowTint `1.0.0` — A tint for the world map's player arrows (`Map.TintPlayerArrows`): the game's picture times this colour, so white is the game's own look and an alpha below 255 makes...
+- `MapArrowTint(Color? Own = null, Color? Others = null)`
+- `Others { get; init; } -> Color?` — The other players' arrows, all of them, or null.
+- `Own { get; init; } -> Color?` — This player's arrow, or null.
+
 ## MapButton `0.2.33` — A mouse button on the map.
 enum: Left, Right, Middle, Back, Forward
 
@@ -117,6 +142,12 @@ enum: Drawn, Unavailable, NoFrame, NotPlaying, ScreenCovered, Hidden, MapNotRead
 - `VisibleWorld { get; } -> MapWorldBounds` — The world the rectangle shows: `MapCanvasView.World`, widened about its centre on the axis where the rectangle is...
 - `World { get; init; } -> MapWorldBounds` — The world to show, metres (x east, z north; finite, with an area).
 
+## MapCard `1.0.0` — The world map's hover card (`Map.Card`): the texts the game shows beside the marker under the cursor, in the player's language.
+- `MapCard(MapMarkerEntry Marker, string Title, string Text)`
+- `Marker { get; init; } -> MapMarkerEntry` — The marker the card is about.
+- `Text { get; init; } -> string` — The lines under it, "" with none.
+- `Title { get; init; } -> string` — Its title: for a quest marker the name the map gives the pin.
+
 ## MapClick `0.2.33` — A click on the world map: which button, where in the world, the marker under the cursor if any, and the map's view at the time.
 - `MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, WorldPosition Position, MapMarkerRef? Marker, MapView View)`
 - `Button { get; init; } -> MapButton` — The mouse button.
@@ -151,11 +182,22 @@ enum: None, Unavailable, NotOpen, StaleScreen, StaleSession, Busy, InputHeld, No
 - `static Shown { get; } -> MapEntryState` — Shown and enabled.
 - `Visible { get; init; } -> bool` — It shows in the menu.
 
+## MapFilterState `1.0.0` — One row of the world map's marker filters: a marker type and whether the player has it shown.
+- `MapFilterState(MarkerIcon Icon, string DisplayName, int Category, bool Shown)`
+- `Category { get; init; } -> int` — The group of the filter menu it is in: the game's own number, which only says what belongs together.
+- `DisplayName { get; init; } -> string` — The registered kind's name or one made from the type's name ("Well Plant"), never null or empty.
+- `Icon { get; init; } -> MarkerIcon` — The marker type, the same ids as `Icons`.
+- `Shown { get; init; } -> bool` — The player has it switched on.
+
 ## MapFog `0.2.41` — The explored map (the game's fog of war) on this client: read it, reveal a disc of it, and scale the range the game reveals round the player.
 - `static CanRead { get; } -> bool` — The explored map can be read here (capability `map.fog`).
 - `static CanReveal { get; } -> bool` — `MapFog.Reveal` and `MapFog.ScaleDiscoveryRange` work here (capability `map.fog.reveal`).
+- `static CanSetLook { get; } -> bool` `1.0.0` — `MapFog.SetLook` works on this client and game version (capability `map.fog_look`).
 - `static DiscoveryRangeScale { get; } -> float` — The scale of the game's discovery range in force (1: the game's own; see `MapFog.ScaleDiscoveryRange`).
+- `static GameLook { get; } -> MapFogLook` `1.0.0` — How the game itself shows the unexplored area: a dark grey, fully opaque.
 - `static Grid { get; } -> MapFogGrid?` — The explored map's grid now, or null without a client world (the main menu, loading) or where it is not read...
+- `static Look { get; } -> MapFogLook?` `1.0.0` — How the world map shows the unexplored area now, every mod's look together (both values set), or null where looks do...
+- `static LookUnavailableReason { get; } -> string` `1.0.0` — Why `MapFog.CanSetLook` is false, in plain words; "" when it is true.
 - `const MaxRangeScale = 64 -> float` — The largest `MapFog.ScaleDiscoveryRange` scale.
 - `const MaxReadSide = 4096 -> int` — The largest side of one `MapFog.Read`, in texels.
 - `const MaxRevealRadius = 512 -> double` — The largest `MapFog.Reveal` radius in metres (one disc, one call of the game's discover; a larger area is several...
@@ -165,6 +207,7 @@ enum: None, Unavailable, NotOpen, StaleScreen, StaleSession, Busy, InputHeld, No
 - `static Read(int column, int row, int width, int height) -> MapFogMask?` — A copy of the texels of columns [`column`, + `width`) and rows [`row`, + `height`) of `MapFog.Grid` (texels off the...
 - `static Reveal(WorldPosition center, double radius) -> Task<MapFogRevealResult>` — Reveals a disc of the explored map with the game's own discover, as the player walking there would: the player's...
 - `static ScaleDiscoveryRange(float scale) -> IDisposable` — Scales the range the game reveals round the local player at each step (the game's own discovery range times `scale`)...
+- `static SetLook(MapFogLook look) -> IDisposable` `1.0.0` — Changes how the world map shows the unexplored area, until the handle is disposed or the mod unloads: only the...
 - `static UnavailableReason { get; } -> string` — Why reading or revealing is not available here ("" when both are).
 - `static WorldExtent { get; } -> Vector2?` `0.2.47` — The unrounded explored-map extent, X east and Y north in metres, or null before a current-session native extent is...
 
@@ -179,6 +222,11 @@ enum: None, Unavailable, NotOpen, StaleScreen, StaleSession, Busy, InputHeld, No
 - `TileTexels { get; init; } -> int` — Texels a tile's side.
 - `Width { get; init; } -> int` — Texels east (columns).
 - `WorldDepth { get; init; } -> double` — Metres the map covers north: row 0's north edge is at Z = this.
+
+## MapFogLook `1.0.0` — How the world map shows the unexplored area (`MapFog.SetLook`).
+- `MapFogLook(Color? Color = null, float? Opacity = null)`
+- `Color { get; init; } -> Color?` — Its colour (the alpha is not used: that is `Opacity`), or null.
+- `Opacity { get; init; } -> float?` — From 0 (the terrain shows everywhere) to 1 (the game's), or null.
 
 ## MapFogMask `0.2.41` — A copy of the explored map (or of a part of it) at one moment: one byte a texel, 0 unexplored to 255 explored (the game paints soft edges).
 - `Column { get; } -> int` — The grid column of this copy's first column.
@@ -281,11 +329,22 @@ enum: Hidden, Hint, Visible, Completed
 - `CancelledBy { get; } -> string?` — The id of the mod whose handler cancelled it first, or null.
 - `Click { get; } -> MapClick` — The press: the button, the modifiers, the world position, the Kiln marker under the cursor and the view.
 
+## MapHold `1.0.0` — The world map held by `Map.Hold`, or the marker a mod points at (`Map.PointAt`).
+- `Dispose() -> void` — Ends it.
+- `IsAlive { get; } -> bool` — `MapHold.State` is not `MapHoldState.Ended`: end the drag when it turns false.
+- `Marker { get; } -> MapMarkerPick?` — The marker pointed at, or null for a held map.
+- `Reason { get; } -> string` — Why it never took effect ("the map is not open"), or "".
+- `State { get; } -> MapHoldState` — What it does now, read from kiln.map at the call.
+
+## MapHoldState `1.0.0` — What a `MapHold` does now.
+enum: Ended, Waiting, Active
+
 ## MapLayer `0.2.49` — A mod's layer on the game's world map (`Map.AddLayer`).
 - `ClearLayer() -> void` — Forgets every key of the layer and starts its next tile generation: Supply calls made with an older generation are...
 - `DisplayName { get; set; } -> string` — The layer's name for players.
 - `Dispose() -> void` — Removes the layer.
 - `Fog { get; set; } -> MapFogPlacement` — Under the explored-map fog or over it.
+- `HidesTerrain { get; set; } -> bool` `1.0.0` — The map draws no terrain picture while this layer is visible (`MapLayerOptions.HidesTerrain`).
 - `IsDisposed { get; } -> bool` — The layer is gone: disposed, or its mod unloaded.
 - `Opacity { get; set; } -> float` — 0 (invisible) to 1 (the pixels' own alpha); clamped to 0..1.
 - `ReleaseTile(ulong key) -> void` — Forgets one key: `MapLayerFrame.DrawTile` says Missing from now on; Kiln recycles the GPU image once the GPU is done...
@@ -310,6 +369,7 @@ enum: Hidden, Hint, Visible, Completed
 - `MapLayerOptions(string DisplayName)`
 - `DisplayName { get; init; } -> string` — The layer's name for players, e.g. "Roads": shown wherever a mod or Kiln lists layers.
 - `Fog { get; init; } -> MapFogPlacement` — Under the explored-map fog (the default) or over it.
+- `HidesTerrain { get; init; } -> bool` `1.0.0` — While the layer is visible the map draws no terrain picture under it, for a map of another place (a dungeon's own).
 - `Opacity { get; init; } -> float` — 0 (invisible) to 1 (the default: the pixels' own alpha): multiplies every pixel's alpha.
 - `SortOrder { get; init; } -> int` — Within one fog placement, a lower number draws first (under higher numbers); equal numbers draw the older layer first.
 - `Visible { get; init; } -> bool` — On (the default) or off: an off layer is not drawn and its handler is not called; its tiles stay.
@@ -322,8 +382,27 @@ enum: Hidden, Hint, Visible, Completed
 - `Tiles { get; init; } -> int` — Tiles held (ready or pending).
 - `Uploaded { get; init; } -> long` — Tiles uploaded so far.
 
+## MapMarkerEntry `1.0.0` — One entry of the world map's marker list as it was read: the game's own marker, a Kiln marker or a free place the player clicked.
+- `DisplayName { get; } -> string` — Its name for players, never null or empty: the registered kind's name, the game's text of `MapMarkerEntry.NameTag`...
+- `DisplayNameSource { get; } -> DisplayNameSource` — Where `MapMarkerEntry.DisplayName` came from.
+- `Icon { get; } -> MarkerIcon` — Its marker type, the same ids as `Icons`.
+- `IsPlace { get; } -> bool` — Not a marker: a free place on the map the player clicked.
+- `MarkerId { get; } -> uint` — The game's id of the marker, 0 for some (a Kiln marker has none).
+- `NameTag { get; } -> uint` — The game's text tag of its name, or 0.
+- `Position { get; } -> WorldPosition` — Where it is, metres (height 0 where the game keeps none).
+
 ## MapMarkerKind `0.2.33` — What kind of map marker a `MapMarkerRef` is.
 enum: Kiln
+
+## MapMarkerPick `1.0.0` — Which marker of the world map is meant: the nearest one to `Position` within `MapMarkerPick.Radius` that fits `MapMarkerPick.Icon` and `MapMarkerPick.MarkerId`.
+- `MapMarkerPick(WorldPosition Position)`
+- `Icon { get; init; } -> MarkerIcon?` — Only a marker of this type, or null for any.
+- `MarkerId { get; init; } -> uint` — Only the marker with this id (`MapGameMarker.MarkerId`), or 0 for any.
+- `const MaxRadius = 1000 -> double` — The largest `MapMarkerPick.Radius`, metres.
+- `static Of(MapGameMarker marker) -> MapMarkerPick` — The marker the cursor was on (`MapView.GameMarker`).
+- `static Of(MapMarkerEntry marker) -> MapMarkerPick` — A marker read from the map (`Map.Selection`, `Map.Card`).
+- `Position { get; init; } -> WorldPosition` — Where to look, metres (`WorldPosition.Y` is not used).
+- `Radius { get; init; } -> double` — How far from `MapMarkerPick.Position` the marker may be, metres: more than 0, at most `MapMarkerPick.MaxRadius`.
 
 ## MapMarkerRef `0.2.33` — A marker under the cursor: a Kiln.Markers marker on the map (`MarkerSpec.Id` and the mod that set or sent it).
 - `MapMarkerRef(string Id, string Owner, MarkerSource Source, MarkerIcon Icon, WorldPosition Position)`
@@ -391,6 +470,13 @@ enum: Close, Open, SwitchTab, CenterOn, OpenMenu `0.2.63`
 - `static MarkerOwner(Func<MapActionRequest, EntityId?> ownerOf) -> MapPermission` — The owner of the marker the click was on: `ownerOf` says who owns it (the mod knows: a base's owner, its own...
 - `static Node(string node) -> MapPermission` — Players who hold the permission node `node` (Kiln.Permissions; register it with `Permissions.Register`).
 
+## MapPlayerArrow `1.0.0` — One player arrow of the world map, where the game draws it.
+- `MapPlayerArrow(WorldPosition Position, bool IsOwn, bool AtMarker, Vector2 MarkerOffset)`
+- `AtMarker { get; init; } -> bool` — Not where the player is: the small arrow the game draws beside a marker the player is counted at.
+- `IsOwn { get; init; } -> bool` — This player's.
+- `MarkerOffset { get; init; } -> Vector2` — With `AtMarker`: how far beside the marker, in the game's UI units, y down; else 0.
+- `Position { get; init; } -> WorldPosition` — Where it is, metres; beside a marker, the marker's place.
+
 ## MapRect `0.2.33` — A rectangle: `MapRect.X`, `MapRect.Y` its top-left corner.
 - `MapRect()`
 - `MapRect(float X, float Y, float Width, float Height)`
@@ -425,6 +511,23 @@ enum: Close, Open, SwitchTab, CenterOn, OpenMenu `0.2.63`
 
 ## MapScreenKind `0.2.39` — How the game shows its world map.
 enum: None, Standalone, MenuTab
+
+## MapScreenMenu `1.0.0` — The menu the world map itself has open.
+enum: None, MarkerList, Filters, Marker, PinEditor, Other
+
+## MapSelection `1.0.0` — What the open world map has selected (`Map.Selection`).
+- `MapSelection(MapMarkerEntry? Marker, MapScreenMenu Menu)`
+- `Marker { get; init; } -> MapMarkerEntry?` — The selected marker or free place, or null with none.
+- `Menu { get; init; } -> MapScreenMenu` — The map's menu that is open.
+
+## MapSelectRefusal `1.0.0` — Why `Map.Select` or `Map.ClearSelection` did nothing.
+enum: None, Unavailable, NotOpen, NoSuchMarker, Busy, WrongThread, Unloaded
+
+## MapSelectResult `1.0.0` — `Map.Select`'s answer.
+- `MapSelectResult(MapSelectRefusal Refusal, string Message)`
+- `Message { get; init; } -> string` — Why not, in words ("" when it worked).
+- `Ok { get; } -> bool` — It worked.
+- `Refusal { get; init; } -> MapSelectRefusal` — `MapSelectRefusal.None` when it worked.
 
 ## MapState `0.2.39` — The map's screen state of the last UI frame: whether the map shows and how, the in-game menu's tab, the map's centre and zoom, and the screen's handle.
 - `MapState(bool IsOpen, MapScreenKind Screen, MapMenuTab Tab, MapScreen Handle)`

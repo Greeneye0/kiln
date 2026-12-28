@@ -1,0 +1,320 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map since 1.0 (kiln#453 points 1, 4 and 8): the held map, the map's selected marker, a marker shown as if the cursor were on it and the texts of the hover card. ui/MapInput (once per map frame, before the map draws) calls ui/MapViewportUpdate(view, action*, suppress): the mouse handler inside it marks a press in map/view.press .. map/view.press_last, pans while one is marked and answers the click the free place under the cursor is chosen with. A click on a marker is made in the marker's own draw and writes map/screen.selected, whose menu the next MapInput opens. The card (ui/MapHoverRead) shows map/screen.tooltip in front of the rectangle map/screen.anchor. Static analysis of clients 27234833 and 27410447; nothing of it was run. Evidence: docs/re/map.md section 17.",
+  "symbols": {
+    "@map/Screen.view": {
+      "comment": "ui/MapInput's second argument is the map screen; its view block is [screen + map/screen.view] (27410447 0xc3d439).",
+      "find": [
+        {
+          "pattern": "4C 8B 6A {map/screen.view:d8} 33 C9 48 8B F2 44 8B F9",
+          "scope": {
+            "symbol": "ui/MapInput",
+            "size": 128
+          }
+        }
+      ]
+    },
+    "@map/Screen.selected": {
+      "comment": "The screen's open sub-menu (0 none, 1 choose a marker in the list, 2 the filters, 3 a marker's or place's menu, 4 the pin editor) and its selected entry, whose menu MapInput draws (27410447 0xc3d466).",
+      "find": [
+        {
+          "pattern": "0F B6 82 {map/screen.menu:d32} 40 32 FF 4C 8B B2 {map/screen.selected:d32}",
+          "scope": {
+            "symbol": "ui/MapInput",
+            "size": 128
+          }
+        }
+      ]
+    },
+    "@map/Screen.place": {
+      "comment": "A click on no marker (action 5, nothing under the cursor) makes the screen's own entry for the free place the selected one (27410447 0xc3d7a7).",
+      "find": [
+        {
+          "pattern": "48 83 7E 28 00 75 ?? 80 BD ?? ?? ?? ?? 05 75 ?? F3 41 0F 10 45 2C 48 8D 56 {map/screen.place:d8}",
+          "scope": {
+            "symbol": "ui/MapInput",
+            "size": 1200
+          }
+        }
+      ]
+    },
+    "@map/Screen.anchor": {
+      "comment": "The hover card stands beside this rectangle (x, y, width, height in the map's UI units) when it has an entry (27410447 0xc3c961).",
+      "find": [
+        {
+          "pattern": "0F 10 B6 {map/screen.anchor:d32} F3 44 0F 10 96 ?? ?? ?? ?? F3 44 0F 10 9E ?? ?? ?? ?? 44 0F 28 EE",
+          "scope": {
+            "symbol": "ui/MapHoverRead",
+            "size": 1024
+          }
+        }
+      ]
+    },
+    "@map/View.press": {
+      "comment": "The viewport's mouse handler marks button 1's press in map/view.press unless button 2 is down, button 2's in the next byte (27410447 0xd68a76).",
+      "find": [
+        {
+          "pattern": "41 80 FC 01 75 0D 38 43 ?? 75 08 44 88 63 {map/view.press:d8} 41 0F B6 C4"
+        }
+      ]
+    },
+    "@map/View.glide": {
+      "comment": "A press clears the map's glide, two pairs of floats (27410447 0xd68abd).",
+      "find": [
+        {
+          "pattern": "F2 0F 11 0E 4C 89 BB {map/view.glide:d32} 4C 89 BB ?? ?? ?? ?? 44 38 3F"
+        }
+      ]
+    },
+    "@map/View.press_last": {
+      "comment": "The three drag marks behind the presses, read for the action (27410447 0xd68117).",
+      "find": [
+        {
+          "pattern": "80 7B ?? 00 75 34 80 7B ?? 00 75 2E 80 7B {map/view.press_last:d8} 00 75 28 80 F9 03",
+          "scope": {
+            "symbol": "ui/MapViewportUpdate",
+            "size": 1024
+          }
+        }
+      ]
+    },
+    "@map/Screen.point": {
+      "comment": "Where MapCanvas puts a point of the map on the screen: point * zoom + pivot + half the frame - pan (27410447 0xc440d9; the offsets are the ones map.pan_bounds and map.canvas capture).",
+      "find": [
+        {
+          "pattern": "F3 41 0F 10 85 88 01 00 00 F3 41 0F 58 85 C8 01 00 00 F3 0F 5E F3 F3 41 0F 5C 85 D0 01 00 00 F3 0F 11 63 14"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "map/screen.view": {
+      "min_votes": 1
+    },
+    "map/screen.menu": {
+      "min_votes": 1
+    },
+    "map/screen.selected": {
+      "min_votes": 1
+    },
+    "map/screen.place": {
+      "min_votes": 1
+    },
+    "map/screen.anchor": {
+      "min_votes": 1
+    },
+    "map/view.press": {
+      "min_votes": 1
+    },
+    "map/view.press_last": {
+      "min_votes": 1
+    },
+    "map/view.glide": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "map.hold": {
+      "symbols": [
+        "ui/MapInput",
+        "ui/MapViewportUpdate",
+        "ui/MapHoverRead",
+        "@map/Screen.view",
+        "@map/Screen.selected",
+        "@map/View.press",
+        "@map/View.press_last",
+        "@map/View.glide"
+      ],
+      "constants": [
+        "map/screen.view",
+        "map/screen.menu",
+        "map/screen.selected",
+        "map/screen.tooltip",
+        "map/view.press",
+        "map/view.press_last",
+        "map/view.glide"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/screen.view": 8,
+              "map/screen.menu": 248,
+              "map/screen.selected": 344808,
+              "map/screen.tooltip": 40,
+              "map/view.press": 100,
+              "map/view.press_last": 104,
+              "map/view.glide": 344
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/screen.view": 8,
+              "map/screen.menu": 248,
+              "map/screen.selected": 344808,
+              "map/screen.tooltip": 40,
+              "map/view.press": 100,
+              "map/view.press_last": 104,
+              "map/view.glide": 344
+            }
+          }
+        ],
+        "runtime_requirement": "ui_map_hold.cpp requires these client SHAs (sigdb::qualified), the anchors and the constants. The link on ui/MapViewportUpdate goes in with the first hold."
+      }
+    },
+    "map.select": {
+      "symbols": [
+        "ui/MapInput",
+        "ui/MapHoverRead",
+        "@map/Screen.view",
+        "@map/Screen.selected",
+        "@map/Screen.place",
+        "@map/Screen.anchor",
+        "@map/Screen.point"
+      ],
+      "constants": [
+        "map/screen.view",
+        "map/screen.menu",
+        "map/screen.selected",
+        "map/screen.place",
+        "map/screen.anchor",
+        "map/screen.tooltip",
+        "map/view.zoom",
+        "map/view.size",
+        "map/view.frame",
+        "map/view.cursor",
+        "map/view.pivot",
+        "map/view.pan",
+        "markers/main.capacity_offset",
+        "markers/custom.capacity_offset",
+        "markers/special.capacity_offset",
+        "markers/labels.capacity_offset",
+        "markers/list.capacity",
+        "markers/entry.size",
+        "markers/entry.position",
+        "markers/entry.z",
+        "markers/entry.type",
+        "markers/entry.tag",
+        "map/entry.loca"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/screen.view": 8,
+              "map/screen.menu": 248,
+              "map/screen.selected": 344808,
+              "map/screen.place": 56,
+              "map/screen.anchor": 224,
+              "map/screen.tooltip": 40,
+              "map/view.zoom": 16,
+              "map/view.size": 56,
+              "map/view.frame": 448,
+              "map/view.cursor": 40,
+              "map/view.pivot": 392,
+              "map/view.pan": 464,
+              "markers/main.capacity_offset": 3612640,
+              "markers/custom.capacity_offset": 3776520,
+              "markers/special.capacity_offset": 4104280,
+              "markers/labels.capacity_offset": 3940400,
+              "markers/list.capacity": 1024,
+              "markers/entry.size": 160,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8,
+              "map/entry.loca": 56
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/screen.view": 8,
+              "map/screen.menu": 248,
+              "map/screen.selected": 344808,
+              "map/screen.place": 56,
+              "map/screen.anchor": 224,
+              "map/screen.tooltip": 40,
+              "map/view.zoom": 16,
+              "map/view.size": 56,
+              "map/view.frame": 448,
+              "map/view.cursor": 40,
+              "map/view.pivot": 392,
+              "map/view.pan": 464,
+              "markers/main.capacity_offset": 3612640,
+              "markers/custom.capacity_offset": 3776520,
+              "markers/special.capacity_offset": 4104280,
+              "markers/labels.capacity_offset": 3940400,
+              "markers/list.capacity": 1024,
+              "markers/entry.size": 160,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8,
+              "map/entry.loca": 56
+            }
+          }
+        ],
+        "runtime_requirement": "ui_map_hold.cpp requires these client SHAs, the anchors and the constants. It hooks nothing: it reads and writes the live map screen of the map.hover mid."
+      }
+    },
+    "map.card": {
+      "symbols": [
+        "markers/TooltipTexts",
+        "ui/MapHoverRead",
+        "@markers/Crosshair.title"
+      ],
+      "constants": [
+        "map/screen.tooltip",
+        "markers/entry.position",
+        "markers/entry.z",
+        "markers/entry.type",
+        "markers/entry.tag",
+        "map/entry.loca"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/screen.tooltip": 40,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8,
+              "map/entry.loca": 56
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/screen.tooltip": 40,
+              "markers/entry.position": 16,
+              "markers/entry.z": 32,
+              "markers/entry.type": 48,
+              "markers/entry.tag": 8,
+              "map/entry.loca": 56
+            }
+          }
+        ],
+        "runtime_requirement": "ui_map_hold.cpp requires these client SHAs. The link on markers/TooltipTexts goes in with the first read of the card."
+      }
+    }
+  }
+}

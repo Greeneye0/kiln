@@ -383,11 +383,12 @@ enum: EntityGone, ImpactGone, Replaced
 
 ## TestKit.FakeOutline `0.2.13` — An outline request as the kit's kiln.render holds it (`HarnessOutlines`).
 - `FakeOutline(EntityId Entity, Color Color, bool Pulse, int Priority, TimeSpan? Duration, OutlineState State, OutlineReason Reason, int Group, bool ColorShared, string Owner)`
-- `Color { get; init; } -> Color` — The colour asked for.
-- `ColorShared { get; init; } -> bool` — A third colour: it shows with the nearest other colour's group.
+- `Color { get; init; } -> Color` — The colour asked for now (`WorldOutline.SetColor` changes it).
+- `ColorShared { get; init; } -> bool` — One colour too many: it shows with the nearest other colour's group.
 - `Duration { get; init; } -> TimeSpan?` — How long it lasts (null: until removed).
 - `Entity { get; init; } -> EntityId` — The outlined entity.
-- `Group { get; init; } -> int` — The game's highlight group its colour uses (4 or 5) while shown, 0 otherwise.
+- `Group { get; init; } -> int` — The game's highlight group its colour uses (4 to 7) while shown, 0 otherwise.
+- `Live { get; init; } -> bool` `1.0.0` — Asked with `SilhouetteShape.Live`: a living copy of the model through walls (no models are drawn here).
 - `Owner { get; init; } -> string` — Who asked: the mod's id, or `kiln`.
 - `Priority { get; init; } -> int` — The request's priority.
 - `Pulse { get; init; } -> bool` — The colour breathes.

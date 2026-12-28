@@ -24,7 +24,7 @@ src      = ["tools/pipe/*.py", "tools/pipe/lab/**", "labs/EVENTS.md", "labs/READ
             "managed/services/Kiln.Items/Data/items.tsv", "managed/**/*.csproj", "managed/**/*.props", "managed/**/*.targets",
             # test_release_gate: the steps around the labs of a release
             "labs/*/scenario.toml", "pipeline/run/gate-*", "pipeline/run/last-release.py", "pipeline/run/dotnet-env.sh", "pipeline/checks/gate.toml", "pipeline/checks/lab.toml",
-            "pipeline/checks/last-release.toml", "pipeline/checks/managed.toml", "tools/release/lib/serverpack.py",
+            "pipeline/checks/last-release.toml", "pipeline/checks/managed.toml", "pipeline/steps.toml", "tools/release/lib/serverpack.py",
             "launcher/src-tauri/src/selfupdate/feed.rs"]
 needs    = ["git"]
 cores    = 1
