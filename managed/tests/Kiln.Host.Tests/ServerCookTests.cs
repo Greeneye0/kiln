@@ -738,11 +738,13 @@ public sealed class ServerCookTests : IDisposable
         Assert.True(File.Exists(Path.Combine(modDir, "assets", "cooked", "v.bin")), "a failed cook must preserve prior cooked files");
     }
 
-
     private void CheckLauncherInterop(string cli, string game, string folder, string python, string output,
         ServerCookPython.EnvironmentOverrides env, ServerCookPool.Budget budget, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return;
+        var write = TestContext.Current.TestOutputHelper!;
+        // This is an installed mod, not an author's source project.
+        File.Delete(Path.Combine(folder, "CMakeLists.txt"));
         var kiln = Path.Combine(game, "kiln");
         var data = Path.Combine(kiln, "data");
         var mods = Path.Combine(kiln, "mods");
@@ -780,9 +782,10 @@ public sealed class ServerCookTests : IDisposable
             var result = ServerCookJobRunner.RunProcess(cli, ["run", "test"], _root, vars,
                 TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(60), 0, null, ct);
             Assert.True(result.Succeeded, result.Tail);
-            Assert.DoesNotContain("warning: could not cook", result.Tail);
-            Assert.True(Regex.Matches(result.Tail, "cooking mod ").Count == count, result.Tail);
-            Console.WriteLine($"Pre-launch cook count: {count}. {result.Tail}");
+            var ran = Regex.Matches(result.Tail, "cooking mod ").Count;
+            write.WriteLine($"Pre-launch cook count: {ran}. {result.Tail}");
+            Assert.False(result.Tail.Contains("warning: could not cook", StringComparison.Ordinal), result.Tail);
+            Assert.Equal(count, ran);
         }
         void Host(int count)
         {
@@ -793,7 +796,7 @@ public sealed class ServerCookTests : IDisposable
             var log = string.Join(" | ", host.Logs.Select(x => x.Text));
             Assert.True(result.DueCount == count && result.CookedCount == count && result.RanCook == (count != 0), log);
             Assert.Empty(result.CookWarnings);
-            Console.WriteLine($"Server preflight due {result.DueCount}, cooked {result.CookedCount}. {log}");
+            write.WriteLine($"Server preflight due {result.DueCount}, cooked {result.CookedCount}. {log}");
         }
         void CheckFiles()
         {
@@ -803,7 +806,7 @@ public sealed class ServerCookTests : IDisposable
                 var (listed, intact) = ServerCookHash.CheckReceipts(game, mod);
                 Assert.True(listed > 0 && intact, mod);
                 Assert.True(File.Exists(Path.Combine(mod, "assets", "cooked", "clip_idle.bin")), mod);
-                Console.WriteLine($"{Path.GetFileName(mod)}: {listed} receipt entries intact");
+                write.WriteLine($"{Path.GetFileName(mod)}: {listed} receipt entries intact");
             }
         }
         File.Delete(Path.Combine(folder, "assets", "cooked", "clip_idle.bin"));
