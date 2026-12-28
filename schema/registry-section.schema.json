@@ -4978,6 +4978,8 @@
         "field": {
           "enum": [
             "maxAltars",
+            "animatedBodyMemory",
+            "animatedBodies",
             "uiTextureBytes",
             "giftingRange"
           ]

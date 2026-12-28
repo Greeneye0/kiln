@@ -675,6 +675,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterHeapCreate` | Create Water Simulation | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterHeapCreate` | - |
 | `build.waterUsedBudget` | Get Used Water Budget | both | any | internal | observe, after | `build.water_store_dynamic` | `build/WaterUsedBudget` | - |
 | `build.waterDisplayCreate` | Create Water Display | client | any | internal | observe, after | `build.water_display_dynamic` | `build/WaterDisplayCreate` | - |
+| `build.animatedBodiesCreate` | Create Animated Bodies Store | both | any | internal | before, after | `build.body_store_dynamic` | `build/AnimatedBodiesCreate` | - |
 | `visuals.bodyEquipmentWorker` | Draw Character Body | client | jobWorker | internal | taps only | `visuals.body_colors` | `body/EquipmentWorker` | bodyColors, hairGradient |
 | `visuals.gradientLookup` | Colour Gradient Lookup | client | any | internal | call | `visuals.hair_colors` | `body/GradientLookup` | - |
 | `ui.customizationPage` | Character Customization Page | client | clientMain | internal | before, after | `ui.character_editor.native` | `ui/CustomizationPage` | - |
@@ -8318,6 +8319,16 @@ Makes a player's water display object and its WaterData_Client TLSF heap when th
 - Symbol: `build/WaterDisplayCreate` (client, any, win64)
 - Stability: internal; capability: `build.water_display_dynamic`
 - Parameters: parent: opaquePtr (rcx)
+- Returns: `opaquePtr`
+
+### `build.animatedBodiesCreate`
+
+Makes the store of the bodies a world animates (players, creatures, villagers) in that world's own TLSF heap: once for the server's world, once each for a player's display and prediction (native/services/build/body_store.cpp).
+
+- Stable id: `0x0036052b`
+- Symbol: `build/AnimatedBodiesCreate` (both, any, win64)
+- Stability: internal; capability: `build.body_store_dynamic`
+- Parameters: params: opaquePtr (rcx)
 - Returns: `opaquePtr`
 
 ### `visuals.bodyEquipmentWorker`

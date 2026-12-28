@@ -9,6 +9,9 @@
     "docs/re/build.md#19-the-fog-voxelworlds-16-slot-job-queue-and-the-shroud-over-flame-altar-bases-past-the-16th-3312": [
       "## 19. The fog VoxelWorld"
     ],
+    "docs/re/build.md#20-the-heap-of-animated-bodies-10": [
+      "## 20. The heap of animated"
+    ],
     "docs/re/world.md#a-players-water-display-memory-since-020-dev3317": [
       "### A player's water"
     ],
@@ -175,6 +178,18 @@
     ],
     "native/services/build/block_runtime.cpp#provenance": [
       "int32_t provenance(void"
+    ],
+    "native/services/build/body_store.cpp#before_create": [
+      "void before_create(void"
+    ],
+    "native/services/build/body_store.cpp#install": [
+      "std::string install()"
+    ],
+    "native/services/build/body_store.h#heap_name": [
+      "inline std::string_view"
+    ],
+    "native/services/build/body_store.h#kMaxPlaces": [
+      "inline constexpr uint32_t kMaxPlaces"
     ],
     "native/services/build/build.cpp#kTable": [
       "const KilnBuildApi kTable"

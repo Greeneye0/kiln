@@ -5467,6 +5467,29 @@
           "min": 134217728,
           "max": 2147483647,
           "unit": "bytes"
+        },
+        "animatedBodyMemory": {
+          "id": 947,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 26214400,
+          "max": 2147483647,
+          "unit": "bytes"
+        },
+        "animatedBodies": {
+          "id": 948,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "joinedClient": "serverOnly",
+          "min": 2048,
+          "max": 65535
         }
       },
       "retired": {},
@@ -46186,6 +46209,31 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "build.animatedBodiesCreate": {
+          "id": 1323,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/AnimatedBodiesCreate",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "params:opaquePtr@rcx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "build.body_store_dynamic",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

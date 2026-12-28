@@ -22,6 +22,25 @@
       "doc": "The most Flame Altars the game allows at any Flame level: its altar check answers the smaller of balance.altarsPerFlameLevel at the world's Flame level and this. The game's own is 16, so raise both to allow more. The two are apart on purpose: the table is the progression (how many at each level), this is one ceiling over every level, and raising it past 16 is the choice to take what that costs, so a table edit (a relative one, add 5, too) never crosses 16 by itself; kiln.log says when the table asks for more than this allows. Past 16 the game's bases still count 16: altars past the 16th give build zones without the base features (comfort, base chests, survivor beds, animals, the journal), the network message of a world's zones counts them in one byte, and a player's game draws at most 32 zone borders at once.",
       "joinedClient": "restart"
     },
+    "animatedBodyMemory": {
+      "type": "int",
+      "min": 26214400,
+      "max": 2147483647,
+      "unit": "bytes",
+      "applies": "restart",
+      "ops": "number",
+      "doc": "Target room in bytes for animated players, creatures and villagers. The game starts with 44 MiB in the server world and 25 MiB on screen. A higher value requests growth for new worlds and sizes the first extra piece. Each piece is at most 256 MiB. Growth can continue past the target while the machine has memory to spare. Mods with player or villager states or an animation graph already request growth. Each process uses its own setting. Tests only since 1.0.",
+      "joinedClient": "serverOnly"
+    },
+    "animatedBodies": {
+      "type": "int",
+      "min": 2048,
+      "max": 65535,
+      "applies": "restart",
+      "ops": "number",
+      "doc": "Places for animated bodies in new server and display worlds. The game has 2,048. Each additional place needs a 4,048-byte record from creation. Kiln warns about untested increases and keeps the original count if it cannot verify enough contiguous space. The 16-bit list allows 65,535 places. Each process uses its own setting. Prediction keeps eight places. Tests only since 1.0.",
+      "joinedClient": "serverOnly"
+    },
     "uiTextureBytes": {
       "type": "int",
       "side": "client",

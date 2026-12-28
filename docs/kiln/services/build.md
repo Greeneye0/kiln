@@ -1461,6 +1461,32 @@ untouched):
   world's voxel usage plus a 16 MiB margin. Worlds that cross the threshold mid-session emit a warning in `kiln.log`
   and server chat for any already-connected incompatible peers.
 
+### Room for animated bodies (`kiln.bodies`, since 1.0)
+
+Each world's animated bodies live in one TLSF heap of a fixed size: 44 MiB in a server's world, 25 MiB for what a player sees,
+16 MiB for their prediction. With `build.body_store_dynamic`, `native/services/build/body_store.{h,cpp}` gives those heaps the same
+growth as the VoxelStore above, but only when something asks: `kiln.playeranim` for mods' player and villager states,
+`kiln.assets` for mods' animation graphs, or the limits registry (`limits.animatedBodyMemory`, `limits.animatedBodies`).
+
+- Before the first request there is no creation hook and Kiln leaves the heaps unread. After the last request goes away
+  `state()` returns `KILN_BODIES_GAME` for future worlds. Existing stores keep their policy until they close.
+- The before hook verifies the heap name and size, attaches the shared allocator and tests space for any extra places.
+  The after hook restores the original count. Prediction keeps eight places. A memory target changes the initial growth
+  step, normally 32 MiB. Steps double up to 256 MiB, subject to available memory and the size of the request.
+- Under pressure, all body heaps share one emergency allocation of up to 4 MiB. A failed request can leave a body still or
+  end the game. `refused` counts requests. One body can issue several.
+- Growth stays off if `bodyStoreDynamic` is false in `kiln/config/build.json` at the first request or the build is
+  unqualified. Only client 27410447 and server 27410843 have been inspected. `why()` and the log give the reason.
+
+A world tick reports growth and failures together. Once the peak reaches 85% of the original size, it includes a sample
+of up to 256 occupied records. Peak use includes the initial space check. Graph sizes are estimates from record pointers.
+No running game has been tested.
+
+The table is `native/core/abi/services/kiln_bodies.h`: `state`, `why`, `store` (one world's numbers), `kinds` (its bodies by graph),
+`sources_json` (who asked), and for Kiln's own services `want` and `ask`. C#: `AnimatedBodies` in Kiln.PlayerAnim
+([guide](../modding/animations.md#room-for-animated-bodies-since-10)). Lab commands of the debug channel: `bodystore` prints every
+store, `bodyballast <MiB>` fills the server world's (0 gives it back). Evidence: `docs/re/build.md` section 20.
+
 ## The `.kschem` format (version 1)
 Little-endian binary:
 

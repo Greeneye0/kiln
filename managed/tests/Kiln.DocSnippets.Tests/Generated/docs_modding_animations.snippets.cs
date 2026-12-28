@@ -263,3 +263,29 @@ public sealed class VillagerMovesMod : Mod
 }
 #line default
 }
+
+namespace DocSnippets.docs_modding_animations_9
+{
+    public sealed partial class Snippet : Mod
+    {
+#line 1531 "docs/kiln/modding/animations.md"
+[Command("bodies", Description = "Room for animated bodies on this server")]
+public void Bodies(CommandContext ctx)
+{
+    if (AnimatedBodies.Read(WorldKind.Server) is not { } store)
+    {
+        ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
+            ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
+            : "No watched server store is open");
+        return;
+    }
+    ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} failed requests");
+    foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
+        ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
+    foreach (var source in AnimatedBodies.Sources())
+        ctx.Reply($"{source.Mod} brings {source.What}");
+}
+#line default
+    }
+}

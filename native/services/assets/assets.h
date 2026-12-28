@@ -221,6 +221,8 @@ void report_resource_omission(const ResourceOmission& omission);
 // what is put while a world runs reaches them in the next one. store_world: a world of `kind` (KILN_WORLD_*) started or is
 // stopping (carry.cpp's world events). store_resource_late: `key` serves an override put while the worlds that run now ran.
 void store_world(uint32_t kind, bool started);
+// Tells kiln.bodies which mods' animation graphs are served (since 1.0); nothing while no mod has put one. Any thread, no lock held.
+void store_graphs_tell();
 bool store_resource_late(const KilnAssetKey* key);
 uint32_t store_resource_block(const KilnAssetKey* key, const void* data, size_t len);  // KILN_ASSETS_BLOCK_* (kiln_assets_internal.h)
 // Hook/list candidates copied inside a ReadGuard. Resolves only still-live matching puts under the store

@@ -1480,11 +1480,10 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   states. What is past that, in the machines' order in the graph and then by mod id and state name, is refused, each state
   with its reason.
 - **Every state costs memory, once per player.** The game keeps the animation of all players, villagers and creatures in one
-  block of a fixed size: 25 MB on a client and 44 MB on a server, 8 MB of either taken from the start. When it is full, the
-  game can stop with "Out of memory". A player takes about 0.7 MB of it without mods. 250 mod states add about 0.04 MB to
-  every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700 add 2 MB (worked out from the game's code, not measured). Kiln
-  doesn't refuse a state for this, so keep thousands of states to small groups: with 2,000, sixteen players close together
-  are too many for a client.
+  block of a fixed size: 25 MiB on a client and 44 MiB on a server, 8 MB of either taken from the start. A player takes about
+  0.6 MB of it without mods. 250 mod states add about 0.04 MB to every player, 480 add 0.24 MB, 2,000 add 0.8 MB and 5,700
+  add 2 MB (worked out from the game's code, not measured). Since 1.0 Kiln adds memory when the block is full:
+  [Room for animated bodies](#room-for-animated-bodies-since-10).
 - **More states can move others** to another nested machine at a later start. State ids stay, and nothing needs doing. A
   nested state's own `blendIn` counts when the state before it sits in the same nested machine; coming from anywhere else,
   the fade takes the length of the way in of one neighbour: the `like` of the first state in the machine it goes into, not
@@ -1499,6 +1498,71 @@ need the same mod and boot graph. Check the served state with `Find` after boot.
   `Attack_Unarmed_01` goes on to `Attack_Unarmed_02` but not straight on to `Attack_Unarmed_01`.
 - **Game updates.** A neighbour the game renames or removes refuses the states that name it; a format the merge cannot prove
   on a new game build turns all player states off, and the game's own graph stays.
+
+### Room for animated bodies (since 1.0)
+
+Players, creatures and villagers share a fixed heap in each world. A failed allocation can leave a body still or end the
+game. These estimates for player bodies come from the game code. Nobody has measured them in a running game.
+
+| States of mods in the player's graph | One player's body | On a server (44 MiB) | On a player's screen (25 MiB) |
+|---|---|---|---|
+| none | 0.60 MB | 63 | 30 |
+| 480 | 0.83 MB | 45 | 21 |
+| 2,000 | 1.38 MB | 27 | 12 |
+
+A creature costs what its own graph and skeleton need, so ask instead of guessing (below).
+
+**When Kiln adds memory.** Mods with player states, villager states, animation graphs or higher limits request growth for
+worlds opened after the request. An existing store keeps its policy until it closes. With no request Kiln leaves new stores
+alone. The normal steps start at 32 MiB and double up to 256 MiB. The size of a request and available memory can change
+the step. Kiln returns the extra memory when the heap closes.
+
+Each process handles its own stores. A 33.x client joining a 1.0 server keeps its 25 MiB display heap. A 1.0 client on a
+33.x server can request growth locally. Neither limit changes the join requirements. Only client 27410447 and server
+27410843 have been checked in code. If growth is off after a request, `AnimatedBodies.OffReason` explains why.
+
+**When a mod only spawns many of the game's own creatures,** nothing asks by itself. Ask with the
+[limits registry](registries/limits.md): `animatedBodyMemory` in bytes, and `animatedBodies` for more than 2,048 bodies in one
+world.
+
+**Read it.** `AnimatedBodies.Read` gives one world's room, and `AnimatedBodies.Kinds` what one body of each kind costs:
+
+```csharp
+[Command("bodies", Description = "Room for animated bodies on this server")]
+public void Bodies(CommandContext ctx)
+{
+    if (AnimatedBodies.Read(WorldKind.Server) is not { } store)
+    {
+        ctx.Reply(AnimatedBodies.Room == AnimatedBodyRoom.Off
+            ? $"Kiln adds no room here: {AnimatedBodies.OffReason}"
+            : "No watched server store is open");
+        return;
+    }
+    ctx.Reply($"{store.Bodies} of {store.Places} bodies, {store.UsedBytes >> 20} of {store.RoomBytes >> 20} MiB " +
+              $"(the game's own {store.GameBytes >> 20}), at most {store.PeakBytes >> 20}, {store.Refused} failed requests");
+    foreach (var kind in AnimatedBodies.Kinds(WorldKind.Server))
+        ctx.Reply($"{kind.Count} on graph {kind.Graph}: {kind.BytesEach >> 10} KiB each");
+    foreach (var source in AnimatedBodies.Sources())
+        ctx.Reply($"{source.Mod} brings {source.What}");
+}
+```
+
+`WorldKind.Server` answers on a server and in a hosting player's game, `WorldKind.Client` and `WorldKind.Prediction` in a
+player's own game. `Room` describes new stores. A late request can yield `Grows` while `Read` still returns null. After
+withdrawal, `Read` can still see a store opened earlier. `Kinds` scans every occupied record and estimates memory from its
+pointers. Counts can change during a read. Use it occasionally. `Sources` lists current state and graph requests.
+
+**When memory runs low.** After peak use reaches 85% of the original heap, Kiln logs a sample of up to 256 bodies on a
+world tick. Several expansions can appear in one report. The peak includes the check for extra places at creation.
+`Refused` counts failed allocation requests. Some failures leave a body still. Others can end the game even when Windows
+reports free memory. Across all body heaps Kiln can borrow one piece of up to 4 MiB from the reserve.
+
+**Other limits.** A world starts with 2,048 places. `limits.animatedBodies` requests more, up to the 16-bit limit of
+65,535. Each place takes a 4,048-byte record. Kiln warns about untested increases and keeps the original count if the
+larger array cannot fit in one allocation. Prediction keeps eight places. On screen the separate 8 MiB joint buffer holds
+about 1,700 models with the player's 102 joints. A model without room there may be skipped.
+
+Growth and higher counts still need in-game testing.
 
 ### Status
 

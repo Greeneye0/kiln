@@ -1320,6 +1320,7 @@ void KILN_CALL on_ready(void*) {
     const bool boot_profile = kiln::boot::collect(g_api, g_self, "assets", &prepare_boot, nullptr);
     // The resource system may already be up (services load after the game's early init on the client); try to bind.
     if (uintptr_t S = g_S.load()) on_resource_system_ready(S);
+    store_graphs_tell();  // graphs put before kiln.build was there
     // Load every mod's assets.json now, before the UI builds, so boot-time icons are served from the first frame. A boot
     // profile (chapter 08) loads them in kiln.boot's prepare instead, after OnBoot, still before the game's entry point.
     if (boot_profile)

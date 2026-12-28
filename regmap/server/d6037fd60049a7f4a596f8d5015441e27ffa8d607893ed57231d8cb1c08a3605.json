@@ -1744,10 +1744,12 @@
     "items.itemClass": "no lab round trip of it on this build yet",
     "items.overcharge": "no lab round trip of it on this build yet",
     "items.parryPower": "no lab round trip of it on this build yet",
-    "items.placedTemplate": "no lab round trip of its write on this build yet"
+    "items.placedTemplate": "no lab round trip of its write on this build yet",
+    "limits.animatedBodies": "Kiln has read and measured the game's store of animated bodies on the newest game builds only, not on this one",
+    "limits.animatedBodyMemory": "Kiln has read and measured the game's store of animated bodies on the newest game builds only, not on this one"
   },
   "regmap": 1,
-  "regmapDigest": "ec2dc1aabe63689dbb4e1edb63a33d9bf386040c02f6669f9552d4ac5528718a",
+  "regmapDigest": "63c8b5946b41bea9e7e9d38e88eff1f3c87d0ec0b4c2a02eb3f989f2cc090c36",
   "rows": {
     "abilities.buffs": "ok",
     "abilities.buffs[].duration": "ok",
@@ -2156,6 +2158,8 @@
     "items.visualTemplate": "ok",
     "knowledge.kind": "ok",
     "knowledge.skillPoints": "ok",
+    "limits.animatedBodies": "unmapped",
+    "limits.animatedBodyMemory": "unmapped",
     "limits.giftingRange": "ok",
     "limits.maxAltars": "ok",
     "loot.fixedRarity": "ok",

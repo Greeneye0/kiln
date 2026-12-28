@@ -6,6 +6,20 @@
     "unnamed": "limits"
   },
   "rows": {
+    "animatedBodyMemory": {
+      "paths": ["animatedBodyMemory"],
+      "conv": "int",
+      "read": "restart",
+      "backend": "hook",
+      "evidence": "sigdb build/bodies.server_heap (server 27410843 0x237a80 mov r8d,0x2c00000; the same call on client 27410447 0x4a21b0 for a hosted world) and build/bodies.client_heap (client 27410447 0x84adb5, 0x1900000): the TLSF heaps AnimationGraph_Server and AnimationGraph_Client that a world's animated bodies live in. Kiln does not change the sizes: kiln.build adds pools when the heap is full (kiln.bodies ask); docs/re/build.md section 20"
+    },
+    "animatedBodies": {
+      "paths": ["animatedBodies"],
+      "conv": "int",
+      "read": "restart",
+      "backend": "hook",
+      "evidence": "sigdb build/bodies.count (server 27410843 0x237ac9 and client 27410447 0x4a2200, 0x853e90: mov qword [params+0x28],0x800), the number of places createAnimationGraphSystem (server 0x75f120, client 0x926dd0) makes; its list of free places is 16 bits wide; docs/re/build.md section 20"
+    },
     "uiTextureBytes": {
       "paths": ["uiTextureBytes"],
       "conv": "int",

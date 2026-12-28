@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (kiln.build's one registry of grown TLSF heaps: the Solid and Fog VoxelStores and the water heap)
+// gate: binder worldState (kiln.build's one registry of grown TLSF heaps: the Solid and Fog VoxelStores, the water heaps and the heaps of animated bodies)
 // voxel_store_dynamic.cpp owns the registry, the one dispatch vtable every grown heap gets, and the
 // TlsfAllocator::destroy hooks that release Kiln's pools. A kind that is not a VoxelStore (the water heap since
 // 0.2.0-dev.33.17, water_store_dynamic.cpp) attaches its heap here and answers the vtable's alloc and free for its own
@@ -63,5 +63,16 @@ void water_store_free(vstore_dyn::InstanceSlot& st, void* self, void* ptr, uint8
 uint32_t water_store_closing(size_t index) noexcept;
 // After it, outside the lock: the kiln.log line.
 void water_store_closed(const vstore_dyn::DestroyOutcome& out, uint32_t game_answers) noexcept;
+
+// ---- body_store.cpp: the Bodies kind, the same four ----
+struct BodyStoreNotes {
+    uint8_t world = 0;     // kb::bodies::World
+    uint32_t refused = 0;  // calls that got no memory
+};
+void* body_store_alloc(vstore_dyn::InstanceSlot& st, void* self, size_t size, size_t align, uint8_t flags,
+                       uint8_t tag) noexcept;
+void body_store_free(vstore_dyn::InstanceSlot& st, void* self, void* ptr, uint8_t tag) noexcept;
+BodyStoreNotes body_store_closing(size_t index) noexcept;
+void body_store_closed(const vstore_dyn::DestroyOutcome& out, const BodyStoreNotes& notes) noexcept;
 
 }  // namespace kb

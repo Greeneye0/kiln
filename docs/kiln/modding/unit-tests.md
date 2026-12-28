@@ -903,6 +903,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.attributes | unavailable | `kiln.attributes` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.base_rules | unavailable | `kiln.base_rules` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.bases.client | unavailable | `kiln.bases.client` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.bodies | unavailable | `kiln.bodies` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.build | unavailable | `kiln.build` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.caps | unavailable | `kiln.caps` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.character_editor | unavailable | `kiln.character_editor` | no fake: the service finds no native table, so its own Available is false and its row says offline |

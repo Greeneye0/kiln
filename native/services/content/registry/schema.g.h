@@ -73,24 +73,24 @@ inline constexpr Registry kRegistries[] = {
     {12, "buffs", "1.0.0", false, true, "", false, 324, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id.", "name|description"},
     {13, "difficulty", "1.0.0", false, false, "", true, 331, 54, 4096u, "", ""},
     {14, "world", "1.0.0", false, false, "", true, 385, 14, 4096u, "", ""},
-    {15, "limits", "1.0.0", false, false, "", false, 399, 3, 4096u, "", ""},
-    {16, "lootRules", "1.0.0", false, false, "", true, 402, 5, 4096u, "", ""},
-    {17, "randomLoot", "1.0.0", false, false, "", true, 407, 16, 16384u, "", ""},
-    {18, "impacts", "1.0.0", false, true, "", true, 423, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
-    {19, "storage", "1.0.0", false, false, "", false, 428, 6, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
-    {20, "materials", "1.0.0", false, false, "", false, 434, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {21, "terrainMaterials", "1.0.0", false, false, "", false, 439, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
-    {22, "spawns", "1.0.0", false, false, "", true, 444, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
-    {45, "movement", "1.0.0", false, false, "", true, 454, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
-    {46, "difficultyPresets", "1.0.0", false, false, "", true, 468, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
-    {47, "difficultyUi", "1.0.0", false, false, "", true, 507, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
-    {48, "fog", "1.0.0", false, false, "", true, 536, 33, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
-    {49, "mapZoom", "1.0.0", false, false, "", true, 569, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
-    {50, "intro", "1.0.0", false, false, "", true, 571, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
-    {51, "mapMarkerLooks", "1.0.0", false, false, "", true, 575, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
-    {53, "knowledge", "1.0.0", false, false, "", false, 576, 2, 4096u, "", ""},
-    {675, "lore", "1.0.0", false, false, "", false, 578, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
-    {679, "fishing", "1.0.0", false, false, "", false, 578, 27, 4096u, "The catches, spots and spawn tables are the game's own; edit them.", "The game's spots name their spawn tables, and catch items name their catch templates."},
+    {15, "limits", "1.0.0", false, false, "", false, 399, 5, 4096u, "", ""},
+    {16, "lootRules", "1.0.0", false, false, "", true, 404, 5, 4096u, "", ""},
+    {17, "randomLoot", "1.0.0", false, false, "", true, 409, 16, 16384u, "", ""},
+    {18, "impacts", "1.0.0", false, true, "", true, 425, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
+    {19, "storage", "1.0.0", false, false, "", false, 430, 6, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "1.0.0", false, false, "", false, 436, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "1.0.0", false, false, "", false, 441, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "1.0.0", false, false, "", true, 446, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
+    {45, "movement", "1.0.0", false, false, "", true, 456, 14, 4096u, "A player template is the game's: the game makes every player's character from game:1_player, so a template a mod adds would make no character.", "A player template is never removed: every player's character is made from it."},
+    {46, "difficultyPresets", "1.0.0", false, false, "", true, 470, 39, 4096u, "Only the four named preset identities are supported by the game; Custom is a separate settings mode, not an added preset.", "The game must be able to find each named preset when a server starts or a world session is established."},
+    {47, "difficultyUi", "1.0.0", false, false, "", true, 509, 29, 4096u, "The menu's sliders are the game's: a mod changes their steps, it cannot add a slider.", "The menu reads every slider's steps: one cannot be removed, and its list keeps one step at least."},
+    {48, "fog", "1.0.0", false, false, "", true, 538, 33, 4096u, "The game has one fog setting: a mod changes its values, it cannot add another.", "The game's renderer needs its fog setting: it cannot be removed."},
+    {49, "mapZoom", "1.0.0", false, false, "", true, 571, 2, 4096u, "The map has one set of zoom levels: a mod changes their scales, it cannot add another set.", "The map needs its zoom levels: they cannot be removed."},
+    {50, "intro", "1.0.0", false, false, "", true, 573, 4, 4096u, "The game has one start-up sequence: a mod changes its timing, it cannot add another.", "The game plays its start-up sequence at every start: it cannot be removed."},
+    {51, "mapMarkerLooks", "1.0.0", false, false, "", true, 577, 1, 4096u, "The kinds of map markers are the game's: a mod changes how the map treats one, it cannot add a kind here.", "Every kind of marker stays the game's: one cannot be removed."},
+    {53, "knowledge", "1.0.0", false, false, "", false, 578, 2, 4096u, "", ""},
+    {675, "lore", "1.0.0", false, false, "", false, 580, 0, 4096u, "Lore notes are the game's own; change a note's title or text with SetTexts.", "Character saves record the pages a player has found by their ids.", "name|description"},
+    {679, "fishing", "1.0.0", false, false, "", false, 580, 27, 4096u, "The catches, spots and spawn tables are the game's own; edit them.", "The game's spots name their spawn tables, and catch items name their catch templates."},
 };
 
 inline constexpr Field kFields[] = {
@@ -494,6 +494,8 @@ inline constexpr Field kFields[] = {
     {0x000e000du, "world", "playableAreas[].max.y", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "playableAreas", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000e000eu, "world", "playableAreas[].max.z", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "playableAreas", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000f0001u, "limits", "maxAltars", Kind::Int, Kind::Int, true, true, 1.0, 255.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x000f03b3u, "limits", "animatedBodyMemory", Kind::Int, Kind::Int, true, true, 26214400.0, 2147483647.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "bytes", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x000f03b4u, "limits", "animatedBodies", Kind::Int, Kind::Int, true, true, 2048.0, 65535.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000f03b2u, "limits", "uiTextureBytes", Kind::Int, Kind::Int, true, true, 134217728.0, 2147483647.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "bytes", "", false, 0u, "", 0, Side::Client, "localOnly"},
     {0x000f0002u, "limits", "giftingRange", Kind::Float, Kind::Float, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00100001u, "lootRules", "rarityWeights.common", Kind::Float, Kind::Float, true, true, 0.0, 1000000000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
@@ -1176,6 +1178,8 @@ inline constexpr uint32_t world_playableAreas_max_x = 0x000e000cu;
 inline constexpr uint32_t world_playableAreas_max_y = 0x000e000du;
 inline constexpr uint32_t world_playableAreas_max_z = 0x000e000eu;
 inline constexpr uint32_t limits_maxAltars = 0x000f0001u;
+inline constexpr uint32_t limits_animatedBodyMemory = 0x000f03b3u;
+inline constexpr uint32_t limits_animatedBodies = 0x000f03b4u;
 inline constexpr uint32_t limits_uiTextureBytes = 0x000f03b2u;
 inline constexpr uint32_t limits_giftingRange = 0x000f0002u;
 inline constexpr uint32_t lootRules_rarityWeights_common = 0x00100001u;

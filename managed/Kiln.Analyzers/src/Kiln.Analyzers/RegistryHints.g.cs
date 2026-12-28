@@ -901,6 +901,8 @@ internal static class RegistryHints
     /// <summary>(game function, Kiln field): a hooks registry's field over the function a mod hooks.</summary>
     internal static readonly (string Function, string Field)[] Hooks = {
         ("altarlimit", "limits.maxAltars"),
+        ("bodies", "limits.animatedBodies"),
+        ("bodies", "limits.animatedBodyMemory"),
         ("giftrange", "limits.giftingRange"),
     };
 }
