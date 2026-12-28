@@ -77,6 +77,10 @@ inline uint32_t pixel_payload(uint32_t word) {
     return (word & 0xFFu) | (word >> 1 & 0xFF00u) | (word >> 2 & 0xFF0000u) | (((word >> 27) - 1u) & 1u) << 24;
 }
 // Another surface lies over the skin with this coverage (0..1): the word with that much less strength.
+// The same in GLSL (the strength's lowest bit is bit 16 of the word, the other four are bits 18..21), for a pixel with kPixelMark:
+//   uint s = (word >> 16 & 1u) | (word >> 17 & 30u);
+//   s = uint(float(s) * (1.0 - clamp(coverage, 0.0, 1.0)) + 0.5);
+//   word = (word & ~0x3D0000u) | (s & 1u) << 16 | (s & 30u) << 17;
 inline uint32_t cover_word(uint32_t word, float coverage) {
     const uint32_t p = pixel_payload(word), s = p >> kStrengthShift & kStrengthMask;
     const uint32_t left = static_cast<uint32_t>(static_cast<float>(s) * (1.0f - std::clamp(coverage, 0.0f, 1.0f)) + 0.5f);
