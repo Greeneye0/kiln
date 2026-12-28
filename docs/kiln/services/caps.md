@@ -996,7 +996,7 @@ Native movement reports (since 0.2.0-dev.32.23): `creatures.npc_motion` (kiln.cr
 reflection fields/enums carry their reason) and `creatures.calm` (kiln.creatures readiness/calls; synchronous Gate
 and reflected target/state fields required). Since 0.2.0-dev.33.41 also `creatures.rouse` (the same for `rouse`: the
 state and pick fields and `keen::enemy01::State` Combat and Idle; rest states a build lacks are left out, not a refusal). Since 0.2.0-dev.33.42 also `creatures.aggro_hold` (the threat memory's slots, their state, aggro and entity fields
-and `keen::ecs::AggroTargetState` Unknown and Alarmed). `npc_go_to` also needs existing `creatures.commands`; these report
+and `keen::ecs::AggroTargetState` Unknown and Alarmed, owner cleanup, server world lifecycle and entity lifetime tracking). `npc_go_to` also needs existing `creatures.commands`; these report
 mechanisms do not bypass that sigdb/program gate. See [creatures.md](creatures.md#typed-npc-motion-and-synchronous-calm-since-020-dev3223-mod-api-0247).
 
 ## Rows added in 0.2.0-dev.32.30

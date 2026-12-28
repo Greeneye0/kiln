@@ -796,16 +796,21 @@ EMF's enemy orders did. For a live target with no entry, HOLD puts its `entityId
 in an empty slot (entity id 0). No named slot is evicted, even in state Unknown. A full list or an existing entry
 from the game or another caller gives `KILN_OK` with `out.held` 0 and a reason. Call HOLD every step to refresh a
 decaying entry. An unchanged entry costs no write. If HOLD or RELEASE sees aggro above 100, it leaves the entry
-to the game even if the value falls again later. `KILN_CREATURE_AGGRO_RELEASE` clears the caller's entry (Unknown, aggro 0, no entity), but only while its slot
-still names the target and its aggro isn't above what was written: a slot `calm` emptied, or one the game raised with
-a threat of its own, is left. Entries are kept per caller, creature and target; an owner that retires has its entries
-cleared at the next Pre under kiln.creatures, and a stopping world forgets them. Slots are found by the reflected size
-of `keen::ecs::AggroTarget` and the state names by name; the writes go through the same attributed synchronous Gate
-write as `calm` (source `Creature.AggroHold`), and the threat memory is marked for replication. EMF's `enemy_order`
-holds the entry from the step after its threat and releases it at every end of the order. Capability report:
-`creatures.aggro_hold`. Host test: `tests/motion_test.cpp` (empty and full lists, refresh, another
-caller, the game's own entry, players only, `calm` emptied it, the game raised it, a retired owner, a stopped world, a
-creature gone, refused Gate writes, a missing state name, another field width).
+to the game even if the value falls again later. A change to a threat pool's last gain time also ends ownership
+where the build exposes that field. A replacement indistinguishable from ordinary decay cannot be detected.
+
+Call `KILN_CREATURE_AGGRO_RELEASE` once after the series of HOLDs, including after an error with `out.held` set.
+It clears the caller's entry (Unknown, aggro 0, no entity) only in the original slot. A missing target also ends
+HOLD. A recycled creature or target id ends ownership without writing. Pre retries an unfinished release under
+the caller, or under kiln.creatures after retirement. A permanent Gate refusal can leave the entry in place.
+A stopping world forgets all claims. The server tick thread must call between steps. `aggro_hold_ready` checks
+cleanup, entity lifetime tracking, synchronous Gate and the reflected layout. It cannot predict a particular
+write's receipt. Writes use `Creature.AggroHold` and mark the threat memory for replication.
+
+EMF's `enemy_order` should hold the entry from the step after its first threat. Renewing the same order keeps
+it. Preemption releases it until the lease resumes. A different order, cancellation, timeout, loss of the target
+or creature, or the mod stopping ends it. This code has not yet been seen in a real game. The successful door
+test in kiln#501 used a separate test mod. See `creatures.aggro_hold` and `tests/motion_test.cpp`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data

@@ -423,8 +423,8 @@ typedef struct KilnCreatureRouseResult {
 typedef struct KilnCreatureAggroResult {
     uint32_t size;    /* in: sizeof(KilnCreatureAggroResult) */
     uint32_t changed; /* 1: this call wrote (HOLD) or cleared (RELEASE) the entry */
-    uint32_t slot;    /* the DynamicAggro slot of the target's entry, KILN_CREATURE_AGGRO_NO_SLOT when it has none */
-    uint32_t held;    /* 1: after the call an entry this caller wrote names the target */
+    uint32_t slot;    /* slot inspected or written for this caller, KILN_CREATURE_AGGRO_NO_SLOT if none */
+    uint32_t held;    /* 1: this caller still owns the entry or may need cleanup after a failed write */
     KilnStr reason;   /* process-lifetime text: why nothing was written, or why the call failed; empty when changed */
 } KilnCreatureAggroResult;
 
@@ -972,17 +972,18 @@ typedef struct KilnCreaturesApi {
      *     aggro 100 (call it at every step while it should hold). A raise above 100 seen on HOLD or RELEASE leaves
      *     the entry to the game. Only an empty slot (entity id 0) can take a new entry, even if a named slot is
      *     Unknown. With no room nothing is written. The slot layout comes from reflection (keen::ecs::AggroTarget).
-     *   KILN_CREATURE_AGGRO_RELEASE: the entry this caller wrote for `target` is cleared (state Unknown, aggro 0, no
-     *     entity), but only while its slot still names the target and its aggro is not above what was written: a slot
-     *     calm emptied, or the game took over (a threat raised it), is left as it is. Every HOLD needs one RELEASE.
-     * Entries are kept per caller, creature and target. An owner that retires has its entries cleared at the next step
-     * (under kiln.creatures); a world that stops forgets them (its creatures are gone).
-     * KILN_OK: out->changed says whether this call wrote or cleared, out->held whether a caller's entry names the target
-     * now, out->reason why not. KILN_ERR_UNAVAILABLE, with a reason: no threat memory (DynamicAggro), a field or the
-     * Unknown/Alarmed names missing on this build, Gate refused. KILN_ERR_NOT_FOUND: no such creature (its entries are
-     * forgotten). KILN_ERR_INVALID_ARGUMENT: owner, entity or target 0, target == entity, an unknown mode, out NULL or
+     *   KILN_CREATURE_AGGRO_RELEASE: clear the caller's entry (Unknown, aggro 0, no entity). Issue one RELEASE
+     *     after the series of HOLDs, including after an error with out->held set. A missing target also ends HOLD.
+     * Only the same creature, target and slot are eligible. Reused ids, a slot emptied by calm, a detected raise
+     * or a changed threat pool gain time (where reflected) end ownership. Identical replacements cannot be detected.
+     * Pre retries failed releases under the same owner. After retirement it uses kiln.creatures. A stopping world
+     * forgets the entries. A persistent refusal can leave bytes in place until the world ends.
+     * KILN_OK: out->changed says whether this call wrote or cleared, out->held whether this caller holds the entry.
+     * KILN_ERR_UNAVAILABLE: world, cleanup, entity lifetimes, DynamicAggro, layout or Gate unavailable. A partial
+     * write can leave out->held set. KILN_ERR_NOT_FOUND: creature gone. KILN_ERR_REVOKED: retired owner.
+     * KILN_ERR_INVALID_ARGUMENT: owner, entity or target 0, target == entity, an unknown mode, out NULL or
      * out->size too small.
-     * aggro_hold_ready: tick thread, no writes. KILN_OK when aggro_hold can write. */
+     * aggro_hold_ready: tick thread, no writes. Checks the services and layout, not individual entities or Gate decisions. */
     KilnResult(KILN_CALL* aggro_hold)(KilnOwner owner, KilnEntity entity, KilnEntity target, uint32_t mode, KilnCreatureAggroResult* out);
     KilnResult(KILN_CALL* aggro_hold_ready)(KilnStr* reason);
 } KilnCreaturesApi;
