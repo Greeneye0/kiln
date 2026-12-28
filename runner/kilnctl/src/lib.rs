@@ -1029,6 +1029,9 @@ pub fn main(version: &'static str) -> ExitCode {
             std::process::exit(kiln_manage::cooksounds::run_stdio());
         }
     }
+    // Server starts and supervised restarts use the same compiled workers as a manual cook.
+    #[cfg(feature = "cook")]
+    if let Ok(exe) = std::env::current_exe() { kiln_manage::cookclips::set_helper(exe); }
     let cli = Cli::parse_from(args);
     // (feature sfi: kiln-mode activations run the archive inspector the Kiln installed in each game
     // folder brought, its version and SHA-256 from that install: kiln_manage::sfi_inspection::Installed)

@@ -63,10 +63,6 @@ pub fn run(dir: Option<PathBuf>, only: Option<String>, real: bool) -> Result<i32
     cook::refuse_running(kiln_manage::proc::find_game(&g).km()?.is_some()).km()?;
     #[cfg(target_os = "macos")]
     eprintln!("kilnctl: close the game before cooking. Kiln cannot detect a running game on macOS.");
-    // Only a cook launches workers. Other commands, including server startup, need no helper lookup.
-    if let Ok(exe) = std::env::current_exe() {
-        kiln_manage::cookclips::set_helper(exe);
-    }
     // the tools: the copy this build carries, unpacked once under the data folder; this machine's Python runs them
     let locate = Locate::from_process(repo(), Some(dirs.root.join("cooktools")), None);
     let report = &mut |i: usize, n: usize, job: &cook::CookJob, line: Option<&str>| match line {

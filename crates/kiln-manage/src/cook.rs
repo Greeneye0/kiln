@@ -1829,7 +1829,9 @@ pub fn receipts_of(game_dir: &Path, folder: &Path) -> Vec<(PathBuf, Receipt)> {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "json") && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.len() < 4 << 20))
         .filter_map(|p| crate::util::read_json::<Receipt>(&p).ok().flatten().filter(|r| r.format == 1).map(|r| (p, r)))
-        .filter(|(_, r)| same_folder(Path::new(&r.folder), folder))
+        // A cook made by the server itself under Wine names this same folder through Z:.
+        .filter(|(_, r)| same_folder(Path::new(&r.folder), folder)
+            || crate::winpath::z_to_unix(&r.folder).is_some_and(|p| same_folder(&p, folder)))
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -1964,6 +1966,9 @@ pub struct CookedMod {
     /// has). None: a record from before 0.2.0-dev.33.28, or tools that do not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kiln: Option<String>,
+    /// Server starts suppress only a repeated failure of the same inputs. Keep this across writes by other cooks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_key: Option<String>,
 }
 
 /// The first Kiln whose launcher kept [`CookedMod::kiln`]: a record without it was made by older tools than this.
@@ -2200,7 +2205,7 @@ pub(crate) fn data_dir(install: &GameInstall, file: Option<&crate::profile::Prof
 /// `Some(None)` means nothing to cook or ships `assets/cooked` itself.
 fn cookable_package_until(
     install: &GameInstall,
-    file: &crate::profile::ProfileFile,
+    file: Option<&crate::profile::ProfileFile>,
     package: &Path,
     workers: usize,
     stop: &dyn Fn() -> bool,
@@ -2231,7 +2236,7 @@ fn cookable_package_until(
     if !c.cookable() || c.ships_cooked() {
         return Some(None);
     }
-    let Some(data) = data_dir(install, Some(file)) else { return Some(None) };
+    let Some(data) = data_dir(install, file) else { return Some(None) };
     let folder = c.folder(&data);
     Some(Some((c, folder)))
 }
@@ -2387,12 +2392,21 @@ pub(crate) fn failed_mods(install: &GameInstall, file: &crate::profile::ProfileF
 /// None: `stop()` said stop (asked before each mod and between pieces).
 fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state: &CookedState, build: &str, failures_only: bool,
                 workers: usize, stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
+    let folders = crate::launch::kiln_folders(install, file).into_iter().map(|(m, p)| (m.id.clone(), p));
+    jobs_for(install, Some(file), folders, state, build, failures_only, workers, stop)
+}
+
+/// Both Play and server startup use the same package, identity and receipt checks. Only discovery differs.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn jobs_for(install: &GameInstall, file: Option<&crate::profile::ProfileFile>,
+                       folders: impl IntoIterator<Item = (String, PathBuf)>, state: &CookedState, build: &str,
+                       failures_only: bool, workers: usize, stop: &dyn Fn() -> bool) -> Option<Vec<CookJob>> {
     let mut jobs = Vec::new();
-    for (m, folder) in crate::launch::kiln_folders(install, file) {
+    for (id, folder) in folders {
         if stop() {
             return None;
         }
-        if failures_only && !state.mods.get(&m.id).is_some_and(|last| !last.ok && last.game_build == build) {
+        if failures_only && !state.mods.get(&id).is_some_and(|last| !last.ok && last.game_build == build) {
             continue;
         }
         let (folder, identity, name, kiln, package) = if folder.is_file() && crate::mod_package::is_package(&folder) {
@@ -2411,8 +2425,8 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
             let kiln = manifest.as_ref().and_then(|m| m.kiln_range()).map(str::to_owned);
             (folder, identity, manifest.map(|m| m.name), kiln, None)
         };
-        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
-        let last = state.mods.get(&m.id).cloned();
+        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| id.clone());
+        let last = state.mods.get(&id).cloned();
         // only read when the rule gets that far (the files of a mod that is due anyway are not hashed): a last cook that
         // made files is intact while its receipts list files and every one of them is there as it was made
         let intact = match &last {
@@ -2436,7 +2450,7 @@ fn profile_jobs(install: &GameInstall, file: &crate::profile::ProfileFile, state
         let reason = needs_cook(last.as_ref(), &identity, build, kiln.as_deref(), intact)
             .or_else(|| left_out_by_another_kiln(last.as_ref(), &folder, crate::version()))
             .or_else(|| cloth_without_shape_rows(last.as_ref(), &folder, crate::version()));
-        jobs.push(CookJob { id: m.id.clone(), name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
+        jobs.push(CookJob { id, name, folder, package: package.map(|(p, _)| p), identity, kiln, reason, last });
     }
     Some(jobs)
 }
@@ -2572,7 +2586,7 @@ pub(crate) fn cook_one_mod(
     let (ok, error, verified_identity) = match tools {
         Err(why) => (false, Some(why.to_owned()), None),
         Ok(_) if refused.is_some() => {
-            let why = refused.unwrap_or_default();
+            let why = refused.clone().unwrap_or_default();
             on_line(&format!("kiln: {why}"));
             (false, Some(why), None)
         }
@@ -2639,7 +2653,14 @@ pub(crate) fn cook_one_mod(
     };
     let files = receipts_of(&install.path, &job.folder).iter().any(|(_, r)| !r.files.is_empty());
     let kiln = tools.ok().flatten().map(str::to_owned);
-    record_mod(&install.path, job.id.clone(), CookedMod { identity, game_build: build.to_owned(), at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln })?;
+    // An interrupted cook was rolled back. In particular it must never count as a failed server recipe.
+    if !ok && stop() && install.kind == crate::game::GameKind::Server {
+        return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
+    }
+    let retry_key = (!ok && install.kind == crate::game::GameKind::Server && refused.is_none() && tools.is_ok())
+        .then(|| crate::server::autocook::retry_key(install));
+    record_mod(&install.path, job.id.clone(), CookedMod { identity, game_build: build.to_owned(),
+        at: crate::util::now_rfc3339(), ok, files, error: error.clone(), kiln, retry_key })?;
     if !ok && stop() {
         return Err(Error::new(ErrorCode::Canceled, "the cook was stopped"));
     }
@@ -2835,7 +2856,7 @@ mod tests {
     use sha2::Digest;
 
     fn last(identity: &str, build: &str, ok: bool) -> CookedMod {
-        CookedMod { identity: identity.into(), game_build: build.into(), at: "2026-11-12T10:00:00Z".into(), ok, files: true, error: (!ok).then(|| "boom".into()), kiln: None }
+        CookedMod { identity: identity.into(), game_build: build.into(), at: "2026-11-12T10:00:00Z".into(), ok, files: true, error: (!ok).then(|| "boom".into()), kiln: None, retry_key: None }
     }
 
     /// [`needs_cook`] of a mod whose manifest asks for no Kiln.
