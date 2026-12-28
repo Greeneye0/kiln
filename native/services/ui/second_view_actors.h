@@ -85,7 +85,7 @@ struct Actors {
     std::unique_ptr<Bad[]> bad{new Bad[capacity]};
     std::array<uint64_t, capacity / 64> blocked{};
     alignas(16) uint8_t joints[1024 * 48];
-    uint32_t page = 0, cursor = 0;
+    uint32_t page = 0, cursor = 0, missed = 0;
     Actors() {
         live.reserve(capacity);
         parts.reserve(capacity);
@@ -160,7 +160,7 @@ struct Actors {
         live.clear();
         parts.clear();
         q.reset();
-        page = cursor = 0;
+        page = cursor = missed = 0;
     }
     bool valid(Step& s, const Groups& from, const Groups& to, const Actor& a, Pose& p, Pose& other) const {
         Guid guid;
@@ -301,12 +301,15 @@ struct Actors {
         if (q.begin(s.shot, s.opt.actor_range, page)) page = 0;
         // Reserve the last fifth for the final handle/cloth check between the step and recording.
         limit.stop *= 0.8;
+        // If updates repeatedly leave no time to search or admit, give discovery a turn.
+        // Older poses keep priority. A deferred actor still has its parts and cloth checked.
+        const bool search = missed >= 3;
         const auto size = uint32_t(live.size());
         uint32_t next = size;
         for (uint32_t n = 0; n < size; ++n) {
             const auto i = (cursor + n) % size;
             auto& a = live[i];
-            const bool refresh = !limit.spent();
+            const bool refresh = (!search || now - a.last >= 400) && !limit.spent();
             const auto reason = a.group.source == local ? uint32_t(KILN_RENDER_VIEW_LOCAL) :
                 pose(s, from, to, a, now, refresh);
             if (reason) {
@@ -356,6 +359,7 @@ struct Actors {
             parts.resize(write);
             live.resize(n);
         } else if (next < size) cursor = next;
+        bool deferred = limit.spent();
         if (!q.ready) discover(s, from, limit, c, local);
         // The nearest new group gets one attempt. Leave the rest in distance order for the next drawing.
         while (q.ready && !q.candidates.empty() && !limit.spent()) {
@@ -380,8 +384,10 @@ struct Actors {
             if (why) {
                 drop(s, to, a);
                 parts.resize(a.start);
-                if (why == KILN_RENDER_VIEW_BUDGET) q.push({a.d, a.group.source});
-                else fail(c, why);
+                if (why == KILN_RENDER_VIEW_BUDGET) {
+                    q.push({a.d, a.group.source});
+                    deferred = true;
+                } else fail(c, why);
             } else {
                 // Keep a working actor if a closer candidate was invalid or could not be made.
                 if (replace < live.size()) {
@@ -400,6 +406,7 @@ struct Actors {
             }
             break;
         }
+        missed = !search && deferred ? missed + 1 : 0;
         c.shown = uint32_t(live.size());
         q.report(c);
         if (!q.ready && !q.cursor && q.candidates.empty() && page >= from.pages.count) page = 0;

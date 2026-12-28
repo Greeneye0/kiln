@@ -331,9 +331,14 @@ void actors() {
     opt.omit = 0;
     opt.actors = 2;
     src.add(0, skeleton.at(), 0, 1, body.at(), 5, 3);  // equal distance, lower handle comes first
+    // A single expensive pose cannot take the entire allowance forever and prevent all new admissions.
+    pose_cost = 301;
     draw();
-    draw();
+    CHECK(sync.cost.actors.shown == 1);
+    for (unsigned i = 0; i < 5 && sync.cost.actors.shown != 2; ++i) draw();
     CHECK(sync.cost.actors.shown == 2 && b.row[0].group == dst.entries.get<Id>(0) * 65536u);
+    pose_cost = 0;
+    draw();
     const auto allocated = made, freed = destroyed;
     src.joints.set(0, 311u);
     src.joints.set(8 * 48, 411u);
