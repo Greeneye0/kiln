@@ -27,11 +27,11 @@ inline size_t count(const void* data, size_t size) {
     if (!bytes || end < kChain + 4) return 0;
     std::memcpy(&rel, bytes + kChain, 4);
     const int64_t list = kChain + rel + kLines;
-    if (!rel || list < 0 || list > end - 8) return 0;
+    if (!rel || list < kLines || list > end - 8) return 0;  // the chain itself must start inside the model
     std::memcpy(&rel, bytes + list, 4);
     std::memcpy(&n, bytes + list + 4, 4);
     const int64_t first = list + rel;
-    if (!rel || first < 0 || first > end || n > static_cast<uint64_t>(end - first) / kLine) return 0;
+    if (!rel || first < 0 || first > end || n > UINT16_MAX || n > static_cast<uint64_t>(end - first) / kLine) return 0;
     size_t found = 0;
     for (uint32_t i = 0; i < n; ++i) found += marked(bytes + first + i * kLine);
     return found;

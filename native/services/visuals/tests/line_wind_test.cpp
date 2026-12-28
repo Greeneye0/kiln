@@ -82,6 +82,11 @@ void test_the_mark_is_found_and_broken_models_have_none() {
     const auto plain = model({false, false}), some = model({false, true, true});
     CHECK(count_exact(plain, plain.size()) == 0);
     CHECK(count_exact(some, some.size()) == 2);
+    auto broken = some;
+    put<int32_t>(broken, 0xe0, -0xe8);  // chain starts before the file, but its lines field looks like a valid list
+    put<int32_t>(broken, 0, 0x140);
+    put<uint32_t>(broken, 4, 3);
+    CHECK(count_exact(broken, broken.size()) == 0);
     for (size_t n = 0; n < some.size(); ++n) CHECK(count_exact(some, n) == 0);  // a line that isn't whole: no list at all
     const int32_t far[] = {std::numeric_limits<int32_t>::min(), -0x1000, -0xe1, -1, 1, 0x7fff, std::numeric_limits<int32_t>::max()};
     for (const size_t at : {size_t{0xe0}, size_t{0x108}, size_t{0x10c}})
