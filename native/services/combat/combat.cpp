@@ -1265,21 +1265,34 @@ void KILN_CALL revived_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) 
 
 // The hits a guard took and the parries (since Kiln 1.0): the game's own HitEvent and ParryEvent, after the step that made
 // them. Nothing is held and no hook runs; while no handler asks for a kind, its callback is one comparison a step.
+template <class T, size_t N>
+void queue_guard_events(std::vector<T>& waiting, const T (&records)[N], uint32_t n, bool dropped, const char* what) {
+    static bool said = false;  // once per kind, under g_mu
+    bool warn = false;
+    {
+        std::lock_guard lock(g_mu);
+        const size_t room = 4096 - waiting.size();
+        waiting.insert(waiting.end(), records, records + (n < room ? n : room));
+        if ((dropped || n > room) && !said) warn = said = true;
+    }
+    if (warn) LOGW("%s events dropped (limit %zu per step, 4096 waiting; said once)", what, N);
+}
+
 void KILN_CALL blocked_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
     if (g_blocks_slot < 0 || !(g_interest.load(std::memory_order_relaxed) & KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED))) return;
     kc::BlockedHit hits[kMaxBlockedHits];
     uint32_t n = 0;
-    if (!walk_blocked_queue(reinterpret_cast<const uint8_t*>(iter[g_blocks_slot]), hits, kMaxBlockedHits, &n) || n == 0) return;
-    std::lock_guard lock(g_mu);
-    for (uint32_t i = 0; i < n && g_blocked.size() < 4096; ++i) g_blocked.push_back(hits[i]);
+    bool dropped = false;
+    if (!walk_blocked_queue(reinterpret_cast<const uint8_t*>(iter[g_blocks_slot]), hits, kMaxBlockedHits, &n, &dropped) || !n) return;
+    queue_guard_events(g_blocked, hits, n, dropped, "block");
 }
 void KILN_CALL parried_each(KilnProgramCtx*, uint64_t* iter, KilnEntity, void*) {
     if (g_parries_slot < 0 || !(g_interest.load(std::memory_order_relaxed) & KILN_COMBAT_MASK(KILN_COMBAT_PARRIED))) return;
     kc::Parry parries[128];
     uint32_t n = 0;
-    if (!walk_parry_queue(reinterpret_cast<const uint8_t*>(iter[g_parries_slot]), parries, 128, &n) || n == 0) return;
-    std::lock_guard lock(g_mu);
-    for (uint32_t i = 0; i < n && g_parried.size() < 4096; ++i) g_parried.push_back(parries[i]);
+    bool dropped = false;
+    if (!walk_parry_queue(reinterpret_cast<const uint8_t*>(iter[g_parries_slot]), parries, 128, &n, &dropped) || !n) return;
+    queue_guard_events(g_parried, parries, n, dropped, "parry");
 }
 
 // ============================================================================ falls, regeneration, attribute heals (worker threads)

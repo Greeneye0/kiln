@@ -266,13 +266,16 @@ static T field_at(const uint8_t* record, int64_t at) {
 
 // The u32 at each of at[0..fields) of up to cap records, to out (fields per record).
 static bool walk_queue_u32s(const uint8_t* q, int64_t rec_size, const int64_t* at, uint32_t fields, uint32_t* out,
-                            uint32_t cap, uint32_t* count) {
+                            uint32_t cap, uint32_t* count, bool* dropped = nullptr) {
     *count = 0;
     if (fields == 0) return false;
     for (uint32_t k = 0; k < fields; ++k)
         if (at[k] < 0 || at[k] > rec_size - 4) return false;  // each id inside the record
     return walk_queue(q, rec_size, [=](const uint8_t* record) {
-        if (*count >= cap) return;
+        if (*count >= cap) {
+            if (dropped) *dropped = true;
+            return;
+        }
         for (uint32_t k = 0; k < fields; ++k) out[*count * fields + k] = field_at<uint32_t>(record, at[k]);
         ++*count;
     });
@@ -299,8 +302,9 @@ bool walk_revived_queue(const uint8_t* q, RevivePair* out, uint32_t cap, uint32_
 // HitEvent (since Kiln 1.0): E.blocked (reflected_hit.h blocked_layout checked every offset against the record's size). The
 // game writes one HitEvent for each level a hit reaches (a weak spot, then its creature), each naming the same root target
 // and impact: the first is the hit.
-bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_t* count) {
+bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_t* count, bool* dropped) {
     *count = 0;
+    if (dropped) *dropped = false;
     const BlockedLayout l = E.blocked;
     if (l.rec <= 0 || !l.blocked) return false;
     // Search kept hits even after the output filled. Index them by (impact, root), keeping output in
@@ -335,7 +339,10 @@ bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_
                 ++used;
             }
         }
-        if (*count >= cap) return;
+        if (*count >= cap) {
+            if (dropped) *dropped = true;
+            return;
+        }
         h.attacker = field_at<uint32_t>(record, l.root_source);
         h.source = field_at<uint32_t>(record, l.source);
         h.flags = flags;
@@ -351,12 +358,13 @@ bool walk_blocked_queue(const uint8_t* q, BlockedHit* out, uint32_t cap, uint32_
 }
 
 // ParryEvent (since Kiln 1.0): E.parry (reflected_hit.h parry_layout).
-bool walk_parry_queue(const uint8_t* q, Parry* out, uint32_t cap, uint32_t* count) {
+bool walk_parry_queue(const uint8_t* q, Parry* out, uint32_t cap, uint32_t* count, bool* dropped) {
     *count = 0;
+    if (dropped) *dropped = false;
     static_assert(sizeof(Parry) == 3 * sizeof(uint32_t));  // kiln-game-value: not a game value: Kiln's own two ids and a number
     const int64_t at[3] = {E.parry.attacker, E.parry.blocker, E.parry.stamina};
     if (E.parry.rec <= 0) return false;
-    return walk_queue_u32s(q, E.parry.rec, at, 3, reinterpret_cast<uint32_t*>(out), cap, count);
+    return walk_queue_u32s(q, E.parry.rec, at, 3, reinterpret_cast<uint32_t*>(out), cap, count, dropped);
 }
 
 }  // namespace kc

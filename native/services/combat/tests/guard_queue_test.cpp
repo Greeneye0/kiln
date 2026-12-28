@@ -2,7 +2,9 @@
 // kiln.combat blocks and parries (since Kiln 1.0): the HitEvent and ParryEvent queue walks of the kiln_combat_blocks and
 // kiln_combat_parries programs (engine.cpp walk_blocked_queue, walk_parry_queue; cut out by run.sh into
 // revive_queue_under_test.h) over a fake events-in queue, and the events made of what they copy (guard_events.h).
+#include <atomic>
 #include <cstddef>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +13,7 @@
 
 #include "../combat_internal.h"
 #include "../guard_events.h"
+#include "services/kiln_world.h"
 
 namespace kc {
 Engine E;
@@ -35,6 +38,18 @@ void operator delete(void* p, size_t) noexcept { std::free(p); }
     } while (0)
 
 namespace {
+
+// Exercise the worker callbacks, the Pre drain and the server-world reset over the real walks.
+using namespace kc;
+std::atomic<uint32_t> g_interest{0};
+int32_t g_blocks_slot = 0, g_parries_slot = 1;
+std::mutex g_mu;
+std::vector<BlockedHit> g_blocked;
+std::vector<Parry> g_parried;
+unsigned warnings = 0;
+#define LOGW(fmt, what, limit) ((void)(what), (void)(limit), ++warnings)
+#include "guard_callbacks.h"
+#undef LOGW
 
 constexpr uint32_t kBlocked = 0x1, kBroken = 0x4;
 
@@ -240,6 +255,53 @@ int main() {
         CHECK(ok && blocked == 256 && made == 256 && parried == 128);
         CHECK(blocks[256].target == 0xEEEEEEEEu && parries[128].blocker == 0xEEEEEEEEu);
         CHECK(before > 0 && after == before);
+    }
+
+    // No interest: no iterator read. Exactly full (plus a second level of one hit): no warning.
+    // Drop a distinct event: say so once per kind. A second Pre and a new world see no repeats.
+    {
+        set_engine(8);
+        blocked_each(nullptr, nullptr, 0, nullptr);
+        parried_each(nullptr, nullptr, 0, nullptr);
+        std::vector<std::vector<uint8_t>> hits, drains(129, std::vector<uint8_t>(24, 1));
+        for (uint32_t i = 1; i <= 256; ++i) hits.push_back(record({kBlocked, i, i, 7, 9, i, -1}));
+        hits.push_back(record({kBlocked | kBroken, 256, 256, 7, 9, 256, -1}));
+        hits.push_back(record({0x8, 257, 257, 7, 9, 257, -1}));
+        hits.push_back(record({kBlocked, 258, 258, 7, 9, 258, -1}));
+        FakeQueue hq, pq;
+        auto hmem = fill(&hq, 8, hits), pmem = fill(&pq, 8, drains);
+        uint64_t iter[] = {reinterpret_cast<uintptr_t>(&hq), reinterpret_cast<uintptr_t>(&pq)};
+        --hq.count, --pq.count;
+        g_interest = KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED);
+        parried_each(nullptr, nullptr, 0, nullptr);
+        blocked_each(nullptr, iter, 0, nullptr);
+        g_interest = KILN_COMBAT_MASK(KILN_COMBAT_PARRIED);
+        blocked_each(nullptr, nullptr, 0, nullptr);
+        parried_each(nullptr, iter, 0, nullptr);
+        CHECK(warnings == 0 && g_blocked.size() == 256 && g_parried.size() == 128);
+        CHECK(g_blocked.back().broken);
+        auto drain = [] {
+            std::vector<BlockedHit> blocked;
+            std::vector<Parry> parried;
+#include "guard_swap.h"
+            return blocked.size() + parried.size();
+        };
+        CHECK(drain() == 384 && drain() == 0);
+        ++hq.count, ++pq.count;
+        g_interest = KILN_COMBAT_MASK(KILN_COMBAT_BLOCKED) | KILN_COMBAT_MASK(KILN_COMBAT_PARRIED);
+        for (int i = 0; i < 2; ++i) {
+            blocked_each(nullptr, iter, 0, nullptr);
+            CHECK(warnings == (i == 0 ? 1u : 2u));
+            parried_each(nullptr, iter, 0, nullptr);
+            CHECK(warnings == 2 && g_blocked.size() == 256 && g_parried.size() == 128);
+#include "guard_reset.h"
+            CHECK(drain() == 0);
+        }
+        g_blocked.resize(4095);
+        g_parried.resize(4095);
+        blocked_each(nullptr, iter, 0, nullptr);
+        parried_each(nullptr, iter, 0, nullptr);
+        CHECK(g_blocked.size() == 4096 && g_parried.size() == 4096 && warnings == 2);
     }
 
     // the events

@@ -191,13 +191,13 @@ struct BlockedHit {
     uint8_t attack;
     bool broken;
 };
-bool walk_blocked_queue(const uint8_t* queue, BlockedHit* out, uint32_t cap, uint32_t* count);
+bool walk_blocked_queue(const uint8_t* queue, BlockedHit* out, uint32_t cap, uint32_t* count, bool* dropped = nullptr);
 // ParryEvent queue walk (since Kiln 1.0).
 struct Parry {
     uint32_t attacker, blocker;
     int32_t stamina;
 };
-bool walk_parry_queue(const uint8_t* queue, Parry* out, uint32_t cap, uint32_t* count);
+bool walk_parry_queue(const uint8_t* queue, Parry* out, uint32_t cap, uint32_t* count, bool* dropped = nullptr);
 
 inline double fixed_to_m(int64_t v) { return static_cast<double>(v) / 4294967296.0; }
 
