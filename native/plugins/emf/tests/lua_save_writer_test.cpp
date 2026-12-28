@@ -87,6 +87,23 @@ int main() {
               "an older failed write cannot overtake the replacement on retry");
     }
     {
+        std::atomic<bool> scanning{false}, release{false};
+        FakeDisk d;
+        SaveWriter w;
+        w.start(d.hooks());
+        w.ask([&] {
+            scanning = true;
+            while (!release) nap(1);
+        });
+        for (int i = 0; i < 1000 && !scanning; ++i) nap(5);
+        check(scanning, "a folder scan is in progress");
+        const auto t0 = std::chrono::steady_clock::now();
+        check(w.flush(500) == 0 && w.stop(500) == 0 && ms_since(t0) < 300,
+              "with no saves, neither a world stop nor exit waits for a blocked folder scan");
+        check(!w.put("m", L"a", "late"), "after a clean stop the caller writes even if a scan has not finished");
+        release = true;
+    }
+    {
         FakeDisk d;
         SaveWriter w;
         check(!w.put("m", L"a", "x") && d.writes() == 0, "without a thread nothing is taken");
@@ -163,6 +180,7 @@ int main() {
         for (int i = 0; i < 1000 && !d.slow; ++i) nap(5);
         w.put("m", L"a", "2");
         w.flush(10000);
+        for (int i = 0; i < 1000 && !d.slow_waited; ++i) nap(5);
         check(d.slow == 1 && d.slow_waited == 1, "a slow write is told, and whether a flush waited for it");
     }
     {

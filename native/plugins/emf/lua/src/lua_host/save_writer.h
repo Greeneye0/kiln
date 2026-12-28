@@ -63,8 +63,8 @@ public:
     // Starts the thread (once). False when it cannot start.
     bool start(SaveHooks hooks) {
         std::lock_guard<std::mutex> l(m_);
-        if (alive_) return true;
         if (stopping_) return false;  // the game is ending
+        if (alive_) return true;
         hooks_ = std::move(hooks);
         try {
             const auto body = [this] { run(); };  // waits for m_ until alive_ is set
@@ -81,7 +81,7 @@ public:
         auto newest = std::make_shared<const std::string>(text);
         {
             std::lock_guard<std::mutex> l(m_);
-            if (!alive_) return false;
+            if (!alive_ || (stopping_ && files_.empty())) return false;
             const auto [it, first] = files_.try_emplace(file, File{mod, newest});
             if (first) it->second.turn = ++turns_;
             it->second.text = std::move(newest);  // a file whose write failed keeps the time of its next try
@@ -126,12 +126,10 @@ public:
         const auto until = Clock::now() + std::chrono::milliseconds(ms);
         std::unique_lock<std::mutex> l(m_);
         stopping_ = true;
-        const size_t left = flush_until(l, until);
-        if (!left) done_.wait_until(l, until, [this] { return !alive_; });
-        if (alive_) return left;
-        l.unlock();
-        if (thread_.joinable()) thread_.join();
-        return left;
+        // Both DLLs and the host live until process exit. Spend the budget only on saves, never on a folder
+        // scan, logging or thread teardown. A test that destroys the host joins in the destructor.
+        work_.notify_all();
+        return flush_until(l, until);
     }
 
 private:
@@ -147,7 +145,7 @@ private:
     static constexpr uint32_t kFlushTries = 3;
 
     size_t flush_until(std::unique_lock<std::mutex>& l, Clock::time_point until) {
-        if (!alive_) return files_.size();
+        if (!alive_ || files_.empty()) return files_.size();
         ++flushing_;
         for (auto& [file, f] : files_) {
             f.flush_failures = 0;
@@ -159,6 +157,7 @@ private:
                                           [](const auto& f) { return f.second.flush_failures >= kFlushTries; });
         });
         --flushing_;
+        if (!flushing_ && job_) work_.notify_all();
         return files_.size();
     }
 
@@ -172,7 +171,7 @@ private:
                 if (it->second.next > now) wake = (std::min)(wake, it->second.next);
                 else if (due == files_.end() || it->second.turn < due->second.turn) due = it;
             }
-            if (due == files_.end() && job_) {
+            if (due == files_.end() && job_ && !stopping_ && !flushing_) {
                 const auto job = std::exchange(job_, nullptr);
                 l.unlock();
                 try {
@@ -228,6 +227,7 @@ private:
             const uint32_t wait = (std::min)(hooks_.retry_ms << (std::min)(f.failures - 1, 5u), hooks_.retry_max_ms);
             f.next = Clock::now() + std::chrono::milliseconds(flushing_ ? hooks_.flush_retry_ms : wait);
         }
+        done_.notify_all();  // a finished write counts even when the logger is slow
         if (first_failure || ms > hooks_.slow_ms) {
             l.unlock();
             try {
@@ -237,7 +237,6 @@ private:
             }
             l.lock();
         }
-        done_.notify_all();
     }
 
     SaveHooks hooks_;
