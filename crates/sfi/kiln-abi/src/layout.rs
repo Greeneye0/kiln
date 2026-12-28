@@ -7569,7 +7569,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateStatus, entities_read) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateStatus, reserved2) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateStatus, detail) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_playerstate::KilnPlayerStateApi>() == 264);
+    assert!(core::mem::size_of::<crate::services::kiln_playerstate::KilnNearEnemy>() == 40);
+    assert!(core::mem::align_of::<crate::services::kiln_playerstate::KilnNearEnemy>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnNearEnemy, entity) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnNearEnemy, faction) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnNearEnemy, position) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnNearEnemy, distance) == 32);
+    assert!(core::mem::size_of::<crate::services::kiln_playerstate::KilnPlayerStateApi>() == 272);
     assert!(core::mem::align_of::<crate::services::kiln_playerstate::KilnPlayerStateApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, status) == 8);
@@ -7604,6 +7610,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, auto_collect) == 240);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, set_auto_collect) == 248);
     assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, updraft) == 256);
+    assert!(core::mem::offset_of!(crate::services::kiln_playerstate::KilnPlayerStateApi, enemies_near) == 264);
     assert!(core::mem::size_of::<crate::services::kiln_preview::KilnPreviewInfo>() == 168);
     assert!(core::mem::align_of::<crate::services::kiln_preview::KilnPreviewInfo>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_preview::KilnPreviewInfo, size) == 0);

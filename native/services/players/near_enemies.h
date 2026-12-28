@@ -12,7 +12,7 @@
 
 namespace kiln::playerstate::near_enemies {
 
-inline constexpr uint8_t kPlayerFaction = 7;  // keen::FactionType.Player
+inline constexpr uint8_t kPlayerFaction = 7;  // kiln-game-value: kiln.types keen::FactionType.Player
 
 inline bool inside(const double at[3], const double centre[3], double reach) {
     for (int i = 0; i < 3; ++i)

@@ -3082,6 +3082,7 @@
 "Kiln.PlayerConsumeEvent",
 "Kiln.PlayerConsumedEvent",
 "Kiln.PlayerDownedEvent",
+"Kiln.PlayerEnemiesNearbyEvent",
 "Kiln.PlayerEquipmentChangedEvent",
 "Kiln.PlayerEquippingEvent",
 "Kiln.PlayerEvent",

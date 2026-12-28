@@ -40,7 +40,7 @@ public static unsafe partial class PlayerStates
 {
     /// <summary>How far the game itself looks for "enemies nearby": this many metres to each side, up and down (a box, not
     /// a ball). Since mod API 1.0.0.</summary>
-    public const double EnemiesNearbyReach = 20;
+    public const double EnemiesNearbyReach = 20;  // kiln-game-value: kept: the 20 m box of the game's own "enemies nearby" test (docs/re/player-state.md "Enemies nearby"); part of the API, a mod asks for another reach
 
     /// <summary>The enemies near a player, nearest first, by the rule the game has for tools that may not be used with
     /// enemies nearby: creatures with the game's enemy brain whose faction is hostile to players, less than

@@ -301,6 +301,15 @@ pub struct KilnPlayerStateStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnNearEnemy {
+    pub entity: KilnEntity,
+    pub faction: u32,
+    pub position: KilnVec3,
+    pub distance: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnPlayerStateApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnPlayerStateStatus) -> KilnResult>,
@@ -335,4 +344,5 @@ pub struct KilnPlayerStateApi {
     pub auto_collect: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
     pub set_auto_collect: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnPlayerInputSession, u32) -> KilnResult>,
     pub updraft: Option<unsafe extern "C" fn(KilnEntity, u32, *mut u32, *mut u32) -> KilnResult>,
+    pub enemies_near: Option<unsafe extern "C" fn(KilnEntity, f64, *mut KilnNearEnemy, u32, *mut u32) -> KilnResult>,
 }
