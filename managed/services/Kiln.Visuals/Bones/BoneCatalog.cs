@@ -6,16 +6,23 @@ using System.Text;
 
 namespace Kiln;
 
+/// <summary>A line of own bones the game swings (<see cref="BoneSetInfo.Lines"/>). Since 1.0.</summary>
+/// <param name="RootBone">The first bone that swings, as the glTF file has it.</param>
+/// <param name="TipBone">The last bone of the line.</param>
+/// <param name="Wind">How much of the breeze moves it: 0 for none, 1 as the game's cloth is meant to look beside it.</param>
+public sealed record SwingingLine(string RootBone, string TipBone, double Wind);
+
 /// <summary>A bone set of a loaded mod: the bones it adds to the player's skeleton (<see cref="CharacterBones.Sets"/>).
 /// Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class BoneSetInfo
 {
-    internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, string displayName)
+    internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, IReadOnlyList<SwingingLine> lines, string displayName)
     {
         Name = name;
         Mod = mod;
         Bones = bones;
+        Lines = lines;
         DisplayName = displayName;
     }
 
@@ -25,6 +32,9 @@ public sealed class BoneSetInfo
     public string Mod { get; }
     /// <summary>The names of its own bones, as the glTF file has them. A bone of the set is <c>mod:set/bone</c>.</summary>
     public IReadOnlyList<string> Bones { get; }
+    /// <summary>The lines of its bones the game swings by itself, each with its wind (<see cref="Visuals.LineWindCapability"/> says whether
+    /// this game can show it). Since 1.0.</summary>
+    public IReadOnlyList<SwingingLine> Lines { get; }
     /// <summary>The set's name as players read it, never empty.</summary>
     public string DisplayName { get; }
     /// <summary><see cref="DisplayName"/>.</summary>
@@ -70,8 +80,10 @@ public sealed class BoneClipInfo
 /// <param name="Bones">The own bones' names.</param>
 /// <param name="Swinging">The own bones the game swings by itself: no clip and no turn moves them.</param>
 /// <param name="Cooked">The cooked <c>.kbones</c> file, "" where there is none (a dedicated server, an uncooked mod).</param>
+/// <param name="Lines">The swinging lines as the block gives them.</param>
 internal sealed record BoneSetEntry(string Mod, string Name, uint Number, string DisplayName, IReadOnlyList<string> Bones,
-    IReadOnlyDictionary<string, int> Joints, IReadOnlySet<string> Swinging, string Cooked, string? Was = null)
+    IReadOnlyDictionary<string, int> Joints, IReadOnlySet<string> Swinging, string Cooked, string? Was = null,
+    IReadOnlyList<SwingingLine>? Lines = null)
 {
     public string Full => $"{Mod}:{Name}";
 }

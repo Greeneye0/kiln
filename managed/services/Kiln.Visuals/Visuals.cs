@@ -111,6 +111,10 @@ public static partial class Visuals
     [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
     public const string HairColorsCapability = "visuals.hair_colors";
 
+    /// <summary>Capability row for the breeze on swinging lines (<c>wind</c> of a model's chains and of a bone set's lines). Client. Off, the
+    /// lines hang as if they had none. Since 1.0.</summary>
+    public const string LineWindCapability = "visuals.line_wind";
+
     /// <summary>True when equipment visual overrides (<see cref="EquipmentCapability"/>) are active in this process. Any thread.</summary>
     [AnyThread, CapabilityGuard(EquipmentCapability)]
     public static bool Available => VisualsCaps.EquipmentOn;

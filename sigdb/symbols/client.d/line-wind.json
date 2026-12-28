@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.visuals, wind on swinging lines (chains2; docs/re/models.md section 9, Wind): the game's per-model update of its lines, the setters for a line's air speed that nothing in the game calls, and the direction of its breeze. Every offset is captured from the instruction that uses it.",
+  "symbols": {
+    "models/ChainUpdate": {
+      "comment": "void (render system*, render instance*, model data*, pose span*) (27410447 0xee0b0): once a frame for each drawn model with swinging lines, on the pose job's threads and before the lines are simulated: each line's colliders and gravity. It works out the cloth's breeze first and uses it for nothing. Matched with the start of its body, where it takes the model's chain data.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 50 F6 FF FF 48 81 EC B0 0A 00 00 49 8D 80 {models/data.chain:d32} 4D 8B E1 4C 63 10 4C 8B F2 4C 8B F9"
+        }
+      ]
+    },
+    "@models/ChainUpdate.time": {
+      "comment": "The clock its breeze follows, right before the first of the three waves.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/ChainUpdate",
+            "size": 192
+          },
+          "pattern": "F2 48 0F 2C 15 ?? ?? ?? ?? 48 83 C1 {models/render.time:d8} F2 48 0F 2C 1D ?? ?? ?? ?? F2 48 0F 2C 3D ?? ?? ?? ?? E8"
+        }
+      ]
+    },
+    "@models/ChainUpdate.breeze": {
+      "comment": "The breeze's strength and direction, then the test for a model without a line.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/ChainUpdate",
+            "size": 256
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8D 4D B0 E8 {models/BreezeDirection:rel32} 33 F6 48 89 74 24 48 49 39 B6 {models/inst.line_count:d32} 0F 86"
+        }
+      ]
+    },
+    "@models/ChainUpdate.lines": {
+      "comment": "The loop's start: the model's lines and the instance's records of them.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/ChainUpdate",
+            "size": 2176
+          },
+          "pattern": "49 63 55 {models/chain.lines:d8} 4D 8D 4D {models/chain.lines:d8} 49 8B 86 {models/inst.lines:d32} 49 8D 7D ??"
+        }
+      ]
+    },
+    "@models/ChainUpdate.gravity": {
+      "comment": "A line's gravity, through the queue where the scene has one, else straight into the pool. The setters for the air speed take the same arguments.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/ChainUpdate",
+            "size": 2176
+          },
+          "pattern": "F3 41 0F 10 56 04 49 8B 8F {models/render.line_queue:d32} 0F 28 C2 F3 41 0F 59 C2 0F 28 CA F3 41 0F 59 CB F3 41 0F 59 D2 48 85 C9 74 1D 8B 14 3B 4C 8D 45 A0 F3 0F 11 45 A0 F3 0F 11 4D A4 F3 0F 11 55 A8 E8 ?? ?? ?? ?? EB 23 0F B7 14 3B 4C 8D 45 B0 49 8B 8F {models/render.line_pool:d32} FF CA 0F 14 C1 F3 0F 11 55 B8 F2 0F 11 45 B0 E8"
+        }
+      ]
+    },
+    "@models/ChainUpdate.next": {
+      "comment": "The loop's end: a record and a line further.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "models/ChainUpdate",
+            "size": 2176
+          },
+          "pattern": "48 81 C3 {models/inst.line_record_bytes:d32} 48 8B 7C 24 48 49 81 C0 {models/chain.line_bytes:d32}"
+        }
+      ]
+    },
+    "models/ChainWindDirect": {
+      "comment": "void (line pool*, line index, const float air[3]) (27410447 0x1215ef0): a line's air speed in metres a second, in the world's axes. Nothing in the game calls it. The setter of the gravity next to it differs in the three places it writes only, so these are part of the pattern.",
+      "find": [
+        {
+          "pattern": "81 FA FF FF 00 00 74 3E 48 8B 49 48 44 8B CA 41 83 E1 1F 8B C2 48 C1 E8 05 48 69 D0 00 51 00 00 41 8B 00 48 03 CA 42 89 84 89 00 42 00 00 41 8B 40 04 42 89 84 89 00 47 00 00 41 8B 40 08 42 89 84 89 80 47 00 00 C3"
+        }
+      ]
+    },
+    "models/ChainWindQueued": {
+      "comment": "void (line queue*, line id, const float air[3]) (27410447 0x1215f40): the same for a scene with a queue; an id the queue does not know, or whose line is not in the pool now, does nothing. Nothing in the game calls it.",
+      "find": [
+        {
+          "pattern": "48 83 EC 18 4D 8B C8 85 D2 74 64 0F B7 C2 0F B7 94 41 D8 7A 05 00 B8 FF FF 00 00 66 3B D0 74 4F F2 41 0F 10 08 8B C2 44 8B C2 48 C1 E8 05 41 83 E0 1F 0F 28 C1 48 69 D0 00 51 00 00 0F C6 C0 55 48 8B 41 08 48 8B 40 48 48 03 C2 F3 42 0F 11 84 80 00 47 00 00 F3 41 0F 10 41 08 F3 42 0F 11 84 80 80 47 00 00 F3 42 0F 11 8C 80 00 42 00 00 48 83 C4 18 C3"
+        }
+      ]
+    },
+    "models/BreezeDirection": {
+      "comment": "float* (float out[3]) (27410447 0x100ff0): where the game's fixed breeze blows, a unit vector in the world's axes. It reads and writes nothing else.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 F3 0F 10 05 ?? ?? ?? ?? 48 8B D9 E8 ?? ?? ?? ?? 0F 57 05 ?? ?? ?? ?? F3 0F 11 03 F3 0F 10 05 ?? ?? ?? ?? C7 43 04 00 00 00 00 E8 ?? ?? ?? ?? F3 0F 11 43 08 48 8B C3 48 83 C4 20 5B C3"
+        }
+      ]
+    }
+  },
+  "constants": {},
+  "features": {
+    "visuals.line_wind": {
+      "comment": "The breeze on the swinging lines of mods' models (kiln.visuals line_wind.cpp).",
+      "symbols": [
+        "models/ChainUpdate",
+        "@models/ChainUpdate.time",
+        "@models/ChainUpdate.breeze",
+        "@models/ChainUpdate.lines",
+        "@models/ChainUpdate.gravity",
+        "@models/ChainUpdate.next",
+        "models/ChainWindDirect",
+        "models/ChainWindQueued",
+        "models/BreezeDirection"
+      ],
+      "constants": [
+        "models/data.chain",
+        "models/chain.lines",
+        "models/chain.line_bytes",
+        "models/inst.lines",
+        "models/inst.line_count",
+        "models/inst.line_record_bytes",
+        "models/render.time",
+        "models/render.line_queue",
+        "models/render.line_pool",
+        "visuals/inst.transform"
+      ]
+    }
+  }
+}

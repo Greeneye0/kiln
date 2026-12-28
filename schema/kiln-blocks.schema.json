@@ -2374,7 +2374,8 @@
         "gravityScale": { "type": "number", "minimum": 0, "maximum": 2.55, "default": 1, "description": "How much of the game's gravity pulls the chain (the game keeps hundredths). Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "angleLimit": { "type": "number", "minimum": 0, "maximum": 180, "description": "Degrees a joint may bend away from its rest, the same at every joint. Not given: no limit. Since 0.2.0-dev.33.34, not yet seen in a real game." },
         "reach": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 1, "maxItems": 7 }], "description": "Metres a joint may move from where the animated pose has it: one number, or one per joint after the root (the last stands for those after it). Not given: 1, 2, 3, 3, 3, 3, 3. Since 0.2.0-dev.33.34, not yet seen in a real game." },
-        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." }
+        "inertia": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2, "description": "How much of the body's own motion the joints take over. Since 0.2.0-dev.33.34, not yet seen in a real game." },
+        "wind": { "type": "number", "minimum": 0, "default": 0, "description": "How much of the game's breeze moves the chain while the body stands: 0 for none, 1 about as the game's cloth is meant to look beside it, more for lighter hair and ribbons. Tried in numbers up to 10; stronger ones warn. Since 1.0." }
       }
     },
     "chainSphere": {

@@ -19,6 +19,7 @@ internal static unsafe class VisualsCaps
     public const string BodyParts = Visuals.BodyPartsCapability;
     public const string BodyColors = Visuals.BodyColorsCapability;
     public const string HairColors = Visuals.HairColorsCapability;
+    public const string LineWind = Visuals.LineWindCapability;
     public const string BodyPlaces = Kiln.BodyPlaces.Capability;
     public const string BodyRegions = Kiln.BodyRegions.Capability;
 
@@ -55,7 +56,7 @@ internal static unsafe class VisualsCaps
         var here = VisualsNative.T != null;
         if (!here)
         {
-            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors,
+            ServiceCaps.LowerFeatures(Service, Equipment, Glider, Colors, Body, BodyParts, BodyColors, HairColors, LineWind,
                 CreatureAttachments.ListCapability,
                 CreatureAttachments.VisibilityCapability, "visuals.attachment_draw", "visuals.model_ref",
                 CreatureModels.Capability, PropModels.Capability, BodyPlaces, BodyRegions);

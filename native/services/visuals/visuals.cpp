@@ -35,6 +35,7 @@
 #include "bone_layer.h"
 #include "creature_attachments.h"
 #include "creature_model.h"
+#include "line_wind.h"
 #include "model_ref.h"
 #include "own_pose_service.h"
 #include "seh.h"
@@ -1104,6 +1105,7 @@ void KILN_CALL on_unload(void*) {
     kpl::places_unload();
     kbl::layer_unload();
     kop::unload();
+    klw::wind_unload();
     kiln::retire::shut_down();
 }
 
@@ -1133,6 +1135,7 @@ void KILN_CALL on_ready(void*) {
     kcm::creatures_ready(g_caps);
     kop::ready(g_caps, g_world);  // bones of mods' own (client only)
     kbl::layer_ready(g_caps, g_world);  // bone clips, turns by code and body proportions (client only)
+    klw::wind_ready(g_caps);  // the breeze on swinging lines (client only)
     kpl::places_ready(g_caps, g_world);  // parts in mods' places (client only)
     kbr::regions_ready(g_caps, kpl::places_drawn());  // hidden body regions (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
@@ -1599,6 +1602,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kbm::body_masks_init(api, owner);
     kbp::physics_init(api, owner);
     kop::init(api, owner);
+    klw::wind_init(api, owner);
     kbl::layer_init(api, owner);
     kpl::places_init(api, owner);
     kbr::regions_init(api, owner);

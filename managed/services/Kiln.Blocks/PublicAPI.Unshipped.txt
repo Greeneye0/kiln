@@ -1,4 +1,6 @@
 #nullable enable
+Kiln.ModelChainBlock.Wind.get -> double?
+Kiln.ModelChainBlock.Wind.init -> void
 Kiln.WornLook.Vfx.get -> Kiln.VfxRef?
 Kiln.WornLook.Vfx.init -> void
 Kiln.GoToTask
