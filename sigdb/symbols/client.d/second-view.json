@@ -115,6 +115,17 @@
         }
       ]
     },
+    "@second/Backlinks": {
+      "comment": "106cd9 stores the state on the scene and the view and scene at the start of that state. SceneDraw (12ddcc) follows its second word back to the scene.",
+      "find": [
+        {
+          "pattern": "49 89 5F {second/scene.state:d8} 48 8D B3 ?? ?? 00 00 49 8B 06 45 33 C0 48 89 03 33 D2 4C 89 7B 08"
+        },
+        {
+          "pattern": "4D 8B 60 08 4C 89 64 24 68 49 8B 74 24 18 48 89 74 24 58 41 38 4C 24 2C"
+        }
+      ]
+    },
     "@second/BeforeDestroy": {
       "comment": "The player view's teardown calls ViewQuiet with zero timeout. A false byte defers teardown to another frame (client 27410447, 8554f7).",
       "find": [
@@ -137,7 +148,7 @@
       "find": [
         {
           "scope": {"symbol": "render/SceneQuiet", "size": 64},
-          "pattern": "48 89 5C 24 10 55 56 57 48 83 EC 50 48 8B 79 40 48 8B DA 48 8B 91 80 0A 00 00 41 0F B6 E8 C7 84 24 80 00 00 00 00 00 00 00"
+          "pattern": "48 89 5C 24 10 55 56 57 48 83 EC 50 48 8B 79 {second/scene.state:d8} 48 8B DA 48 8B 91 80 0A 00 00 41 0F B6 E8 C7 84 24 80 00 00 00 00 00 00 00"
         },
         {
           "scope": {"symbol": "render/SceneQuiet", "size": 240},
@@ -275,6 +286,10 @@
       "min_votes": 2,
       "comment": "Offset of the quality block in a view, 0x90 bytes."
     },
+    "second/scene.state": {
+      "min_votes": 2,
+      "comment": "The state whose workers the scene checks must be the state about to draw."
+    },
     "second/state.full": {
       "min_votes": 2,
       "comment": "Two u32 in a view's state: the full size."
@@ -376,6 +391,7 @@
         "@second/ScaleCall",
         "@second/Mesher",
         "@second/MesherRun",
+        "@second/Backlinks",
         "render/ViewQuiet",
         "render/SceneQuiet",
         "@second/BeforeDestroy",
@@ -396,6 +412,7 @@
       "constants": [
         "second/asked.quality",
         "second/view.quality",
+        "second/scene.state",
         "second/state.full",
         "second/state.sizes",
         "second/state.parity",

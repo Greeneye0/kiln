@@ -147,6 +147,7 @@ struct Game final : Machine {
             at.state_scale_step = get("second/state.scale_step", kObject);
             at.state_mesher = get("second/state.mesher", kObject, 8);
             at.scene_root = get("views/scene.root", kObject, 8);
+            at.scene_state = get("second/scene.state", kObject, 8);
             at.scene_tree = get("views/scene.tree", kObject, 8);
             at.scene_light = get("second/scene.light", kObject);
             at.mesher_ready = get("second/mesher.ready", kObject, 1);
@@ -410,6 +411,8 @@ struct Game final : Machine {
         return gpu_frames::query(&clock) == KILN_OK && clock.available && clock.completed >= drawn;
     }
     bool quiet(uint32_t slot) override {
+        Parts p;
+        if (!parts_of(g_mem, at, slots[slot].view, &p)) return false;
         const auto done = render::viewQuiet::call(g_owner, reinterpret_cast<void*>(slots[slot].view), 0);
         return finished(done, render::viewQuiet::kId) && done.value;
     }
@@ -424,6 +427,8 @@ struct Game final : Machine {
     }
     // The game's view is taken down. False: the call did not run to its end, and nobody knows what is left.
     bool let_go(Slot& s) {
+        Parts p;
+        if (s.view && !parts_of(g_mem, at, s.view, &p)) return false;
         void* view = reinterpret_cast<void*>(std::exchange(s.view, 0));
         return !view || finished(render::viewDestroy::call(g_owner, &view), render::viewDestroy::kId);
     }

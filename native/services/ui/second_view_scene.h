@@ -34,7 +34,7 @@ struct Places {
     uint32_t asked_parts = 0, asked_quality = 0;                     // the description a view is made from
     uint32_t view_quality = 0, view_scene = 0, view_state = 0;       // view
     uint32_t state_full = 0, state_sizes = 0, state_parity = 0, state_scale = 0, state_scale_step = 0, state_mesher = 0;
-    uint32_t scene_root = 0, scene_tree = 0, scene_light = 0;
+    uint32_t scene_root = 0, scene_state = 0, scene_tree = 0, scene_light = 0;
     uint32_t mesher_ready = 0, mesher_source = 0, mesher_other = 0;
     uint32_t tree_total = 0, tree_free = 0, tree_factor = 0;
     uint32_t input_camera = 0, input_focus = 0, focus_own = 0, input_weather = 0, input_glass = 0;
@@ -301,7 +301,12 @@ struct Parts {
 inline bool parts_of(Mem& mem, const Places& at, uintptr_t view, Parts* out) {
     Parts p;
     p.view = view;
-    if (!mem.get(view + at.view_scene, &p.scene) || !mem.get(view + at.view_state, &p.state) || !p.scene || !p.state ||
+    // The worker check goes from scene to state and drawing the other way. Both must lead back to this view.
+    uintptr_t back = 0, state = 0;
+    std::array<uintptr_t, 2> links{};  // @second/Backlinks: view, scene
+    if (!view || !mem.get(view + at.view_scene, &p.scene) || !mem.get(view + at.view_state, &p.state) || !p.scene || !p.state ||
+        !mem.get(p.scene, &back) || back != view || !mem.get(p.scene + at.scene_state, &state) || state != p.state ||
+        !mem.get(p.state, &links) || links[0] != view || links[1] != p.scene ||
         !mem.get(p.state + at.state_mesher, &p.mesher) || !mem.get(p.scene + at.scene_tree, &p.tree) ||
         !mem.get(p.scene + at.scene_root, &p.root)) return false;
     *out = p;

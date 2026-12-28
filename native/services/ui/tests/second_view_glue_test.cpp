@@ -47,7 +47,7 @@ const std::map<std::string, int64_t, std::less<>> kPlaces{
     {"views/view_asked.parts", 4}, {"second/asked.quality", 0x40}, {"second/view.quality", 0x10}, {"views/view.scene", 0xa0},
     {"stages/scene.view", 0xa8}, {"second/state.full", 0xb8}, {"second/state.sizes", 0xa8}, {"second/state.parity", 0x850},
     {"second/state.scale", 0xc4}, {"second/state.scale_step", 0xc8}, {"second/state.mesher", 0x978}, {"views/scene.root", 0x18},
-    {"views/scene.tree", 0xa80}, {"second/scene.light", 0x54},
+    {"views/scene.tree", 0xa80}, {"second/scene.state", 0x40}, {"second/scene.light", 0x54},
     {"second/mesher.ready", 0xc42c}, {"region/source", 0x3c8}, {"region/other", 0x3d0}, {"second/tree.total", 0x110},
     {"second/tree.free", 0x10398}, {"second/tree.factor", 0x10494}, {"second/input.camera", 0x38}, {"second/input.focus", 0x298},
     {"second/focus.own", 0x18}, {"second/input.weather", 0x326}, {"second/input.glass", 0x285}, {"second/source.ready", 0x14},
@@ -208,6 +208,9 @@ World3* make_view(uintptr_t root) {
     w->view.set(0xa0, w->scene.at());
     w->view.set(0xa8, w->state.at());
     w->scene.set(0, w->view.at());
+    w->scene.set(0x40, w->state.at());
+    w->state.set(0, w->view.at());
+    w->state.set(8, w->scene.at());
     w->scene.set(0x18, root);
     w->state.set(0x978, w->mesher.at());
     w->state.set(0xb8, std::array<uint32_t, 2>{1024, 768});

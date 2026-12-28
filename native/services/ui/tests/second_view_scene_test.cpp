@@ -46,7 +46,7 @@ Places places() {
     p.asked_parts = 4, p.asked_quality = 0x40;
     p.view_quality = 0x10, p.view_scene = 0xa0, p.view_state = 0xa8;
     p.state_full = 0xb8, p.state_sizes = 0xa8, p.state_parity = 0x850, p.state_scale = 0xc4, p.state_scale_step = 0xc8, p.state_mesher = 0x978;
-    p.scene_root = 0x18, p.scene_tree = 0xa80, p.scene_light = 0x54;
+    p.scene_root = 0x18, p.scene_state = 0x40, p.scene_tree = 0xa80, p.scene_light = 0x54;
     p.mesher_ready = 0xc42c, p.mesher_source = 0x3c8, p.mesher_other = 0x3d0;
     p.tree_total = 0x110, p.tree_free = 0x10398, p.tree_factor = 0x10494;
     p.input_camera = 0x38, p.input_focus = 0x298, p.focus_own = 0x18, p.input_weather = 0x326, p.input_glass = 0x285;
@@ -287,6 +287,8 @@ void whose() {
     auto view = [&](uintptr_t base) {
         mem.piece(base, 0x100), mem.piece(base + 0x1000, 0xb00), mem.piece(base + 0x2000, 0xa00);
         mem.set(base + 0xa0, base + 0x1000), mem.set(base + 0xa8, base + 0x2000);
+        mem.set(base + 0x1000, base), mem.set(base + 0x1040, base + 0x2000);
+        mem.set(base + 0x2000, base), mem.set(base + 0x2008, base + 0x1000);
         mem.set(base + 0x1000 + 0x18, uintptr_t(0x77)), mem.set(base + 0x1000 + 0xa80, base + 0x3000), mem.set(base + 0x2000 + 0x978, base + 0x4000);
         return base;
     };
@@ -305,6 +307,14 @@ void whose() {
     none.mesher = none.tree = 0;  // it may be drawn without
     CHECK(!shared(none, p));
     CHECK(shared(Parts{}, p));
+    // The worker poll follows scene -> state. SceneDraw follows state -> scene. All four back links matter.
+    for (uintptr_t offset : {0x1000, 0x1040, 0x2000, 0x2008}) {
+        uintptr_t original = 0, foreign = 0;
+        CHECK(mem.get(mine + offset, &original) && mem.get(players + offset, &foreign));
+        mem.set(mine + offset, foreign);
+        CHECK(!parts_of(mem, at, mine, &m));
+        mem.set(mine + offset, original);
+    }
     mem.set(mine + 0xa0, uintptr_t(0));
     CHECK(!parts_of(mem, at, mine, &m) && !parts_of(mem, at, 0, &m));
 }

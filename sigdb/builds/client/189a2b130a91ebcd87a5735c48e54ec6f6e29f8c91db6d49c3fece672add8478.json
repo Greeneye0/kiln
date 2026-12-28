@@ -99,8 +99,8 @@
     }
   },
   "declared": {
-    "symbols": 3480,
-    "constants": 3351,
+    "symbols": 3481,
+    "constants": 3352,
     "features": 665
   },
   "features": {
@@ -5098,6 +5098,7 @@
     "second/input.weather": "0x326",
     "second/mesher.ready": "0xc42c",
     "second/scene.light": "0x54",
+    "second/scene.state": "0x40",
     "second/source.grid": "0x40",
     "second/source.ready": "0x14",
     "second/state.full": "0xb8",
@@ -13384,6 +13385,7 @@
       "date": "2026-12-27",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "@second/Backlinks": "static",
         "@second/BeforeDestroy": "static",
         "@second/BlockAsked": "static",
         "@second/BlockKept": "static",
@@ -13421,6 +13423,7 @@
         "second/input.weather": "static",
         "second/mesher.ready": "static",
         "second/scene.light": "static",
+        "second/scene.state": "static",
         "second/source.grid": "static",
         "second/source.ready": "static",
         "second/state.full": "static",
