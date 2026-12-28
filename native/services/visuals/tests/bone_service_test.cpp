@@ -1380,7 +1380,7 @@ void figure() {
     // lengths alone need no link after the matrices; back to normal takes everything out
     assert(show(kMod, 1, {{3, 0, 1.2f, 1}}) == KILN_OK && !g_link && g_subs.size() == 2);
     update(barber);
-    assert(std::fabs(barber.figure.finished[3 * 12 + 4] - 0.42f * 1.2f) < 1e-5f && std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 1) < 1e-3f);
+    assert(std::fabs(barber.figure.finished[4 * 12 + 4] - 0.42f * 1.2f) < 1e-5f && std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 1) < 1e-3f);
     assert(show(kMod, 1, {{3, 0, 1, 1}}) == KILN_OK && nothing_in_the_game());
     update(barber), update(bag);
     assert(as_the_game_has_it(barber.figure) && same(barber.matrices(), plain.data(), kJ * 16));
