@@ -10280,6 +10280,13 @@
           "gamePending": true
         },
         {
+          "title": "A server that needs one more restart",
+          "text": "A player who can't join because a mod just added new materials reads that the server has to restart, not their game.",
+          "area": "servers",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
           "title": "Creatures sent at a door keep attacking",
           "text": "A creature that an EMF mod sends at a door or a training dummy no longer gives up at once.",
           "area": "compat",
