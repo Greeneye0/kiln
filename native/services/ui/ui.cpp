@@ -30,6 +30,7 @@
 #include "game_functions/ui.g.h"
 #include "image_budget.h"
 #include "ui.h"
+#include "work_time.h"
 #include "overlay_text.h"
 #include "hud_panels.h"
 #include "character_preview.h"
@@ -1116,6 +1117,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         surface_shader_ready();  // an overlay disabled at startup has no Vulkan present hook to report the switch
         preview_ready(g_api, g_owner);
         gpu_frames::ready(g_api, g_owner);  // after preview_ready: the frame clock reaches the device through its link
+        work_time::ready();                   // the same: what a frame costs; its link comes with the first question
         native_images::ready(g_api, g_owner);  // after gpu_frames::ready: its clock, and the preview's frame link
         overlay_store::ready(g_api, g_owner);  // the same two
         rtex::ready(g_api, g_owner);

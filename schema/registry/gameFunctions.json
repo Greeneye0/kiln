@@ -31410,6 +31410,43 @@
       "returns": "void"
     },
     {
+      "id": "render.frameStampsReset",
+      "displayName": "Frame Stamps Reset",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/FrameStampsReset",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "doc": "Clears the time stamps of the graphics work of an earlier frame, just before its frame slot is used again. The game has read them by then and the graphics card is done with them, so this is the moment to read them too. Kiln's own way: Render.ReadFrameCost.",
+      "params": [
+        {
+          "name": "device",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "pool",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "first",
+          "type": "u32",
+          "reg": "r8d"
+        },
+        {
+          "name": "count",
+          "type": "u32",
+          "reg": "r9d"
+        }
+      ],
+      "returns": "void",
+      "notes": "Two stamps to a command list of the frame. Called once a frame, never for a frame without stamps."
+    },
+    {
       "id": "render.graphClose",
       "displayName": "Render Graph Owner Closing",
       "side": "client",

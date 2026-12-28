@@ -53,6 +53,12 @@ namespace kui::overlay_store {
 bool busy() { return false; }
 void frame(uintptr_t) {}
 }
+// the kept pictures of the world (scene_picture.cpp; its own tests: scene_picture_test.cpp)
+namespace kui::scene_pictures {
+bool busy() { return false; }
+void frame(uintptr_t) {}
+}
+#include "work_time_stub.h"
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

@@ -28,6 +28,9 @@ bool kui::native_images::busy() { return false; }
 void kui::native_images::frame(uintptr_t) {}
 bool kui::overlay_store::busy() { return false; }
 void kui::overlay_store::frame(uintptr_t) {}
+bool kui::scene_pictures::busy() { return false; }
+void kui::scene_pictures::frame(uintptr_t) {}
+#include "work_time_stub.h"
 
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)

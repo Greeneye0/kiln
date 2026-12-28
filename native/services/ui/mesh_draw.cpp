@@ -6,6 +6,7 @@
 #include "render_texture_core.h"
 #include "render_texture_vk.h"
 #include "scene_picture.h"
+#include "work_time.h"
 #include "shaders/mesh_spv.h"
 #include <chrono>
 
@@ -428,6 +429,7 @@ void visit(const stages::Frame& f, const stages::Stage& s) try {
     if (!recording.entered) return;
     auto lease = vkwork::gate.enter();
     if (!lease) return;
+    const work_time::Own time(work_time::Part::meshes);
     const bool aa=s.bit==KILN_RENDER_BEFORE_AA;
     const bool second=s.place==stages::Place::effects2;
     const bool late=s.bit==KILN_RENDER_AFTER_SCENE;

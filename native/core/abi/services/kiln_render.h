@@ -939,6 +939,24 @@ typedef struct KilnRenderMeshTexture {
     char detail[128];          /* empty when shown */
 } KilnRenderMeshTexture;
 
+/* What one finished frame cost (work_read). The graphics numbers are the game's own time stamps around the work it hands
+ * to the graphics card, so they come two or three frames later; every number here is of the same frame. */
+#define KILN_WORK_WAITING 0u  /* measuring has begun; the first finished frame is not in yet */
+#define KILN_WORK_READY   1u
+typedef struct KilnRenderWork {
+    uint32_t size;          /* in: sizeof(KilnRenderWork) */
+    uint32_t state;         /* KILN_WORK_* */
+    uint64_t frame;         /* the game's number of the frame measured; 0: none yet */
+    int64_t gpu_ns;         /* the whole frame's work on the graphics card; -1: not known, detail says why */
+    int64_t pictures_ns;    /* processor time in Kiln: handing over pictures of the world */
+    int64_t copies_ns;      /* ... recording their copies */
+    int64_t meshes_ns;      /* ... drawing mods' meshes */
+    int64_t views_ns;       /* ... running second views, without the game's own drawing of them */
+    uint64_t view_frame;    /* view: the frame of its last measured drawing; 0: none */
+    int64_t view_gpu_ns;    /* view: that drawing's work on the graphics card; -1: not known */
+    char detail[128];       /* why a number is missing; empty when none is */
+} KilnRenderWork;
+
 /* One client-local photo, since 1.0. The hide is visible in the player's own view.
  * Only the game's local camera-distance and linked equipment decisions are borrowed. */
 #define KILN_PHOTO_IDLE        0u
@@ -1259,6 +1277,16 @@ typedef struct KilnRenderApi {
     KilnResult(KILN_CALL* outline_color)(KilnHandle outline, KilnRenderOutlineColor* out);
     KilnResult(KILN_CALL* outline_colors)(KilnRenderOutlineColors* out);
     KilnResult(KILN_CALL* outline_copy)(KilnHandle outline, KilnRenderOutlineCopy* out);
+    /* ---- a picture of the world on a mesh, and what a frame costs (1.0; check header.size through work_read) ----
+     * mesh_texture: the mesh shows this render texture's picture of the world (KILN_RENDER_CAPTURE_WORLD, one or
+     * repeated) in place of its own, from the first finished one on; texture 0 goes back to its own. The texture must be
+     * the same mod's. Changing the mesh or its material keeps it. out: as mesh_texture_read, or why it was refused.
+     * mesh_texture_read: which picture the last drawn frame can show, with the camera it was taken with.
+     * work_read: what one finished frame cost. Asking starts the measuring; it ends about two seconds after the last
+     * question. view: 0, or a second view whose own share is wanted too. */
+    KilnResult(KILN_CALL* mesh_texture)(KilnOwner owner, KilnHandle mesh, KilnHandle texture, KilnRenderMeshTexture* out);
+    KilnResult(KILN_CALL* mesh_texture_read)(KilnOwner owner, KilnHandle mesh, KilnRenderMeshTexture* out);
+    KilnResult(KILN_CALL* work_read)(KilnHandle view, KilnRenderWork* out);
 } KilnRenderApi;
 
 #ifdef __cplusplus
@@ -1305,8 +1333,11 @@ static_assert(sizeof(KilnRenderPhoto) == 48 && offsetof(KilnRenderApi, terrain_w
 static_assert(sizeof(KilnTerrainRequest) == 40 && sizeof(KilnTerrainChunk) == 32 && sizeof(KilnTerrainSnapshot) == 336);
 static_assert(offsetof(KilnRenderApi, terrain_read) == 552 && offsetof(KilnRenderApi, camera_photo) == 560);
 static_assert(sizeof(KilnRenderOutlineColor) == 24 && sizeof(KilnRenderOutlineColors) == 184 && sizeof(KilnRenderOutlineCopy) == 176);
-static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592 && sizeof(KilnRenderApi) == 600,
+static_assert(offsetof(KilnRenderApi, outline_set_color) == 568 && offsetof(KilnRenderApi, outline_copy) == 592,
               "outline colours and copies (1.0) are appended at 568");
+static_assert(sizeof(KilnRenderWork) == 200 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderApi, mesh_texture) == 600 &&
+              offsetof(KilnRenderApi, work_read) == 616 && sizeof(KilnRenderApi) == 624,
+              "pictures on meshes and the cost of a frame (1.0) are appended at 600");
 static_assert(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 &&
               offsetof(KilnRenderMeshTexture, detail) == 176, "KilnRenderMeshTexture is 304 bytes");
 static_assert(sizeof(KilnCameraPhotoRequest) == 72 && sizeof(KilnCameraPhotoStamp) == 112 && sizeof(KilnCameraPhoto) == 352);

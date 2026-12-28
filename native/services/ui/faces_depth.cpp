@@ -53,6 +53,7 @@
 #include "scene_picture.h"
 #include "ui.h"
 #include "vk_work_gate.h"
+#include "work_time.h"
 
 namespace {
 
@@ -503,6 +504,7 @@ void on_record_after(const kiln::gate::functions::render::passRecord::AfterEvent
     const bool world = g_world_ok.load(std::memory_order_relaxed) &&
                        (second ? view && kui::rtex::view_wanted(view) : kui::rtex::world_wanted());
     if (g_on.load(std::memory_order_acquire) && (depth || world) && !kui::vkwork::gate.stopped()) {
+        const kui::work_time::Own time(kui::work_time::Part::pictures);
         tap(ev.ctx, static_cast<const uint8_t*>(ev.state), static_cast<const uint8_t*>(ev.input), depth, world, view);
     } else if (g_exec_live.load(std::memory_order_acquire) && !g_window.open()) {
         drop_idle_exec();
@@ -541,6 +543,7 @@ void on_exec_before(kiln::gate::functions::render::cmdExecute::BeforeEvent& ev) 
             r = g_rec[t.slot % kRecords];
         }
         const bool run = g_on.load(std::memory_order_relaxed) && !kui::vkwork::gate.stopped() && r.seq == t.seq;
+        const kui::work_time::Own time(kui::work_time::Part::copies, r.pictures.frame);
         if (run && r.view) {
             const int rc = record_copy_guarded(static_cast<VkCommandBuffer>(ev.cmdBuf), r.view, &r.frame, t.seq);
             if (rc < 0) stop("a fault while recording Kiln's depth copy in the game's command buffer");

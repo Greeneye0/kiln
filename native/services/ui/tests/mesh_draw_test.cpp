@@ -559,4 +559,5 @@ bool graph_pending() { return false; }
 void graph_close(uintptr_t) {}
 }
 }
+#include "work_time_stub.h"
 int main(){run();}

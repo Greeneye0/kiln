@@ -12,6 +12,7 @@
 #include "render_texture.h"
 #include "gpu_frames.h"
 #include "vk_work_gate.h"
+#include "work_time.h"
 #include "game_functions/render.g.h"
 #include "ui.h"
 
@@ -299,12 +300,14 @@ void invalidate(uint32_t reason) {
     router.invalidate(reason);
     mesh::invalidate(reason);
     scene_pictures::invalidate();
+    work_time::invalidate();
 }
 void shutdown() {
     accepting.store(false, std::memory_order_release);
     rtex::stop_photo();
     mesh::shutdown();
     scene_pictures::shutdown();
+    work_time::shutdown();
     router.retire(0);
 }
 } // namespace kui::stages

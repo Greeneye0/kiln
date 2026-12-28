@@ -2400,6 +2400,10 @@ bool vk_unsubscribe(KilnHandle handle) {
 void vk_set_pre_overlay_demand(uint32_t count) { if (!overlay_drawing_on()) return; g_pre_demand.store(count, std::memory_order_relaxed); }
 void vk_add_swapchain_usage(uint32_t usage) { if (!overlay_drawing_on()) return; g_extra_usage.fetch_or(usage); }
 
+void* vk_device_function(void* device, const char* name) {
+    const auto real = R.gdpa.load(std::memory_order_acquire);
+    return real && device ? reinterpret_cast<void*>(real(static_cast<VkDevice>(device), name)) : nullptr;
+}
 uint64_t vk_presents() { return g_presents.load(std::memory_order_relaxed); }
 
 // ---- the bridge (vk_external.h): images Kiln samples but does not own ----

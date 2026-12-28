@@ -972,6 +972,7 @@ bool begin(KilnHandle texture, uint64_t graph, const kpicture::Description& what
 }
 void abandon(uint64_t serial) { fdt::g_pictures.abandon(serial); }
 }  // namespace kui::scene_pictures
+#include "work_time_stub.h"
 
 int main() {
     fdt::run();
