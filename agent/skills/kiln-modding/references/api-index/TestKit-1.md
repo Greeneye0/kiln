@@ -501,6 +501,7 @@ enum: GameFirst, ModsFirst, Off
 
 ## TestKit.FakeRenderView `1.0.0` — A second view of the world as the kit's kiln.render holds it (`HarnessRenderTextures.Views`).
 - `FakeRenderView(WorldPosition Position, Quaternion Rotation, float FieldOfViewDegrees, bool ThroughOpening, int Every, bool Hidden, RenderViewFeatures Features, RenderViewState State, long Drawings, string Owner)`
+- `Content { get; init; } -> RenderViewContent` — What the mod wants shown from the loaded world.
 - `Drawings { get; init; } -> long` — The drawings so far.
 - `Every { get; init; } -> int` — One drawing in this many steps.
 - `Features { get; init; } -> RenderViewFeatures` — What it is drawn with.

@@ -323,6 +323,10 @@ public sealed class RenderTextureFakeTests
         Assert.Equal((RenderViewState.Live, ViewRoomReason.None, 3L, 512, 256, eye, 1), (r.State, r.Reason, r.Drawings, r.UsedWidth, r.UsedHeight, r.Position, r.TimesMade));
         var fake = Assert.Single(kiln.RenderTextures.Views);
         Assert.Equal((eye, 2, false, false, RenderViewFeatures.Standard), (fake.Position, fake.Every, fake.Hidden, fake.ThroughOpening, fake.Features));
+        Assert.Equal(new RenderViewContent(), fake.Content);
+        var content = new RenderViewContent { LocalPlayer = false, MaxActors = 123, Objects = false, ActorRange = 90 };
+        Assert.Null(kiln.As(mod, () => view.Update(view.Options with { Content = content })));
+        Assert.Equal(content, Assert.Single(kiln.RenderTextures.Views).Content);
         // hidden: kept, and nothing is drawn
         kiln.As(mod, () => view.Hidden = true);
         kiln.Step(5);
@@ -331,6 +335,10 @@ public sealed class RenderTextureFakeTests
         Assert.Null(kiln.As(mod, () => view.Move(new(1, 2, 3), Quaternion.Identity)));
         kiln.Step();
         Assert.Equal((4L, new WorldPosition(1, 2, 3)), (kiln.As(mod, view.Read).Drawings, kiln.As(mod, view.Read).Position));
+        var cost = kiln.As(mod, view.ReadCost);
+        Assert.True(cost.ContentFrame > 0);
+        Assert.Equal((RenderViewOmission.Disabled, RenderViewOmission.Disabled, RenderViewOmission.None),
+            (cost.Objects.Reasons, cost.Plants.Reasons, cost.Actors.Reasons));
         // the world ends its texture, and the view with it
         kiln.RenderTextures.EndWorld();
         Assert.Equal((RenderViewState.Ended, ViewRoomReason.Texture), (kiln.As(mod, view.Read).State, kiln.As(mod, view.Read).Reason));

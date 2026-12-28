@@ -17,6 +17,8 @@ What Kiln draws over or into this client's frames (kiln.ui: outlines of entities
 | `views.room` | int 0..2147483647 | - | - | session | read-only; Second views of the world that can be there at the same time now: 0 without a request, without a world and wherever something is in the way. Render.ViewRoom says what. |
 | `views.open` | int 0..2147483647 | - | - | session | read-only; Second views of the world the mods on this client hold now, hidden and waiting ones too. |
 | `views.live` | int 0..2147483647 | - | - | session | read-only; Of these, the ones whose pictures arrive. |
+| `views.objects` | int 0..2147483647 | - | - | session | read-only; Objects shown in the last drawings of live second views on this client. |
+| `views.actors` | int 0..2147483647 | - | - | session | read-only; Posed groups in the last drawings of live second views on this client. |
 
 | Action | Arguments | What it does |
 |---|---|---|

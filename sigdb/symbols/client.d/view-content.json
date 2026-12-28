@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Loaded objects, plant cells and animated models in one owned scene, after Town Portals 2.0.14 (MIT, Copyright (c) 2026 GreeneyeDS). Exact instruction shapes for the fields used by second_view_content.h on client 27410447. Lose only the affected family on a mismatch.",
+  "symbols": {
+    "@items/Lookup": {
+      "find": [{"scope":{"symbol":"outline/Instance","size":48},"pattern":"85 D2 74 ?? 48 8B 81 C8 01 00 00 44 8B C2 41 81 E0 FF FF FF 00 C1 EA 18 41 38 14 00 75 ?? 49 69 C0 B0 01 00 00 48 03 81 B0 01 00 00 C3"}]
+    },
+    "@items/Stage": {
+      "find": [{"scope":{"symbol":"render/InstanceStage","size":256},"pattern":"48 69 F0 B0 01 00 00 49 03 B7 B0 01 00 00"}]
+    },
+    "@items/RowStorage": {
+      "find": [{"pattern":"49 89 86 B0 01 00 00 49 89 9E B8 01 00 00 49 8B 96 C8 01 00 00"}]
+    },
+    "@items/GenerationStorage": {
+      "find": [{"pattern":"49 89 86 C8 01 00 00 49 89 9E D0 01 00 00 41 8B 75 18"}]
+    },
+    "@items/ActiveStorage": {
+      "find": [{"pattern":"49 8D 8E 00 02 00 00 41 8B C0 25 FF 7F 00 00 74 ?? 44 2B C0 41 81 C0 00 80 00 00"}]
+    },
+    "@items/Active": {
+      "find": [{"scope":{"symbol":"visuals/CreateInstance","size":240},"pattern":"48 8B 8F C8 01 00 00 80 3C 19 00 75 04 C6 04 19 01 48 8D 8F 00 02 00 00 8B D3 E8 ?? ?? ?? ?? 8B D3 48 8B CF E8 ?? ?? ?? ?? 33 D2 41 B8 B0 01 00 00"}]
+    },
+    "@items/Flag": {
+      "find": [{"scope":{"symbol":"visuals/SetUnanimated","size":64},"pattern":"41 B0 02 40 88 B8 3C 01 00 00 48 8B D0 48 8B CB E8 {outline/MarkDirty:rel32}"}]
+    },
+    "@items/Cloth": {
+      "find": [{"scope":{"symbol":"visuals/CreateInstance","size":800},"pattern":"4C 39 B6 A8 00 00 00 74 ?? 80 8E 10 01 00 00 04"}]
+    },
+    "render/PlantZones": {
+      "find": [{"pattern":"48 8B 89 90 0A 00 00 48 85 C9 0F 85 {items/Zones:rel32} C3"}]
+    },
+    "@items/Boxes": {
+      "find": [{"scope":{"symbol":"items/Zones","size":144},"pattern":"48 83 C1 30 49 8B D8 0F 29 44 24 20 E8 ?? ?? ?? ?? 0F 10 03 48 8D 8D 40 20 00 00"}]
+    },
+    "@items/Cells": {
+      "find": [{"scope":{"symbol":"items/Zones","size":240},"pattern":"4C 8B 65 20 4B 8B 5C 26 18 48 85 DB 0F 84"}]
+    },
+    "items/SetPlant": {
+      "comment": "The scene's own checked setter for a single changed bit. Calls the chunk setter with this scene's chunk store.",
+      "find": [{"scope":{"symbol":"render/PlantZones","size":52},"pattern":"48 8B 89 30 0A 00 00 48 85 C9 0F 85 {items/Visibility:rel32} C3"}]
+    },
+    "@items/Chunk": {
+      "find": [{"scope":{"symbol":"items/Visibility","size":160},"pattern":"49 8B 43 18 48 C1 E3 06 48 3B 4C 03 10 0F 83 ?? ?? ?? ?? 4C 8B 44 03 08 48 69 C9 10 01 00 00"}]
+    },
+    "@items/ChunkKind": {
+      "find": [{"pattern":"44 8B 84 0A F0 00 00 00 45 85 C0 0F 84 ?? ?? ?? ?? 41 83 F8 01 0F 85 ?? ?? ?? ??"}]
+    },
+    "@items/PlantStorage": {
+      "find": [{"pattern":"48 8D 8E 50 05 00 00 49 8B D6 E8 ?? ?? ?? ?? 4C 8B 86 58 05 00 00"}]
+    },
+    "@items/MarkStorage": {
+      "find": [{"pattern":"48 8D 8E 68 05 00 00 49 C1 E8 07 45 33 C9 49 8B D6 C6 44 24 20 00 E8 ?? ?? ?? ?? 4C 8B 86 70 05 00 00"}]
+    },
+    "@items/Bits": {
+      "find": [{"scope":{"symbol":"items/Visibility","size":256},"pattern":"3B B9 D8 00 00 00 73 ?? 8B 81 D4 00 00 00 03 C7 8B C8 8B D0 44 8B C0 83 E2 3F 49 8B 83 50 05 00 00"}]
+    },
+    "@items/Bind": {
+      "find": [{"scope":{"symbol":"body/InstanceBindPose","size":256},"pattern":"48 89 5C 24 18 48 89 6C 24 20 56 41 54 41 57 48 83 EC 20 45 33 E4 41 8B D8 4C 8B FA 48 8B F1 41 8B EC 45 85 C0 74 74 48"}]
+    },
+    "@items/PosePages": {
+      "find": [{"scope":{"symbol":"anim/PoseSubmit","size":160},"pattern":"48 8B 89 E8 03 00 00 45 8B D1 49 D3 EA 4D 8B F0 48 8B 8E F8 03 00 00 49 23 C9 4C 3B 96 C8 03 00 00 0F 83 ?? ?? ?? ?? 48 8B 86 C0 03 00 00"}]
+    },
+    "@items/PoseEntry": {
+      "find": [{"scope":{"symbol":"anim/PoseSubmit","size":192},"pattern":"4E 8B 44 10 08 48 69 C9 98 00 00 00 C1 EA 10 4C 03 C1 41 8B 00 0F BA F0 1F 3B C2"}]
+    },
+    "@items/JointStorage": {
+      "find": [{"pattern":"49 89 86 C0 08 00 00 49 89 9E C8 08 00 00 49 8B 86 C0 08 00 00 85 F6"}]
+    },
+    "@items/Joints": {
+      "find": [{"scope":{"symbol":"anim/PoseSubmit","size":300},"pattern":"48 8D 1C 40 49 C1 E0 04 48 C1 E3 04 48 03 9E C0 08 00 00 48 8B CB"}]
+    }
+  },
+  "constants": {},
+  "features": {
+    "render.view_objects": {
+      "comment": "The instance table used by objects and the parts of animated models.",
+      "symbols": ["visuals/CreateInstance", "visuals/RemoveInstances", "visuals/SetUnanimated", "outline/MarkDirty", "render/InstanceTransform", "visuals/ModelCreate", "@items/Lookup", "@items/Stage", "@items/RowStorage", "@items/GenerationStorage", "@items/ActiveStorage", "@items/Active", "@items/Flag", "@items/Cloth"],
+      "constants": ["visuals/inst.transform", "visuals/inst.model", "visuals/inst.unanimated", "body/instance.blend_entries", "body/instance.blend_count"]
+    },
+    "render.view_plants": {
+      "comment": "Build zones and plant visibility in cells loaded by both views.",
+      "symbols": ["render/PlantZones", "items/SetPlant", "@items/Boxes", "@items/Cells", "@items/Chunk", "@items/ChunkKind", "@items/PlantStorage", "@items/MarkStorage", "@items/Bits"]
+    },
+    "render.view_actors": {
+      "comment": "Animated groups. The checked targets are the renderer calls, not the view thunks.",
+      "requires": ["render.view_objects"],
+      "symbols": ["render/GroupCreate", "render/GroupDestroy", "body/InstanceBindPose", "anim/PoseSubmit", "@items/Bind", "@items/PosePages", "@items/PoseEntry", "@items/JointStorage", "@items/Joints"],
+      "constants": ["outline/inst.binding", "anim/pose.count", "anim/pose.start", "anim/scene.entry_pose"]
+    }
+  }
+}

@@ -46,10 +46,10 @@ KilnResult KILN_CALL gate_read(void*, uint32_t field, const KilnGateKey&, KilnCo
         if (wview::query(&v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
         return *out = cg::vint(field == 4 ? v.requested : v.room), KILN_OK;
     }
-    if (field == 6 || field == 7) {  // views.open, views.live (second_view.h)
-        uint32_t open = 0, live = 0;
-        wview::views_count(&open, &live);
-        return *out = cg::vint(field == 6 ? open : live), KILN_OK;
+    if (field >= 6 && field <= 9) {  // views.open, views.live, views.objects and views.actors
+        uint32_t counts[4]{};
+        wview::views_count(counts, counts + 1, counts + 2, counts + 3);
+        return *out = cg::vint(counts[field - 6]), KILN_OK;
     }
     if (field != 0) return KILN_ERR_INVALID_ARGUMENT;
     KilnRenderOutlineStatus st{};

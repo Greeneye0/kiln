@@ -1124,6 +1124,42 @@ enum {
     KILN_RENDER_VIEW_WORLD_DISTANCE = 2048,   /* the world's distance field: the same */
     KILN_RENDER_VIEW_ALL = 4095,
 };
+/* Optional tail of KilnRenderView. Zero numbers select the defaults. The first two switches include plants with objects. */
+enum {
+    KILN_RENDER_VIEW_NO_OBJECTS = 1,
+    KILN_RENDER_VIEW_NO_ACTORS = 2,
+    KILN_RENDER_VIEW_NO_SELF = 4
+};
+typedef struct KilnRenderViewContent {
+    uint32_t omit;                /* NO_OBJECTS, NO_ACTORS, NO_SELF */
+    uint32_t objects, actors, parts; /* 256 objects, 96 actors, 24 parts per actor */
+    float object_range, actor_range; /* 160 and 120 metres */
+} KilnRenderViewContent;
+
+/* Several reasons can apply in a single drawing. */
+enum {
+    KILN_RENDER_VIEW_DISABLED = 1,
+    KILN_RENDER_VIEW_MISSING = 2,     /* this build lacks a function or layout */
+    KILN_RENDER_VIEW_INVALID = 4,     /* missing model, bad table or stale handle */
+    KILN_RENDER_VIEW_FULL = 8,
+    KILN_RENDER_VIEW_BUDGET = 16,
+    KILN_RENDER_VIEW_CLOTH = 32,
+    KILN_RENDER_VIEW_PARTS = 64,
+    KILN_RENDER_VIEW_POSE = 128,
+    KILN_RENDER_VIEW_LOCAL = 256,     /* local character excluded */
+    KILN_RENDER_VIEW_DISTANCE = 512,
+    KILN_RENDER_VIEW_ALLOCATION = 1024,
+    KILN_RENDER_VIEW_SCANNING = 2048
+};
+typedef struct KilnRenderViewCount {
+    float ms;                      /* processor time for this drawing */
+    uint32_t shown, waiting, omitted, failed, removed, reasons, scanned;
+} KilnRenderViewCount;
+typedef struct KilnRenderViewContents {
+    uint64_t frame;                /* game frame of the drawing, independent of graphics timings */
+    KilnRenderViewCount objects, plants, actors;
+} KilnRenderViewContents;
+
 typedef struct KilnRenderView {
     uint32_t size;            /* sizeof(KilnRenderView) */
     uint32_t flags;           /* KILN_RENDER_VIEW_HIDDEN .. _FIXED */
@@ -1149,7 +1185,8 @@ typedef struct KilnRenderView {
     uint32_t water;           /* 0 Low .. 3 Ultra */
     float detail[3];          /* metres up to which the terrain is finest, fine and coarse, growing */
     uint32_t reserved;        /* 0 */
-} KilnRenderView;             /* 232 bytes */
+    KilnRenderViewContent content; /* optional after the original 232 bytes */
+} KilnRenderView;             /* 256 bytes */
 
 /* KilnRenderViewState.state */
 enum {
@@ -1185,7 +1222,8 @@ typedef struct KilnRenderViewState {
     uint32_t features;        /* in use now */
     uint32_t made;            /* how often the game made it (again after each change of world) */
     char detail[200];         /* why, in words; "" when nothing is wrong */
-} KilnRenderViewState;        /* 360 bytes */
+    KilnRenderViewContents content; /* optional after the original 360 bytes */
+} KilnRenderViewState;        /* 464 bytes */
 
 typedef struct KilnRenderApi {
     KilnServiceHeader header; /* { sizeof(KilnRenderApi), KILN_RENDER_VERSION } */
@@ -1502,10 +1540,11 @@ static_assert(sizeof(KilnRenderViews) == 288 && offsetof(KilnRenderViews, terrai
 static_assert(sizeof(KilnRenderWork) == 208 && offsetof(KilnRenderWork, detail) == 72 && offsetof(KilnRenderWork, pairs) == 200 && offsetof(KilnRenderApi, mesh_texture) == 608 &&
               offsetof(KilnRenderApi, work_read) == 624,
               "pictures on meshes and the cost of a frame (1.0) are appended at 608");
-static_assert(sizeof(KilnRenderView) == 232 && offsetof(KilnRenderView, corners) == 40 && offsetof(KilnRenderView, features) == 176 &&
-              offsetof(KilnRenderView, detail) == 216, "KilnRenderView is 232 bytes");
-static_assert(sizeof(KilnRenderViewState) == 360 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
-              offsetof(KilnRenderViewState, step_ms) == 144 && offsetof(KilnRenderViewState, detail) == 160, "KilnRenderViewState is 360 bytes");
+static_assert(sizeof(KilnRenderView) == 256 && offsetof(KilnRenderView, corners) == 40 && offsetof(KilnRenderView, features) == 176 &&
+              offsetof(KilnRenderView, detail) == 216 && offsetof(KilnRenderView, content) == 232, "KilnRenderView is 256 bytes");
+static_assert(sizeof(KilnRenderViewState) == 464 && offsetof(KilnRenderViewState, position) == 72 && offsetof(KilnRenderViewState, shift) == 128 &&
+              offsetof(KilnRenderViewState, step_ms) == 144 && offsetof(KilnRenderViewState, detail) == 160 &&
+              offsetof(KilnRenderViewState, content) == 360, "KilnRenderViewState is 464 bytes");
 static_assert(offsetof(KilnRenderApi, view_set) == 632 && offsetof(KilnRenderApi, view_read) == 640 && sizeof(KilnRenderApi) == 648,
               "second views (1.0) are appended at 632");
 static_assert(sizeof(KilnRenderMeshTexture) == 304 && offsetof(KilnRenderMeshTexture, view) == 48 &&

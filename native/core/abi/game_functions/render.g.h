@@ -3919,6 +3919,74 @@ inline CallResult<bool> invoke_for_test(void* view, uint64_t timeout, uintptr_t 
 
 }  // namespace render::viewQuiet
 
+namespace render::plantZones {
+
+inline constexpr const char* kId = "render.plantZones";
+inline constexpr uint32_t kStableId = 0x00360403u;
+inline constexpr const char* kSymbol = "render/PlantZones";
+inline constexpr uint32_t kSide = KILN_GF_SIDE_CLIENT;
+inline constexpr uint32_t kThread = KILN_GF_THREAD_RENDER;
+inline constexpr uint32_t kModes = KILN_GF_MODE_CALL;
+inline constexpr uint32_t kStability = KILN_GF_STABILITY_INTERNAL;
+
+inline bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::is_resolved(kStableId, api);
+}
+inline uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+    return kiln::gate::functions::address_of(kStableId, api);
+}
+
+struct Event {
+    void* const scene;
+    const void* const build;
+    const void* const excluded;
+    uintptr_t caller() const noexcept { return caller_; }
+    bool cancelled() const noexcept { return (flags_ & KILN_GF_CALL_CANCELLED) != 0; }
+    explicit Event(const KilnGameFuncCall* kiln_call_) noexcept
+        : scene(detail::read_arg<void*, 0>(kiln_call_->frame)), build(detail::read_arg<const void*, 1>(kiln_call_->frame)), excluded(detail::read_arg<const void*, 2>(kiln_call_->frame)), caller_(kiln_call_->caller), flags_(kiln_call_->flags) {}
+
+private:
+    uintptr_t caller_;
+    uint32_t flags_;
+};
+
+inline CallResult<void> call(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* scene, const void* build, const void* excluded) noexcept {
+    return detail::call_impl<void, 0, true>(kiln_api_, kiln_owner_, kStableId, std::index_sequence<0, 1, 2>{}, scene, build, excluded);
+}
+inline CallResult<void> call(KilnOwner kiln_owner_, void* scene, const void* build, const void* excluded) noexcept {
+    return call(bound(), kiln_owner_, scene, build, excluded);
+}
+inline CallResult<void> call_unhooked(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, void* scene, const void* build, const void* excluded) noexcept {
+    return detail::call_ex_impl<void, 0, true>(kiln_api_, kiln_owner_, kStableId, 0, KILN_GF_CALL_EX_BYPASS_ALL, std::index_sequence<0, 1, 2>{}, scene, build, excluded);
+}
+inline CallResult<void> call_unhooked(KilnOwner kiln_owner_, void* scene, const void* build, const void* excluded) noexcept {
+    return call_unhooked(bound(), kiln_owner_, scene, build, excluded);
+}
+inline CallResult<void> call_downstream(const KilnGateFunctionsApi* kiln_api_, KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* scene, const void* build, const void* excluded) noexcept {
+    return detail::call_ex_impl<void, 0, true>(kiln_api_, kiln_owner_, kStableId, kiln_below_priority_, KILN_GF_CALL_EX_DOWNSTREAM, std::index_sequence<0, 1, 2>{}, scene, build, excluded);
+}
+inline CallResult<void> call_downstream(KilnOwner kiln_owner_, int32_t kiln_below_priority_, void* scene, const void* build, const void* excluded) noexcept {
+    return call_downstream(bound(), kiln_owner_, kiln_below_priority_, scene, build, excluded);
+}
+
+template <typename Fn> requires std::invocable<Fn&, void*, const void*, const void*>
+inline ScopedFake set_fake(const KilnGateFunctionsApi* api, Fn&& fn) {
+    return detail::set_fake_impl<void>(api, kStableId, detail::TypeList<void*, const void*, const void*>{}, std::index_sequence<0, 1, 2>{}, std::forward<Fn>(fn));
+}
+template <typename Fn> requires std::invocable<Fn&, void*, const void*, const void*>
+inline ScopedFake set_fake(Fn&& fn) {
+    return set_fake(bound(), std::forward<Fn>(fn));
+}
+
+inline CallResult<void> invoke_for_test(const KilnGateFunctionsApi* kiln_api_, void* scene, const void* build, const void* excluded, uintptr_t kiln_caller_ = 0) noexcept {
+    return detail::invoke_test_impl<void, 0>(kiln_api_, kStableId, kiln_caller_, std::index_sequence<0, 1, 2>{}, scene, build, excluded);
+}
+inline CallResult<void> invoke_for_test(void* scene, const void* build, const void* excluded, uintptr_t kiln_caller_ = 0) noexcept {
+    return invoke_for_test(bound(), scene, build, excluded, kiln_caller_);
+}
+
+}  // namespace render::plantZones
+
 namespace render::sceneReady {
 
 inline constexpr const char* kId = "render.sceneReady";

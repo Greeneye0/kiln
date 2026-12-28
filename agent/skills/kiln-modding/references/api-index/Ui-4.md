@@ -1,5 +1,21 @@
 # Ui (Kiln.Ui): part 4 of 7
 
+## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
+- `RumbleHandle()`
+- `RumbleHandle(ulong Value)`
+- `IsValid { get; } -> bool` — The handle names an effect that was started (it may have ended since).
+- `Value { get; init; } -> ulong` — kiln.ui.input's handle of the effect (0: none).
+
+## SavedWindowPlacement `0.2.61` — What Kiln keeps for a window that remembers its placement (`UiWindow.RememberedPlacement`, since 0.2.0-dev.33.3): the window's point (`SavedWindowPlacement.PivotX`...
+- `SavedWindowPlacement(float X, float Y, float PivotX, float PivotY, float Width, float Height)`
+- `DisplayName { get; } -> string` — A short description for logs and tooltips, never null or empty ("Saved placement: centre at 50%, 40%, 640 x 480").
+- `Height { get; init; } -> float` — The height it had, in pixels at UI scale 1.
+- `PivotX { get; init; } -> float` — The remembered point of the window, as a fraction of its width (0.5 = the centre).
+- `PivotY { get; init; } -> float` — The remembered point of the window, as a fraction of its height (0.5 = the centre).
+- `Width { get; init; } -> float` — The width it had, in pixels at UI scale 1 (an `UiWindowOptions.AutoResize` window is not given it back: it follows...
+- `X { get; init; } -> float` — The pivot point, as a fraction of the viewport's width.
+- `Y { get; init; } -> float` — The pivot point, as a fraction of the viewport's height.
+
 ## SceneMesh `1.0.0` — A retained, client-local model.
 - `ClearMaterial() -> string?` — Return to the stock textured model.
 - `ClearTexture() -> string?` — Goes back to the picture the model was drawn with.

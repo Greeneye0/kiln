@@ -64,6 +64,8 @@ Kiln.TestKit.HarnessRenderTextures.ViewRoom.get -> Kiln.ViewRoom!
 Kiln.TestKit.HarnessRenderTextures.ViewRoom.set -> void
 Kiln.TestKit.FakeRenderView
 Kiln.TestKit.FakeRenderView.<Clone>$() -> Kiln.TestKit.FakeRenderView!
+Kiln.TestKit.FakeRenderView.Content.get -> Kiln.RenderViewContent!
+Kiln.TestKit.FakeRenderView.Content.init -> void
 Kiln.TestKit.FakeRenderView.Deconstruct(out Kiln.WorldPosition Position, out System.Numerics.Quaternion Rotation, out float FieldOfViewDegrees, out bool ThroughOpening, out int Every, out bool Hidden, out Kiln.RenderViewFeatures Features, out Kiln.RenderViewState State, out long Drawings, out string! Owner) -> void
 Kiln.TestKit.FakeRenderView.Drawings.get -> long
 Kiln.TestKit.FakeRenderView.Drawings.init -> void

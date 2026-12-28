@@ -737,7 +737,7 @@ internal static unsafe class RenderNative
     // kiln-game-value: not a game value: Kiln's own C ABI numbers (KILN_RENDER_VIEW_* flags)
     public const uint ViewHidden = 1, ViewCut = 2, ViewCorners = 4, ViewFixed = 8;
 
-    /// <summary>KilnRenderView (232 bytes).</summary>
+    /// <summary>KilnRenderView (256 bytes, 232 before the optional content settings).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct View
     {
@@ -754,9 +754,18 @@ internal static unsafe class RenderNative
         public uint Reflections, Water;
         public fixed float Detail[3];
         public uint Reserved;
+        public uint Omit, Objects, Actors, Parts;
+        public float ObjectRange, ActorRange;
     }
 
-    /// <summary>KilnRenderViewState (360 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ViewCount
+    {
+        public float Ms;
+        public uint Shown, Waiting, Omitted, Failed, Removed, Reasons, Scanned;
+    }
+
+    /// <summary>KilnRenderViewState (464 bytes, 360 before the optional counts).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct ViewState
     {
@@ -769,6 +778,8 @@ internal static unsafe class RenderNative
         public float Fov, Aspect, NearPlane, FarPlane, ShiftX, ShiftY, DrawingMs, AverageMs, StepMs, RecordMs;
         public uint Features, Made;
         public fixed byte Detail[200];
+        public ulong ContentFrame;
+        public ViewCount Objects, Plants, Actors;
     }
 
     /// <summary>1.0: the two functions after work_read.</summary>

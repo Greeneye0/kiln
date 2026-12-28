@@ -131,13 +131,42 @@ public sealed unsafe class RenderViewTests : IDisposable
     public void TheLayoutsMatchKilnRenderH()
     {
         static int At<T>(string field) => (int)Marshal.OffsetOf<T>(field);
-        Assert.Equal((232, 360, 648), (sizeof(RenderNative.View), sizeof(RenderNative.ViewState), sizeof(RenderNative.TableSecondViews)));
+        Assert.Equal((256, 464, 648), (sizeof(RenderNative.View), sizeof(RenderNative.ViewState), sizeof(RenderNative.TableSecondViews)));
+        Assert.Equal((232, 248), (At<RenderNative.View>("Omit"), At<RenderNative.View>("ObjectRange")));
+        Assert.Equal((360, 368, 400, 432), (At<RenderNative.ViewState>("ContentFrame"), At<RenderNative.ViewState>("Objects"),
+            At<RenderNative.ViewState>("Plants"), At<RenderNative.ViewState>("Actors")));
+        Assert.Equal((32, 24), (sizeof(RenderNative.ViewCount), At<RenderNative.ViewCount>("Reasons")));
         Assert.Equal((16, 40, 136, 152), (At<RenderNative.View>("Position"), At<RenderNative.View>("Corners"), At<RenderNative.View>("Rotation"), At<RenderNative.View>("Fov")));
         Assert.Equal((164, 168, 176, 216, 228), (At<RenderNative.View>("Every"), At<RenderNative.View>("BudgetMs"), At<RenderNative.View>("Features"),
             At<RenderNative.View>("Detail"), At<RenderNative.View>("Reserved")));
         Assert.Equal((24, 48, 72, 136, 144, 160), (At<RenderNative.ViewState>("Drawn"), At<RenderNative.ViewState>("Width"), At<RenderNative.ViewState>("Position"),
             At<RenderNative.ViewState>("DrawingMs"), At<RenderNative.ViewState>("StepMs"), At<RenderNative.ViewState>("Detail")));
         Assert.Equal((632, 640), (At<RenderNative.TableSecondViews>("ViewSet"), At<RenderNative.TableSecondViews>("ViewRead")));
+    }
+
+    [Fact]
+    public void ContentCanExceedTheDefaultsAndHasItsOwnDrawingTime()
+    {
+        using var view = Render.CreateView(Eye, Quaternion.Identity);
+        Assert.Equal((0u, 256u, 96u, 24u, 160f, 120f), (_wish.Omit, _wish.Objects, _wish.Actors, _wish.Parts, _wish.ObjectRange, _wish.ActorRange));
+        RenderViewContent c = new() { Objects = false, Actors = false, LocalPlayer = false, MaxObjects = 601, MaxActors = 111,
+            MaxActorParts = 50, ObjectRange = 300, ActorRange = 200 };
+        Assert.Null(view.Update(view.Options with { Content = c }));
+        Assert.Equal(c, view.Options.Content);
+        Assert.Equal((7u, 601u, 111u, 50u, 300f, 200f), (_wish.Omit, _wish.Objects, _wish.Actors, _wish.Parts, _wish.ObjectRange, _wish.ActorRange));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.Update(new() { Content = new() { MaxActors = 0 } }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.Update(new() { Content = new() { ObjectRange = float.NaN } }));
+        Assert.Throws<ArgumentNullException>(() => view.Update(new() { Content = null! }));
+        _state.ContentFrame = 89;
+        _state.Objects = new() { Ms = 0.125f, Shown = 11, Waiting = 2, Omitted = 3, Failed = 4, Removed = 5, Reasons = 16 | 2048, Scanned = 61 };
+        _state.Plants.Shown = 91;
+        _state.Actors.Reasons = 32;
+        var cost = view.ReadCost();
+        Assert.False(cost.Ready);
+        Assert.Equal(89, cost.ContentFrame);
+        Assert.Equal(new RenderViewCount(TimeSpan.FromMilliseconds(0.125), 11, 2, 3, 4, 5,
+            RenderViewOmission.Budget | RenderViewOmission.Scanning, 61), cost.Objects);
+        Assert.Equal((91, RenderViewOmission.Cloth), (cost.Plants.Shown, cost.Actors.Reasons));
     }
 
     [Fact]

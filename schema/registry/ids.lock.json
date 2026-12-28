@@ -11971,6 +11971,32 @@
           "save": "session",
           "replicates": "none"
         },
+        "views.objects": {
+          "id": 1028,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647,
+          "save": "session",
+          "replicates": "none"
+        },
+        "views.actors": {
+          "id": 1029,
+          "since": "1.0.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "joinedClient": "localOnly",
+          "min": 0,
+          "max": 2147483647,
+          "save": "session",
+          "replicates": "none"
+        },
         "views.live": {
           "id": 1025,
           "since": "1.0.0",
@@ -43125,6 +43151,32 @@
             "timeout:u64@rdx"
           ],
           "returns": "bool",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "render.plantZones": {
+          "id": 1027,
+          "since": "1.0.0",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "render/PlantZones",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "render",
+          "params": [
+            "scene:opaquePtr@rcx",
+            "build:constOpaquePtr@rdx",
+            "excluded:constOpaquePtr@r8"
+          ],
+          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": [],

@@ -52,6 +52,9 @@ const std::map<std::string, int64_t, std::less<>> kPlaces{
     {"second/tree.free", 0x10398}, {"second/tree.factor", 0x10494}, {"second/input.camera", 0x38}, {"second/input.focus", 0x298},
     {"second/focus.own", 0x18}, {"second/input.weather", 0x326}, {"second/input.glass", 0x285}, {"second/source.ready", 0x14},
     {"region/origin", 0x30}, {"second/source.grid", 0x40},
+    {"visuals/inst.transform", 0x38}, {"visuals/inst.model", 0x108}, {"visuals/inst.unanimated", 0x13c},
+    {"body/instance.blend_entries", 0x14c}, {"body/instance.blend_count", 0x19c},
+    {"outline/inst.binding", 0x130}, {"anim/pose.count", 12}, {"anim/pose.start", 8}, {"anim/scene.entry_pose", 8},
 };
 
 struct Block {
@@ -106,6 +109,9 @@ struct RoomHost final : Host {
 };
 RoomHost g_room;
 uint32_t g_memory_links = 0;
+unsigned content_queries = 0, table_reads = 0;
+uintptr_t fail_read_once, slow_read_once;
+int64_t us;
 struct PoolHost final : MemoryHost {
     bool read(void* out, uintptr_t at, size_t n) override { return at > 0xffff && (std::memcpy(out, reinterpret_cast<const void*>(at), n), true); }
     bool layout(MemoryLayout& l) override { return l = {0x10, 0x18, 0x70, 0xb8, 0xa80, 0xf0, 0xf4, 1}, true; }
@@ -148,7 +154,12 @@ namespace wview {
 Ledger& scenes() { static Ledger l; return l; }
 Reserve& reserve() { static Reserve r(g_room, scenes()); return r; }
 SceneMemory& memory() { static SceneMemory m(g_pool, g_trees); return m; }
-bool copy(void* out, const void* from, size_t n) { return std::memcpy(out, from, n), true; }
+bool copy(void* out, const void* from, size_t n) {
+    if (uintptr_t(from) == slow_read_once) { slow_read_once = 0; us += 301; }
+    if (uintptr_t(from) == fail_read_once) { fail_read_once = 0; return false; }
+    if (g->player && uintptr_t(from) == g->player->scene.at(0x1b0)) ++table_reads;
+    return std::memcpy(out, from, n), true;
+}
 KilnResult KILN_CALL query(KilnRenderViews* out) { return reserve().read(*out), KILN_OK; }
 }  // namespace wview
 namespace stages {
@@ -467,12 +478,83 @@ unsigned live(KilnHandle h, unsigned most = 4000) {
     return n;
 }
 void nothing_left() {
+    for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants && !s.content.actors);
     CHECK(g_links.empty() && !g_memory_links && !g_leases && g_fed.empty() && !memory().held() && !scenes().counts().views());
     CHECK(g->views.size() == (g->player ? 1u : 0u));
 }
 
+#include "second_view_content_fixture.h"
+#include "second_view_actor_fixture.h"
+
+// Real view lifetime, with the checked stores and typed renderer calls from the content fixtures.
+enum class Exit { close, retire, world, lost_and_quit, content_fault };
+void populated(Exit how) {
+    using namespace furniture;
+    auto v = asked(1);
+    v.position[1] = v.position[2] = 0;
+    auto h = set(v);
+    live(h);
+    Models a, b;
+    own = &b;
+    Rig src(a), dst(b);
+    target = &dst;
+    Block body(128), skeleton(64);
+    model(body, 77);
+    skeleton.set(0, Guid{8, skeleton.at()});
+    expected_x = 1;
+    src.add(0, skeleton.at(), 0, 2, body.at(), 1);
+    a.add(5, body.at(), 2);
+    for (auto& slot : g_game.slots) if (slot.view) {
+        slot.content.calls = {furniture::create, furniture::remove, furniture::move, flag, mark, nullptr, nullptr,
+                              new_group, furniture::bind, submit, furniture::destroy};
+        b.host = g->views.at(slot.view)->scene.at();
+        a.host = g->player->scene.at();
+        for (auto* table : {&a, &b}) {
+            for (unsigned at : {0x1b0, 0x1b8, 0x1c8, 0x1d0, 0x208, 0x210, 0x3c0, 0x3c8, 0x3e8, 0x3f8, 0x8c0, 0x8c8})
+                CHECK(g_mem.put(table->host + at, table->scene.get<uint64_t>(at)));
+        }
+    }
+    frame(6);
+    CHECK(std::popcount(b.live) == 3 && state(h).content.actors.shown == 1 && state(h).content.objects.shown == 1);
+    const auto count = removed, groups = destroyed;
+    if (how == Exit::content_fault) {
+        // The host stub maps the Windows fault boundary to a C++ catch.
+        const auto logs = g_logged;
+        for (auto& slot : g_game.slots) if (slot.view)
+            slot.content.calls.pose = [](void*, Id, const Span*) { ++g->faults; throw 1; };
+        frame(6);
+        CHECK(g->faults == 1 && g_logged == logs + 1 && g_last_line.find("second view content") != std::string::npos);
+        CHECK(state(h).state == KILN_RENDER_VIEW_ENDED && g_links.empty() && g_fed.empty());
+        for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants && !s.content.actors);
+        CHECK(removed == count && destroyed == groups && memory().held() == 1);
+        return;
+    }
+    if (how == Exit::close || how == Exit::retire) {
+        if (how == Exit::close) CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+        else views_retire(g_mod++);
+        frame(6);
+        // The player's table outlives these stack fixtures.
+        g->player->scene.set(0x1b0, uintptr_t{});
+    } else {
+        if (how == Exit::lost_and_quit) {
+            vkwork::gate.stop();
+            frame(4);
+            CHECK(state(h).reason == KILN_RENDER_VIEWS_LOST && removed == count);
+            views_shutdown();
+        }
+        close_world();
+        if (how == Exit::world) {
+            CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
+            open_world();
+        }
+    }
+    CHECK(!b.live && removed == count + 3 && destroyed == groups + 1 && std::popcount(a.live) == 3);
+    nothing_left();
+}
+
 void nobody_asks() {
     CHECK(frame(10) == "TDTDTDTDTDTDTDTDTDTD" && g_links.empty() && !g_scopes && !g->requests);
+    CHECK(!content_queries && !table_reads);
     KilnHandle h = 0;
     const auto v = asked();
     views_ready(false);
@@ -488,15 +570,20 @@ void nobody_asks() {
     CHECK(frame(5) == "TDTDTDTDTD");
     CHECK(view_read(g_mod, h, nullptr) == KILN_OK);
     g_refused.clear();
+    CHECK(!content_queries && !table_reads);
 }
 
 void a_life() {
-    const KilnHandle h = set(asked());
+    auto original = asked();
+    original.size = offsetof(KilnRenderView, content);
+    original.content.omit = UINT32_MAX;  // not in this caller's record
+    const KilnHandle h = set(original);
     CHECK(g_links.size() == 7);
     const std::string first = frame();
     CHECK(first == "TcD");  // made after the player's step, nothing of it drawn yet
     CHECK(state(h).state == KILN_RENDER_VIEW_MAKING && g_leases == 1 && g_memory_links == 2 && scenes().counts().active == 1);
     live(h);
+    CHECK(!table_reads);  // no model work while the terrain settles
     frame(3);  // its texture gets the first drawing after the terrain stood still
     CHECK(g->lights == 1 && g_fed.count(h) && g_posed && g_scopes == g_posed);
     // the finer walls wait for the tree, and the mesher is back after each of those drawings
@@ -507,6 +594,13 @@ void a_life() {
     g->told = 0;
     const std::string nine = frame(9);
     CHECK(nine.find("TtdD") != std::string::npos && std::count(nine.begin(), nine.end(), 't') == 3 && std::count(nine.begin(), nine.end(), 'd') == 3);
+    CHECK(content_queries > 0 && table_reads > 0);
+    CHECK(state(h).content.frame && state(h).content.objects.reasons == KILN_RENDER_VIEW_INVALID);
+    KilnRenderViewState old{};
+    old.size = offsetof(KilnRenderViewState, content);
+    old.content.frame = UINT64_MAX;
+    CHECK(view_read(g_mod, h, &old) == KILN_OK && old.content.frame == UINT64_MAX);
+    CHECK(std::any_of(g_game.slots.begin(), g_game.slots.end(), [](const auto& s) { return bool(s.content.objects); }));
     CHECK(g_posed == drawn + 3 && g->told == 9 * 16'000'000 && g->requests > asks);
     CHECK(g->mesher_seen > 1);
     const auto s = state(h);
@@ -514,6 +608,13 @@ void a_life() {
     CHECK(g->eye.position[0] == fixed(100) && g->eye.position[2] == fixed(200) && std::fabs(g->eye.fov - 1) < 1e-3f && !g->cut);
     CHECK(s.near_plane == g->eye.near_plane && s.far_plane == g->eye.far_plane && !g->lens_x && !g->lens_y);
 
+    auto switched = asked();
+    switched.content = {KILN_RENDER_VIEW_NO_OBJECTS | KILN_RENDER_VIEW_NO_ACTORS, 300, 101, 30, 175, 135};
+    set(switched, h);
+    const auto off = table_reads;
+    frame(6);
+    CHECK(table_reads == off && state(h).content.actors.reasons == KILN_RENDER_VIEW_DISABLED);
+    CHECK(state(h).content.objects.reasons == KILN_RENDER_VIEW_DISABLED && state(h).content.plants.reasons == KILN_RENDER_VIEW_DISABLED);
     // Half the size: the player's own scale stays what the game chose (frame() looks).
     auto v = asked();
     v.flags = KILN_RENDER_VIEW_FIXED;
@@ -531,7 +632,9 @@ void a_life() {
     v.flags |= KILN_RENDER_VIEW_HIDDEN;
     set(v, h);
     frame(2);
+    const auto reads = table_reads;
     CHECK(frame(60).find_first_of("tdcjx") == std::string::npos);
+    CHECK(table_reads == reads);
     v.flags &= ~uint32_t(KILN_RENDER_VIEW_HIDDEN);
     set(v, h);
     CHECK(frame(6).find("td") != std::string::npos);
@@ -541,7 +644,9 @@ void a_life() {
     const std::string end = frame(6);
     CHECK(std::count(end.begin(), end.end(), 'x') == 1 && end.find_first_of("td") == std::string::npos);
     nothing_left();
+    const auto reads_after_close = table_reads;
     CHECK(frame(3) == "TDTDTD");
+    CHECK(table_reads == reads_after_close);
 }
 
 void an_opening() {
@@ -720,6 +825,7 @@ void fault_once(std::string_view name) {
     g->fault = ids.at(name);
     for (int j = 0; !g->faults && j != 40; ++j) frame();
     CHECK(g->faults == 1 && g_logged == logs + 1 && g_last_line.find(name) != std::string::npos);
+    for (const auto& s : g_game.slots) CHECK(!s.content.objects && !s.content.plants && !s.content.actors);
     CHECK(g_links.empty() && g_fed.empty() && memory().held() == 1 && scenes().counts().views() == 1);
     const auto calls = g->calls;
     g->fault = 0;
@@ -773,7 +879,10 @@ int main(int argc, char** argv) {
     };
     gfn::bind(&gate);
     KilnApi api{};
-    api.feature = [](KilnStr) { return true; };
+    api.feature = [](KilnStr name) {
+        if (std::string_view(name.ptr, name.len).starts_with("render.view_")) ++content_queries;
+        return true;
+    };
     api.constant = [](KilnStr key, int64_t* out) -> KilnResult {
         const auto p = kPlaces.find(std::string_view(key.ptr, key.len));
         CHECK(p != kPlaces.end());
@@ -786,18 +895,21 @@ int main(int argc, char** argv) {
     open_world();
     if (argc > 1) {
         views_ready(true);
-        fault_once(argv[1]);
+        if (std::string_view(argv[1]) == "content") populated(Exit::content_fault);
+        else fault_once(argv[1]);
         std::printf("fault in %s: %u checks, %u failed\n", argv[1], checks, failed);
         return failed ? 1 : 0;
     }
     nobody_asks();
     a_life();
+    furniture::run();
+    furniture::actors();
     an_opening();
     what_goes_wrong();
     before_drawing();
     worker_and_memory();
     texture_gone_while_hidden();
-    views_shutdown();
+    for (auto how : {Exit::close, Exit::retire, Exit::world, Exit::lost_and_quit}) populated(how);
     std::printf("second view over the game's side: %u checks, %u failed\n", checks, failed);
     return failed ? 1 : 0;
 }

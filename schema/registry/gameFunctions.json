@@ -30670,6 +30670,37 @@
       "returns": "bool"
     },
     {
+      "id": "render.plantZones",
+      "displayName": "Plant Build Zones",
+      "side": "client",
+      "thread": "render",
+      "symbol": "render/PlantZones",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Updates the build and no-build boxes of one scene's plant loader. Both spans hold boxes of 32 bytes. Kiln's own way is Render.CreateView.",
+      "params": [
+        {
+          "name": "scene",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "build",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "excluded",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "void"
+    },
+    {
       "id": "render.sceneReady",
       "displayName": "Render Scene Ready",
       "side": "client",

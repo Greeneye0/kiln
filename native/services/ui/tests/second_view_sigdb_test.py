@@ -61,6 +61,57 @@ def needed(symbols):
     return need | {k for k, v in symbols.items() if any('{stages/' in f.get('pattern', '') for f in v.get('find', []))}
 
 
+# Content has three independent lookups. Actor parts also use the basic instance operations.
+content = json.loads((parts / 'client.d/view-content.json').read_text())
+families = content['features']
+objects, plants, actors = 'render.view_objects', 'render.view_plants', 'render.view_actors'
+assert set(families) == {objects, plants, actors}
+assert families[actors]['requires'] == [objects]
+assert set(content['symbols']) <= {n for f in families.values() for n in f['symbols']}
+assert not set(merged(parts / 'server.json')['features']).intersection(families)
+
+
+def content_test(path, image, doc):
+    # Include every voter for the shared layout constants, including scopes captured by another strategy.
+    symbols = doc['symbols']
+    need = {s for f in families.values() for s in f['symbols']}
+    fields = {c for f in families.values() for c in f.get('constants', [])}
+    voters = {s: {m[1] for f in entry['find'] for m in HOLE.finditer(f['pattern'])} for s, entry in symbols.items()}
+    while True:
+        before = len(need)
+        targets = fields | (need - symbols.keys())
+        need.update(s for s, holes in voters.items() if targets & holes)
+        need.update(f['scope']['symbol'] for s in tuple(need) for f in symbols.get(s, {}).get('find', []) if 'scope' in f)
+        if len(need) == before:
+            break
+    small = dict(symbols={k: v for k, v in symbols.items() if k in need},
+                 constants={k: doc['constants'].get(k, {}) for k in fields}, features=families)
+    found, values, on = Resolver(image, small).run()
+    on[actors] &= on[objects]
+    print(path.parent.name, 'content:', on)
+    if '27410447' not in str(path):
+        return
+    assert all(on.values()), ([k for k in need if not found.get(k, {}).get('ok')], values)
+    # kiln-game-value: client 27410447, instance, plant and pose layouts
+    assert found['render/PlantZones']['rva'] == 0x113e20 and found['items/SetPlant']['rva'] == 0x113e40
+    assert found['items/Visibility']['rva'] == 0xd9110
+    for k, expected in {'visuals/inst.transform': 0x38, 'visuals/inst.model': 0x108, 'visuals/inst.unanimated': 0x13c,
+                        'body/instance.blend_entries': 0x14c, 'body/instance.blend_count': 0x19c,
+                        'outline/inst.binding': 0x130, 'anim/pose.count': 0xc, 'anim/pose.start': 8, 'anim/scene.entry_pose': 8}.items():
+        assert values[k]['value'] == expected, (k, values[k])
+    for name, lost in [('@items/Active', {objects, actors}), ('@items/Chunk', {plants}), ('@items/Joints', {actors}),
+                       ('@items/RowStorage', {objects, actors}), ('@items/GenerationStorage', {objects, actors}),
+                       ('@items/ActiveStorage', {objects, actors}), ('@items/JointStorage', {actors}),
+                       ('@items/PlantStorage', {plants}), ('@items/MarkStorage', {plants}), ('@items/ChunkKind', {plants})]:
+        wrong = copy.deepcopy(small)
+        f = wrong['symbols'][name]['find'][0]
+        f['pattern'] = 'CC ' + f['pattern'][3:]
+        on = Resolver(image, wrong).run()[2]
+        on[actors] &= on[objects]
+        assert {f for f in families if not on[f]} == lost, (name, on)
+    print(path.parent.name, 'content layout and ten independent mismatches OK')
+
+
 servers = copies('SERVER')
 for path in map(Path, sys.argv[1:] or copies('CLIENT') + servers):
     image = Image(path)
@@ -70,6 +121,7 @@ for path in map(Path, sys.argv[1:] or copies('CLIENT') + servers):
         assert 'render.second_view' not in doc['features']
         print(path.parent.name, 'a server has none of it')
         continue
+    content_test(path, image, doc)
     assert all(r in doc['features'] for r in feature['requires'])
     keep = needed(doc['symbols'])
     alone = {k: v for k, v in feature.items() if k != 'requires'}

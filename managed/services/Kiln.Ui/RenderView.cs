@@ -96,6 +96,28 @@ public sealed record RenderViewQuality
 /// <param name="UpperLeft">The upper left corner.</param>
 public readonly record struct ViewOpening(WorldPosition LowerLeft, WorldPosition LowerRight, WorldPosition UpperRight, WorldPosition UpperLeft);
 
+/// <summary>What a second view shows from the loaded world. Larger numbers can cost more time and memory.
+/// Kiln warns once when a setting exceeds its default. Since 1.0.</summary>
+public sealed record RenderViewContent
+{
+    /// <summary>Show furniture, placed objects, props and plants.</summary>
+    public bool Objects { get; init; } = true;
+    /// <summary>Show players, villagers and creatures with their current poses.</summary>
+    public bool Actors { get; init; } = true;
+    /// <summary>Include the local player when drawing actors. If false, actors wait until Kiln can identify the player.</summary>
+    public bool LocalPlayer { get; init; } = true;
+    /// <summary>Maximum number of objects, excluding plant zones. At least one.</summary>
+    public int MaxObjects { get; init; } = 256;
+    /// <summary>Maximum number of actors. At least one.</summary>
+    public int MaxActors { get; init; } = 96;
+    /// <summary>Maximum number of model parts on a single actor. Larger actors are left out as a whole. At least one.</summary>
+    public int MaxActorParts { get; init; } = 24;
+    /// <summary>Distance in metres from the eye for adding objects. Positive and finite.</summary>
+    public float ObjectRange { get; init; } = 160;
+    /// <summary>Distance in metres from the eye for adding actors. Positive and finite.</summary>
+    public float ActorRange { get; init; } = 120;
+}
+
 /// <summary>Everything a second view of the world is asked for besides its place. Since 1.0.</summary>
 public sealed record RenderViewOptions
 {
@@ -127,6 +149,8 @@ public sealed record RenderViewOptions
     public bool Hidden { get; init; }
     /// <summary>How it is drawn.</summary>
     public RenderViewQuality Quality { get; init; } = new();
+    /// <summary>What to show from the loaded world.</summary>
+    public RenderViewContent Content { get; init; } = new();
 }
 
 /// <summary>How far a second view of the world is (<see cref="RenderView.Read"/>). Since 1.0.</summary>
@@ -350,11 +374,23 @@ public sealed unsafe class RenderView : IDisposable
     {
         if (!Mine("RenderView.ReadCost", Assembly.GetCallingAssembly())) return new(false, 0, null, 0, Render.NoCost(UiModCalls.Unloaded), UiModCalls.Unloaded);
         ulong handle;
-        lock (_lock) handle = _handle;
+        RenderNative.ViewState s = new() { Size = (uint)sizeof(RenderNative.ViewState) };
+        lock (_lock)
+        {
+            handle = _handle;
+            var table = RenderNative.SecondViews;
+            if (handle != 0 && table != null && table->ViewRead(_owner, handle, &s) != 0) s = default;
+        }
         var frame = Render.CostOf(handle, out var w);
         var ready = handle != 0 && w.ViewFrame != 0;
         return new(ready, ready ? (long)w.ViewFrame : 0, ready && w.ViewGpuNs >= 0 ? Render.Span(w.ViewGpuNs) : null,
-            ready ? (int)w.ViewPairs : 0, frame, handle == 0 ? "the view has ended" : frame.Detail);
+            ready ? (int)w.ViewPairs : 0, frame, handle == 0 ? "the view has ended" : frame.Detail)
+        {
+            ContentFrame = (long)s.ContentFrame, Objects = Count(s.Objects), Plants = Count(s.Plants), Actors = Count(s.Actors),
+        };
+
+        static RenderViewCount Count(RenderNative.ViewCount c) => new(TimeSpan.FromMilliseconds(c.Ms),
+            (int)c.Shown, (int)c.Waiting, (int)c.Omitted, (int)c.Failed, (int)c.Removed, (RenderViewOmission)c.Reasons, (int)c.Scanned);
     }
 
     /// <summary>Ends the view and its texture now. The game takes its scene down a few frames later. Idempotent; also called when
@@ -438,6 +474,10 @@ public sealed unsafe class RenderView : IDisposable
         (v.Fog, v.Occlusion, v.OcclusionScale) = ((uint)q.Fog, (uint)q.Occlusion, q.OcclusionScale);
         (v.Reflections, v.Water) = ((uint)q.Reflections, (uint)q.Water);
         (v.Detail[0], v.Detail[1], v.Detail[2]) = (q.FinestDetail, q.FineDetail, q.CoarseDetail);
+        var c = o.Content;
+        v.Omit = (c.Objects ? 0u : 1u) | (c.Actors ? 0u : 2u) | (c.LocalPlayer ? 0u : 4u);
+        (v.Objects, v.Actors, v.Parts) = ((uint)c.MaxObjects, (uint)c.MaxActors, (uint)c.MaxActorParts);
+        (v.ObjectRange, v.ActorRange) = (c.ObjectRange, c.ActorRange);
     }
 
     // What kiln.render would refuse without a word, said by name.
@@ -445,6 +485,12 @@ public sealed unsafe class RenderView : IDisposable
     {
         ArgumentNullException.ThrowIfNull(o);
         var q = o.Quality ?? throw new ArgumentNullException(nameof(RenderViewOptions.Quality));
+        var c = o.Content ?? throw new ArgumentNullException(nameof(RenderViewOptions.Content));
+        In(c.MaxObjects, 1, int.MaxValue, nameof(c.MaxObjects));
+        In(c.MaxActors, 1, int.MaxValue, nameof(c.MaxActors));
+        In(c.MaxActorParts, 1, int.MaxValue, nameof(c.MaxActorParts));
+        In(c.ObjectRange, float.Epsilon, float.MaxValue, nameof(c.ObjectRange));
+        In(c.ActorRange, float.Epsilon, float.MaxValue, nameof(c.ActorRange));
         if (size)
         {
             In(o.Width, 256, 4096, nameof(o.Width));

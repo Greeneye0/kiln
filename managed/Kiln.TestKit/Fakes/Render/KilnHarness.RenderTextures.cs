@@ -34,7 +34,11 @@ public sealed record FakeRenderTexture(int Width, int Height, RenderTextureState
 /// <param name="Drawings">The drawings so far.</param>
 /// <param name="Owner">Who made it: the mod's id, or <c>kiln</c>.</param>
 public sealed record FakeRenderView(WorldPosition Position, System.Numerics.Quaternion Rotation, float FieldOfViewDegrees, bool ThroughOpening,
-    int Every, bool Hidden, RenderViewFeatures Features, RenderViewState State, long Drawings, string Owner);
+    int Every, bool Hidden, RenderViewFeatures Features, RenderViewState State, long Drawings, string Owner)
+{
+    /// <summary>What the mod wants shown from the loaded world. The kit has no world to draw. Since 1.0.</summary>
+    public RenderViewContent Content { get; init; } = new();
+}
 
 /// <summary>
 /// The render textures of a harness (<see cref="KilnHarness.RenderTextures"/>): Kiln.Ui's own <see cref="RenderTexture"/> runs
@@ -152,7 +156,16 @@ public sealed class HarnessRenderTextures
         var w = v.Wish;
         return new(new(w.Position[0], w.Position[1], w.Position[2]), new(w.Rotation[0], w.Rotation[1], w.Rotation[2], w.Rotation[3]),
             w.Fov * (180f / MathF.PI), (w.Flags & RenderNative.ViewCorners) != 0, (int)w.Every, (w.Flags & RenderNative.ViewHidden) != 0,
-            (RenderViewFeatures)w.Features, (RenderViewState)v.State, (long)v.Drawings, HarnessOutlines.OwnerName(v.Owner));
+            (RenderViewFeatures)w.Features, (RenderViewState)v.State, (long)v.Drawings, HarnessOutlines.OwnerName(v.Owner))
+        {
+            Content = new()
+            {
+                Objects = (w.Omit & 1) == 0, Actors = (w.Omit & 2) == 0, LocalPlayer = (w.Omit & 4) == 0,
+                MaxObjects = w.Objects == 0 ? 256 : (int)w.Objects, MaxActors = w.Actors == 0 ? 96 : (int)w.Actors,
+                MaxActorParts = w.Parts == 0 ? 24 : (int)w.Parts, ObjectRange = w.ObjectRange == 0 ? 160 : w.ObjectRange,
+                ActorRange = w.ActorRange == 0 ? 120 : w.ActorRange,
+            },
+        };
     }
 
     /// <summary>What <see cref="Render.ViewRoom"/> answers a mod: nobody asked for a second view, until a test sets it. A
