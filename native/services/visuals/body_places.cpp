@@ -33,6 +33,7 @@
 #include "game_functions/visuals.g.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose.h"
+#include "preview_parts_core.h"
 #include "seh.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
@@ -188,6 +189,7 @@ struct Live {
     const void* gradients = nullptr;
     const void* items = nullptr;
     const char* faulted = nullptr;  // the game's call that faulted: no other is made after it
+    bool in_world = true;  // false: the figure of the character preview
     kvis::seh::Fault fault;
 
     template <class F>
@@ -267,7 +269,8 @@ struct Live {
         const Span one{&h, 1};
         call("InstanceSetVisibility", [&] { g_calls.visible(renderer, &one, kAllHidden, visible); });  // every view, as the game asks
     }
-    uint32_t pose_for(uint32_t entity, uint32_t set) { return kop::pose_for(entity, set); }
+    // A mod's own bones have their pose in the world's scene only.
+    uint32_t pose_for(uint32_t entity, uint32_t set) { return in_world ? kop::pose_for(entity, set) : 0; }
     // The model the item names for a character with these fits. The game answers only for the item's own slot, which is
     // found by asking.
     bool item_model(uint32_t item, uint32_t blend, Guid* out) {
@@ -891,6 +894,21 @@ bool resolve() {
     return true;
 }
 
+// ---- the figure of the game's character preview (preview_parts.cpp): the same rules on another scene, under g_stage_mu ----
+struct Preview {
+    Runner runner;
+    Plan plan;               // one character, always under the same number
+    uint64_t version = 0;    // of the table it was taken from
+    uint32_t list = 0;
+    uint64_t steps = 0;
+    void* renderer = nullptr;
+    void* models = nullptr;
+    uint32_t pose = 0;
+    bool raised = false;     // a slot carries a region's shape
+};
+Preview& g_preview = *new Preview();
+std::atomic<bool> g_preview_defs_changed{false};
+
 bool accepting() { return g_ready.load(std::memory_order_acquire) || g_server.load(std::memory_order_acquire); }
 
 }  // namespace
@@ -938,6 +956,7 @@ void places_retire(KilnOwner owner) {
     (void)replace_wings(owner, {});
     g_table.retire(owner);
     g_defs_changed.store(true);
+    g_preview_defs_changed.store(true);
 }
 
 void places_unload() {
@@ -1029,6 +1048,7 @@ KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPa
     if (g_server.load(std::memory_order_acquire)) return KILN_OK;
     const KilnResult rc = g_table.set_defs(owner, std::move(in));
     g_defs_changed.store(true);
+    g_preview_defs_changed.store(true);
     return rc;
 }
 
@@ -1098,5 +1118,145 @@ KilnResult KILN_CALL placed_part_state(uint32_t entity, KilnVisualsPlacedPartSta
     }
     return KILN_OK;
 }
+
+bool preview_worn(uint32_t list) {
+    const std::shared_ptr<const Plan> plan = list ? g_table.plan() : nullptr;
+    return plan && plan->find(list);
+}
+
+bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t model[16]) {
+    if (!g_ready.load(std::memory_order_acquire) || !items) return false;
+    char faulted[160] = "";
+    bool there = false;
+    {
+        std::lock_guard lock(g_stage_mu);
+        Live game;
+        game.items = items;
+        Guid g;
+        there = game.item_model(item, blend, &g);
+        if (there) g.put(model);
+        if (game.faulted) say_fault(faulted, game);
+    }
+    if (*faulted) fail(faulted);
+    return there;
+}
+
+bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) {
+    *out = {};
+    if (!g_ready.load(std::memory_order_acquire) || !f.scene) return false;
+    char faulted[160] = "";
+    {
+        std::lock_guard lock(g_stage_mu);
+        Preview& p = g_preview;
+        Live game;
+        game.in_world = false;
+        game.scene = f.scene;
+        game.renderer = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(f.scene) + g_cst.renderer));
+        if (!game.renderer) return false;
+        game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
+        game.items = f.items;
+        if (p.renderer != game.renderer) {  // another preview: the one before took its instances with it
+            p.runner.world_gone([&](const void* model) {
+                if (p.models == game.models) game.release(model);
+            });
+            if (p.models && p.models != game.models) loads.forget();
+            p.renderer = game.renderer;
+            p.models = game.models;
+            p.pose = 0;
+            p.raised = false;
+        }
+        loads.step(game, [](const Guid& model) {
+            uint8_t bytes[16];
+            model.put(bytes);
+            char text[33];
+            for (int i = 0; i < 16; ++i) std::snprintf(text + i * 2, 3, "%02x", bytes[i]);
+            logf(KILN_LOG_WARN, "visuals: the character preview keeps the game's part: the model %s is not in this game or did "
+                                "not load. Kiln keeps trying", text);
+        });
+        if (g_preview_defs_changed.exchange(false)) {
+            g_item_models.clear();
+            p.runner.try_again();
+            p.version = 0;
+        }
+        if (const uint64_t version = g_table.version(); p.version != version || p.list != f.list) {
+            const std::shared_ptr<const Plan> all = f.list ? g_table.plan() : nullptr;
+            const PlanEntity* mine = all ? all->find(f.list) : nullptr;
+            p.plan.list.clear();
+            if (mine) {
+                p.plan.list.push_back(*mine);
+                p.plan.list.back().entity = kPreviewCharacter;
+            }
+            p.version = version;
+            p.list = f.list;
+        }
+        const PlanEntity* planned = p.plan.find(kPreviewCharacter);
+        g_makes = 0;
+        if (!game.faulted) p.runner.begin(++p.steps, planned ? &p.plan : nullptr, game);
+        std::vector<Guid> regions;
+        if (planned && !game.faulted) {
+            Character c;
+            c.entity = kPreviewCharacter;
+            c.transform = f.transform;
+            c.pose = p.pose == f.pose ? f.pose : 0;  // a new pose has no figure in it in its first update
+            c.hide = f.hide;
+            c.raw_hide = f.worn_hide;
+            c.blend = f.blend | planned->fits;
+            std::memcpy(c.handles, f.handles, sizeof c.handles);
+            std::memcpy(c.colors, f.colors, sizeof c.colors);
+            c.hair_gradient = f.hair_gradient;
+            c.beard_gradient = f.beard_gradient;
+            const std::vector<Seen>& rows = p.runner.step(*planned, c, game);
+            regions = planned->regions;
+            for (size_t i = 0; i < rows.size() && i < planned->parts.size(); ++i)
+                if (const Def* def = planned->parts[i].def.get(); def && rows[i].state == kDrawn)
+                    regions.insert(regions.end(), def->regions.begin(), def->regions.end());
+            out->hides = p.runner.hides(kPreviewCharacter);
+            out->fits = planned->fits;
+        }
+        p.pose = f.pose;
+        if (kbr::regions_active() && (p.raised || !regions.empty())) {
+            p.raised = false;
+            for (uint32_t s = 0; s < kSlots && !game.faulted; ++s)
+                if (f.handles[s])
+                    p.raised |= kbr::regions_apply(game.renderer, f.handles[s], f.models[s], regions, &game.faulted, &game.fault);
+        }
+        if (game.faulted) say_fault(faulted, game);
+    }
+    if (*faulted) fail(faulted);
+    return !*faulted;
+}
+
+void preview_drop(const void* scene, kpp::Loads& loads) {
+    char faulted[160] = "";
+    {
+        std::lock_guard lock(g_stage_mu);
+        Preview& p = g_preview;
+        Live game;
+        game.in_world = false;
+        game.scene = scene;
+        game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
+        game.models = game.renderer ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models)) : nullptr;
+        if (game.renderer && game.renderer == p.renderer) p.runner.drop_all(game);
+        else p.runner.world_gone([&](const void* model) {
+            if (p.models == game.models) game.release(model);
+        });
+        if (game.models && (!p.models || game.models == p.models)) loads.drop(game);
+        else loads.forget();
+        p.plan.list.clear();
+        p.version = 0;
+        p.list = p.pose = 0;
+        p.renderer = p.models = nullptr;
+        p.raised = false;
+        if (game.faulted) say_fault(faulted, game);
+    }
+    if (*faulted) fail(faulted);
+}
+
+bool preview_has() {
+    std::lock_guard lock(g_stage_mu);
+    return g_preview.runner.instances() != 0;
+}
+
+uint32_t preview_gradient(const void* registry, uint32_t color) { return gradient_of(registry, color); }
 
 }  // namespace kpl
