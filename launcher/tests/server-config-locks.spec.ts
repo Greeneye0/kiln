@@ -57,7 +57,7 @@ test("a stopped server: the page is its files, Lock all writes locked-settings.j
   // the mods of the snapshots (Kiln's configs only, not EMF's beastmaster); the author's [Synced] entry is locked already
   await expect(page.locator("section[data-mod]")).toHaveCount(2);
   await expect(mod(page, "new-items")).toContainText("1 of 6 locked");
-  await expect(mod(page, "big-stacks")).toContainText("1 of 4 locked");
+  await expect(mod(page, "big-stacks")).toContainText("1 of 5 locked");
   await expect(modSwitch(page, "new-items")).toHaveAttribute("aria-checked", "mixed");
   expect(await lockFile(page)).toBeNull();
 
@@ -65,7 +65,7 @@ test("a stopped server: the page is its files, Lock all writes locked-settings.j
   await expect(lockAll(page)).toHaveAttribute("aria-checked", "true", LOAD);
   await expect(toastWith(page, "All mod settings locked")).toBeVisible(LOAD);
   await expect(mod(page, "new-items")).toContainText("6 of 6 locked");
-  await expect(mod(page, "big-stacks")).toContainText("4 of 4 locked");
+  await expect(mod(page, "big-stacks")).toContainText("5 of 5 locked");
   expect(await lockFile(page)).toEqual({ lockAll: true });
 
   // one mod open to its players' own choice
