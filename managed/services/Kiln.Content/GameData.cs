@@ -1905,24 +1905,87 @@ internal static unsafe partial class GameDataMissing
     {
         if (Content.GD == null || !Ensure() || !Content.TryGameDataDefinitions(out var defs)) return false;
         var waits = StandInPlaced(rec, defs, waitForMods ? ForWhom.ModsNotLoaded : ForWhom.All);
-        var have = new HashSet<Guid>(defs.Where(d => d.State != "orphaned").Select(d => d.Guid));
-        var todo = new List<(Guid Guid, SeenClone Seen)>();
-        foreach (var (g, seen) in rec.Clones)
-            if (Guid.TryParse(g, out var guid) && !have.Contains(guid)) todo.Add((guid, seen));
-        var before = _placed.Count;
-        PlaceAll(todo, [], []);
-        if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
+        var batch = new CloneBatch(rec, defs);
+        if (batch.Any) batch.Report(Content.TryGameDataDefinitions(out var now) ? now : null);
         return waits;
+    }
+
+    // A hosted world can be announced before OnReady can see its record. On either path apply the
+    // whole batch in record order, then check the published definitions before counting refusals.
+    private sealed class CloneBatch
+    {
+        private readonly int _before = _placed.Count;
+        private readonly List<(Guid Guid, SeenClone Seen)> _todo = [];
+        private readonly Dictionary<Guid, string> _refused = [], _failures = [];
+
+        internal bool Any => _todo.Count != 0;
+
+        internal CloneBatch(Record rec, IReadOnlyList<GameDataDefinition> defs)
+        {
+            var byGuid = new Dictionary<Guid, GameDataDefinition>();
+            foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
+            foreach (var (g, seen) in rec.Clones)
+            {
+                if (!Guid.TryParse(g, out var guid)) continue;
+                if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned")
+                {
+                    if (cur.State != "error" || cur.IsPlaceholder) continue;
+                    _refused[guid] = $"{Text(seen)}: {OneLine(cur.Error)}";
+                }
+                _todo.Add((guid, seen));
+            }
+            PlaceAll(_todo, _refused, _failures);
+        }
+
+        internal void Report(IReadOnlyList<GameDataDefinition>? defs)
+        {
+            if (defs is null)
+            {
+                if (_refused.Count > 0)
+                {
+                    _placed.RemoveRange(_before, _placed.Count - _before);
+                    Log(LogLevel.Warn, RefusedText([.. _refused.Values], 0) + ". Could not check registration");
+                }
+                return;
+            }
+            var gone = _placed.GetRange(_before, _placed.Count - _before);
+            if (_refused.Count > 0)
+            {
+                // ApplyJson can answer "defined" for a full registry. Only a registered placeholder
+                // of the requested GUID counts. Names alone need not be unique.
+                var stands = defs.Where(d => d.IsPlaceholder && d.State == "registered" && d.Error is null)
+                                 .Select(d => d.Guid).ToHashSet();
+                gone.Clear();
+                _placed.RemoveRange(_before, _placed.Count - _before);
+                foreach (var (guid, seen) in _todo)
+                {
+                    if (!stands.Contains(guid))
+                    {
+                        if (_failures.TryGetValue(guid, out var reason)) _refused[guid] += $" (no placeholder: {reason})";
+                        continue;
+                    }
+                    _placed.Add(Text(seen));
+                    if (!_refused.ContainsKey(guid)) gone.Add(Text(seen));
+                }
+                Log(LogLevel.Warn, RefusedText([.. _refused.Values], _placed.Count - _before - gone.Count));
+            }
+            if (gone.Count > 0)
+            {
+                var loaded = _todo.Any(t => !_refused.ContainsKey(t.Guid) && t.Seen.Mod is { } mod && Mods.IsLoaded(mod));
+                Log(LogLevel.Warn, KeptText(gone, loaded));
+            }
+        }
     }
 
     // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and an offline
     // player's character cannot be checked, so a placeholder is never dropped while the world has it. A perk placeholder takes
     // no mod's room where the game's perk list grows (gamedata.perk_room; on a build where it cannot, it holds a slot of the
     // game's own room); a buff placeholder holds a record of Kiln's buff room until its mod takes it back.
-    private static string KeptText(IReadOnlyList<string> placed)
+    private static string KeptText(IReadOnlyList<string> placed, bool loaded)
     {
         var perks = placed.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-        return $"{placed.Count} perk / buff clone(s) of mods that are not loaded are kept as placeholders " +
+        var missing = loaded ? "without a current definition" : "of mods that are not loaded";
+        return $"{placed.Count} perk / buff clone(s) {missing} are kept as placeholders " +
                $"({perks} perk(s), {placed.Count - perks} buff(s)): items, characters and the world may still " +
                "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
                "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
@@ -1954,73 +2017,17 @@ internal static unsafe partial class GameDataMissing
                 _lastSignature = 0;
                 _placed.Clear();
                 ClearUnsure();
-                var byGuid = new Dictionary<Guid, GameDataDefinition>();
-                foreach (var d in defs) byGuid.TryAdd(d.Guid, d);
-                var todo = new List<(Guid Guid, SeenClone Seen)>();
-                var refused = new Dictionary<Guid, string>();  // their mod is here, and the world does not take them: why
-                foreach (var (g, seen) in rec.Clones)
-                {
-                    if (!Guid.TryParse(g, out var guid)) continue;
-                    if (byGuid.TryGetValue(guid, out var cur) && cur.State != "orphaned")
-                    {
-                        if (cur.State != "error" || cur.IsPlaceholder) continue;  // defined (or already a placeholder)
-                        refused[guid] = $"{Text(seen)}: {OneLine(cur.Error)}";
-                    }
-                    todo.Add((guid, seen));
-                }
-                var failures = new Dictionary<Guid, string>();
-                PlaceAll(todo, refused, failures);  // in the record's order: one may be made from another
+                var batch = new CloneBatch(rec, defs);
                 if (Interlocked.Exchange(ref _dirty, 0) != 0) dirty = true;
                 probe = CaptureProbe();
                 if (!Content.TryGameDataDefinitions(out defs))
                 {
-                    if (refused.Count > 0)
-                    {
-                        _placed.Clear();
-                        Log(LogLevel.Warn, RefusedText([.. refused.Values], 0) + ". Could not check registration");
-                    }
+                    batch.Report(null);
                     if (dirty) Volatile.Write(ref _dirty, 1);
                     return;
                 }
-                // ApplyJson can accept a request before the batch header is published, or say "defined" for a full registry.
-                // Only a registered placeholder of this GUID counts. Never match a refusal by the shared name alone.
-                var gone = _placed;
-                if (refused.Count > 0)
-                {
-                    var stands = defs.Where(d => d.IsPlaceholder && d.State == "registered" && d.Error is null)
-                                     .Select(d => d.Guid).ToHashSet();
-                    gone = [];
-                    _placed.Clear();
-                    foreach (var (guid, seen) in todo)
-                    {
-                        if (!stands.Contains(guid))
-                        {
-                            if (failures.TryGetValue(guid, out var reason)) refused[guid] += $" (no placeholder: {reason})";
-                            continue;
-                        }
-                        _placed.Add(Text(seen));
-                        if (!refused.ContainsKey(guid)) gone.Add(Text(seen));
-                    }
-                    Log(LogLevel.Warn, RefusedText([.. refused.Values], _placed.Count - gone.Count));
-                }
-                if (gone.Count > 0)
-                {
-                    // Why they stay, and what they cost (0.2.0-dev.33): an item, a character or the world may still name the id, and
-                    // an offline player's character cannot be checked, so a placeholder is never dropped while the world has it.
-                    // A perk placeholder takes no mod's room where the game's perk list grows (gamedata.perk_room; on a build where
-                    // it cannot, it holds a slot of the game's own room); a buff placeholder holds a record of Kiln's buff room until
-                    // its mod takes it back.
-                    var perks = gone.Count(p => p.StartsWith("perks ", StringComparison.Ordinal));
-                    var missing = todo.Any(t => !refused.ContainsKey(t.Guid) && t.Seen.Mod is { } mod && Mods.IsLoaded(mod))
-                        ? "without a current definition" : "of mods that are not loaded";
-                    Log(LogLevel.Warn, $"{gone.Count} perk / buff clone(s) {missing} are kept as placeholders " +
-                                       $"({perks} perk(s), {gone.Count - perks} buff(s)): items, characters and the world may still " +
-                                       "name them (a player who is offline carries theirs), so they stay and do nothing until their mod is back; " +
-                                       "perk placeholders take no room from mods where Kiln can grow the game's perk list (gamedata.perk_room), " +
-                                       "a buff placeholder keeps " +
-                                       $"its record of the buff room: {string.Join(", ", gone)}");
-                }
-                else if (rec.Clones.Count > 0 && todo.Count == 0 && !defs.Any(d => d.IsPlaceholder))
+                if (batch.Any) batch.Report(defs);
+                else if (rec.Clones.Count > 0 && !defs.Any(d => d.IsPlaceholder))
                     Log(LogLevel.Info, $"world {world}: {rec.Clones.Count} perk / buff clone(s) recorded, all defined");
             }
             Update(rec, defs);

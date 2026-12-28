@@ -1264,6 +1264,9 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             Host(WorldA, revision, loads: false);
             Ready();
             Loading(WorldA, revision);
+            Assert.NotNull(StandIn(Sharp)["placeholder"]);
+            Assert.NotNull(StandIn(Warm)["placeholder"]);
+            Assert.Equal((int)revision - 4, RefusedClones().Length);  // before Loaded and the next tick
             _state = 2;
             Loaded(WorldA, revision);
         }
