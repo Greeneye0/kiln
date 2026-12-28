@@ -331,8 +331,7 @@ pub fn record_start(instance: &ServerInstance, pid: u32) -> Result<()> {
 // The same environment choices as run.rs and wine::apply_env; never infer a live server's environment from a
 // later launcher's. Windows inherits it, Steam-on-Unix scrubs it, kilnctl uses only its explicit instance setting.
 pub(super) fn expected_at_start(instance: &ServerInstance) -> Option<bool> {
-    #[cfg(windows)]
-    if matches!(instance.runner, ServerRunner::Windows | ServerRunner::Steam) {
+    if instance.runner == ServerRunner::Windows || (cfg!(windows) && instance.runner == ServerRunner::Steam) {
         return Some(std::env::var_os("KILN_DISABLE").as_deref() != Some(std::ffi::OsStr::new("1")));
     }
     #[cfg(unix)]

@@ -116,7 +116,9 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         .filter(|b| current(b.pid) && crate::launch::written_after_start(boot_written, started));
     let endpoint = crate::admin::discover::endpoint(dir).ok().flatten().filter(|e| current(e.pid));
     let up = pid.and_then(uptime);
+    let cook = super::autocook::status(dir);
     let state = match pid {
+        None if cook.as_ref().is_some_and(|s| !s.active.is_empty()) => ServerState::Starting,
         None => ServerState::Stopped,
         Some(_) if world_runs(instance, dir, started) => ServerState::Running,
         Some(_) => ServerState::Starting,
@@ -146,7 +148,7 @@ fn local_status(instance: &ServerInstance, capture: Option<&Path>) -> Result<Ser
         pid,
         uptime_s: up.map(|d| d.as_secs()),
         last_start_s: capture.and_then(|p| read_last_start(p, dir)),
-        cook: super::autocook::status(dir),
+        cook,
         players,
         kiln: boot.as_ref().map(|b| b.kiln.clone()),
         installed,
@@ -502,7 +504,7 @@ pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstanc
     for n in &notes {
         progress.report(None, n);
     }
-    let disabled = super::adopt::expected_at_start(instance) == Some(false);
+    let disabled = dir.join(crate::install::PROXY).is_file() && super::adopt::expected_at_start(instance) == Some(false);
     let capture = super::autocook::prepare(dirs, instance, disabled, prepared.is_some(), progress, true)?;
     // A server started outside Kiln while we waited must not get a second process.
     if let Some(e) = super::adopt::refusal(instance, &super::adopt::identify(instance)) { return Err(e); }

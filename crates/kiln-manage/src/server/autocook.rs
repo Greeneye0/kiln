@@ -216,9 +216,16 @@ fn cook(dirs: &DataDirs, install: &crate::game::GameInstall, file: Option<&crate
     if due.is_empty() { return Ok(()); }
     monitor.progress.stage("cooking");
     monitor.snapshot.total = due.len();
+    // kilnctl run only needs a data-folder lock while its tools use the shared cache.
+    std::fs::create_dir_all(&dirs.root)?;
+    let Some(_data) = crate::data_folder::DataLock::shared(&dirs.root)? else {
+        monitor.warn("server mods", "the Kiln data folder is being moved");
+        return Ok(());
+    };
     let locate = crate::cooktools::Locate::from_process(None, Some(dirs.root.join("cooktools")), PYTHON.get().cloned());
-    let tools = match crate::cooktools::locate(&locate) {
+    let tools = match crate::cooktools::locate_until(&locate, &|| monitor.canceled()) {
         Ok(t) => t,
+        Err(_) if monitor.canceled() => return Err(canceled()),
         Err(e) => {
             let names = due.iter().map(|j| j.name.as_str()).collect::<Vec<_>>().join(", ");
             monitor.warn(&names, &e.message);
@@ -290,7 +297,9 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
         #[cfg(feature = "cooktools")]
         cook(dirs, &install, file.as_ref(), folders, &mut m)?;
         #[cfg(not(feature = "cooktools"))]
-        if !folders.is_empty() {
+        if folders.iter().any(|(_, path)| if path.is_file() { crate::mod_package::may_cook(path) } else {
+            path.join("blocks").is_dir() || std::fs::read_dir(path).into_iter().flatten().flatten().any(|e| e.path().join("cook.json").is_file())
+        }) {
             m.warn("server mods", "this build has no cook tools. Install the full launcher or kilnctl");
         }
         Ok(())

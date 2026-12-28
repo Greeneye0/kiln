@@ -236,18 +236,18 @@ fn quiet(cmd: &mut Command) -> &mut Command {
 }
 
 /// Runs the probe; None when the program does not start or does not answer as a Python does.
-fn probe(program: &Path, root: &Path) -> Option<((u32, u32), Option<String>)> {
-    probe_within(program, root, crate::cook::Limits::LAUNCHER.step.unwrap_or(std::time::Duration::from_secs(120)))
+fn probe(program: &Path, root: &Path, stop: &dyn Fn() -> bool) -> Option<((u32, u32), Option<String>)> {
+    probe_within(program, root, stop, crate::cook::Limits::LAUNCHER.step.unwrap_or(std::time::Duration::from_secs(120)))
 }
 
 /// [`probe`] within `limit`: run as a cook's short step (`cook::run_step`), so a candidate that hangs is stopped with
 /// every process it started, and is no Python, whatever it printed before it hung (a wrapper that answers and then
 /// never ends would hang every cook step the same way).
-fn probe_within(program: &Path, root: &Path, limit: std::time::Duration) -> Option<((u32, u32), Option<String>)> {
+fn probe_within(program: &Path, root: &Path, stop: &dyn Fn() -> bool, limit: std::time::Duration) -> Option<((u32, u32), Option<String>)> {
     let mut cmd = crate::hostenv::command(program);
     // -I: the current folder is not on the module path (a mod's folder is where `kiln cook` is usually run)
     cmd.arg("-I").arg("-c").arg(PROBE).arg(root.join("tools/kfc"));
-    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), false, &|| false).ok()?;
+    let (end, out, _) = crate::cook::run_step(quiet(&mut cmd), Some(limit), false, stop).ok()?;
     if !end.succeeded() {
         return None;
     }
@@ -304,7 +304,7 @@ fn in_store_aliases(program: &Path) -> bool {
 /// The Python the tools run with: the caller's, `$KILN_PYTHON`, a `python` folder beside this program (Windows), then
 /// `python3` and `python` on `$PATH`. Prefer a decoder even for offline steps, but remember the
 /// first usable Python without one. Never run a second, less complete probe after a failure.
-fn find_python(l: &Locate, root: &Path, require_zstd: bool) -> Result<Python> {
+fn find_python(l: &Locate, root: &Path, require_zstd: bool, stop: &dyn Fn() -> bool) -> Result<Python> {
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let mut given: Vec<PathBuf> = Vec::new();
     given.extend(l.python.clone());
@@ -331,7 +331,8 @@ fn find_python(l: &Locate, root: &Path, require_zstd: bool) -> Result<Python> {
             }
             continue;
         }
-        let Some((version, zstd)) = probe(program, root) else {
+        if stop() { return Err(Error::new(ErrorCode::Canceled, "Python search canceled")); }
+        let Some((version, zstd)) = probe(program, root, stop) else {
             // the Store's placeholder on a PC without Python: passed over without a word, so that the message read
             // is the one that says what to do (one the caller named on purpose is still said)
             if !is_given && in_store_aliases(program) {
@@ -383,15 +384,19 @@ fn none_usable(why: Option<String>, windows: bool, beside: Option<&Path>) -> Str
 /// The cook tools and a Python that can run them. A checkout in [`Locate::repo`] wins when it has the tools; else
 /// the carried copy is unpacked under [`Locate::cache`].
 pub fn locate(l: &Locate) -> Result<CookTools> {
-    locate_inner(l, true)
+    locate_until(l, &|| false)
+}
+
+pub(crate) fn locate_until(l: &Locate, stop: &dyn Fn() -> bool) -> Result<CookTools> {
+    locate_inner(l, true, stop)
 }
 
 /// As [`locate`] for checks and steps that never read game archives. These can use a Python without zstd.
 pub fn locate_offline(l: &Locate) -> Result<CookTools> {
-    locate_inner(l, false)
+    locate_inner(l, false, &|| false)
 }
 
-fn locate_inner(l: &Locate, require_zstd: bool) -> Result<CookTools> {
+fn locate_inner(l: &Locate, require_zstd: bool, stop: &dyn Fn() -> bool) -> Result<CookTools> {
     let (root, source) = match l.repo.as_ref().filter(|r| has_tools(r)) {
         Some(r) => (r.clone(), Source::Checkout),
         None => {
@@ -401,7 +406,7 @@ fn locate_inner(l: &Locate, require_zstd: bool) -> Result<CookTools> {
             (unpack(cache)?, Source::Shipped)
         }
     };
-    let python = find_python(l, &root, require_zstd)?;
+    let python = find_python(l, &root, require_zstd, stop)?;
     let helper = root.join("bin").join(helper_name());
     let sound_helper = (source == Source::Shipped && helper.is_file()).then_some(helper);
     Ok(CookTools { root, source, python, sound_helper })
@@ -716,23 +721,23 @@ mod tests {
         // too old on the path: the error names it and the version that is needed
         fake("python3", "kiln-python 3 8 stdlib");
         let l = Locate { path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        let e = find_python(&l, &root, true).unwrap_err();
+        let e = find_python(&l, &root, true, &|| false).unwrap_err();
         assert!(e.message.contains("Python 3.8") && e.message.contains("3.10"), "{}", e.message);
         // one the caller brings is asked first, and taken
         let own = fake("bundled-python", "kiln-python 3 14 stdlib");
         let l = Locate { python: Some(own.clone()), path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        let py = find_python(&l, &root, true).unwrap();
+        let py = find_python(&l, &root, true, &|| false).unwrap();
         assert_eq!((py.program, py.version, py.given, py.zstd.as_str()), (own, (3, 14), true, "stdlib"));
         // KILN_PYTHON that is not there is said, when nothing else works either
         let l = Locate { env_python: Some("/nonexistent/python".into()), path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        assert!(find_python(&l, &root, true).unwrap_err().message.contains("/nonexistent/python"));
+        assert!(find_python(&l, &root, true, &|| false).unwrap_err().message.contains("/nonexistent/python"));
         // no zstd: said in one sentence with what to install
         fake("python3", "kiln-python 3 12 -");
         let l = Locate { path: Some(bin.clone().into_os_string()), ..Locate::default() };
-        assert!(find_python(&l, &root, true).unwrap_err().message.contains("zstd"));
+        assert!(find_python(&l, &root, true, &|| false).unwrap_err().message.contains("zstd"));
         // nothing at all
         let l = Locate { path: Some(tmp("python-none").into_os_string()), ..Locate::default() };
-        assert!(find_python(&l, &root, true).unwrap_err().message.contains("no python3 was found"));
+        assert!(find_python(&l, &root, true, &|| false).unwrap_err().message.contains("no python3 was found"));
         let _ = std::fs::remove_dir_all(&cache);
         let _ = std::fs::remove_dir_all(&bin);
     }
@@ -763,32 +768,32 @@ mod tests {
         let path = |dirs: &[&Path]| Some(std::env::join_paths(dirs).unwrap());
         // only the placeholders: the message that says what to do, nothing about them
         let l = Locate { path: path(&[&store]), ..Locate::default() };
-        let e = find_python(&l, &root, true).unwrap_err();
+        let e = find_python(&l, &root, true, &|| false).unwrap_err();
         assert!(e.message.contains("no python3 was found") && !e.message.contains("WindowsApps"), "{}", e.message);
         // a placeholder first and a real Python behind it: the real one, without a word about the placeholder
         let good = script(&real, "python3", "echo 'kiln-python 3 14 stdlib'");
         let l = Locate { path: path(&[&store, &real]), ..Locate::default() };
-        assert_eq!(find_python(&l, &root, true).unwrap().program, good);
+        assert_eq!(find_python(&l, &root, true, &|| false).unwrap().program, good);
         // ... and when that one is too old, its reason is the message
         script(&real, "python3", "echo 'kiln-python 3 8 stdlib'");
-        let e = find_python(&l, &root, true).unwrap_err();
+        let e = find_python(&l, &root, true, &|| false).unwrap_err();
         assert!(e.message.contains("Python 3.8") && !e.message.contains("WindowsApps"), "{}", e.message);
         // a Python really installed from the Store answers from the same folder: used as before
         let store_python = script(&store, "python3", "echo 'kiln-python 3 14 stdlib'");
         let l = Locate { path: path(&[&store]), ..Locate::default() };
-        assert_eq!(find_python(&l, &root, true).unwrap().program, store_python);
+        assert_eq!(find_python(&l, &root, true, &|| false).unwrap().program, store_python);
         // ... and judged as before
         script(&store, "python3", "echo 'kiln-python 3 13 -'");
-        let e = find_python(&l, &root, true).unwrap_err();
+        let e = find_python(&l, &root, true, &|| false).unwrap_err();
         assert!(e.message.contains("zstd") && e.message.contains("WindowsApps"), "{}", e.message);
         // a placeholder that KILN_PYTHON names on purpose is still said
         script(&store, "python3", PLACEHOLDER);
         let l = Locate { env_python: Some(store_python.clone().into_os_string()), path: path(&[&store]), ..Locate::default() };
-        assert!(find_python(&l, &root, true).unwrap_err().message.contains("did not answer as a Python does"));
+        assert!(find_python(&l, &root, true, &|| false).unwrap_err().message.contains("did not answer as a Python does"));
         // KILN_PYTHON naming a file that is not there: still said, as today
         let missing = base.join("nowhere").join("python3");
         let l = Locate { env_python: Some(missing.clone().into_os_string()), path: path(&[&store]), ..Locate::default() };
-        let e = find_python(&l, &root, true).unwrap_err();
+        let e = find_python(&l, &root, true, &|| false).unwrap_err();
         assert!(e.message.contains(&format!("the Python at {} is not there", missing.display())), "{}", e.message);
         let _ = std::fs::remove_dir_all(&cache);
         let _ = std::fs::remove_dir_all(&base);
@@ -824,13 +829,13 @@ mod tests {
         std::fs::write(&p, "#!/bin/sh\nsleep 600 &\nsleep 600\n").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         let t = std::time::Instant::now();
-        assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(1)), None);
+        assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(1)), None);
         assert!(t.elapsed() < std::time::Duration::from_secs(30), "{:?}", t.elapsed());
         // one that answers as a Python does and then never ends is none either
         std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\nsleep 600\n").unwrap();
-        assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(1)), None);
+        assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(1)), None);
         std::fs::write(&p, "#!/bin/sh\necho 'kiln-python 3 14 stdlib'\n").unwrap();
-        assert_eq!(probe_within(&p, &bin, std::time::Duration::from_secs(30)), Some(((3, 14), Some("stdlib".into()))));
+        assert_eq!(probe_within(&p, &bin, &|| false, std::time::Duration::from_secs(30)), Some(((3, 14), Some("stdlib".into()))));
         let _ = std::fs::remove_dir_all(&bin);
     }
 

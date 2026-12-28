@@ -70,7 +70,9 @@ pub fn sh_quote(s: &str) -> String {
 
 /// Runs a command on the remote machine (`ssh -o BatchMode=yes`, each argument shell-quoted), returns stdout.
 pub fn run(remote: &RemoteSpec, args: &[&str]) -> Result<String> {
-    let out = run_bytes(remote, args, Duration::from_secs(60))?;
+    // Only start waits for the remote machine to cook mods and then load the world.
+    let seconds = if matches!(args, ["kilnctl", "start", _]) { 3600 } else { 60 };
+    let out = run_bytes(remote, args, Duration::from_secs(seconds))?;
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
