@@ -61,7 +61,10 @@ BINS = bin_dir()
 
 
 def subdoc(doc):
-    symbols, pending = {}, [*doc["features"][FEATURE]["symbols"], "preview/PresetFind"]
+    feature = doc["features"][FEATURE]
+    measures = [name for name, symbol in doc["symbols"].items()  # where the feature's constants are read
+                if any("{%s:" % c in f.get("pattern", "") for f in symbol["find"] for c in feature["constants"])]
+    symbols, pending = {}, [*feature["symbols"], "preview/PresetFind", *measures]
     while pending:
         name = pending.pop()
         if name in symbols or name not in doc["symbols"]:
@@ -112,6 +115,7 @@ def client_case(steam, path):
             self.assertEqual(back if isinstance(back, int) else back["rva"], call + 5)
 
         def test_a_changed_byte_turns_it_off(self):
+            self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off")
             for name in OWN:
                 for which in range(1, len(self.doc["symbols"][name]["find"])):
                     self.site(name, which)  # each place is there once
