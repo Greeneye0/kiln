@@ -708,6 +708,70 @@ fn mod_icons_are_checked_against_the_spec() {
     assert!(f.iter().all(|x| x.2 != Severity::Error), "a path Kiln does not read is never an error: {f:?}");
 }
 
+// kiln#505: a settings text whose setting, section or option the mod's code never names is a hint (a typo); compared without case, as a
+// member or a [ConfigKey]; only names, descriptions and options, since a mod may keep other texts under config.*.
+#[test]
+fn config_texts_naming_nothing_in_the_mods_code_are_hints() {
+    let run = |name: &str, code: &[(&str, &[u8])], en: &str| {
+        let dir = std::env::temp_dir().join(format!("kiln-lint-cfg-names-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("locales")).unwrap();
+        std::fs::write(dir.join("kiln.mod.json"), r#"{"id":"cfg-names","name":"Cfg Names","version":"1.0.0","apiVersion":"0.2","license":"MIT"}"#).unwrap();
+        for (f, bytes) in code {
+            std::fs::write(dir.join(f), bytes).unwrap();
+        }
+        std::fs::write(dir.join("locales").join("en.json"), en).unwrap();
+        let r = lint_paths(std::slice::from_ref(&dir), &LintOptions { no_catalog: true, ..Default::default() });
+        let out: Vec<(Severity, String)> = r.diagnostics.into_iter().filter(|d| d.code == codes::LOCALE_KEY).map(|d| (d.severity, d.message)).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        out
+    };
+    let source = br#"
+        public sealed class PickupConfig
+        {
+            public bool Enabled { get; set; } = true;
+            public Mode Mode { get; set; }
+            public LimitsSection Limits { get; set; } = new();
+            [ConfigKey("max-stack")] public int MaxStack { get; set; }
+        }
+        public enum Mode { TakeAll, LeaveRest }
+        public sealed class LimitsSection { public int YourLimit { get; set; } }
+    "#;
+    let en = r#"{ "config": {
+        "enabled": { "name": "Pick up" },
+        "Enabled": { "description": "Case does not matter." },
+        "mode": { "name": "Mode", "options": { "TakeAll": "All", "LeaveRst": "Leave the rest" } },
+        "limits": { "name": "Limits", "yourLimt": { "name": "Your limit", "description": "How many." } },
+        "max-stack": { "name": "Stack" },
+        "server/enabled": { "name": "Pick up" },
+        "server/name": "Server",
+        "*.yourLimit": { "name": "Your limit" },
+        "help": { "intro": "Free text of the mod's own." },
+        "colour": { "tooltip": "Free text too." }
+    } }"#;
+    let found = run("source", &[("PickupConfig.cs", source)], en);
+    assert!(found.iter().all(|x| x.0 == Severity::Hint), "{found:?}");
+    let mut keys: Vec<&str> = found.iter().map(|x| x.1.split('"').nth(1).unwrap_or("")).collect();
+    keys.sort();
+    assert_eq!(keys, ["config.limits.yourLimt.description", "config.limits.yourLimt.name", "config.mode.options.LeaveRst"], "{found:?}");
+    assert!(found.iter().any(|x| x.1.contains("\"yourLimt\"")) && found.iter().any(|x| x.1.contains("\"LeaveRst\"")), "the hint names the word: {found:?}");
+
+    // a built mod: the member names of its assembly
+    let dll = run("dll", &[("Pickup.dll", b"MZ\x90\0\0<Module>\0Enabled\0YourLimit\0Limits\0TakeAll\0\x09max-stack\0")],
+        r#"{ "config": { "enabled": { "name": "On" }, "limits": { "yourLimit": { "name": "Limit" } }, "max-stack": { "name": "Stack" }, "ghost": { "name": "Boo" } } }"#);
+    assert_eq!(dll.len(), 1, "{dll:?}");
+    assert!(dll[0].1.contains("config.ghost.name"), "{dll:?}");
+
+    // no code here to compare with (a data-only folder, or code built elsewhere): nothing is said
+    assert!(run("none", &[], r#"{ "config": { "ghost": { "name": "Boo" } } }"#).is_empty());
+    // a project referencing Kiln's own projects is still read; one referencing another project may keep its settings there
+    let ghost = r#"{ "config": { "enabled": { "name": "On" }, "ghost": { "name": "Boo" } } }"#;
+    let kiln = br#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../../managed/Kiln.Api/Kiln.Api.csproj" /></ItemGroup></Project>"#;
+    assert_eq!(run("kiln-ref", &[("PickupConfig.cs", source), ("Pickup.csproj", kiln)], ghost).len(), 1);
+    let shared = br#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="..\Shared\Shared.csproj" /></ItemGroup></Project>"#;
+    assert!(run("other-ref", &[("PickupConfig.cs", source), ("Pickup.csproj", shared)], ghost).is_empty());
+}
+
 #[test]
 fn locale_keys_allows_config_keys_without_english_entries() {
     let run = |name: &str, files: &[(&str, &str)]| {

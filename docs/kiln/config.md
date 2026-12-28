@@ -262,7 +262,8 @@ Since 0.2.0-dev.33.42 the Settings form shows a mod's settings in the language o
 - An option with an `[ItemIcon]` item keeps the item's name in the player's language.
 - The form's search finds a setting by the words the player sees and, as before, by its key in the file.
 - **Unmatched keys:** if a `config.*` key in `locales/` matches no registered setting of the mod (a typo in the path, case, config
-  file prefix or option name), Kiln logs one info line in the mod's log naming it.
+  file prefix or option name), Kiln logs one info line in the mod's log naming it. Before the mod runs, `kiln lint` gives a hint
+  for a name, description or option whose setting its code never names ([KL212](modding/lint.md#kl212-locale-key)).
 - Display only: the config file and its comments, the schema snapshot, the launcher's offline editor, the old config page and a
   mod's own `Ui.AddConfigPage` screens stay as the code has them. An older Kiln ignores the texts, so no newer mod API is needed.
 
