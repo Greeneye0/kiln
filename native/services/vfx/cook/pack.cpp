@@ -214,7 +214,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                         MaterialBlock b;
                         if (!parse_material(it.value(), it.key(), where, &b.def, &diag)) continue;
                         if (b.def.replaces && opt.game_has_material && !opt.game_has_material(*b.def.replaces)) {
-                            diag.errors.push_back(where + ".replaces: not a material of this game build (mod-defined materials cannot be replaced)");
+                            diag.errors.push_back(where + (b.def.edits ? ".edits" : ".replaces") + ": not a material of this game build (mod-defined materials cannot be replaced)");
                             continue;
                         }
                         if (std::any_of(material_blocks.begin(), material_blocks.end(), [&](const MaterialBlock& o) { return o.def.name == it.key(); })) {
@@ -601,6 +601,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             m.info.definition = b.definition;
             m.info.replaces = b.def.replaces.has_value();
             m.info.subsurface = b.def.scattering.has_value();
+            m.info.edits = b.def.edits;
             built_materials.push_back(std::move(m));
         }
         if (built_vfx.empty() && built_materials.empty()) {
@@ -631,11 +632,20 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
                 const uint8_t* tail = map.chain.data.data() + map.chain.tail_start;
                 add_blob(out, shared, content_hash(tail, tail_size), tail, tail_size, mod.id + " material " + m.info.name + " " + map.what + " mip tail", mod.id);
             }
+            if (m.info.edits && (!m.info.subsurface || !opt.game_has_material)) {
+                // Offline checks can verify the definition and maps, but must never export an incomplete resource.
+                if (m.info.subsurface) diag.notes.push_back(mod.id + ": material " + m.info.name + ": edits is applied at game start only");
+                out.materials.push_back(std::move(m.info));
+                continue;
+            }
             if (m.info.replaces && shared.resources.count(m.built.guid))
                 diag.warnings.push_back(mod.id + ": material " + m.info.name + ": another mod earlier in the load order replaces " + guid_text(m.built.guid) +
                                         " already: that one draws (this one stands by, and draws if that mod unloads)");
             if (m.reused) shared.resources.insert(m.built.guid);  // nothing to serve: the build it was taken from served it
-            else add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
+            else {
+                add_resource(out, shared, m.built.guid, kTypeMaterial, std::move(m.built.resource), mod.id + " material " + m.info.name, m.info.replaces, mod.id);
+                if (m.built.edit) out.resources.back().edit = std::move(m.built.edit);
+            }
             out.materials.push_back(std::move(m.info));
         }
         if (built_vfx.empty()) {
@@ -719,6 +729,7 @@ ojson report_json(const CookResult& r) {
         o["pipelines"] = material_pipelines(m.render_flags);
         if (m.replaces) o["replaces"] = true;
         if (m.subsurface) o["subsurface"] = true;
+        if (m.edits) o["edits"] = true;
         materials.push_back(std::move(o));
     }
     j["materials"] = std::move(materials);

@@ -123,6 +123,7 @@ private:
         }
         Item& item = items_[i];
         item.recipes = material_recipes(w.block->def);
+        if (item.recipes.empty()) return assemble(i);  // edits can use only the game's textures
         std::lock_guard lk(graph_.mu);
         for (const MapRecipe& r : item.recipes) {
             std::unique_ptr<MapJob>& slot = graph_.jobs[w.mod->dir + '\0' + r.key()];

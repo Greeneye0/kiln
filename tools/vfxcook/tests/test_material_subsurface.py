@@ -118,3 +118,27 @@ class Subsurface(Base):
         for i, (_, _, expected) in enumerate(cases):
             t = decoded(c, "m", f"x{i}")["images"][-1]["texture"]
             self.assertEqual(bc4(c.blob(t["content"]["hash"])[:8]), [expected] * 16)
+
+    def test_edit_shape_and_offline_check(self):
+        target = "39745562-5d58-4749-bc64-582e5630324a"
+        schema = json.loads((REPO / "schema/kiln-vfx.schema.json").read_text())
+        material = schema["$defs"]["material"]
+        edit = {"edits": target, "subsurface": {"mask": "m.png"}, "comment": "keep the surface"}
+        self.assertEqual(validate(edit, material, schema), [])
+        self.assertEqual(validate(edit, material["then"], schema), [])
+        m = MatMod(self.tmp, "author", {"face": edit}, files={"m.png": png(16, 16)})
+        report = json.loads(run("check", "--mod", m.dir).stdout)
+        block, = report["materials"]
+        self.assertTrue(block["edits"] and block["subsurface"])
+        self.assertEqual((block["guid"], block["textures"]), (target, 1))
+        self.assertEqual(report["budget"]["materials"]["mods"], 0)
+        self.assertEqual(report["budget"]["streamedTextures"]["mods"], 1)
+        self.assertFalse(cook(m, tmp=self.tmp).resources_of(MATERIAL))
+        mistakes = [{**edit, "replaces": target}, {**edit, "kind": "metal"}, {**edit, "translucent": 0},
+                    {**edit, "was": "past"}, {"edits": target}, {**edit, "edits": "head"}]
+        for bad in mistakes:
+            self.assertTrue(validate(bad, material, schema) or validate(bad, material["then"], schema))
+        bad = MatMod(self.tmp, "bad", {f"x{i}": b for i, b in enumerate(mistakes)})
+        report = json.loads(run("check", "--mod", bad.dir, ok=(1,)).stdout)
+        self.assertFalse(report["materials"])
+        self.assertEqual(len(report["errors"]), len(mistakes))

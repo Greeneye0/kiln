@@ -465,6 +465,7 @@ struct MaterialDef {
     float uv_scale[2] = {1, 1};
     std::string shader;                     // a ShaderBlock's name, for when surface shaders exist. Today: refused by name
     std::optional<SubsurfaceDef> scattering;
+    bool edits = false;  // the GUID in replaces keeps its own material, with just this edit
     std::optional<Guid> replaces;           // a game material this one draws in place of: built under its GUID, served as an override
 };
 // "6f…-…" (.NET Guid text) -> the game's byte order. false: not a GUID.
@@ -551,9 +552,18 @@ struct MaterialPlan {
 MaterialPlan material_plan(const MaterialDef& d);
 // The rule every path a block names must pass before a file is opened: relative, inside the mod's folder (pack.cpp).
 bool safe_relative_path(const std::string& rel);
+// The game has not loaded its resources when we cook. Only this small part comes from the mod.
+struct MaterialEdit {
+    uint32_t word = 0;
+    std::optional<MaterialImage> image;
+};
+// At resources-ready. A false result leaves the original in place. Either result can have a warning.
+bool apply_material_edit(const Bytes& original, const MaterialEdit& edit, Bytes* out, std::string* warning);
+
 struct BuiltMaterial {
     Guid guid;
     Bytes resource;
+    std::optional<MaterialEdit> edit;
     uint8_t render_flags = 0;
     uint32_t block_flags = 0;
 };
@@ -574,6 +584,7 @@ struct ServedResource {
     bool override = false;  // replaces a game resource of this GUID (a material's "replaces"): served as an override, not a new key
     std::string mod;        // originating mod. Material overrides use its owner; VFX retain it for admission failures
     bool standby = false;   // with override: an earlier mod in the load order replaces the same material; this one draws only if that one unloads
+    std::optional<MaterialEdit> edit = {};  // boot only: data waits for the game's bytes
 };
 
 struct BuiltTexture {
@@ -653,6 +664,7 @@ struct BuiltMaterialBlock {
     uint64_t definition = 0;
     bool replaces = false;  // built under a game material's GUID, served as an override
     bool subsurface = false;
+    bool edits = false;
 };
 // What one material block was built from and into (kiln-vfx's boot build records it): its definition (the hash of its block's JSON,
 // as BuiltMaterialBlock.definition), every file it read with the hash of that file's bytes, and what the build gave that a report or the

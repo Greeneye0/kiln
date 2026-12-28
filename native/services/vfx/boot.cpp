@@ -87,6 +87,9 @@ struct Reskin {
     std::string mod, name;     // the mod and the material block, for messages
     kvb::Guid guid;            // the game material it replaces
     Bytes data;                // the RenderMaterialResource
+    std::optional<kvb::MaterialEdit> edit;  // filled in once the game has the original bytes
+    bool waiting = false;      // hold every replacement of an edited key until resources-ready
+    bool skipped = false;      // no usable original: never put an empty override, even on reload
     size_t order = 0;          // the mod's place in the load order: the first one not released draws
     KilnOwner owner = 0;       // vfx-reskin:<mod>, what the override is served under
     KilnOwner watch = 0;       // the mod's own owner, once Kiln.Blocks compiled the block; 0 = not attached (boot only)
@@ -701,9 +704,12 @@ const KilnAssetsVfxApi* assets_for_mod() {
 
 // The first replacement of `guid` in load order that is neither released nor refused is served; the others are not. Under g_mu.
 void reskin_reconcile_locked(const kvb::Guid& guid) {
+    // Wait for every edit of this key, including standbys, to see the same original.
+    for (const Reskin& r : g_reskins)
+        if (r.guid == guid && r.waiting) return;
     Reskin* want = nullptr;
     for (Reskin& r : g_reskins)
-        if (r.guid == guid && !r.released && !r.failed && (!want || r.order < want->order)) want = &r;
+        if (r.guid == guid && !r.released && !r.failed && !r.skipped && (!want || r.order < want->order)) want = &r;
     KilnAssetKey k{};
     std::memcpy(k.guid, guid.b, 16);
     k.type = kvb::kTypeMaterial;
@@ -730,8 +736,47 @@ void reskin_reconcile_locked(const kvb::Guid& guid) {
              want->name.c_str(), kvb::guid_text(guid).c_str(), static_cast<int>(rc));
         Reskin* next = nullptr;
         for (Reskin& r : g_reskins)
-            if (r.guid == guid && !r.released && !r.failed && (!next || r.order < next->order)) next = &r;
+            if (r.guid == guid && !r.released && !r.failed && !r.skipped && (!next || r.order < next->order)) next = &r;
         want = next;
+    }
+}
+
+// The boot snapshot holds decoded values only. The game's resource service gives us its bytes
+// before the renderer lists textures. No reskin of an edited GUID has been put at this point.
+void finish_material_edits(bool ready) {
+    std::lock_guard lk(g_mu);
+    for (Reskin& first : g_reskins) {
+        if (!first.waiting) continue;
+        KilnAssetKey key{};
+        std::memcpy(key.guid, first.guid.b, 16);
+        key.type = kvb::kTypeMaterial;
+        Bytes original;
+        size_t size = 0;
+        if (ready && g_assets->resource_read) {
+            original.resize(64u << 10);  // the largest of 3,526 resources is 2,395 bytes
+            if (g_assets->resource_read(&key, original.data(), original.size(), &size) != KILN_OK || size > original.size()) size = 0;
+            original.resize(size);
+        }
+        for (Reskin& r : g_reskins) {
+            if (r.guid != first.guid || !r.waiting) continue;
+            r.waiting = false;
+            if (!r.edit) continue;
+            std::string warning;
+            if (original.empty()) warning = "cannot read the game's material";
+            r.skipped = original.empty() || !kvb::apply_material_edit(original, *r.edit, &r.data, &warning);
+            r.edit.reset();
+            if (!warning.empty())
+                KV_W("vfx: %s: materials.%s.edits: %s%s", r.mod.c_str(), r.name.c_str(), warning.c_str(), r.skipped ? ", edit left out" : "");
+        }
+        reskin_reconcile_locked(first.guid);
+    }
+}
+
+void KILN_CALL materials_ready(void*) {
+    try {
+        finish_material_edits(true);
+    } catch (...) {
+        KV_W("vfx: could not finish the material edits, remaining edits left out");
     }
 }
 
@@ -844,6 +889,9 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             return false;
         }
     }
+    std::set<kvb::Guid> edited;
+    for (const kvb::ServedResource& s : r.resources)
+        if (s.edit) edited.insert(s.guid);
     for (const kvb::ServedResource& s : r.resources) {
         if (s.type == kvb::kTypeVfx) continue;
         KilnAssetKey k{};
@@ -859,6 +907,9 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             r.name = s.what.rfind(prefix, 0) == 0 ? s.what.substr(prefix.size()) : s.what;
             r.guid = s.guid;
             r.data = s.data;
+            r.edit = s.edit;
+            r.skipped = r.edit.has_value();  // unsafe to serve until we have the original
+            r.waiting = edited.count(s.guid) != 0;
             r.order = g_reskins.size();  // the cook lists them in load order
             r.owner = reskin_owner_locked(s.mod);
             if (!r.owner) {
@@ -867,7 +918,7 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
                 continue;
             }
             g_reskins.push_back(std::move(r));
-            reskin_reconcile_locked(s.guid);
+            if (!g_reskins.back().waiting) reskin_reconcile_locked(s.guid);
             if (boot && boot->strict(s.mod) && g_reskins.back().failed) return false;
             continue;
         }
@@ -877,6 +928,10 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             return false;
         }
     }
+    // The callback may run immediately. Do not hold g_mu across registration.
+    if (!edited.empty() && (g_assets->header.size < offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*) ||
+                            !g_assets->when_resources_ready || g_assets->when_resources_ready(&materials_ready, nullptr) != KILN_OK))
+        finish_material_edits(false);
     for (const kvb::ServedResource& s : r.resources) {
         if (s.type != kvb::kTypeVfx) continue;
         KilnAssetKey k{};
@@ -1829,6 +1884,10 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
             }
             for (size_t i = 0; i < r.materials.size(); ++i) {
                 const kvb::BuiltMaterialBlock& b = r.materials[i];
+                if (b.edits && !b.subsurface) {  // disabled edit: the original already draws and there is no override to attach
+                    result["materials"][i]["status"] = "registered";
+                    continue;
+                }
                 const auto it = g_built.find(b.guid);
                 const auto rd = g_reskin_defs.find({m.id, b.guid});
                 if (b.replaces ? rd != g_reskin_defs.end() && rd->second == b.definition : it != g_built.end() && it->second.definition == b.definition) {

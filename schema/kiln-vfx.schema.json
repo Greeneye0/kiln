@@ -263,10 +263,13 @@
         "shader": { "type": "string", "minLength": 1, "description": "Reserved for surface shaders, which aren't built yet: Kiln refuses a material that names one." },
         "was": { "type": "string", "minLength": 1, "description": "The block's old name: the id stays the old one, so a model that names it doesn't notice the rename." },
         "subsurface": { "$ref": "#/$defs/subsurface" },
+        "edits": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "Add subsurface lighting to a game material by GUID. Keeps its textures and settings. Only subsurface and comment go with edits." },
         "replaces": { "type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", "description": "The GUID of one of the game's materials: this block draws in its place on every model that uses it (items, props, creatures). Keep its kind: the models carry the original's cutout and double-sided flags. Client-side only; a mod that only replaces may be side client. It belongs to this mod: unloading the mod takes it off (the game draws its own again from the next start); with two mods replacing one material the first in the load order draws." },
         "comment": {}
       },
       "additionalProperties": false,
+      "if": { "required": ["edits"] },
+      "then": { "required": ["subsurface"], "propertyNames": { "enum": ["edits", "subsurface", "comment"] } },
       "not": { "anyOf": [ { "required": ["params", "metallicRoughness"] }, { "required": ["params", "occlusion"] } ] }
     },
     "light": {

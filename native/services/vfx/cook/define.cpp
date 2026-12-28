@@ -877,7 +877,7 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
         return false;
     }
     p.unknown(value, "", {"kind", "albedo", "tint", "normal", "params", "metallicRoughness", "occlusion", "roughness", "metallic", "reflectance", "emissive", "alphaTest", "doubleSided",
-                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment", "subsurface"});
+                          "shadows", "contactShadows", "frost", "snow", "wetness", "vertexColor", "translucent", "dissolve", "uvScale", "shader", "was", "replaces", "comment", "subsurface", "edits"});
     MaterialDef def;
     def.name = name;
     def.id_name = name;
@@ -991,6 +991,17 @@ bool parse_material(const ojson& value, const std::string& name, const std::stri
     // The place for a surface shader. Nothing can run one yet, so a material that names one must not silently draw without it.
     if ((it = value.find("shader")) != value.end())
         p.err("shader", "surface shaders aren't built yet: a material draws with the game's own shaders. Take this out for now");
+    if ((it = value.find("edits")) != value.end()) {
+        Guid g;
+        if (it->is_string() && parse_guid(it->get<std::string>(), &g)) {
+            def.edits = true;
+            def.replaces = g;
+        } else p.err("edits", "expected the GUID of one of the game's materials, got " + it->dump());
+        if (!value.contains("subsurface")) p.err("edits", "say what to change with subsurface");
+        for (auto field = value.begin(); field != value.end(); ++field)
+            if (field.key() != "edits" && field.key() != "comment" && field.key() != "subsurface")
+                p.err(field.key(), "edits takes only subsurface and comment");
+    }
     if ((it = value.find("replaces")) != value.end()) {
         Guid g;
         if (it->is_string() && parse_guid(it->get<std::string>(), &g)) def.replaces = g;
