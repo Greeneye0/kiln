@@ -62,6 +62,7 @@ A kind says what the surface is, and where the other fields start from. A field 
 |---|---|---|
 | `albedo` | PNG, sRGB. Its alpha is what a cutout cuts by | white |
 | `tint` | `#rrggbb`. Multiplies the albedo, built into the texture; without one it is the colour | white |
+| `tintMask` | PNG, linear: R, G and B say where the wearer's colours 0, 1 and 2 multiply the albedo. See [Skin and dyes](#skin-and-dyes). Since 1.0 | none |
 | `normal` | PNG, tangent space, green up as in glTF and Blender; or `{"map", "strength", "yDown"}`, `yDown` for DirectX maps | flat |
 | `metallicRoughness` | PNG in glTF's layout: G roughness, B metallic | |
 | `occlusion` | PNG, in R | none |
@@ -81,9 +82,49 @@ A kind says what the surface is, and where the other fields start from. A field 
 | `shaderConstants` | `transparent` only: up to 16 numbers the hook reads, in order | none |
 | `was` | The old name after a rename: the id stays | |
 
-PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns because of memory and cook time, [limits](limits.md#known-to-work-and-above-it)). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, or a cache entry that is gone, builds that material again; so does a material no start has used for eight starts. Since 0.2.0-dev.33.31 a Kiln or game update alone builds nothing again: only a Kiln that makes textures differently starts over, and the index of 0.2.0-dev.27 to 33.30 is taken over. What has to be built is built on all processor cores but two (at least four where there are four), and `kiln.log` says how far it is about every five seconds ("vfx: materials 80 of 200"). Deleting the folder is always safe: the next start builds everything. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
+PNGs are relative to your mod's folder, a power of two on both sides, 4 to 16,384 (tested up to 4,096; larger warns because of memory and cook time, [limits](limits.md#known-to-work-and-above-it)). What's missing is a small constant texture Kiln makes, shared by every material that needs the same one. Textures are compressed the first time and cached in `kiln/data/vfx/cache`: BC7 for colour, BC5 for normals, BC4 for tint masks, BC1 for the rest. Since 0.2.0-dev.27 `kiln/data/vfx/cache/index.json` also remembers which cached textures each material was made of: a later start whose material definition and PNGs are byte for byte the same takes them from the cache without decoding a PNG (kiln.log: "vfx: N material(s) taken as the last start built them, M built from their textures"). A changed PNG or definition, or a cache entry that is gone, builds that material again; so does a material no start has used for eight starts. Since 0.2.0-dev.33.31 a Kiln or game update alone builds nothing again: only a Kiln that makes textures differently starts over, and the index of 0.2.0-dev.27 to 33.30 is taken over. What has to be built is built on all processor cores but two (at least four where there are four), and `kiln.log` says how far it is about every five seconds ("vfx: materials 80 of 200"). Deleting the folder is always safe: the next start builds everything. The index is only a hint, checked against this start's files; the cache folder itself, like the cooked files, is trusted as part of the player's own data and is no barrier against code running under the player's account.
 
 A mistake names the block and the field: `frost-fx: blocks/m.json: materials.steel.roughness: 2 is more than 1`. A wrong block registers nothing, and the file's other blocks still load. Schema: `schema/kiln-vfx.schema.json`.
+
+## Skin and dyes
+Since 1.0. With `tintMask` a material of your own takes the colours of who wears it: a mod's own body gets the player's skin, eyebrow and eye colour, and armour gets dyes. Tested on the built files and the shader's formula; not yet seen in the game.
+
+```jsonc
+{ "format": 1,
+  "materials": {
+    "skin": { "albedo": "textures/skin.png", "normal": "textures/skin_n.png", "roughness": 0.6, "tintMask": "textures/skin_mask.png" },
+    "coat-cloth": { "kind": "cloth", "albedo": "textures/coat.png", "tintMask": "textures/coat_mask.png" } },
+  "bodyParts": {
+    "chest": { "name": "Chest", "part": "chest", "look": { "model": "models/chest.glb", "materials": { "*": "skin" } } } },
+  "cosmetics": {
+    "coat": { "name": "Coat", "slot": "upperBody", "dyes": true, "look": { "model": "models/coat.glb", "materials": { "*": "coat-cloth" } } } } }
+```
+```csharp
+Blocks.Define("coat-cloth", new MaterialBlock { Kind = MaterialKind.Cloth, Albedo = "textures/coat.png", TintMask = "textures/coat_mask.png" });
+Blocks.Define("coat", new CosmeticBlock
+{
+    Name = "Coat", Slot = CosmeticSlot.UpperBody, Dyes = true,
+    Look = new WornLook { Model = "models/coat.glb", Materials = { ["*"] = "coat-cloth" } },
+});
+```
+
+The PNG has the same UVs as the albedo. White takes the colour fully, black not at all, and grey in between:
+
+| Channel | A body or a [part in a place of your own](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334) | Armour and vanity |
+|---|---|---|
+| R: colour 0 | Skin | The dye's or the item's first colour, usually the main cloth |
+| G: colour 1 | Eyebrows. On a face: G where the brows are, R everywhere else | The second colour |
+| B: colour 2 | Iris of the eye | The third colour |
+
+- **Paint the albedo pale and almost grey where the mask is white.** The colour multiplies it, so it can only get darker. Keep the shading and the pores, and leave the skin's own colour out. An albedo of `#ece4e0` under the skin colour (178, 140, 120) becomes `#c9aea0`. An albedo that is brown already comes out too dark on every player.
+- **Leave black what keeps its own colour:** lips, nails, scars, buckles.
+- **Don't let two channels overlap at full strength.** The game adds them up, so the place gets brighter than either colour. For a soft edge let one fade out as the other fades in.
+- **A PNG that is grey in every pixel is one mask, for colour 0.** Three equal channels would give up to three times the colour.
+- **What is see-through counts as black.** A PNG with nothing painted warns, and the material takes no colour.
+- **Each painted channel is one streamed texture** ([limits](#limits)), an empty one costs nothing. The mask can be smaller than the albedo: 1,024 for a body with a 4,096 albedo is usually enough, except around brows and eyes.
+- `tint` is something else: one fixed colour, built into the albedo.
+- **What else sets the colours works too:** `PartColors` on a part, a mod's [colour blocks](../services/appearance.md#mod-looks), and on armour `Visuals.SetItemDye`, whose `ItemDyeChannels` counts the painted channels. A vanity piece needs `"dyes": true`.
+- **The mod needs Kiln 1.0** (`"apiVersion": "1.0.0"`). An older Kiln doesn't know the field and refuses the material.
 
 ## On a model
 In a model step of `assets/cook.json`, `material` and `materialMap` take a block's name as well as a game material ([models.md](models.md)):
@@ -185,6 +226,7 @@ cooked. The block gets the game material's id, so it takes no new material slot 
   the material's `debugName` says what it is (`npc_props_workbench00` above).
 - **Keep the original's kind.** Models carry their materials' cutout, double-sided and shadow flags, so a replacement that changes them is drawn
   by the wrong shader variant: never fatal, but holes may fill or the back faces vanish.
+- **Without a `tintMask` the colours end there.** If the original takes dyes or a skin colour, your material needs a [`tintMask`](#skin-and-dyes) to take them too (since 1.0). With one, the colours stay as they are chosen.
 - It is a client-side look: a mod that only replaces materials may be `"side": "client"`.
 - `"was"` has no meaning on a replacement (its id is the game's), and one mod can replace a material once.
 
@@ -215,14 +257,14 @@ The data pass currently starts only when some loaded mod has a `blocks/` folder 
 | What | Room | Over it |
 |---|---|---|
 | Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, whichever mod or game model it is |
-| Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
+| Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once. A material has three, one more with an emissive map, and one more for each painted channel of its `tintMask` | The whole mod is refused, by name |
 
 For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 
 **Walls, floors and terrain aren't materials like these.** They are slots in tables of their own, drawn by other shaders (`docs/re/building.md`). A `MaterialBlock` draws on models: items, props, creatures.
 
 ## Not yet
-- Two blended layers, height maps, anisotropy, player-dye masks and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
+- Two blended layers, height maps, anisotropy and overlay normals. The writer carries them, since the game's own materials use them; a block can't say them yet.
 - A transparent material's hook seen in a game client: the graft runs on the game's own shader on a headless GPU, not yet in a running game. Opaque surface shaders come after.
 - A particle that draws a model with a material needs a particle module of its own.
 

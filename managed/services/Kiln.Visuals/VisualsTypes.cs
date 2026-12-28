@@ -151,7 +151,8 @@ public enum VisualOverrideFlags
 /// <summary>The three tint colours a dye gives an armour piece, shield or weapon: the same three values a vanilla dye
 /// carries (its <c>itemColorCombinationSetup</c>), which the game multiplies into the model's tint-mask channels. Which part
 /// of a model each colour reaches depends on that model's tint mask; a part without a mask channel (for example metal trim
-/// on some pieces) keeps its own colour whatever you pick. 8 bits per channel, passed to the game unchanged (alpha too:
+/// on some pieces) keeps its own colour whatever you pick. A mod's own material has the
+/// channels its <c>MaterialBlock.TintMask</c> paints (since 1.0). 8 bits per channel, passed to the game unchanged (alpha too:
 /// vanilla dyes use 255). Since 0.2.0-dev.32.35.</summary>
 /// <param name="Color0">The first tint colour (a dye's <c>color0</c>, usually the main cloth or leather).</param>
 /// <param name="Color1">The second tint colour (<c>color1</c>).</param>

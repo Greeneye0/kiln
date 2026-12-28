@@ -602,7 +602,7 @@ static constexpr const char* kStoredEncoder = "bc7-1";
 static constexpr const char* kStoredHash = "1650-730b4439-180854b4-7c18657a";
 
 // The same for a material with a tint mask, on its own so that the hash above is still the one from before there were any.
-static constexpr const char* kStoredTintHash = "TINT_HASH";
+static constexpr const char* kStoredTintHash = "4a5-c35f72c3-9fb20b35-a15e2b22";
 
 static std::string records_hash(const fs::path& dir, const fs::path& cache, const ojson& mats) {
     write_blocks(dir, mats);

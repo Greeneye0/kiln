@@ -174,6 +174,7 @@
         "kind": { "enum": ["opaque", "metal", "cutout", "foliage", "cloth", "emissive", "dithered", "transparent"], "description": "What it is, and where every other field starts from. Default opaque. metal: metallic 1, roughness 0.35. cutout: holes where alpha is under 0.5. foliage: cutout, double sided, light comes through. cloth: double sided, rough. emissive: glows, strength 4. dithered: soft edges from a dither pattern. transparent: drawn by its own surface shader in the game's transparent pass, unlit, on rigid models only; it takes tint, shader and shaderConstants and nothing else." },
         "albedo": { "$ref": "#/$defs/materialPng", "description": "Colour, sRGB. Its alpha is what a cutout cuts by." },
         "tint": { "$ref": "#/$defs/colour", "description": "sRGB. Multiplies the albedo; without one it is the colour. Built into the texture: the game's block has no tint of its own." },
+        "tintMask": { "$ref": "#/$defs/materialPng", "description": "Linear. R, G and B: where the colours 0, 1 and 2 of who wears it multiply the albedo (skin, eyebrow and eye colour on a body, the dye's or the item's three on armour). Grey everywhere is one mask, for colour 0. An empty channel costs no texture. May be smaller than the albedo. Since 1.0." },
         "normal": {
           "description": "A tangent-space normal map, green up as in glTF and Blender.",
           "oneOf": [

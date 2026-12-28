@@ -31,6 +31,8 @@ Kiln.KeyBindingBlock.ContextLabel.get -> Kiln.UiText?
 Kiln.KeyBindingBlock.ContextLabel.init -> void
 Kiln.MaterialBlock.ShaderConstants.get -> System.Collections.Generic.IReadOnlyList<float>?
 Kiln.MaterialBlock.ShaderConstants.init -> void
+Kiln.MaterialBlock.TintMask.get -> string?
+Kiln.MaterialBlock.TintMask.init -> void
 Kiln.MaterialKind.Transparent = 7 -> Kiln.MaterialKind
 Kiln.OnHitBlock.Targets.get -> Kiln.TriggerTargets
 Kiln.OnHitBlock.Targets.init -> void

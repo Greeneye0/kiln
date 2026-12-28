@@ -87,13 +87,13 @@ public sealed class NamedFilesPackingTests : IDisposable
     {
         var block = Material("""
             "albedo": "art/steel.png", "normal": { "map": "art/deep/steel_n.png" }, "metallicRoughness": "./art\\steel_mr.png",
-            "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }
+            "occlusion": "top.png", "emissive": { "map": "vfx/runes.png" }, "tintMask": "art/skin_mask.png"
             """);
         if (!fromCode) Write("blocks/m.json", block);
-        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/source.png", "top.png", "vfx/runes.png" }) Write(file, file);
+        foreach (var file in new[] { "art/steel.png", "art/deep/steel_n.png", "art/steel_mr.png", "art/skin_mask.png", "art/source.png", "top.png", "vfx/runes.png" }) Write(file, file);
         var (code, files, output) = Pack(baked: fromCode ? block : null);
         Assert.True(code == 0, output);
-        Assert.Equal(["art/deep/steel_n.png", "art/steel.png", "art/steel_mr.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "vfx/runes.png"], files);
+        Assert.Equal(["art/deep/steel_n.png", "art/skin_mask.png", "art/steel.png", "art/steel_mr.png", fromCode ? "blocks/generated/pack-stub.json" : "blocks/m.json", "vfx/runes.png"], files);
         Assert.DoesNotContain("not packed", output);
     }
 

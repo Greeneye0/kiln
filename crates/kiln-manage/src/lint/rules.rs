@@ -4016,7 +4016,7 @@ fn vfx(out: &mut Out, m: &LMod, cat: Option<&Catalog>) -> usize {
         // A material's maps: what the builder refuses, said earlier. Bigger than a particle's, as a surface is close to the camera.
         for b in root.get("materials").and_then(Node::as_object).into_iter().flatten() {
             let map = |key: &str| b.value.get(key).and_then(|v| v.as_str().map(|t| (t, v.span)).or_else(|| v.get("map").and_then(|x| x.as_str().map(|t| (t, x.span)))));
-            for key in ["albedo", "normal", "params", "metallicRoughness", "occlusion", "emissive"] {
+            for key in ["albedo", "tintMask", "normal", "params", "metallicRoughness", "occlusion", "emissive"] {
                 let Some((name, span)) = map(key) else { continue };
                 if name.starts_with('#') {
                     continue;

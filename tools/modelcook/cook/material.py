@@ -161,7 +161,7 @@ def _material_candidate(b):
         return flag(x) or fields(x, {"color": color, "width": positive_inv, "noiseTiling": nonneg, "noiseBlend": nonneg})
 
     return fields({k: v for k, v in b.items() if k not in common}, {
-        "albedo": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
+        "albedo": path, "tintMask": path, "normal": normal, "params": path, "metallicRoughness": path, "occlusion": path,
         "roughness": number, "metallic": number, "reflectance": lambda x: nonneg(x) or x == "params" and "params" in b,
         "emissive": emissive, "alphaTest": lambda x: flag(x) or number(x, positive=True),
         "doubleSided": flag, "shadows": flag, "contactShadows": flag, "frost": flag, "snow": flag, "wetness": flag,

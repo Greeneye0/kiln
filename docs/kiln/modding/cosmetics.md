@@ -38,7 +38,7 @@ Sample: `mods/samples/CosmeticSample`: the hood in C# and in data, a cape in dat
 | `Name`, `Description`, `Was` | As every block. Ids follow from the mod id and the name |
 | `Slot` | `Head`, `UpperBody`, `Arms`, `LowerBody`, `Feet`. Since 1.0 also `Glider` ([a cosmetic glider](#a-cosmetic-glider)) |
 | `Look` | A `WornLook`: inline, from `Blocks.Define`, by name, or `"other-mod:name"` |
-| `Dyes` | Takes the game's dyes. They change what a material has a tint mask for, so a game material. A material block has no mask yet |
+| `Dyes` | Takes the game's dyes. They change what a material has a tint mask for: most game materials, and a material block with [`tintMask`](materials.md#skin-and-dyes) (since 1.0) |
 | `Recipe`, `Loot`, `Tweak` | As item blocks ([item-blocks.md](item-blocks.md)) |
 
 A piece has no armour, no stats and no tooltip rows. It is made at one level and one rarity, as its recipe shows.
@@ -163,7 +163,7 @@ BodyParts.Clear(player, BodyPartSlot.Hands);
 - **Fit variants and morph targets (since 0.2.0-dev.33.34):** `Hair` accepts `Female`, `Hat`, `Hood` and `Jaw01`..`Jaw16`; `Beard`, `EyeBrow`, `Head`, and the other 11 body slots accept `Female` and `Jaw01`..`Jaw16`. The head's `JawNN` flag drives both morph targets and `Variants` on every body slot (`visuals.body_masks`; checked statically and in host tests, not yet seen in a real game). Game items don't change.
 - **Jaw shapes in pick lists:** outside beards, jaw shapes are drawn while some character wears a custom hair or body part. Before that, a mod style you look at in the barber or on the character screen shows its plain or `Female` shape.
 - **Older Kiln (0.2.0-dev.33.33 and before):** `JawNN` morph targets on every slot but the beard are ignored there, and the plain or `Female` shape is drawn. `Variants` with a `JawNN` flag on those slots are refused (a data block is left out with the mod's error; a mod that defines one in code fails to load), so a mod that uses them asks for this Kiln: code built with the 0.2.0-dev.33.34 SDK does by itself (mod API 0.2.79), and a data-only mod writes `"apiVersion": "0.2.79"`. Parts without Jaw variants are the same on older and newer Kiln.
-- **Skin tinting in the launcher preview (since 0.2.0-dev.33.34):** A mod body part whose `Look.Materials` maps a glTF material name (or `"*"`) to a game material GUID (such as the game's skin or face material) is drawn with that game material in the launcher's Editor > Appearance 3D preview and tints live with the character's skin, eyebrow, and eye colours. The preview has the materials the game's own characters are made of (skin, faces, eyes, hair, beards). A part mapped to another game material or to a material block shows the glTF's own material there. Which mapping counts is the cook's rule: a step in `assets/cook.json` for the file, else the look.
+- **Skin tinting in the launcher preview (since 0.2.0-dev.33.34):** A mod body part whose `Look.Materials` maps a glTF material name (or `"*"`) to a game material GUID (such as the game's skin or face material) is drawn with that game material in the launcher's Editor > Appearance 3D preview and tints live with the character's skin, eyebrow, and eye colours. The preview has the materials the game's own characters are made of (skin, faces, eyes, hair, beards). A part mapped to another game material or to a material block shows the glTF's own material there, so the colours a block's [`tintMask`](materials.md#skin-and-dyes) takes show in the game and not yet in this preview. Which mapping counts is the cook's rule: a step in `assets/cook.json` for the file, else the look.
 - **`clients` level**: `kiln` when reusing a game item's model, with a PNG icon of your own too (since 1.0), `mod` when shipping a glTF/GLB model. Players without Kiln still see the character's vanilla-valid base look. See [Appearance](../services/appearance.md) and `mods/samples/CharacterLooks`.
 
 ### Parts in places of your own (since 0.2.0-dev.33.34)
@@ -214,9 +214,9 @@ of the game's 15 slots only a set whose bones all swing is drawn.
   hood, jaw shape: of a part's variants the one with the most raised fits is drawn, whatever the slot), invisibility,
   teleport, shadows and death. A part with `like` takes that item's models; what it hides and which fits it raises come
   from the look's own `hides` and `fits` only.
-- **Colours:** the character's skin, eyebrow and eye colour, or three of the part's own (`PartColors`). Only a *game*
-  material has the tint mask that shows them (`materials`, a game material's GUID); a material of your own keeps its own
-  colours.
+- **Colours:** the character's skin, eyebrow and eye colour, or three of the part's own (`PartColors`). They show
+  where the part's material has a tint mask: a game material (its GUID in `materials`), or since 1.0 a material of your own
+  with [`tintMask`](materials.md#skin-and-dyes). Without a mask it keeps its own colours.
 - **What players need:** a part with files of your own asks `clients: mod`; one like a game item's asks `kiln`. A region
   always asks `mod`: the cook on each player's PC makes its shape from their own game files.
 - **Regions** (`bodyRegions`): `of` is the body slot, and at least one of `volumes` (ellipsoids, metres in the rest pose of

@@ -491,6 +491,9 @@ public sealed class MaterialTransparentTests
     {
         { Glass with { Shader = "fx/glass.png" }, "shader", "expected the path of a compiled .spv" },
         { Glass with { Albedo = "a.png" }, "albedo", "draws with its own shader" },
+        { Glass with { TintMask = "a.png" }, "tintMask", "draws with its own shader" },
+        { new MaterialBlock { TintMask = "a.jpg" }, "tintMask", "is not a PNG in your mod" },
+        { new MaterialBlock { TintMask = "../a.png" }, "tintMask", "inside the mod's folder" },
         { Glass with { Roughness = 0.5f }, "roughness", "draws with its own shader" },
         { Glass with { DoubleSided = true }, "doubleSided", "draws with its own shader" },
         { Glass with { Emissive = "#ffffff" }, "emissive", "draws with its own shader" },
