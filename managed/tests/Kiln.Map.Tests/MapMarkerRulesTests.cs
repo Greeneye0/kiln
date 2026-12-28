@@ -7,8 +7,6 @@ using Kiln;
 using Kiln.TestKit;
 using Xunit;
 
-#pragma warning disable KILNX002  // the marker rules are experimental
-
 namespace MapTests;
 
 public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
@@ -60,7 +58,7 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
         Assert.Equal((32, 56, 80, 96), (At<MapNative.MarkerRule>("X"), At<MapNative.MarkerRule>("Radius"), At<MapNative.MarkerRule>("Image"), At<MapNative.MarkerRule>("Title")));
         Assert.Equal((16, 40, 60), (At<MapNative.MarkerRuleHit>("X"), At<MapNative.MarkerRuleHit>("Owner"), At<MapNative.MarkerRuleHit>("Row")));
         Assert.Equal((32, 48, 56, 192), (At<MapNative.MarkerKind>("Image"), At<MapNative.MarkerKind>("Owner"), At<MapNative.MarkerKind>("Key"), At<MapNative.MarkerKind>("Name")));
-        Assert.Equal((56, 112), (At<MapNative.MarkersTable>("SetMarkerRules"), At<MapNative.MarkersTable>("SubscribeKindFilter")));
+        Assert.Equal((56, 112, 120, 128), (At<MapNative.MarkersTable>("SetMarkerRules"), At<MapNative.MarkersTable>("SubscribeKindFilter"), At<MapNative.MarkersTable>("MarkerRulesOrder"), MapNative.MarkersV5Size));
         static int At<T>(string field) => (int)Marshal.OffsetOf<T>(field);
     }
 
@@ -87,18 +85,18 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
         [
             new MapMarkerRule
             {
-                Entity = new EntityId(7), Near = new WorldPosition(10, 20, 30), Radius = 2.5f, Type = new MarkerIcon(11), LocaId = 12,
+                Entity = new EntityId(7), Near = new WorldPosition(10, 20, 30), Radius = 2.5f, Type = new MarkerIcon(11), NameTag = 12,
                 When = [MapGameMarkerVisibility.Hint, MapGameMarkerVisibility.Completed], Priority = -3,
-                Texture = picture, Title = "Köhler", Rgba = 0x11223344, Opacity = 0.5f, Size = 2,
+                Texture = picture, Title = "Köhler", Color = Color.FromRgba(0x11223344), Opacity = 0.5f, Size = 2,
             },
             HideOne,
-            new MapMarkerRule { Type = new MarkerIcon(5), Icon = new MarkerIcon(6) },
-            new MapMarkerRule { LocaId = 5, KeepIcon = true },
+            new MapMarkerRule { Type = new MarkerIcon(5), DrawAs = new MarkerIcon(6) },
+            new MapMarkerRule { NameTag = 5, KeepIcon = true },
         ]);
         var (_, group, rules) = Assert.Single(_sent);
         Assert.Equal((0u, 4), (group, rules.Length));
         var r = rules[0];
-        Assert.Equal((232u, 31u, (uint)(MapMarkerLook.Texture | MapMarkerLook.Title | MapMarkerLook.Color | MapMarkerLook.Fade | MapMarkerLook.Size), -3),
+        Assert.Equal((232u, 31u, (uint)(MapMarkerLook.Texture | MapMarkerLook.Title | MapMarkerLook.Color | MapMarkerLook.Opacity | MapMarkerLook.Size), -3),
             (r.Size, r.Match, r.Look, r.Priority));
         Assert.Equal((7u, 11u, 12u, 0b1010u), (r.Entity, r.Type, r.LocaId, r.Visibility));
         Assert.Equal((10d, 20d, 30d, 2.5f), (r.X, r.Y, r.Z, r.Radius));
@@ -107,7 +105,7 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
         Assert.Equal(picture.ToByteArray(), new ReadOnlySpan<byte>(&r.Image, 16).ToArray());
         Assert.Equal("Köhler", MapNative.TextOf(r.Title, 135));
         Assert.Equal((MapNative.MatchEntity, (uint)MapMarkerLook.Hide), (rules[1].Match, rules[1].Look));
-        Assert.Equal((MapNative.MatchType, (uint)MapMarkerLook.Icon, 6u), (rules[2].Match, rules[2].Look, rules[2].Icon));
+        Assert.Equal((MapNative.MatchType, (uint)MapMarkerLook.DrawAs, 6u), (rules[2].Match, rules[2].Look, rules[2].Icon));
         Assert.Equal((MapNative.MatchLoca, (uint)MapMarkerLook.KeepIcon), (rules[3].Match, rules[3].Look));
     }
 
@@ -116,19 +114,19 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
         { "names no marker", new MapMarkerRule { Hide = true } },
         { "changes nothing", new MapMarkerRule { Entity = new EntityId(1) } },
         { "Hide goes alone", HideOne with { Title = "x" } },
-        { "at most one of", new MapMarkerRule { LocaId = 1, Icon = new MarkerIcon(1), KeepIcon = true } },
-        { "at most one of", new MapMarkerRule { LocaId = 1, Icon = new MarkerIcon(1), Texture = Guid.NewGuid() } },
-        { "Opacity", new MapMarkerRule { LocaId = 1, Opacity = 1.5f } },
-        { "Opacity", new MapMarkerRule { LocaId = 1, Opacity = float.NaN } },
-        { "Size", new MapMarkerRule { LocaId = 1, Size = 0 } },
-        { "Size", new MapMarkerRule { LocaId = 1, Size = float.PositiveInfinity } },
+        { "at most one of", new MapMarkerRule { NameTag = 1, DrawAs = new MarkerIcon(1), KeepIcon = true } },
+        { "at most one of", new MapMarkerRule { NameTag = 1, DrawAs = new MarkerIcon(1), Texture = Guid.NewGuid() } },
+        { "Opacity", new MapMarkerRule { NameTag = 1, Opacity = 1.5f } },
+        { "Opacity", new MapMarkerRule { NameTag = 1, Opacity = float.NaN } },
+        { "Size", new MapMarkerRule { NameTag = 1, Size = 0 } },
+        { "Size", new MapMarkerRule { NameTag = 1, Size = float.PositiveInfinity } },
         { "Radius", new MapMarkerRule { Near = new WorldPosition(1, 0, 1), Radius = 0, Hide = true } },
         { "not a place", new MapMarkerRule { Near = new WorldPosition(double.NaN, 0, 1), Hide = true } },
         { "When is empty", new MapMarkerRule { When = [], Hide = true } },
         { "not a visibility", new MapMarkerRule { When = [(MapGameMarkerVisibility)9], Hide = true } },
-        { "must not be blank", new MapMarkerRule { LocaId = 1, Title = " " } },
-        { "one line", new MapMarkerRule { LocaId = 1, Title = "a\nb" } },
-        { "longer than 128", new MapMarkerRule { LocaId = 1, Title = new string('ö', 65) } },
+        { "must not be blank", new MapMarkerRule { NameTag = 1, Title = " " } },
+        { "one line", new MapMarkerRule { NameTag = 1, Title = "a\nb" } },
+        { "longer than 128", new MapMarkerRule { NameTag = 1, Title = new string('ö', 65) } },
     };
 
     [Theory, MemberData(nameof(BadRules))]
@@ -154,7 +152,7 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
     [Fact]
     public void A_title_of_128_bytes_fits()
     {
-        MapGameMarkers.SetMarkerRules([new MapMarkerRule { LocaId = 1, Title = new string('ö', 64) }]).Dispose();
+        MapGameMarkers.SetMarkerRules([new MapMarkerRule { NameTag = 1, Title = new string('ö', 64) }]).Dispose();
         var r = _sent[0].Rules[0];
         Assert.Equal(new string('ö', 64), MapNative.TextOf(r.Title, 135));
     }
@@ -194,7 +192,7 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
             new MapNative.MarkerRuleHit { Owner = 0xdead, Gives = 1, Type = 11 },
         ];
         var hits = MapGameMarkers.MarkerRulesShowing;
-        Assert.Equal(("rules.hits", "rules.hits name", "roots", 3, MapMarkerLook.Icon | MapMarkerLook.Title),
+        Assert.Equal(("rules.hits", "rules.hits name", "roots", 3, MapMarkerLook.DrawAs | MapMarkerLook.Title),
             (hits[0].ModId, hits[0].ModName, hits[0].Group, hits[0].Index, hits[0].Gives));
         Assert.Equal((new EntityId(7), new MarkerIcon(11), new WorldPosition(1, 2, 3)), (hits[0].Entity, hits[0].Type, hits[0].Position));
         Assert.Equal(("kiln", "Kiln", ""), (hits[1].ModId, hits[1].ModName, hits[1].Group));
@@ -210,7 +208,7 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
         Assert.True(MapGameMarkers.MarkerRulesAvailable);
         Assert.False(MapGameMarkers.MarkerLooksAvailable);
         Assert.Equal("markers.marker_looks is off", MapGameMarkers.MarkerLooksUnavailableReason);
-        MapGameMarkers.SetMarkerRules([new MapMarkerRule { LocaId = 1, Size = 2, Title = "Root" }]).Dispose();
+        MapGameMarkers.SetMarkerRules([new MapMarkerRule { NameTag = 1, Size = 2, Title = "Root" }]).Dispose();
         Assert.Equal(2, _sent.Count);
         _off.Add("markers.game_rules");
         Assert.Equal("markers.game_rules", Assert.Throws<KilnUnavailableException>(() => MapGameMarkers.SetMarkerRules([HideOne])).Capability);
@@ -224,14 +222,18 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
     {
         var mod = Mod("rules.refused", 93);
         _rc = MapNative.NotFound;
-        Assert.Contains("Icon", Assert.Throws<ArgumentException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne]))).Message);
+        MapMarkerRuleCalls.IconsReadyOverride = () => false;  // nobody can say yet whether the type is one: not the mod's mistake
+        Assert.Contains("CatalogChanged", Assert.Throws<KilnUnavailableException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne]))).Message);
+        MapMarkerRuleCalls.IconsReadyOverride = () => true;
+        Assert.Contains("DrawAs", Assert.Throws<ArgumentException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne]))).Message);
         _rc = MapNative.InvalidArgument;
         Assert.Throws<ArgumentException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne])));
         _rc = MapNative.Unavailable;
-        Assert.Equal("markers.game_rules", Assert.Throws<KilnUnavailableException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne]))).Capability);
+        Assert.Equal("markers.game_rules", Assert.Throws<KilnUnavailableException>(() =>
+            As(mod, () => MapGameMarkers.SetMarkerRules([new MapMarkerRule { Type = new MarkerIcon(5), Hide = true }]))).Capability);
         Assert.Equal("markers.game_hidden", Assert.Throws<KilnUnavailableException>(() => As(mod, MapGameMarkers.WatchHidden)).Capability);
-        _rc = MapNative.Revoked;
-        Assert.Throws<KilnUnavailableException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne])));
+        _rc = MapNative.Revoked;  // the mod went during the call: late, so nothing happens and nothing is thrown
+        Assert.Equal(MapMarkerRuleSetState.ModUnloaded, As(mod, () => MapGameMarkers.SetMarkerRules([HideOne])).State);
         Assert.Equal(0, MapMarkerRuleCalls.HeldCount);
     }
 
@@ -288,9 +290,74 @@ public sealed unsafe class MapMarkerRulesTests : MapTestBase, IDisposable
                  })
         {
             string State() => $"{_sent.Count} {_watches.Count} {MapMarkerRuleCalls.HeldCount}";
-            LateCalls.LateCall(mod, call, State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker,
-                e => e is KilnUnavailableException && e.Message.Contains("is unloading", StringComparison.Ordinal));
+            LateCalls.LateCall(mod, call, State, LateCallShapes.OnTick | LateCallShapes.DeadOnWorker, static _ => false);
             LateCalls.LateCall(mod, call, State, LateCallShapes.NullUnderFlow, static _ => false);
         }
+    }
+
+    // kiln-markers' numbers: 0 is "no such set"
+    private readonly Dictionary<(ulong, uint), ulong> _orders = new();
+    private ulong _order;
+
+    private void CountOrders()
+    {
+        MapMarkerRuleCalls.OrderOverride = (owner, group) => _orders.GetValueOrDefault((owner, group));
+        MapMarkerRuleCalls.SetOverride = (owner, group, rules) =>
+        {
+            _sent.Add((owner, group, rules));
+            if (_rc != MapNative.Ok) return _rc;
+            if (rules.Length == 0) _orders.Remove((owner, group));
+            else _orders[(owner, group)] = ++_order;
+            return MapNative.Ok;
+        };
+    }
+
+    [Fact]
+    public void A_set_whose_world_ended_says_so_and_its_handle_drops_nothing()
+    {
+        CountOrders();
+        var mod = Mod("rules.world", 97);
+        var entity = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne], "chest"));
+        var type = As(mod, () => MapGameMarkers.SetMarkerRules([new MapMarkerRule { Type = new MarkerIcon(5), Hide = true }], "roots"));
+        Assert.Equal((true, MapMarkerRuleSetState.Active, ""), (entity.IsAlive, entity.State, entity.Reason));
+        _orders.Remove((97, _sent[0].Group));  // the world ended: kiln-markers drops the set with an entity, and only that one
+        Assert.Equal((false, MapMarkerRuleSetState.WorldEnded), (entity.IsAlive, entity.State));
+        Assert.Contains("world ended", entity.Reason);
+        Assert.True(type.IsAlive);
+        entity.Dispose();
+        Assert.Equal(2, _sent.Count);
+
+        var again = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne], "chest"));
+        Assert.Equal((MapMarkerRuleSetState.WorldEnded, MapMarkerRuleSetState.Active), (entity.State, again.State));  // not "replaced"
+    }
+
+    [Fact]
+    public void A_set_says_who_ended_it()
+    {
+        CountOrders();
+        var mod = Mod("rules.ends", 98);
+        var first = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne], "a"));
+        var second = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne], "a"));
+        Assert.Equal((MapMarkerRuleSetState.Replaced, MapMarkerRuleSetState.Active), (first.State, second.State));
+        second.Dispose();
+        Assert.Equal((MapMarkerRuleSetState.Replaced, MapMarkerRuleSetState.Removed), (first.State, second.State));
+        var cleared = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne], "b"));
+        As(mod, () => { MapGameMarkers.ClearMarkerRules("b"); return 0; });
+        Assert.Equal(MapMarkerRuleSetState.Removed, cleared.State);
+        var last = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne], "c"));
+        mod.Retire();
+        Assert.Equal((MapMarkerRuleSetState.ModUnloaded, false), (last.State, last.IsAlive));
+        Assert.All(new[] { first, second, cleared, last }, s => Assert.NotEqual("", s.Reason));
+    }
+
+    [Fact]
+    public void A_world_that_ends_during_the_call_is_no_mistake_of_the_mod()
+    {
+        var mod = Mod("rules.race", 99);
+        _rc = MapNative.Unavailable;
+        var set = As(mod, () => MapGameMarkers.SetMarkerRules([HideOne]));
+        Assert.Equal(MapMarkerRuleSetState.WorldEnded, set.State);
+        _off.Add("markers.game_rules");  // it does not work here at all: that one throws
+        Assert.Throws<KilnUnavailableException>(() => As(mod, () => MapGameMarkers.SetMarkerRules([HideOne])));
     }
 }

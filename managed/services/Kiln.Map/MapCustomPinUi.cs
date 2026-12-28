@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Overlay drawing of custom PNG map pin icons, hit-testing, MapMenu entries, and Kiln's small place/edit/remove window
-// for MapCustomPins (since 1.0, experimental KILNX002).
+// for MapCustomPins (since 1.0).
 using System.Globalization;
 using System.Numerics;
-
-#pragma warning disable KILNX002
 
 namespace Kiln;
 
@@ -13,16 +11,16 @@ internal static class MapCustomPinUi
     private const float IconSizeUnits = 24f;
 
     // The game's 8 pin colour presets (matching docs/kiln/services/markers.md "Map colours")
-    internal static readonly (string Key, uint Rgba)[] Palette =
+    internal static readonly (string Key, Color Color)[] Palette =
     [
-        ("white", 0xffffffffu),
-        ("pink", 0xf2c4c4ffu),
-        ("green", 0x99d999ffu),
-        ("lavender", 0xc4c4f2ffu),
-        ("gold", 0x9a732bffu),
-        ("purple", 0x9966ccffu),
-        ("teal", 0x66ccccffu),
-        ("grey", 0x666666ffu),
+        ("white", Color.FromRgba(0xffffffff)),
+        ("pink", Color.FromRgba(0xf2c4c4ff)),
+        ("green", Color.FromRgba(0x99d999ff)),
+        ("lavender", Color.FromRgba(0xc4c4f2ff)),
+        ("gold", Color.FromRgba(0x9a732bff)),
+        ("purple", Color.FromRgba(0x9966ccff)),
+        ("teal", Color.FromRgba(0x66ccccff)),
+        ("grey", Color.FromRgba(0x666666ff)),
     ];
 
     private sealed class EditorState
@@ -34,7 +32,7 @@ internal static class MapCustomPinUi
         public bool ModLoaded = true;
         public WorldPosition Position;
         public string Note = "";
-        public uint Rgba = 0xffffffffu;
+        public Color Color = Color.White;
         public bool ShowOnCompass;
         public bool ShowInWorld;
         public volatile bool Closing;
@@ -117,7 +115,7 @@ internal static class MapCustomPinUi
             ModLoaded = true,
             Position = position,
             Note = "",
-            Rgba = kind.DefaultRgba,
+            Color = kind.DefaultColor,
             ShowOnCompass = kind.ShowOnCompass,
             ShowInWorld = kind.ShowInWorld,
         };
@@ -136,7 +134,7 @@ internal static class MapCustomPinUi
             ModLoaded = kind is not null,
             Position = pin.Position,
             Note = pin.Note,
-            Rgba = pin.Rgba,
+            Color = pin.Color,
             ShowOnCompass = pin.ShowOnCompass,
             ShowInWorld = pin.ShowInWorld,
         };
@@ -223,12 +221,12 @@ internal static class MapCustomPinUi
                 var img = EnsureImage(kindEntry!);
                 if (img is not null)
                 {
-                    var tint = Color.FromRgba(pin.Rgba);
+                    var tint = pin.Color;
                     frame.Draw.ImageCentered(img, at.X, at.Y, size, size, tint);
                 }
                 else
                 {
-                    DrawFallbackDot(frame, at, size * 0.35f, pin.Rgba);
+                    DrawFallbackDot(frame, at, size * 0.35f, pin.Color);
                 }
             }
 
@@ -288,10 +286,10 @@ internal static class MapCustomPinUi
         return loaded;
     }
 
-    private static void DrawFallbackDot(RenderFrameEvent frame, Vector2 at, float r, uint rgba)
+    private static void DrawFallbackDot(RenderFrameEvent frame, Vector2 at, float r, Color color)
     {
         frame.Draw.FillCircle(at.X, at.Y, r + 1.5f, new Color(0, 0, 0, 190));
-        frame.Draw.FillCircle(at.X, at.Y, r, Color.FromRgba(rgba));
+        frame.Draw.FillCircle(at.X, at.Y, r, color);
     }
 
     // ---- Small Kiln edit/remove window (render thread) ----
@@ -323,10 +321,10 @@ internal static class MapCustomPinUi
         for (var i = 0; i < Palette.Length; i++)
         {
             if (i > 0 && i != 4) ui.SameLine();
-            var (key, rgba) = Palette[i];
+            var (key, color) = Palette[i];
             var name = KilnText.T("map_pins.color." + key);
-            var selected = st.Rgba == rgba;
-            if (ui.Button((selected ? $"[{name}]" : name) + $"##kiln-pin-c{i}")) st.Rgba = rgba;
+            var selected = st.Color == color;
+            if (ui.Button((selected ? $"[{name}]" : name) + $"##kiln-pin-c{i}")) st.Color = color;
         }
 
         var compass = st.ShowOnCompass;
@@ -338,15 +336,15 @@ internal static class MapCustomPinUi
         if (ui.Button(KilnText.T("map_pins.save") + "##kiln-pin-save"))
         {
             st.Closing = true;
-            var snap = (st.IsEdit, st.PinId, st.Kind, st.Position, st.Note, st.Rgba, st.ShowOnCompass, st.ShowInWorld);
+            var snap = (st.IsEdit, st.PinId, st.Kind, st.Position, st.Note, st.Color, st.ShowOnCompass, st.ShowInWorld);
             MapRuntime.Transport.PostClient(() =>
             {
                 CloseWindow();
                 if (MapCustomPinStore.EnsureActiveCharacter() is null) return;
                 if (snap.IsEdit && snap.PinId is not null)
-                    MapCustomPins.Update(snap.PinId, snap.Note, snap.Rgba, null, snap.ShowOnCompass, snap.ShowInWorld);
+                    MapCustomPins.Update(snap.PinId, snap.Note, snap.Color, null, snap.ShowOnCompass, snap.ShowInWorld);
                 else if (snap.Kind is not null)
-                    MapCustomPins.Place(snap.Kind, snap.Position, snap.Note, snap.Rgba, snap.ShowOnCompass, snap.ShowInWorld);
+                    MapCustomPins.Place(snap.Kind, snap.Position, snap.Note, snap.Color, snap.ShowOnCompass, snap.ShowInWorld);
             });
             return;
         }

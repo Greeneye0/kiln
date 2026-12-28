@@ -90,6 +90,7 @@ KilnResult game_rows_copy(KilnMarkerGameRow* rows, uint32_t capacity, uint32_t* 
 
 // kiln.markers.map v5 (surfaces.cpp): rules for single markers, the markers not found yet, a mod's own kinds
 KilnResult marker_rules_set(KilnOwner owner, uint32_t group, const KilnMarkerRule* rules, uint32_t count);
+KilnResult marker_rules_order(KilnOwner owner, uint32_t group, uint64_t* order);
 KilnResult marker_rule_hits_copy(KilnMarkerRuleHit* hits, uint32_t capacity, uint32_t* count, uint64_t* step);
 KilnResult hidden_watch_set(KilnOwner owner, uint32_t on);
 KilnResult kind_add(KilnOwner owner, const KilnMarkerKind* kind, uint32_t* type);

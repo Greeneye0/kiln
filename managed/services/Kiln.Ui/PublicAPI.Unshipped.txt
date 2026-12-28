@@ -2725,10 +2725,10 @@ static Kiln.Render.WatchTerrain(System.Numerics.Vector3 minimum, System.Numerics
 Kiln.SurfacePass.LightGain.get -> float
 Kiln.SurfacePass.LightGain.init -> void
 Kiln.OutlineColors
-Kiln.OutlineColors.Deconstruct(out int Room, out int Used, out int Wanted, out int TakenByOthers, out string! Why) -> void
+Kiln.OutlineColors.Deconstruct(out int Room, out int Used, out int Wanted, out int TakenByOthers, out string! Reason) -> void
 Kiln.OutlineColors.Equals(Kiln.OutlineColors other) -> bool
 Kiln.OutlineColors.OutlineColors() -> void
-Kiln.OutlineColors.OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string! Why) -> void
+Kiln.OutlineColors.OutlineColors(int Room, int Used, int Wanted, int TakenByOthers, string! Reason) -> void
 Kiln.OutlineColors.Room.get -> int
 Kiln.OutlineColors.Room.init -> void
 Kiln.OutlineColors.TakenByOthers.get -> int
@@ -2737,8 +2737,8 @@ Kiln.OutlineColors.Used.get -> int
 Kiln.OutlineColors.Used.init -> void
 Kiln.OutlineColors.Wanted.get -> int
 Kiln.OutlineColors.Wanted.init -> void
-Kiln.OutlineColors.Why.get -> string!
-Kiln.OutlineColors.Why.init -> void
+Kiln.OutlineColors.Reason.get -> string!
+Kiln.OutlineColors.Reason.init -> void
 override Kiln.OutlineColors.GetHashCode() -> int
 static Kiln.OutlineColors.operator !=(Kiln.OutlineColors left, Kiln.OutlineColors right) -> bool
 static Kiln.OutlineColors.operator ==(Kiln.OutlineColors left, Kiln.OutlineColors right) -> bool
@@ -2797,13 +2797,13 @@ Kiln.ShapeOutlineState.Shown = 1 -> Kiln.ShapeOutlineState
 Kiln.ShapeOutlineState.SwitchedOff = 5 -> Kiln.ShapeOutlineState
 Kiln.ShapeOutlineState.Unavailable = 6 -> Kiln.ShapeOutlineState
 Kiln.ShapeOutlineState.WorldEnded = 18 -> Kiln.ShapeOutlineState
-const Kiln.Ui.World.LiveSilhouetteCapability = "ui.world_outline.copies" -> string!
+const Kiln.Ui.World.LiveSilhouetteCapability = "ui.world_outline.live" -> string!
 const Kiln.Ui.World.OutlineColorsCapability = "ui.world_outline.colors" -> string!
 const Kiln.Ui.World.ShapeOutlineCapability = "ui.world_outline.shape" -> string!
 static Kiln.Ui.World.ClearShapeOutlines() -> void
 static Kiln.Ui.World.LiveSilhouettesAvailable.get -> bool
 static Kiln.Ui.World.OutlineColors.get -> Kiln.OutlineColors
-static Kiln.Ui.World.OutlineShape(Kiln.GameModelRef model, Kiln.WorldPosition position, Kiln.ShapeOutlineOptions? options = null) -> Kiln.ShapeOutline!
+static Kiln.Ui.World.ShapeOutline(Kiln.GameModelRef model, Kiln.WorldPosition position, Kiln.ShapeOutlineOptions? options = null) -> Kiln.ShapeOutline!
 static Kiln.Ui.World.ShapeOutlinesAvailable.get -> bool
 Kiln.CraftingPanelOptions.AtGemForge.get -> bool
 Kiln.CraftingPanelOptions.AtGemForge.init -> void

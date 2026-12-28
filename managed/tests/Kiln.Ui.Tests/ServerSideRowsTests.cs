@@ -63,7 +63,7 @@ public sealed class ServerSideRowsTests : IDisposable
             Assert.False(Ui.World.LiveSilhouettesAvailable);
             Assert.False(Ui.World.ShapeOutlinesAvailable);
             Assert.Equal(0, Ui.World.OutlineColors.Room);
-            using var absent = Ui.World.OutlineShape(GameModelRef.Model(Guid.NewGuid()), default);
+            using var absent = Ui.World.ShapeOutline(GameModelRef.Model(Guid.NewGuid()), default);
             Assert.False(absent.Active);
             Assert.False(ShapeOutlines.Drawing);
         }

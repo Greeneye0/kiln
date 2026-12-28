@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Ui.World.OutlineShape (1.0, GitHub issue #454 point 3): the shape of a model that need not be drawn anywhere, at a place in
+// Ui.World.ShapeOutline (1.0, GitHub issue #454 point 3): the shape of a model that need not be drawn anywhere, at a place in
 // the world and seen through walls. No entity and no highlight group: Kiln draws the silhouette itself, as it draws an
 // outline's (UiThroughWalls.cs), from the model's own bytes (UiMeshSilhouette.cs: read by a worker, one model at a time and
 // at most eight waiting). An item's or a template's model is looked up on the game's tick thread (kiln.visuals' model_guid).
@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>How <see cref="Ui.World.OutlineShape"/> draws a model's shape. Since 1.0.</summary>
+/// <summary>How <see cref="Ui.World.ShapeOutline"/> draws a model's shape. Since 1.0.</summary>
 public sealed record ShapeOutlineOptions
 {
     private readonly float _glow = 1f, _scale = 1f;
@@ -91,7 +91,7 @@ public enum ShapeOutlineState
     ModUnloaded = 20,
 }
 
-/// <summary>A model's shape shown at a place in this player's world (<see cref="Ui.World.OutlineShape"/>). Dispose it to take
+/// <summary>A model's shape shown at a place in this player's world (<see cref="Ui.World.ShapeOutline"/>). Dispose it to take
 /// it away. Since 1.0.</summary>
 /// <remarks>Every member works on any thread.</remarks>
 [ClientOnly]
@@ -230,11 +230,11 @@ public static partial class Ui
 {
     public static partial class World
     {
-        /// <summary>The capability row of <see cref="OutlineShape"/>: Kiln's overlay draws, the camera is known, and Kiln can
+        /// <summary>The capability row of <see cref="ShapeOutline(GameModelRef, WorldPosition, ShapeOutlineOptions?)"/>: Kiln's overlay draws, the camera is known, and Kiln can
         /// read this game's models. Since 1.0.</summary>
         public const string ShapeOutlineCapability = "ui.world_outline.shape";
 
-        /// <summary><see cref="OutlineShape"/> works in this process: the row <see cref="ShapeOutlineCapability"/> is on.
+        /// <summary><see cref="ShapeOutline(GameModelRef, WorldPosition, ShapeOutlineOptions?)"/> works in this process: the row <see cref="ShapeOutlineCapability"/> is on.
         /// False on a dedicated server. Since 1.0.</summary>
         [AnyThread]
         public static bool ShapeOutlinesAvailable => Capabilities.Is(ShapeOutlineCapability);
@@ -264,7 +264,7 @@ public static partial class Ui
         /// <exception cref="KilnUnavailableException">The client row <see cref="ShapeOutlineCapability"/> is off.</exception>
         /// <exception cref="InvalidOperationException">Your mod shows 1024 shapes already.</exception>
         [ClientOnly, AnyThread, RequiresCapability(ShapeOutlineCapability)]
-        public static ShapeOutline OutlineShape(GameModelRef model, WorldPosition position, ShapeOutlineOptions? options = null) =>
+        public static ShapeOutline ShapeOutline(GameModelRef model, WorldPosition position, ShapeOutlineOptions? options = null) =>
             ShapeOutlines.Add(model, position, options);
 
         /// <summary>Takes every shape of your mod away. Never throws. Since 1.0.</summary>
@@ -321,7 +321,7 @@ internal static unsafe class ShapeOutlines
     {
         options ??= new ShapeOutlineOptions();
         // This is a new member. There is no earlier refusal to preserve for a retiring mod.
-        var late = !UiModCalls.TryOwner("Ui.World.OutlineShape", out var mod);
+        var late = !UiModCalls.TryOwner("Ui.World.ShapeOutline", out var mod);
         if (late || UiCaps.DedicatedServer)
         {
             var ended = new ShapeOutline(model, position, options, null, 0, Environment.TickCount64);

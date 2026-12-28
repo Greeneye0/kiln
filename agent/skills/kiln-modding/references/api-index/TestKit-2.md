@@ -1,5 +1,12 @@
 # TestKit (Kiln.TestKit): part 2 of 3
 
+## TestKit.FakeVoxelRay `0.2.3` — A voxel ray a mod asked for (`Queries.RaycastVoxels`, `GroundBelow`, `VoxelLineOfSight`, a brain's sight).
+- `FakeVoxelRay()`
+- `FakeVoxelRay(WorldPosition From, WorldPosition To, byte Realm)`
+- `From { get; init; } -> WorldPosition` — Where the ray starts.
+- `Realm { get; init; } -> byte` — The realm the ray was cast in (0: the overworld).
+- `To { get; init; } -> WorldPosition` — Where the ray ends.
+
 ## TestKit.FakeWorld `0.2.2` — The fake world of a harness (`KilnHarness.Entities`): entities with components laid out by Kiln.Game's types, under the real Kiln.World.
 - `All { get; } -> IReadOnlyList<EntityId>` — Every entity made here (and every fake player's entity that was given a component), by id.
 - `BusyReads { get; set; } -> int` `0.2.16` — The next `value` frame-quiet reads from tasks (`ReadMode.FrameQuiet`) answer `ReadStatus.Busy`, as when a server...
@@ -352,6 +359,14 @@
 - `SetAsleep(PetId pet, bool asleep = true) -> void` `0.2.74` — No player is near the pet's body (false: one is again), as when its owner is far off.
 - `SetRidden(PetId pet, bool ridden = true) -> void` `0.2.74` — A rider takes the pet's body (false: gets off): `PetOrderState.WaitingUnderRide` meanwhile, and the order comes after.
 
+## TestKit.HarnessPlacedTexts `1.0.0` — Placed things with text (`KilnHarness.PlacedTexts`).
+- `HasKiln { get; set; } -> bool` — Whether the players' games have Kiln 1.0, and with it the text window.
+- `MayBuild { get; set; } -> bool` — Whether players may build where the signs stand.
+- `Place(TestKit.ModHandle mod, WorldPosition position, params TextPlace[] places) -> EntityId` — Puts a thing with these text places into the world, as if a block of `mod` had been built there.
+- `Told { get; } -> IReadOnlyList<string>` — What players were told: why they may not write, or what their game lacks.
+- `Type(TestKit.FakePlayer player, string text) -> string?` — The player types into the window that is open for them and confirms.
+- `Windows { get; } -> IReadOnlyList<TestKit.FakeTextWindow>` — The text windows that opened, the oldest first.
+
 ## TestKit.HarnessPlayers `0.2.1` — The players of a harness's server (`KilnHarness.Players`).
 - `All { get; } -> IReadOnlyList<TestKit.FakePlayer>` — The players the test joined that have not left (in game, or joining until the next step).
 - `Join(string name, ulong steamId = 0, PlayerPermissions rights = PlayerPermissions.None, bool isAdmin = false, WorldPosition? position = null, uint userGroupId = 0) -> TestKit.FakePlayer` — A player connects and logs in: in game, with an entity (slot + 1), at the start of the next step.
@@ -397,10 +412,13 @@
 - `All { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — Every texture the mods made, oldest first, ended ones too.
 - `EndDevice() -> void` — The game's graphics device goes away: every texture ends now (`RenderTextureReason.DeviceChanged`).
 - `EndWorld() -> void` — The client world ends (the player leaves the game): every texture ends now (`RenderTextureReason.WorldChanged`).
+- `FinishWorldPicture(RenderTexture texture, int width = 0, int height = 0, Matrix4x4? view = null, Matrix4x4? projection = null) -> bool` — The game finishes a picture of the world for the meshes that show `texture` (`SceneMesh.SetTexture`)...
 - `Live { get; } -> IReadOnlyList<TestKit.FakeRenderTexture>` — The textures that have not ended, oldest first.
 - `Of(RenderTexture texture) -> TestKit.FakeRenderTexture?` — The texture behind `texture`, or null: not this harness's, or disposed.
 - `Pixels(RenderTexture texture) -> byte[]` — The pixels `texture` shows now, whether the mod asked for `readBack` or not: width x height x 4 bytes, RGBA, rows...
 - `RefuseNext { get; set; } -> RenderTextureReason` — Refuses the next picture a mod sets, once.
+- `ViewRoom { get; set; } -> ViewRoom` — What `Render.ViewRoom` answers a mod: nobody asked for a second view, until a test sets it.
+- `Views { get; } -> IReadOnlyList<TestKit.FakeRenderView>` — The second views of the world that mods have now, oldest first.
 
 ## TestKit.HarnessRepl `0.2.17` — The fake kiln.repl of a harness (`KilnHarness.Repl`): Kiln.Replication's own code runs on it.
 - `AddComponent(TestKit.FakeReplComponent component) -> void` — Adds a component to the world's registry (what Replication.Component reads from the first step, and what a message's...
@@ -427,10 +445,3 @@
 - `Injections { get; } -> IReadOnlyList<(uint Peer, GameChannel Channel, byte[] Bytes)>` — Inject attempts in call order, with copies of the requested bytes, including refused requests.
 - `Touches { get; } -> IReadOnlyList<EntityId>` — Touch requests in call order, including requests for missing entities or entities without a carrier.
 - `ValidateSend { get; set; } -> Func<GameChannel, ReadOnlyMemory<byte>, bool>?` — Supplies the test's verdict for injected bytes and send rewrites.
-
-## TestKit.HarnessRoutines `0.2.17` — The fake kiln.routines of a harness (`KilnHarness.Routines`): Kiln.Blocks' own code (`Routines.Assign`, `Remove`, `Resume`, `Inspect`...
-- `Decide(uint npcId) -> string?` — The villager `npcId` reaches a decision.
-- `Finish(uint npcId, bool ok, string? reason = null) -> void` — The game ends the villager's current task state: done (`ok`) or failed (no seat, no path; `reason`, default...
-- `Queued { get; } -> int` — How many changes wait for the next step.
-- `SetClock(int hour, int minute = 0) -> void` — Sets the game time the villagers' decisions read.
-- `SetSleepAllowed(uint npcId, bool allowed) -> void` — What the game's own sleep check answers for the villager: whether its sleep window lets it go to bed now.

@@ -472,6 +472,7 @@ enum: Soft, SlightlyHard, ModeratelyHard, Hard, VeryHard, Unbreakable
 - `Toggle { get; init; } -> ToggleBlock?` — Two states, and each use flips it: the game's toggle, as a door's.
 - `Upgrade { get; init; } -> UpgradeAction?` `0.2.12` — The use raises an item's rarity by one step of a rarity upgrade rule (`RarityUpgradeBlock`), on the server once the...
 - `Verb { get; init; } -> InteractVerb?` — The prompt's word: one of the game's (`InteractVerb.Open`, `InteractVerb.Sit`, ...), so every language has it.
+- `Write { get; init; } -> string?` `1.0.0` — The use opens the text window for the player, with the text of this place (a name in the block's `PropBlock.Texts`...
 
 ## InteractPlay — What a player plays when they use something: one of the game's sequences, or any sequence by GUID (`new InteractPlay("mine", guid)`; in JSON the GUID).
 - `InteractPlay(string Key, Guid Sequence)`
@@ -574,3 +575,45 @@ enum: OneShot, Repeating
 - `Item { get; } -> ItemId` — The lock's item.
 - `Need { get; } -> int` — How many the lock takes.
 - `Player { get; } -> EntityId` — The player.
+
+## LootChestResult `0.2.44` — The answer of a `LootChests` call.
+- `Chest { get; } -> EntityId` — The chest.
+- `Ok { get; } -> bool` — True when it happened.
+- `Reason { get; } -> string?` — Why not, in plain words; null when `LootChestResult.Ok`.
+- `Status { get; } -> LootChestStatus` — How it went.
+
+## LootChests `0.2.44` — Loot chests: one chest instance filled by Kiln from a policy of its own, refilled on a timer, and optionally locked behind an item the server takes from the player...
+- `static All { get; } -> IReadOnlyList<LootChestInfo>` — Every loot chest of the world that is loaded now, whichever mod set it.
+- `static Available { get; } -> bool` — True when loot chests work here (`LootChests.Capability`).
+- `const Capability = "world.loot_chests" -> string` — The capability: policies, fills and refills (kiln.items gives into a chest and Kiln can see what it committed...
+- `static Clear(EntityId chest) -> LootChestResult` — Takes the policy off the chest: it is an ordinary chest again (what it holds stays, a lock is gone).
+- `static ClearPolicy(EntityId chest, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Clear`, recorded in Build's history as `LootChests.SetPolicy` records: undo puts the policy back, with...
+- `static Get(EntityId chest) -> LootChestInfo?` — The chest's policy and state; null when it has none.
+- `static LocksAvailable { get; } -> bool` — True when a policy may have a lock here (`LootChests.LocksCapability`).
+- `const LocksCapability = "world.loot_chests.locks" -> string` — The capability of the lock: kiln.gameplay holds a locked chest shut on the server (object protection, the...
+- `static RefillNow(EntityId chest) -> LootChestResult` — Fills the chest at the next check (within a second) whatever its timer says, adding to what it holds.
+- `static Set(EntityId chest, LootChestPolicy policy) -> LootChestResult` — Makes `chest` a loot chest with `policy`, replacing the policy it had (its fill count, timer and lock state start...
+- `static SetLocked(EntityId chest, bool locked) -> LootChestResult` — Locks or unlocks the chest's lock without a payment (an admin's reset).
+- `static SetPolicy(EntityId chest, LootChestPolicy policy, BuildOptions? options = null) -> LootChestResult` `0.2.45` — `LootChests.Set`, recorded in Build's history: pass a `BuildTransaction`'s `BuildTransaction.Options` to make the...
+- `static Waiting { get; } -> int` — Saved policies not matched to their chest yet: the world loads its props for some seconds after it starts (a chest...
+
+## LootChestStatus `0.2.44` — Why a loot chest call did not happen.
+enum: Ok, NotAChest, NotPersistent, NoPolicy, NoLock, Busy
+
+## LootChestUnlockedEvent `0.2.44` — A player paid a loot chest's lock: the item was taken and the chest opens at their next press.
+- `Amount { get; } -> int` — How many were taken.
+- `Chest { get; } -> EntityId` — The chest.
+- `Item { get; } -> ItemId` — The item taken.
+- `Player { get; } -> EntityId` — The player who paid.
+
+## MaterialTableChangedEvent `0.2.4` — A committed material-table hash change, or a deferred pool definition.
+- `Deferred { get; } -> bool` — A next-start definition changed; no live table capacity was consumed.
+- `Groups { get; } -> IReadOnlyList<Guid>` — Affected pool GUIDs, copied at observation.
+- `Materials { get; } -> IReadOnlyList<Guid>` — Affected material GUIDs, copied at observation.
+- `NewHash { get; } -> string` — The committed table hash; unchanged for a deferred definition.
+- `OldHash { get; } -> string` — The previously observed table hash.
+
+## MaterialTweakBlock — Changes a game material in place: `Material = GameMaterials.StoneRough, Strength = new() { Hardness = Hardness.Unbreakable }`.
+- `Material { get; init; } -> string` — The game material: a `GameMaterials` name, `Cell<id>`, or the material's GUID.
+- `Strength { get; init; } -> PartRef<StrengthBlock>?` — What it takes to dig it.
+- `Surface { get; init; } -> PartRef<SurfaceBlock>?` — New pictures for it: a layer written here replaces the game's, the rest stays.

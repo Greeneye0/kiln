@@ -3120,7 +3120,7 @@
         ]
       },
       "api": [
-        "Ui.World.OutlineShape"
+        "Ui.World.ShapeOutline"
       ],
       "evidence": [
         "managed/services/Kiln.Ui/UiCapabilities.cs#UiCaps.ShapeOutlinesState",
@@ -3172,7 +3172,7 @@
       "confidence": "guess",
       "note": "two more outline colours at once (render groups 6 and 7; kiln.render outline_colors)"
     },
-    "ui.world_outline.copies": {
+    "ui.world_outline.live": {
       "kind": "sigdb-feature",
       "sides": [
         "client"

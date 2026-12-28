@@ -312,13 +312,13 @@ public static class MapFog
     }
 
     /// <summary><see cref="SetLook"/> works on this client and game version (capability <c>map.fog_look</c>).
-    /// <see cref="LookUnavailableReason"/> says why not. Since 1.0.</summary>
+    /// <see cref="SetLookUnavailableReason"/> says why not. Since 1.0.</summary>
     [AnyThread, CapabilityGuard("map.fog_look")]
     public static bool CanSetLook => MapLookRuntime.Can(MapHoldNative.LookFogColour | MapHoldNative.LookFogOpacity, out _);
 
     /// <summary>Why <see cref="CanSetLook"/> is false, in plain words; "" when it is true. Since 1.0.</summary>
     [AnyThread]
-    public static string LookUnavailableReason =>
+    public static string SetLookUnavailableReason =>
         MapLookRuntime.Can(MapHoldNative.LookFogColour | MapHoldNative.LookFogOpacity, out var why) ? "" : why;
 
     /// <summary>How the game itself shows the unexplored area: a dark grey, fully opaque. Since 1.0.</summary>
@@ -327,14 +327,14 @@ public static class MapFog
 
     /// <summary>Changes how the world map shows the unexplored area, until the handle is disposed or the mod unloads: only the
     /// picture, never what the player has explored (<see cref="Reveal"/> does that). The newest look shows, its colour and its
-    /// opacity each on its own. Map canvases keep the game's look. Does nothing, with one line in kiln.log, where
-    /// <see cref="CanSetLook"/> is false. Any thread. Since 1.0.</summary>
+    /// opacity each on its own. Map canvases keep the game's look. Any thread. Since 1.0.</summary>
     /// <param name="look">The colour, the opacity or both.</param>
     /// <returns>Dispose it to take the look away.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="look"/> is null.</exception>
     /// <exception cref="ArgumentException">Neither a colour nor an opacity, or an opacity outside 0 to 1.</exception>
+    /// <exception cref="KilnUnavailableException">Looks do not work here (<see cref="CanSetLook"/>).</exception>
     /// <seealso cref="Look"/>
-    [AnyThread]
+    [AnyThread, RequiresCapability("map.fog_look")]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable SetLook(MapFogLook look)
     {
@@ -342,7 +342,7 @@ public static class MapFog
         if (look.Color is null && look.Opacity is null) throw new ArgumentException("a look needs a colour or an opacity", nameof(look));
         if (look.Opacity is { } o && !(o >= 0f && o <= 1f)) throw new ArgumentException("the opacity must be from 0 to 1", nameof(look));
         var late = !ModContext.TryCallerOrRetired("MapFog.SetLook", Assembly.GetCallingAssembly(), out var mod);
-        return MapLookRuntime.Set(MapLookRuntime.Of(look), "MapFog.SetLook", mod, late);
+        return MapLookRuntime.Set(MapLookRuntime.Of(look), MapCaps.FogLook, "MapFog.SetLook", mod, late);
     }
 
     /// <summary>How the world map shows the unexplored area now, every mod's look together (both values set), or null where

@@ -434,9 +434,9 @@ Ui.Tooltip.AddValues(myItem, (in UiValueContext c, in UiItemView v) => UiTooltip
   (Mesh, Box, Live or null) and `SilhouetteReason` say what the last frame drew and why not. Client only.
   Since 1.0 (not yet seen in a running game): `outline.SetColor(color, pulse)` recolours a running outline, every frame if
   you like (`Color`, `Pulse`, `ShownColor` read it). Up to four colours at once: `Ui.World.OutlineColors` (`Room`, `Used`,
-  `Wanted`, `TakenByOthers`, `Why`). `SilhouetteShape.Live` = a creature's moving shape through walls (at most 32, each
+  `Wanted`, `TakenByOthers`, `Reason`). `SilhouetteShape.Live` = a creature's moving shape through walls (at most 32, each
   costs like one more creature; `Ui.World.LiveSilhouettesAvailable`; drawn as Auto where it can't be).
-  `Ui.World.OutlineShape(GameModelRef, position, ShapeOutlineOptions)` shows a model's shape where the game draws nothing
+  `Ui.World.ShapeOutline(GameModelRef, position, ShapeOutlineOptions)` shows a model's shape where the game draws nothing
   (`MoveTo`, `SetColor`, `State`; guard with `Ui.World.ShapeOutlinesAvailable`). `docs/kiln/render.md`.
 
 ## Visual overrides and transmog (Kiln.Visuals, dev.32.30+)

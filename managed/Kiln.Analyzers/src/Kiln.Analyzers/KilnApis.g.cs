@@ -976,6 +976,15 @@ internal static partial class KilnApis
         "M:Kiln.Pets.SetMaxHealth(Kiln.PlayerRef,Kiln.PetId,System.Nullable{System.Int32},Kiln.PetRequest)", // Pets.SetMaxHealth(PlayerRef, PetId, int?, PetRequest): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
         "M:Kiln.Pets.Summon(Kiln.PlayerRef,Kiln.PetId,Kiln.PetRequest)", // Pets.Summon(PlayerRef, PetId, PetRequest): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
         "M:Kiln.Pets.SummonInto(Kiln.PlayerRef,Kiln.PetId,Kiln.EntityRef,Kiln.PetRequest,Kiln.PetSummonIntoOptions)", // Pets.SummonInto(PlayerRef, PetId, EntityRef, PetRequest, PetSummonIntoOptions?): via Pets.Request(PetRoster.Kind, string, string, PlayerRef, PetId, PetRequest, Action<PetRoster.Op>?)
+        "M:Kiln.PlacedTexts.All", // PlacedTexts.All(): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Ask(Kiln.EntityId,Kiln.EntityId,System.String,Kiln.TextWriteOptions)", // PlacedTexts.Ask(EntityId, EntityId, string, TextWriteOptions?): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.CanWrite(Kiln.EntityId,Kiln.EntityId,System.String,Kiln.TextWriteOptions)", // PlacedTexts.CanWrite(EntityId, EntityId, string, TextWriteOptions?): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Clear(Kiln.EntityId,System.String,Kiln.EntityId)", // PlacedTexts.Clear(EntityId, string, EntityId): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.CopyTo(Kiln.EntityId,Kiln.EntityId,Kiln.EntityId)", // PlacedTexts.CopyTo(EntityId, EntityId, EntityId): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Get(Kiln.EntityId,System.String)", // PlacedTexts.Get(EntityId, string): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.GetPlain(Kiln.EntityId,System.String)", // PlacedTexts.GetPlain(EntityId, string): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.PlacesOf(Kiln.EntityId)", // PlacedTexts.PlacesOf(EntityId): Services.RequireTickThread
+        "M:Kiln.PlacedTexts.Set(Kiln.EntityId,System.String,System.String,Kiln.EntityId)", // PlacedTexts.Set(EntityId, string, string, EntityId): Services.RequireTickThread
         "M:Kiln.Player.Attribute(Kiln.AttributeId)", // Player.Attribute(AttributeId): via AttributeValues.Read(EntityId, AttributeId)
         "M:Kiln.Player.Attributes", // Player.Attributes(): via PlayerAttributeSheet.ReadNow(EntityId)
         "M:Kiln.Player.EndUpdraft", // Player.EndUpdraft(): via PlayerStates.EndUpdraft(EntityId)
@@ -1602,11 +1611,13 @@ internal static partial class KilnApis
         "P:Kiln.LootChests.Available=world.loot_chests", // Is("world.loot_chests")
         "P:Kiln.LootChests.LocksAvailable=world.loot_chests.locks", // Is("world.loot_chests.locks")
         "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
-        "P:Kiln.Map.CanHideTerrain=map.hide_terrain", // [CapabilityGuard("map.hide_terrain")]
         "P:Kiln.Map.CanSetZoomSteps=map.zoom", // [CapabilityGuard("map.zoom")]
-        "P:Kiln.Map.CanTintPlayerArrows=map.arrow_tint", // [CapabilityGuard("map.arrow_tint")]
         "P:Kiln.Map.CardAvailable=map.card", // [CapabilityGuard("map.card")]
         "P:Kiln.Map.FiltersAvailable=map.filters", // [CapabilityGuard("map.filters")]
+        "P:Kiln.Map.HideTerrainAvailable=map.hide_terrain", // [CapabilityGuard("map.hide_terrain")]
+        "P:Kiln.Map.HoldAvailable=map.hold", // [CapabilityGuard("map.hold")]
+        "P:Kiln.Map.MarkerSelectionAvailable=map.select", // [CapabilityGuard("map.select")]
+        "P:Kiln.Map.PlayerArrowTintAvailable=map.arrow_tint", // [CapabilityGuard("map.arrow_tint")]
         "P:Kiln.Map.PlayerArrowsAvailable=map.players", // [CapabilityGuard("map.players")]
         "P:Kiln.MapFog.CanRead=map.fog", // [CapabilityGuard("map.fog")]
         "P:Kiln.MapFog.CanReveal=map.fog.reveal", // [CapabilityGuard("map.fog.reveal")]
@@ -1617,7 +1628,7 @@ internal static partial class KilnApis
         "P:Kiln.MapGameMarkers.MarkerLooksAvailable=markers.game_rows,markers.game_rules,markers.marker_looks", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]; [CapabilityGuard("markers.marker_looks")]
         "P:Kiln.MapGameMarkers.MarkerRulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
         "P:Kiln.MapGameMarkers.RulesAvailable=markers.game_rows,markers.game_rules", // [CapabilityGuard("markers.game_rows")]; [CapabilityGuard("markers.game_rules")]
-        "P:Kiln.MapMarkerKinds.Available=markers.kinds", // [CapabilityGuard("markers.kinds")]
+        "P:Kiln.MapMarkerTypes.Available=markers.types", // [CapabilityGuard("markers.types")]
         "P:Kiln.MapPinSize.Available=markers.map_pin_size", // [CapabilityGuard("markers.map_pin_size")]
         "P:Kiln.Markers.Compass.Available=markers.compass", // [CapabilityGuard("markers.compass")]
         "P:Kiln.Markers.MapDeleteAvailable=markers.map_delete", // [CapabilityGuard("markers.map_delete")]
@@ -1628,6 +1639,7 @@ internal static partial class KilnApis
         "P:Kiln.Npcs.Available=npcspeech.bubble", // Is("npcspeech.bubble")
         "P:Kiln.PadInput.Available=kiln.ui.input", // returns false first when the table of kiln.ui.input is null
         "P:Kiln.PadRumble.GameRumble=kiln.ui.input", // via Kiln.UiNative.InputHasRumble
+        "P:Kiln.PlacedTexts.Available=blocks.placed_texts", // Is("blocks.placed_texts")
         "P:Kiln.PlayerAnimStates.Available=kiln.playeranim", // T != null: Services.Get("kiln.playeranim")
         "P:Kiln.PlayerCharacters.Available=kiln.characters", // T != null: Services.Get("kiln.characters")
         "P:Kiln.PlayerStates.Available=kiln.playerstate", // returns false first when the table of kiln.playerstate is null
@@ -1650,6 +1662,7 @@ internal static partial class KilnApis
         "P:Kiln.Render.GpuFramesAvailable=render.gpu_frames", // Is("render.gpu_frames")
         "P:Kiln.Render.MeshTexturesAvailable=render.scene_picture", // Is("render.scene_picture")
         "P:Kiln.Render.RingsAvailable=ui.world_faces,ui.world_faces.depth", // via Kiln.Render.FaceDepthAvailable; via Kiln.Render.FacesAvailable
+        "P:Kiln.Render.SecondViewsAvailable=render.second_view", // Is("render.second_view")
         "P:Kiln.Render.SurfaceDepthAvailable=render.surface_depth", // Is("render.surface_depth")
         "P:Kiln.Render.SurfacesAvailable=render.surface_pass", // Is("render.surface_pass")
         "P:Kiln.Render.TexturesAvailable=ui.render_texture", // Is("ui.render_texture")
@@ -1695,7 +1708,7 @@ internal static partial class KilnApis
         "P:Kiln.Ui.PlayerBars.Available=ui.player_bars", // [CapabilityGuard("ui.player_bars")]
         "P:Kiln.Ui.ShieldBars.Available=ui.shield_bars", // [CapabilityGuard("ui.shield_bars")]
         "P:Kiln.Ui.ShieldBars.OverheadAvailable=ui.shield_overhead", // [CapabilityGuard("ui.shield_overhead")]
-        "P:Kiln.Ui.World.LiveSilhouettesAvailable=ui.world_outline.copies", // Is("ui.world_outline.copies")
+        "P:Kiln.Ui.World.LiveSilhouettesAvailable=ui.world_outline.live", // Is("ui.world_outline.live")
         "P:Kiln.Ui.World.MeshSilhouettesAvailable=ui.world_outline.mesh", // Is("ui.world_outline.mesh")
         "P:Kiln.Ui.World.OutlinesAvailable=ui.world_outline", // Is("ui.world_outline")
         "P:Kiln.Ui.World.ShapeOutlinesAvailable=ui.world_outline.shape", // Is("ui.world_outline.shape")

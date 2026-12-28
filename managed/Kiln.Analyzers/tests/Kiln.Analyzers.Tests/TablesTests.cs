@@ -186,8 +186,6 @@ public sealed class TablesTests
         ["P:Kiln.ResourceCopies.Available"] = "a native service lookup (kiln.resource_copies v1 or a test stub), no row lookup",
         // 1.0.0's containers that take only some items: the calls answer with a ContainerChange and never throw
         ["P:Kiln.Containers.FiltersAvailable"] = "kiln.items' filter entries asked directly (ContainerRules.FiltersAvailable: why they are off, or null), no row lookup",
-        ["P:Kiln.Map.HoldAvailable"] = "a native status read (kiln.map's kinds: the hold input found on this client build), no row lookup",
-        ["P:Kiln.Map.MarkerSelectionAvailable"] = "a native status read (kiln.map's kinds: the marker read found on this client build), no row lookup",
     };
 
     [Fact]

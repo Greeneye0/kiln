@@ -264,7 +264,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         var hold = As(_ada, () => Map.Hold());
         var made = Assert.Single(FakeMapV7.Holds).Value;
         Assert.Equal((10791ul, false), (made.Owner, made.Point));
-        Assert.Null(hold.Marker);
+        Assert.Equal("", hold.Reason);
 
         FakeMapV7.HoldState = MapHoldNative.StateWaiting;
         Assert.Equal(MapHoldState.Waiting, hold.State);
@@ -277,7 +277,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         hold.Dispose();
         Assert.Empty(FakeMapV7.Holds);
         Assert.Equal(MapHoldState.Ended, hold.State);
-        Assert.Equal("", hold.Reason);
+        Assert.Equal("it was disposed", hold.Reason);
         Assert.Empty(Logs);
     }
 
@@ -288,6 +288,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         var hold = As(_ada, () => Map.Hold());
         FakeMapV7.Holds.Clear();  // the map closed: kiln.map alone ended it
         Assert.False(hold.IsAlive);
+        Assert.StartsWith("the map closed", hold.Reason);
         hold.Dispose();
         Assert.Empty(Logs);
     }
@@ -304,20 +305,23 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     [Fact]
     public void AModsUnloadEndsItsHoldsAndLooksOnly()
     {
-        As(_ada, () => Map.Hold());
+        var first = As(_ada, () => Map.Hold());
         FakeMapV7.HoldState = MapHoldNative.StateOff;  // a fault turned holds off: the first one's handle is still there
+        FakeMapV7.Reason = "holds went off";
         As(_ada, () => Map.PointAt(new MapMarkerPick(At)));
+        Assert.Equal((false, "holds went off"), (first.IsAlive, first.Reason));
         FakeMapV7.HoldState = MapHoldNative.StateNone;
         As(_ada, () => MapFog.SetLook(new MapFogLook(Opacity: 0.5f)));
         As(_bo, () => Map.Hold());
         As(_bo, () => Map.TintPlayerArrows(new MapArrowTint(Color.White)));
         _ada.Retire();
+        Assert.Equal("the mod unloaded", first.Reason);
         Assert.Equal(10792ul, Assert.Single(FakeMapV7.Holds).Value.Owner);
         Assert.Equal(10792ul, Assert.Single(FakeMapV7.Looks).Value.Owner);
     }
 
     [Fact]
-    public void APointCarriesItsPick()
+    public void APointerCarriesItsPick()
     {
         FakeMapV7.PointState = MapHoldNative.StateActive;
         var pick = new MapMarkerPick(At) { Radius = 25, Icon = new MarkerIcon(4711), MarkerId = 9 };
@@ -326,9 +330,13 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         Assert.True(made.Point);
         Assert.Equal((32u, 4711u, 9u, 25f, 1200d, 3400d),
             (made.Pick.Size, made.Pick.Type, made.Pick.Marker, made.Pick.Radius, made.Pick.X, made.Pick.Z));
-        Assert.Equal(MapHoldState.Active, point.State);
+        Assert.Equal(MapPointerState.Active, point.State);
         Assert.Same(pick, point.Marker);
-        Assert.False(Map.IsHeld);  // a point holds nothing
+        Assert.False(Map.IsHeld);  // a pointer holds nothing
+        point.Dispose();
+        Assert.Equal(MapPointerState.Ended, point.State);
+        // the pointer's state is the hold's, cast: the values stay the same ones
+        Assert.Equal(Enum.GetValues<MapHoldState>().Select(v => (v.ToString(), (int)v)), Enum.GetValues<MapPointerState>().Select(v => (v.ToString(), (int)v)));
 
         As(_ada, () => Map.PointAt(new MapMarkerPick(At)));
         var any = FakeMapV7.Holds.Values.Last().Pick;
@@ -358,14 +366,38 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         Assert.True(As(_ada, () => Map.Select(new MapMarkerPick(At))).Ok);
         Assert.True(As(_ada, () => Map.ClearSelection()).Ok);
         Assert.Equal([(10791ul, false), (10791ul, true)], FakeMapV7.Selects.Select(static s => (s.Owner, s.Clear)));
+        Assert.Equal((MapOperation.Select, MapOperation.ClearSelection),
+            (As(_ada, () => Map.Select(new MapMarkerPick(At))).Operation, As(_ada, () => Map.ClearSelection()).Operation));
+        Assert.True(Map.CanControl(MapOperation.Select) && Map.CanControl(MapOperation.ClearSelection));
+    }
+
+    [Fact]
+    public void AFreePlaceIsSelectedAndNeverPointedAt()
+    {
+        var place = MapMarkerPick.Place(At) with { Icon = new MarkerIcon(4711), MarkerId = 9 };  // these do not count for a place
+        Assert.True(As(_ada, () => Map.Select(place)).Ok);
+        var sent = Assert.Single(FakeMapV7.Selects).Pick;
+        Assert.Equal((0u, 0u, 0f, 1200d, 3400d), (sent.Type, sent.Marker, sent.Radius, sent.X, sent.Z));
+
+        // what the player clicked reads back as a place, and selects the place again
+        FakeMapV7.Selection = new MapHoldNative.Selection { Size = 48, Menu = 3, Selected = NativeMarker(MapHoldNative.MarkerPlace) };
+        var again = MapMarkerPick.Of(Map.Selection!.Marker!);
+        Assert.Equal((true, 1200d, 3400d), (again.IsPlace, again.Position.X, again.Position.Z));
+
+        Assert.Contains("place", Assert.Throws<ArgumentException>(() => As(_ada, () => Map.PointAt(place))).Message);
+        Assert.Throws<ArgumentException>(() => As(_ada, () => Map.Select(MapMarkerPick.Place(new WorldPosition(double.NaN, 0, 0)))));
+        Assert.Empty(FakeMapV7.Holds);
+        (FakeMapV7.SelectRc, FakeMapV7.Why) = (MapNative.NotFound, 7);
+        var r = As(_ada, () => Map.Select(place));
+        Assert.Equal((MapControlRefusal.NotOnMap, "the place is outside the map"), (r.Refusal, r.Message));
     }
 
     // the numbers are KILN_MAP_WHY_* of kiln_map.h: 2 not open, 5 busy, 7 not seen
     [Theory]
-    [InlineData(2u, MapSelectRefusal.NotOpen)]
-    [InlineData(5u, MapSelectRefusal.Busy)]
-    [InlineData(7u, MapSelectRefusal.NoSuchMarker)]
-    public void ARefusedSelectSaysWhy(uint why, MapSelectRefusal expected)
+    [InlineData(2u, MapControlRefusal.NotOpen)]
+    [InlineData(5u, MapControlRefusal.Busy)]
+    [InlineData(7u, MapControlRefusal.NotOnMap)]
+    public void ARefusedSelectSaysWhy(uint why, MapControlRefusal expected)
     {
         FakeMapV7.SelectRc = MapNative.NotFound;
         FakeMapV7.Why = why;
@@ -379,7 +411,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     public void TheWrongThreadIsToldAndNeverAnEmptyAnswer()
     {
         FakeMapV7.SelectRc = FakeMapV7.ReadRc = MapNative.WrongThread;
-        Assert.Equal(MapSelectRefusal.WrongThread, As(_ada, () => Map.ClearSelection()).Refusal);
+        Assert.Equal(MapControlRefusal.WrongThread, As(_ada, () => Map.ClearSelection()).Refusal);
         Assert.Throws<InvalidOperationException>(() => Map.Selection);
         Assert.Throws<InvalidOperationException>(() => Map.Filters);
         Assert.Throws<InvalidOperationException>(() => Map.PlayerArrows);
@@ -452,7 +484,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     [Fact]
     public void ATintKeepsRedInTheLowByte()
     {
-        Assert.True(Map.CanTintPlayerArrows);
+        Assert.True(Map.PlayerArrowTintAvailable);
         using var tint = As(_ada, () => Map.TintPlayerArrows(new MapArrowTint(Own: new Color(1, 2, 3, 4))));
         var set = Assert.Single(FakeMapV7.Looks).Value.Look;
         Assert.Equal((MapHoldNative.LookOwnArrow, 0x04030201u, 0u), (set.Flags, set.OwnArrow, set.OtherArrows));
@@ -460,21 +492,29 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
     }
 
     [Fact]
-    public void ABuildWithoutAPartSaysSoOnceAndDoesNothing()
+    public void ABuildWithoutAPartThrowsWithItsReasonAndDoesNothing()
     {
         FakeMapV7.Available = MapHoldNative.LookFogColour | MapHoldNative.LookFogOpacity;
         FakeMapV7.Reason = "map.arrow_tint is off on this game version";
         Assert.True(MapFog.CanSetLook);
-        Assert.False(Map.CanTintPlayerArrows);
-        Assert.False(Map.CanHideTerrain);
+        Assert.False(Map.PlayerArrowTintAvailable);
+        Assert.False(Map.HideTerrainAvailable);
         Assert.Null(Map.PlayerArrowTint);
-        As(_ada, () => Map.TintPlayerArrows(new MapArrowTint(Color.White))).Dispose();
-        Assert.Contains("map.arrow_tint is off", Assert.Single(Logs));
+        Assert.Contains("map.arrow_tint is off", Map.PlayerArrowTintUnavailableReason);
+        Assert.NotEqual("", Map.HideTerrainUnavailableReason);
+        Assert.Equal("", MapFog.SetLookUnavailableReason);
+        var tint = Assert.Throws<KilnUnavailableException>(() => As(_ada, () => Map.TintPlayerArrows(new MapArrowTint(Color.White))));
+        Assert.Equal("map.arrow_tint", tint.Capability);
+        Assert.Contains("map.arrow_tint is off", tint.Message);
 
         FakeMapV7.HoldState = MapHoldNative.StateOff;
         FakeMapV7.Reason = "map.hold is off";
         Assert.Equal((false, "map.hold is off"), (Map.HoldAvailable, Map.HoldUnavailableReason));
-        Assert.Equal("map.hold is off", As(_ada, () => Map.Hold()).Reason);
+        Assert.Contains("map.hold is off", Assert.Throws<KilnUnavailableException>(() => As(_ada, () => Map.Hold())).Message);
+        FakeMapV7.PointState = MapHoldNative.StateOff;
+        Assert.Equal("map.select", Assert.Throws<KilnUnavailableException>(() => As(_ada, () => Map.PointAt(new MapMarkerPick(At)))).Capability);
+        Assert.False(Map.CanControl(MapOperation.Select));
+        Assert.Equal("map.hold is off", Map.ControlUnavailableReason(MapOperation.Select));  // the fake's one reason
         Assert.False(Map.IsHeld);
         Assert.Empty(FakeMapV7.Holds);
         Assert.Empty(FakeMapV7.Looks);
@@ -486,7 +526,7 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         Assert.Empty(Map.Filters!);
         FakeMapV7.FilterRows = [new() { Type = 4711, Category = 2, On = 1 }, new() { Type = 4712, Category = 3 }];
         var f = Map.Filters!;
-        Assert.Equal([(4711u, 2, true), (4712u, 3, false)], f.Select(static x => (x.Icon.Id, x.Category, x.Shown)));
+        Assert.Equal([(4711u, 2, true), (4712u, 3, false)], f.Select(static x => (x.Icon.Id, x.Section, x.On)));
         Assert.All(f, static x => Assert.NotEmpty(x.DisplayName));
 
         FakeMapV7.PlayerRows =
@@ -511,8 +551,8 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
         {
             ("Hold", () => Assert.Equal(MapHoldState.Ended, Map.Hold().State)),
             ("PointAt", () => Assert.Equal("the mod unloaded", Map.PointAt(new MapMarkerPick(At)).Reason)),
-            ("Select", () => Assert.Equal(MapSelectRefusal.Unloaded, Map.Select(new MapMarkerPick(At)).Refusal)),
-            ("ClearSelection", () => Assert.Equal(MapSelectRefusal.Unloaded, Map.ClearSelection().Refusal)),
+            ("Select", () => Assert.Equal(MapControlRefusal.Unavailable, Map.Select(new MapMarkerPick(At)).Refusal)),
+            ("ClearSelection", () => Assert.Equal(MapControlRefusal.Unavailable, Map.ClearSelection().Refusal)),
             ("SetLook", () => MapFog.SetLook(new MapFogLook(Opacity: 0)).Dispose()),
             ("TintPlayerArrows", () => Map.TintPlayerArrows(new MapArrowTint(Color.White)).Dispose()),
         };
@@ -529,23 +569,26 @@ public sealed unsafe class MapHoldTests : MapTestBase, IDisposable
             Assert.False(Map.HoldAvailable);
             Assert.False(Map.MarkerSelectionAvailable);
             Assert.False(MapFog.CanSetLook);
-            Assert.False(Map.CanTintPlayerArrows);
-            Assert.False(Map.CanHideTerrain);
+            Assert.False(Map.PlayerArrowTintAvailable);
+            Assert.False(Map.HideTerrainAvailable);
             Assert.False(Map.CardAvailable);
             Assert.False(Map.FiltersAvailable);
             Assert.False(Map.PlayerArrowsAvailable);
             Assert.NotEmpty(Map.HoldUnavailableReason);
             Assert.NotEmpty(Map.MarkerSelectionUnavailableReason);
-            Assert.NotEmpty(MapFog.LookUnavailableReason);
+            Assert.NotEmpty(MapFog.SetLookUnavailableReason);
             Assert.Null(Map.Selection);
             Assert.Null(Map.Card);
             Assert.Null(Map.Filters);
             Assert.Null(Map.PlayerArrows);
             Assert.Null(MapFog.Look);
             Assert.Null(Map.PlayerArrowTint);
-            Assert.Equal(MapHoldState.Ended, As(_ada, () => Map.Hold()).State);
-            Assert.Equal(MapSelectRefusal.Unavailable, As(_ada, () => Map.ClearSelection()).Refusal);
-            As(_ada, () => MapFog.SetLook(new MapFogLook(Opacity: 0))).Dispose();
+            Assert.All(new[] { Map.HideTerrainUnavailableReason, Map.PlayerArrowTintUnavailableReason, Map.CardUnavailableReason,
+                Map.FiltersUnavailableReason, Map.PlayerArrowsUnavailableReason }, static why => Assert.NotEqual("", why));
+            Assert.Throws<KilnUnavailableException>(() => As(_ada, () => Map.Hold()));
+            Assert.Throws<KilnUnavailableException>(() => As(_ada, () => MapFog.SetLook(new MapFogLook(Opacity: 0))));
+            Assert.Equal(MapCanvasNative.IsClient() ? MapControlRefusal.Unavailable : MapControlRefusal.NotOnClient,
+                As(_ada, () => Map.ClearSelection()).Refusal);
         }
 
         FakeMapV7.Table->Base.Base.Header.Size = (uint)sizeof(MapPanRead.Table);  // kiln.map before 1.0's last slots

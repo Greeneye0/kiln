@@ -12,13 +12,12 @@ namespace Kiln;
 /// can make the player's pins small while they are on. Nothing is saved: a size goes with its handle, its mod or the game
 /// session. Since 1.0.0.</summary>
 /// <remarks>
-/// <para>Experimental (KILNX002): not yet seen in a game.</para>
+/// <para>Not yet seen in a running game.</para>
 /// <para>The pin's hover and click area does not follow the drawn size.</para>
 /// <para>Capability: <c>markers.map_pin_size</c> (<see cref="Available"/>: kiln-markers' hook on the game's map pin draw,
 /// on measured game builds). After Worst Map (GreeneyeDS, worst-map-mod-enshrouded, MIT).</para>
 /// </remarks>
 [ClientOnly]
-[System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
 public static class MapPinSize
 {
     /// <summary><see cref="SetScale"/> works here (capability <c>markers.map_pin_size</c>).</summary>
@@ -51,7 +50,7 @@ public static class MapPinSize
         if (!double.IsFinite(scale) || !(scale > 0) || !float.IsFinite((float)scale) || !((float)scale > 0))
             throw new ArgumentException("a finite number above 0 that fits in a float", nameof(scale));
         // a late call changes nothing; a live mod's own thread is that mod's, so its unload drops the size
-        var late = !ModContext.TryCallerOrRetired("MapPinSize.SetScale", Assembly.GetCallingAssembly(), out var mod);
+        var late = !ModContext.TryCaller("MapPinSize.SetScale", Assembly.GetCallingAssembly(), out var mod);
         return MapPinSizeCalls.Set(scale, mod, late);
     }
 }
@@ -135,12 +134,11 @@ internal static unsafe class MapPinSizeCalls
         const string api = "MapPinSize.SetScale";
         lock (Lock)
         {
-            if (!Can(out var why)) throw new KilnUnavailableException(Cap, why);
             if (late) return Nothing.Handle;
+            if (!Can(out var why)) throw new KilnUnavailableException(Cap, why);
             if (mod is { Alive: false } || (mod is not null && !Watched.Contains(mod) && !mod.TryOnRetiring(() => Retire(mod))))
             {
-                // the retired instance's own call; a mod that went since its lookup, on a thread of its own, changes nothing
-                if (ModContext.RunsHere(mod)) throw new KilnUnavailableException(Cap, "the mod is unloading");
+                // a mod that went since its lookup changes nothing
                 ModContext.LateCall(api, mod);
                 return Nothing.Handle;
             }
@@ -154,8 +152,8 @@ internal static unsafe class MapPinSizeCalls
                 case MapNative.InvalidArgument: throw new ArgumentException("kiln-markers refused the scale", nameof(scale));
                 case MapNative.Revoked:
                     // the mod went between the check above and the call
-                    if (mod is { Gone: true } && ModContext.LateCall(api, mod)) return Nothing.Handle;
-                    throw new KilnUnavailableException(Cap, "the mod is unloading");
+                    ModContext.LateCall(api, mod);
+                    return Nothing.Handle;
                 default: throw new KilnUnavailableException(Cap, Can(out var w) ? $"kiln-markers answered {rc}" : w);
             }
             var h = new Handle(owner);

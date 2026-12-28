@@ -930,6 +930,6 @@ public sealed class AbiTests
         Assert.Equal(16, (int)Marshal.OffsetOf<MapNative.MarkerRow>(nameof(MapNative.MarkerRow.X)));
         Assert.Equal(40, (int)Marshal.OffsetOf<MapNative.MarkerRow>("Owner"));
         Assert.Equal(105, (int)Marshal.OffsetOf<MapNative.MarkerRow>("Key"));
-        Assert.Equal(120, sizeof(MapNative.MarkersTable));  // v5 tail; v2 prefix remains 32 bytes (MapRowDetailsTests)
+        Assert.Equal(128, sizeof(MapNative.MarkersTable));  // v5 tail; v2 prefix remains 32 bytes (MapRowDetailsTests)
     }
 }

@@ -212,6 +212,7 @@ bool in_list(uintptr_t play, uintptr_t e) {
 }
 
 // A map entry is a reusable slot. Remember the entry Kiln selected until the game or player takes over.
+constexpr uint32_t kPlaceList = 4;  // in none of the four lists: the free place inside the map screen
 struct Selected {
     uintptr_t screen = 0, play = 0, entry = 0;
     uint32_t list = 0;
@@ -228,6 +229,7 @@ bool still_selected(uintptr_t screen, uintptr_t e, uint8_t menu) {
         return true;
     }
     const uintptr_t play = map_play_data();
+    if (s.list == kPlaceList && play == s.play) return true;  // part of the screen: no other entry takes its slot
     uintptr_t data = 0;
     uint64_t count = 0;
     std::array<uint8_t, kEntryMax> now{};
@@ -411,6 +413,17 @@ bool pick_ok(const KilnMapPick* p) {
     constexpr double kFar = 1e7;
     return p && p->size >= sizeof(KilnMapPick) && std::isfinite(p->x) && std::isfinite(p->z) && std::fabs(p->x) <= kFar &&
            std::fabs(p->z) <= kFar && std::isfinite(p->radius) && p->radius > 0 && p->radius <= 1000;
+}
+
+bool is_place(const KilnMapPick* p) { return p && p->size >= sizeof(KilnMapPick) && p->radius == 0 && !p->type && !p->marker; }
+
+// The free place the player last clicked, as the game keeps it: its position inside the map screen, and the click in the
+// view block, from which the map's draw writes that position while nothing is selected.
+bool write_place(uintptr_t screen, uintptr_t view, double x, double z, const float cursor[2]) {
+    const uintptr_t e = at(screen, g_hs.place);
+    const int64_t xy[2] = {static_cast<int64_t>(x * kFixed), 0}, deep = static_cast<int64_t>(z * kFixed);
+    return env().write(at(e, g_hs.e_pos), xy, sizeof xy) && env().write(at(e, g_hs.e_z), &deep, sizeof deep) &&
+           env().write(at(view, g_hs.cursor), cursor, 2 * sizeof(float));
 }
 
 KilnResult no_select(uint32_t* why, uint32_t reason, KilnResult rc) {
@@ -754,7 +767,10 @@ KilnResult KILN_CALL map_selected(KilnMapSelection* out) {
 KilnResult KILN_CALL map_select(KilnOwner owner, const KilnMapPick* pick, uint32_t* why) {
     if (why) *why = KILN_MAP_WHY_NONE;
     try {
-        if (!owner || (pick && !pick_ok(pick))) return KILN_ERR_INVALID_ARGUMENT;
+        const bool place = is_place(pick);
+        KilnMapPick somewhere = pick ? *pick : KilnMapPick{};
+        if (place) somewhere.radius = 1;  // the other fields are checked as a marker's
+        if (!owner || (pick && !pick_ok(&somewhere))) return KILN_ERR_INVALID_ARGUMENT;
         if (!client_side() || !map_native_ensure() || g_plan_select.load(std::memory_order_acquire) != 1)
             return no_select(why, KILN_MAP_WHY_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
         if (env().owner_alive && !env().owner_alive(owner)) return KILN_ERR_REVOKED;
@@ -770,10 +786,35 @@ KilnResult KILN_CALL map_select(KilnOwner owner, const KilnMapPick* pick, uint32
         uintptr_t e = 0;
         if (!pick) {
             const uint8_t none = 0;
+            const float nowhere[2] = {};
+            uintptr_t now = 0;
             t_selected = {};
-            return env().write(at(screen, g_hs.selected), &e, sizeof e) && env().write(at(screen, g_hs.menu), &none, 1)
+            // a free place goes with its click, as when the player closes its menu: else the map's draw brings it back
+            const bool gone = !game_read(at(screen, g_hs.selected), &now) || now != at(screen, g_hs.place) ||
+                              write_place(screen, view, 0, 0, nowhere);
+            return gone && env().write(at(screen, g_hs.selected), &e, sizeof e) && env().write(at(screen, g_hs.menu), &none, 1)
                        ? KILN_OK
                        : no_select(why, KILN_MAP_WHY_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
+        }
+        if (place) {
+            float size[2] = {};
+            uint32_t type = 0;
+            e = at(screen, g_hs.place);
+            if (!env().read(size, at(view, g_hs.size), sizeof size) || !game_read(at(e, g_hs.e_type), &type) || !type)
+                return no_select(why, KILN_MAP_WHY_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
+            // the game's map takes a click at 0 for none
+            const float cursor[2] = {static_cast<float>(pick->x), size[1] - static_cast<float>(pick->z)};
+            if (!(cursor[0] > 0 && cursor[0] < size[0] && cursor[1] > 0 && cursor[1] < size[1]))
+                return no_select(why, KILN_MAP_WHY_NOT_SEEN, KILN_ERR_NOT_FOUND);
+            KilnMapMarker m{};
+            m.x = pick->x;
+            m.z = pick->z;
+            const Selected candidate{screen, map_play_data(), e, kPlaceList, 0};
+            if (!candidate.play || !write_anchor(screen, view, m) || !write_place(screen, view, pick->x, pick->z, cursor) ||
+                !env().write(at(screen, g_hs.selected), &e, sizeof e))
+                return no_select(why, KILN_MAP_WHY_UNAVAILABLE, KILN_ERR_UNAVAILABLE);
+            t_selected = candidate;
+            return KILN_OK;
         }
         EntryNow found;
         uint32_t list = 0;

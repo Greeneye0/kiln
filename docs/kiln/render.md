@@ -389,13 +389,17 @@ of the walls.
 - Not yet seen in a running game: how the copy looks close to a wall, whether it throws a small shadow, and what many cost.
 
 ### The shape of something that isn't there (since 1.0)
-`Ui.World.OutlineShape(model, position, options)` shows a model's shape at a place, through walls, also when the game
+`Ui.World.ShapeOutline(model, position, options)` shows a model's shape at a place, through walls, also when the game
 draws nothing there: a chest too far away to be loaded, the creature that will spawn, a building part before it is placed.
 Kiln draws it over the picture, like the silhouette above.
+
+What you see is the outer edge of the model's points as if a rubber band were put around them (their convex hull). A chest
+or a pillar keeps its shape; a creature becomes one rounded shape, with no gap between its legs or under its wings. For a
+creature that is there, `SilhouetteShape.Live` above shows the real one.
 ```csharp
 if (Ui.World.ShapeOutlinesAvailable)
 {
-    var ghost = Ui.World.OutlineShape(GameModelRef.Item(chest), place, new ShapeOutlineOptions
+    var ghost = Ui.World.ShapeOutline(GameModelRef.Item(chest), place, new ShapeOutlineOptions
     {
         Color = Color.Green, Pulse = true, Duration = TimeSpan.FromMinutes(1),
     });
@@ -413,15 +417,16 @@ if (Ui.World.ShapeOutlinesAvailable)
 - One worker reads models, with up to eight reads in progress or queued in total. Further models wait for a place.
   Model heads larger than 64 KiB give `NoShape`. Outside a world or on a dedicated server a shape ends at once
   (`WorldEnded`). Calls from a retiring mod return an ended shape (`ModUnloaded`).
-- On the client, if `ui.world_outline.shape` (`Ui.World.ShapeOutlinesAvailable`) is off, `OutlineShape` throws
+- On the client, if `ui.world_outline.shape` (`Ui.World.ShapeOutlinesAvailable`) is off, `ShapeOutline` throws
   `KilnUnavailableException` with the reason. At most 1024 shapes for each mod.
 - Not yet seen in a running game.
 
 ### Try it in your own world (since 1.0)
 A whole mod for a world you host yourself: `/seek` marks the creatures around you through walls, the nearest four in a
 colour each, and turns every mark from its colour to red as the creature loses health. `/seek ghost` shows the shape of
-the nearest one where you stand. On a dedicated server the server half would send the ids to the players' own games
-instead.
+the nearest one where you stand. Outlines are drawn in the game this code runs in, so the command only answers the player
+at this PC: a friend who joined your world would otherwise mark your screen, not theirs. For friends and on a dedicated
+server, the server half sends the ids to each player's own game, and that one draws.
 ```csharp
 public sealed class SeekMod : Mod
 {
@@ -433,6 +438,7 @@ public sealed class SeekMod : Mod
     [Command("seek", Description = "marks the creatures around you through walls (/seek ghost: a shape where you stand)")]
     private void Seek(CommandContext c)
     {
+        if (!Game.IsHostPlayer(c.Source.Player)) throw new CommandException("only the player who hosts this world can use /seek");
         if (!Ui.World.OutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.OutlineCapability));
         if (!World.Available || World.Position(c.Source.Player) is not { } at) throw new CommandException("your position is unknown");
         var near = Creatures.Near(at, 60);
@@ -442,7 +448,7 @@ public sealed class SeekMod : Mod
         {
             if (!Ui.World.ShapeOutlinesAvailable) throw new CommandException(Capabilities.Why(Ui.World.ShapeOutlineCapability));
             if (Creatures.Of(near[0]).Template is not { } template) throw new CommandException("its template is unknown");
-            Ui.World.OutlineShape(GameModelRef.Prop(template.Name), at,
+            Ui.World.ShapeOutline(GameModelRef.Prop(template.Name), at,
                 new ShapeOutlineOptions { Color = Color.Cyan, Pulse = true, Duration = TimeSpan.FromSeconds(30) });
             return;
         }
@@ -459,7 +465,7 @@ public sealed class SeekMod : Mod
             })));
         }
         var colors = Ui.World.OutlineColors;
-        c.Reply($"{_marks.Count} marked; {colors.Room} colours can show at once {colors.Why}");
+        c.Reply($"{_marks.Count} marked; {colors.Room} colours can show at once {colors.Reason}");
     }
 
     private void OnTick(in TickInfo tick)
@@ -479,7 +485,8 @@ public sealed class SeekMod : Mod
 
 ### Limits
 - **Up to four colours at once (since 1.0; two before).** Kiln colours the game's highlight groups Group1 and Group2, and
-  since 1.0 Group3 and Group4 while no other tool uses them. Each distinct (colour, pulse) pair in use takes one; one pair
+  since 1.0 Group3 and Group4 while no other tool uses them. Those are the names in the game's own list, where three
+  other colours come first: Group1 is the game's group 4, Group2 its 5, Group3 its 6 and Group4 its 7. Each distinct (colour, pulse) pair in use takes one; one pair
   more shares the group whose colour is nearest (`ColorShared`). When Kiln sees another tool take a group, the tool
   keeps its colour and Kiln's outlines move to a free group or share. That goes for the first two as well: a tool may light
   creatures with them in colours of its own. Its creatures then keep those colours and your outlines keep yours, with one
@@ -489,7 +496,7 @@ public sealed class SeekMod : Mod
   the watch can be missed if the tool never sets it again or changes the colour conversion.
   `Ui.World.OutlineColors` reads how many can show now (`Room`), how many do
   (`Used`), how many the mods ask for (`Wanted`), how many groups other tools have (`TakenByOthers`, looked at while more
-  than two colours are asked for, or while another tool colours the first two groups itself) and why there are never more than two (`Why`). Row `ui.world_outline.colors`; while it is
+  than two colours are asked for, or while another tool colours the first two groups itself) and why there are never more than two (`Reason`, "" when there are four). Row `ui.world_outline.colors`; while it is
   off there are two. Which groups the game uses: [../re/client-render.md](../re/client-render.md#highlight-groups-outlines).
 - **The game's highlight wins** over every mod outline, unless the player's kiln.json says
   `"ui": {"outlines": "mods-first"}`. `"off"` turns mod outlines off: requests are accepted and wait

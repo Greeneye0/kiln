@@ -513,7 +513,7 @@
           "at": "native/core/src/services/ui_map_hold.cpp#point_now"
         },
         {
-          "what": "on a mod's select: the map screen's selected marker, its place and the last click's place, as the game's own click on a marker writes them; on clear: no marker and its menu closed",
+          "what": "on a mod's select: the map screen's selected marker, its place and the last click's place, as the game's own click on a marker writes them; on a free place: that place, as the game's own click beside every marker writes it; on clear: no marker and its menu closed",
           "constants": [
             "map/screen.selected",
             "map/screen.anchor",

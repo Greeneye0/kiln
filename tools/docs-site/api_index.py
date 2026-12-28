@@ -88,7 +88,7 @@ SERVICES = {
     "Kiln.Audio": ("Audio", "Sounds, music, voice-over and narration, and holds on the game's music", ["quests-talents-sounds.md"], ["services/audio.md", "modding/sounds.md"]),
     "Kiln.Blocks": ("Blocks", "Data blocks (items, recipes, props, NPCs, spells, gear rules, pets, tamings), NPC speech and talk pages, stations, bases, crafting, affixes, AI rule helpers",
                     ["blocks.md", "api-gear.md", "gameplay.md"], ["modding/blocks.md", "modding/item-blocks.md", "modding/world-blocks.md", "services/stations.md"]),
-    "Kiln.Build": ("Build", "World edits the game saves and replicates: cells, shapes, schematics, block queries and breaking",
+    "Kiln.Build": ("Build", "Changes to cells, shapes and schematics that the game saves and replicates, plus block queries and breaking",
                    ["api-world.md"], ["services/build.md", "services/build-blocks.md"]),
     "Kiln.Camera": ("Camera", "Camera overrides as leases: stock camera modes the server holds, visual cameras on Kiln clients, projection",
                     [], ["services/camera.md"]),

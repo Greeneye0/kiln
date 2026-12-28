@@ -142,7 +142,7 @@ int64_t g_inst_binding = 0, g_model_guid = 0;
 uint64_t g_model_radius = 0;            // keen::RenderModel.wholeModelRadius (kiln.types)
 std::atomic<int> g_copy_phase{0};       // 0 not resolved yet, 1 ready, 2 off (g_copy_detail says why)
 std::mutex g_copy_detail_mu;
-std::string g_copy_detail = "the game's functions for a second model instance are not found on this build (feature ui.world_outline.copies off)";
+std::string g_copy_detail = "the game's functions for a second model instance are not found on this build (feature ui.world_outline.live off)";
 std::mutex g_copy_mu;                   // g_copies, g_moves, g_jumps
 kout::Copies g_copies;
 kout::CopyMoves g_moves, g_jumps;
@@ -1160,7 +1160,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
         const std::string why = "the game's renderer faulted while Kiln made or moved a copy of a model";
         copies_off(why.c_str());
         if (const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(ks(KILN_CAPS_SERVICE), 1)))
-            caps->report(g_owner, ks("ui.world_outline.copies"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
+            caps->report(g_owner, ks("ui.world_outline.live"), KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, KilnStr{why.data(), why.size()});
     }
     if (g_stage_fault.exchange(false)) {
         {
@@ -1324,12 +1324,12 @@ bool outline_init() {
         g_wide_detail = "the other two highlight colours are not found on this build (feature ui.world_outline.colors off)";
         logf(KILN_LOG_INFO, "render: outlines keep to two colours at once on this build (feature ui.world_outline.colors)");
     }
-    g_copy_sigdb = g_shape_sigdb && feat("ui.world_outline.copies") && gf::render::createInstance::is_resolved(gf_api) &&
+    g_copy_sigdb = g_shape_sigdb && feat("ui.world_outline.live") && gf::render::createInstance::is_resolved(gf_api) &&
                    gf::render::removeInstances::is_resolved(gf_api) && gf::render::instanceBind::is_resolved(gf_api) &&
                    gf::render::instanceTransform::is_resolved(gf_api) && gf::render::instanceStage::is_resolved(gf_api) &&
                    cst("outline/inst.binding", &g_inst_binding) && cst("visuals/model.guid", &g_model_guid) && g_inst_binding > 0 &&
                    g_model_guid > 0;
-    if (!g_copy_sigdb) logf(KILN_LOG_INFO, "render: living outline copies are off on this build (feature ui.world_outline.copies)");
+    if (!g_copy_sigdb) logf(KILN_LOG_INFO, "render: living outline copies are off on this build (feature ui.world_outline.live)");
     return true;
 }
 
