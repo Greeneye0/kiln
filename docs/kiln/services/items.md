@@ -763,7 +763,7 @@ Events.On<ItemsReceivedEvent>(e =>
   lines as the game allocated. Kiln logs a warning if it has to omit extra lines.
 - **Unknown items** fall back to the original line or disappear if added. New gear uses game defaults. Changing only a
   pickup template's amount keeps its level and rarity. Leave non-item lines such as flame alone or use `Remove`.
-- **`Planted`** is null if unknown. The reward identifies the source when possible. It does not identify a particular tool.
+- **`Planted`** is null if unknown. For a hit, `Abilities.CauseOf(reward.Player, reward.Causer, 0).Item` may identify the source item. It can be ammo, a perk or unknown. There is no reliable tool for every source.
 - **Handlers run on [game job threads](../events.md#which-thread-runs-a-handler)** and can overlap. Never wait or call
   tick-only methods there. Queue other work with `Context.Scheduler.Post`.
 - **Only the server world** runs handlers, including a host's. A 33.x guest sees ordinary items from a 1.0 server.
