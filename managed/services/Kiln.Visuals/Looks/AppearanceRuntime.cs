@@ -54,6 +54,10 @@ internal sealed class LookOverlayValue
     // overlay with a shape of the game's size says nothing.
     internal bool NormalShape { get; set; }
 
+    // Barber drafts only, never in the carried JSON: the player took one of the game's own presets where the character has a
+    // mod's. It can be that one's base, and then the game's bytes say nothing of the choice.
+    internal bool GamePreset { get; set; }
+
     /// <summary>Custom body-part overrides for the 13 non-Hair/non-Beard slots keyed by <see cref="BodyPartSlot"/> name
     /// (value 0 hides the slot; non-zero draws that item on Kiln clients). Null when empty, and then not written, so an
     /// overlay without parts saves exactly as before.</summary>
@@ -82,7 +86,7 @@ internal sealed class LookOverlayValue
     // bases of the mod's content (a preset, a colour, a style) and is not another pick.
     internal bool OneDecision => !IsEmpty;
 
-    internal bool IsEmpty => Extra is not { Count: > 0 } && Regions is not { Count: > 0 } && Body is null && !HasPresetOrParts &&
+    internal bool IsEmpty => Extra is not { Count: > 0 } && Regions is not { Count: > 0 } && Body is null && !HasPresetOrParts && !GamePreset &&
                              Voice == 0 && Hair == 0 && Beard == 0 && HairColor == 0 && BeardColor == 0 && Skin == 0 && EyeBrows == 0 && Eyes == 0 &&
                              (Shape is null || (Shape.ToShape().IsNormal && !NormalShape));
 
@@ -955,6 +959,12 @@ internal static class AppearanceRuntime
         lock (Gate) return SeenPlayers.TryGetValue(player.Value, out var s) && s.Overlay is { } o ? o.ShapeOf() : BodyShape.Normal;
     }
 
+    /// <summary>Any thread: the mod preset Kiln holds for a player it saw (0: none).</summary>
+    internal static uint HeldPreset(EntityId player)
+    {
+        lock (Gate) return SeenPlayers.TryGetValue(player.Value, out var s) && s.Overlay is { } o ? o.Preset : 0;
+    }
+
     // ---- the split ----
 
     /// <summary>Splits <paramref name="look"/> into what the game's bytes hold and the overlay: every field whose id a game
@@ -1343,7 +1353,7 @@ internal static class AppearanceRuntime
 
         // The editor starts from game bytes alone. A staged preset is an explicit pick even when its id
         // hasn't changed. In particular, an omitted slot must go back to the base instead of being merged.
-        if (draft.Preset != 0)
+        if (draft.Preset != 0 || draft.GamePreset)
         {
             o = new LookOverlayValue { Preset = draft.Preset, Shape = o.Shape, Regions = o.Regions };
         }
@@ -1732,6 +1742,7 @@ internal static class AppearanceRuntime
         CharacterEditorRuntime.BeforeAppearance();
         var players = _host.Players;
         CharacterEditorDraftNet.Pump(players, static p => GameOf(_host.ReadSetup(p)));
+        CharacterEditorPresets.ServerPump(players);
 
         // mods' look content changed (a mod reloaded): what Kiln draws follows it
         var version = ModLooks.Version + BodyPlaceCatalog.Version;

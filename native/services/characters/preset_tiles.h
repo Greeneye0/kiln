@@ -124,7 +124,7 @@ private:
 };
 
 struct PresetPick {
-    bool any = false;       // the pick concerns a mod's tile: it was picked, or left for one of the game's
+    bool any = false;       // the player picked a tile while mods' tiles stand in the list
     bool refused = false;   // a locked one: the index is back
     uint64_t key = 0;       // the mod's tile picked; 0: one of the game's
 };
@@ -225,7 +225,7 @@ public:
     PresetPick after_grid(uintptr_t draft, uint64_t before) {
         PresetPick p;
         uint64_t now = 0;
-        if (!options_ || !index(now) || now == before || (now < own_ && before < own_)) return p;
+        if (!options_ || shown_.empty() || !index(now) || now == before) return p;
         if (now >= count_) {  // no record there: nothing the game may read
             mem_.put(index_at_, before < count_ ? before : own_index(draft));
             follow();

@@ -237,9 +237,9 @@ void picks() {
     k.frame(g);
     CHECK(g.remembered == 5 && !k.last.any && !k.last.refused);
 
-    // One of the game's after another of the game's concerns no mod.
+    // One of the game's after another of the game's: the character may wear a mod's preset that has no tile.
     k.frame(g, 9);
-    CHECK(!k.last.any && g.applied.back() == preset_id(9));
+    CHECK(k.last.any && k.last.key == 0 && !k.tiles.has_more() && g.applied.back() == preset_id(9));
 
     // Other tabs: a hair or colour changes nothing about the marked tile.
     k.frame(g, kPresets + 2);

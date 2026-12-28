@@ -134,7 +134,7 @@ internal static class CharacterEditorParts
     internal static WornParts After(WornParts own, EditedLook edited)
     {
         var layer = edited.Layer;
-        var whole = layer is { Preset: not 0 };                           // a staged preset replaces all of it
+        var whole = layer is { Preset: not 0 } or { GamePreset: true };   // a staged preset replaces all of it
         var kept = !whole && edited.Game.Preset == edited.Opened.Preset;  // so does another body picked in the game's list
         var items = new Dictionary<uint, uint>();
         foreach (var (slot, item) in own.Items)

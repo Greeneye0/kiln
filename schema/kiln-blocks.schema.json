@@ -6362,7 +6362,8 @@
           "description": "Parts in mods' places, by place (a bodyPlaces block of this mod by name, or \"mod-id:name\"): the part's bodyParts block (this mod's by name, or \"mod-id:name\"). A preset empties every place it doesn't name. Since 0.2.0-dev.33.34.",
           "additionalProperties": { "type": "string", "minLength": 1 }
         },
-        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers: a PNG in the mod's folder." },
+        "preview": { "$ref": "#/$defs/iconPng", "description": "The preset's picture for pickers, and with inCreator on its tile: a PNG in the mod's folder. A tile is 2 wide to 3 high (512x768 is best)." },
+        "inCreator": { "type": "boolean", "default": false, "description": "True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's. Client: Kiln with ui.character_editor.presets. Since 1.0." },
         "unlock": { "$ref": "#/$defs/lookUnlock" },
         "data": { "description": "The mod's own data of the preset (any JSON value), handed back as CharacterPresetInfo.Data." },
         "was": { "$ref": "#/$defs/name" }

@@ -28,6 +28,16 @@ internal interface ICharacterEditorHost
     bool ShowPreviewParts(FigureParts parts, out bool left);
     /// <summary>What a character of this client's world wears of mods' parts.</summary>
     WornParts PartsOf(EntityId character);
+    /// <summary>Mods' presets can be tiles of the game's own list here.</summary>
+    bool PresetTilesAvailable { get; }
+    /// <summary>The tiles after the game's; the list replaces the last one.</summary>
+    int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles);
+    /// <summary>The tile of the draft's preset (0: none), as the answer to a pick.</summary>
+    int MarkPreset(ulong key, ulong pick, uint flags);
+    /// <summary><see cref="SetDraft"/> as the answer to a pick: refused once the player picked again.</summary>
+    int DraftPreset(ReadOnlySpan<byte> setup44, ulong pick);
+    /// <summary>The mod preset a character of this game's own world has (0: none).</summary>
+    uint HeldPreset(EntityId player);
     /// <summary>The shape the local player's character has in the world.</summary>
     BodyShape OwnShape { get; }
     /// <summary>The same as it is drawn: a joined client gets the bones resolved.</summary>
@@ -95,6 +105,53 @@ internal static unsafe class CharacterEditorRuntime
             var items = VisualsRuntime.BodyItemsOn(character);
             var draw = BodyPlacesClient.DrawnOn(character.Value);
             return items.Count == 0 && draw is null ? WornParts.None : new(items, draw);
+        }
+
+        public bool PresetTilesAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailPresets);
+        public uint HeldPreset(EntityId player) => AppearanceRuntime.HeldPreset(player);
+
+        public int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null) return ErrUnavailable;
+            var rows = new CharacterEditorNative.PresetTileStruct[tiles.Length];
+            var names = new GCHandle[tiles.Length];
+            try
+            {
+                for (var i = 0; i < tiles.Length; i++)
+                {
+                    var name = Encoding.UTF8.GetBytes(tiles[i].Name);
+                    names[i] = GCHandle.Alloc(name, GCHandleType.Pinned);
+                    rows[i] = new()
+                    {
+                        Size = (uint)sizeof(CharacterEditorNative.PresetTileStruct),
+                        BasePreset = tiles[i].Base,
+                        Key = tiles[i].Id,
+                        Flags = (tiles[i].Locked ? CharacterEditorNative.TileLocked : 0) | (tiles[i].BaseKnown ? CharacterEditorNative.TileBaseKnown : 0),
+                        ImageKey = tiles[i].Image,
+                        Name = new() { Ptr = (byte*)names[i].AddrOfPinnedObject(), Len = (nuint)name.Length },
+                    };
+                }
+                fixed (CharacterEditorNative.PresetTileStruct* p = rows) return t->SetPresets(owner, p, (uint)rows.Length);
+            }
+            finally
+            {
+                foreach (var name in names)
+                    if (name.IsAllocated) name.Free();
+            }
+        }
+
+        public int MarkPreset(ulong key, ulong pick, uint flags)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            return t == null ? ErrUnavailable : t->MarkPreset(key, pick, flags);
+        }
+
+        public int DraftPreset(ReadOnlySpan<byte> setup44, ulong pick)
+        {
+            var t = CharacterEditorNative.OpenTable;
+            if (t == null || setup44.Length < CharacterEditorNative.SetupBytes) return ErrUnavailable;
+            fixed (byte* p = setup44) return t->DraftPreset(p, pick);
         }
 
         public BodyShape OwnShape
@@ -553,6 +610,7 @@ internal static unsafe class CharacterEditorRuntime
             CharacterEditorOpening.ResetForTests();
             CharacterEditorShape.ResetForTests();
             CharacterEditorParts.ResetForTests();
+            CharacterEditorPresets.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
     }
@@ -605,6 +663,7 @@ internal static unsafe class CharacterEditorRuntime
         Pump();
         CharacterEditorMode mode;
         lock (Gate) mode = _cachedMode;
+        CharacterEditorPresets.OnUiFrame(mode);
         CharacterEditorShape.OnUiFrame(hud, mode);
         CharacterEditorParts.OnUiFrame(hud, mode);
     }
@@ -630,6 +689,79 @@ internal static unsafe class CharacterEditorRuntime
         if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return default;
         var game = DecodeSetup(st.DraftSetup);
         return (game.Preset.Value, game.Hair.Value, game.Beard.Value, st.Slot);
+    }
+
+    /// <summary>The mod preset the open page's draft is (0: one of the game's), where the character has <paramref name="held"/>,
+    /// and whether a barber's draft has something the game's own fields don't show.</summary>
+    internal static (uint Preset, bool More) ChosenPreset(uint held)
+    {
+        lock (Gate)
+        {
+            if (_openedLook is not { } opened || _host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone) return default;
+            var key = DraftKey.For(st.Mode, st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st).Id : Guid.Empty, st.Slot);
+            if (key != _openedDraft) return default;
+            var game = DecodeSetup(st.DraftSetup);
+            var staged = ResolveEffectiveOverlay(Staged.GetValueOrDefault(key), game);
+            var preset = staged is { Preset: not 0 } ? staged.Preset : staged is { GamePreset: true } || game.Preset != opened.Preset ? 0 : held;
+            return (preset, st.Mode == CharacterEditorNative.ModeBarber && staged is not null);
+        }
+    }
+
+    // The player picked a tile of the first tab while mods' tiles stand there. The game has applied the tile's own preset
+    // already (a mod's tile is its base's for the game), so this lays the rest of the mod's preset over it as a draft.
+    private static void OnPresetPicked(in CharacterEditorNative.EventStruct ev)
+    {
+        var barber = ev.Mode == CharacterEditorNative.ModeBarber;
+        var held = barber ? CharacterEditorPresets.Held(_host) : 0;  // before the lock: it takes the look layer's
+        var picked = new CharacterPresetRef((uint)ev.TabId);
+        CharacterEditorPresets.Picked(ev.TabId, ev.RowId);
+        bool staged;
+        lock (Gate)
+        {
+            if (_host.ReadState(out var st) != Ok || st.Mode != ev.Mode) return;
+            var key = DraftKey.For(st.Mode, barber ? Guid.Empty : ReadCharacterKey(in st).Id, st.Slot);
+            if (key != _openedDraft) return;
+            var game = DecodeEventSetup(in ev);
+            var overlay = new LookOverlayValue();
+            if (ModLooks.Preset(picked.Value) is not null && AppearanceRuntime.Split(game.WithPreset(picked), game) is var (split, layer) &&
+                CharacterCatalog.IsGamePreset(split.Preset))
+            {
+                var setup44 = new Span<byte>(st.DraftSetup, CharacterEditorNative.SetupBytes);
+                split.EncodeComponent(setup44);
+                if (_host.DraftPreset(setup44, ev.RowId) != Ok) return;  // the player picked again: that pick's event follows
+                (game, overlay) = (split, layer);
+            }
+            else overlay.GamePreset = held != 0;  // the game's choice of a preset can be the very base the character's bytes have
+            // as with the game's tiles: another preset keeps the size
+            if (Staged.GetValueOrDefault(key)?.Overlay is { } was) (overlay.Shape, overlay.NormalShape) = (was.Shape, was.NormalShape);
+            staged = !overlay.IsEmpty;
+            if (staged) Staged[key] = new Draft(overlay, game);
+            else Staged.Remove(key);
+            _cachedLook = overlay.Over(game);
+            SyncDraftOverlayPreview(overlay);
+        }
+        DraftChanged(barber, staged);
+    }
+
+    // The barber's Reset: the draft is what the page opened with, for the mods' part of it too.
+    private static void OnReset(in CharacterEditorNative.EventStruct ev)
+    {
+        CharacterEditorPresets.Picked(0, ev.RowId);
+        lock (Gate)
+        {
+            Staged.Remove(_openedDraft);
+            _cachedLook = DecodeEventSetup(in ev);
+            SyncDraftOverlayPreview(null);
+        }
+        DraftChanged(ev.Mode == CharacterEditorNative.ModeBarber, staged: false);
+    }
+
+    private static void DraftChanged(bool barber, bool staged)
+    {
+        CharacterEditorPresets.Mark(_host);
+        CharacterEditorShape.Refresh();
+        CharacterEditorParts.Refresh();
+        if (barber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, staged);
     }
 
     /// <summary>The look the open editor's figure shows, for its parts: a mod's in the preview (the one set last), else the
@@ -675,7 +807,11 @@ internal static unsafe class CharacterEditorRuntime
         return DispatchBarberDraft(retry: !player.IsNone);
     }
 
-    internal static void OnServiceTick(in TickInfo _) => DispatchBarberDraft(retry: false);
+    internal static void OnServiceTick(in TickInfo _)
+    {
+        DispatchBarberDraft(retry: false);
+        CharacterEditorPresets.AskRules(_cachedMode);
+    }
 
     // The game sends Apply before native queues FINISHED (three frames without
     // the page). Until then the staged draft still owns its vanilla update.
@@ -756,6 +892,12 @@ internal static unsafe class CharacterEditorRuntime
     {
         EnsureStarted();
         return !_host.IsDedicatedServer && _host.PreviewPartsAvailable;
+    }
+
+    internal static bool IsPresetTilesAvailable()
+    {
+        EnsureStarted();
+        return CharacterEditorPresets.Available(_host);
     }
 
     internal static bool IsOpen() => CurrentMode() != CharacterEditorMode.None;
@@ -1254,9 +1396,7 @@ internal static unsafe class CharacterEditorRuntime
             SyncDraftOverlayPreview(overlay);
         }
 
-        CharacterEditorShape.Refresh();
-        CharacterEditorParts.Refresh();
-        if (st.Mode == CharacterEditorNative.ModeBarber && !_host.IsHosting) CharacterEditorDraftNet.Staged(BarberOpening, !overlay.IsEmpty);
+        DraftChanged(st.Mode == CharacterEditorNative.ModeBarber, !overlay.IsEmpty);
     }
 
     private static void SyncDraftOverlayPreview(LookOverlayValue? overlay)
@@ -1387,6 +1527,8 @@ internal static unsafe class CharacterEditorRuntime
                         _host.ClearPreview(owner, CharacterEditorNative.PreviewLayerVisuals);
                 }
                 SyncDraftOverlayPreview(null);
+                CharacterEditorPresets.Picked(0, ev.RowId);
+                CharacterEditorPresets.Mark(_host);
                 CharacterEditorShape.Refresh();
                 CharacterEditorParts.Refresh();
                 if (mode == CharacterEditorMode.Barber && !_host.IsHosting) ReportOpened();
@@ -1449,6 +1591,12 @@ internal static unsafe class CharacterEditorRuntime
                     Events.Post(new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook, openedBy));
                 break;
             }
+            case CharacterEditorNative.EvPreset:
+                OnPresetPicked(in ev);
+                break;
+            case CharacterEditorNative.EvReset:
+                OnReset(in ev);
+                break;
             case CharacterEditorNative.EvOpenResult:
                 CharacterEditorOpening.OnResult(ev.TabId, ev.TabIndex);
                 break;
@@ -1599,6 +1747,7 @@ internal static unsafe class CharacterEditorRuntime
         if (currentGame.Preset != s.Preset)
         {
             o.Preset = 0;
+            o.GamePreset = false;  // now the game's own bytes say so
             o.Parts = null;   // a new preset replaces the character's body, its custom parts too (as at the barber)
             o.Places = null;
         }

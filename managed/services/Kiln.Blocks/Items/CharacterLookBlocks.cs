@@ -201,7 +201,15 @@ public sealed record CharacterPresetBlock : IBlock
     /// out with an error). Shown where the mod's files are (a client with the mod); null: none.</summary>
     public string? Preview { get; init; }
 
-    /// <summary>Who may pick it in Kiln's pickers (null: anyone). Mods always may.</summary>
+    /// <summary>True: the preset is also a tile in the first tab of the game's own creator and barber, after the game's, and
+    /// picking it is like picking one of them. False (the default): only pickers mods make offer it. Players see it with Kiln
+    /// on a client where <c>CharacterEditor.PresetTilesAvailable</c> is true; <see cref="Preview"/> is its picture (2 wide to
+    /// 3 high, 512x768 is best), without one <see cref="Base"/>'s with the <see cref="Name"/> on it. One that
+    /// <see cref="Unlock"/> doesn't allow is drawn locked. Not yet seen in a running game. Since 1.0.</summary>
+    public bool InCreator { get; init; }
+
+    /// <summary>Who may pick it in Kiln's pickers and as a tile (<see cref="InCreator"/>; null: anyone). Mods always may. The
+    /// creator has no character to ask about yet: there every rule but <c>"always"</c> locks the tile.</summary>
     [JsonConverter(typeof(LookUnlockConverter))]
     public LookUnlock? Unlock { get; init; }
 
@@ -354,10 +362,11 @@ internal static partial class Compiler
             ["preview"] = p.Preview,
             ["unlock"] = unlock.DisplayName,
         };
+        if (p.InCreator) low.Json["characterPreset"]!["inCreator"] = true;
         if (places.Count > 0)
             low.Json["characterPreset"]!["places"] = new JsonObject(places.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
         var entry = new ModPreset(ctx.Mod.Id, name, handle.Id, p.Name, string.IsNullOrWhiteSpace(p.Group) ? null : p.Group.Trim(), basePreset.Id,
-            look, parts, preview, data, unlock, places.Count > 0 ? places : null) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly() };
+            look, parts, preview, data, unlock, places.Count > 0 ? places : null) { Bindings = bindings.Count == 0 ? null : bindings.AsReadOnly(), InCreator = p.InCreator };
         low.AfterCommit(() => ModLooks.Register(entry));
         return handle;
     }

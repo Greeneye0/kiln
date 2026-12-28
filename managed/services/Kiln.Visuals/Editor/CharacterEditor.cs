@@ -47,6 +47,9 @@ public static class CharacterEditor
     /// <summary>Capability name for mods' body parts on the figure in the game's character previews. Since 1.0.</summary>
     public const string PreviewPartsCapability = "visuals.preview_parts";
 
+    /// <summary>Capability name for mods' presets as tiles in the game's own creator and barber. Since 1.0.</summary>
+    public const string PresetTilesCapability = "ui.character_editor.presets";
+
     /// <summary>True on a game client when character editor lifecycle hooks are active.</summary>
     [AnyThread, CapabilityGuard(Capability)]
     public static bool Available => CharacterEditorRuntime.IsAvailable();
@@ -70,6 +73,18 @@ public static class CharacterEditor
     /// or what the character wears in the world. Not yet seen in a running game. Since 1.0.</summary>
     [AnyThread, CapabilityGuard(PreviewPartsCapability)]
     public static bool PreviewPartsAvailable => CharacterEditorRuntime.IsPreviewPartsAvailable();
+
+    /// <summary>True on a game client when a mod's preset with <c>CharacterPresetBlock.InCreator</c> gets a tile in the first
+    /// tab of the game's creator and barber. Not yet seen in a running game. Since 1.0.</summary>
+    [AnyThread, CapabilityGuard(PresetTilesCapability)]
+    public static bool PresetTilesAvailable => CharacterEditorRuntime.IsPresetTilesAvailable();
+
+    /// <summary>The mods' presets that have a tile in the game's own list now, in its order, locked ones too. In the main menu
+    /// that is the creator's list, in a world the barber's: on a joined server only presets that server has too, and none
+    /// where <see cref="KeepsWholeDraft"/> is false. Empty when no preset asks for a tile
+    /// (<see cref="CharacterPresetInfo.InCreator"/>), and on a dedicated server. Since 1.0.</summary>
+    [AnyThread]
+    public static IReadOnlyList<CharacterPresetInfo> PresetTiles => CharacterEditorPresets.Current;
 
     /// <summary>True while either the main-menu character creator or the in-game barber is open on this client.</summary>
     [AnyThread]

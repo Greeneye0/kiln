@@ -618,3 +618,5 @@ Kiln.WandBlock.ItemClass.get -> Kiln.ItemClass?
 Kiln.WandBlock.ItemClass.init -> void
 Kiln.WeaponBlock.ItemClass.get -> Kiln.ItemClass?
 Kiln.WeaponBlock.ItemClass.init -> void
+[KILNX037]Kiln.CharacterPresetBlock.InCreator.get -> bool
+[KILNX037]Kiln.CharacterPresetBlock.InCreator.init -> void

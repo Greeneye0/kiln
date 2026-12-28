@@ -120,7 +120,7 @@ enum {
     KILN_CHAR_EDITOR_EV_TAB_CHANGED = 5u,
     KILN_CHAR_EDITOR_EV_OPEN_RESULT = 6u, /* v2: the end of an open() request: owner, tab_id = its id, tab_index = OPEN_* */
     KILN_CHAR_EDITOR_EV_PRESET = 7u, /* v2: the player picked a set_presets() tile: tab_id = its key, or 0: one of the game's
-                                        while a mod's was marked. row_id = the pick, for mark_preset and draft_preset */
+                                        while mods' stand beside it. row_id = the pick, for mark_preset and draft_preset */
     KILN_CHAR_EDITOR_EV_RESET = 8u,  /* v2: the barber's Reset: the draft is the setup it opened with. row_id = the pick */
 };
 
