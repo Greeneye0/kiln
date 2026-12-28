@@ -4548,6 +4548,62 @@
       "copyFailed": "Nie udało się skopiować",
       "openFailed": "Nie udało się otworzyć folderu"
     },
+    "join": {
+      "title": "Dołącz przez",
+      "kind": {
+        "this-pc": "Ten komputer",
+        "network": "Sieć domowa",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "Kopiuj {address}",
+      "copyPort": "Kopiuj port {port}",
+      "copied": "Skopiowano adres",
+      "portCopied": "Skopiowano port",
+      "how": "W grze: „Join > Dedicated server > Search by IPv4”, potem jeden z tych adresów i port.",
+      "stopped": "Serwer odpowiada tam, gdy działa.",
+      "only": "Serwer nasłuchuje tylko na {address}, zgodnie z enshrouded_server.json.",
+      "outside": "Znajomi spoza domu potrzebują twojego publicznego adresu (pokazuje go router) i portu UDP {port} przekierowanego na ten komputer.",
+      "outsidePublic": "Znajomi spoza domu używają adresu internetowego; port UDP {port} musi być otwarty w zaporze tego komputera.",
+      "unread": "Nie udało się odczytać adresów do dołączenia: {reason}"
+    },
+    "duplicate": {
+      "menu": "Duplikuj…",
+      "title": "Duplikuj {name}",
+      "action": "Duplikuj",
+      "copyName": "{name} (kopia)",
+      "intro": "Tworzy drugi serwer z tymi samymi plikami gry, Kiln, modami i ustawieniami, do prób. Dostaje własny folder, port, identyfikatory i hasła; loginy, tokeny i klucze nie są kopiowane.",
+      "folderHint": "Nowy lub pusty folder.",
+      "portTaken": "{name} używa tego portu. Wybierz inny.",
+      "world": "Z kopią świata",
+      "worldHint": "Wyłączone: kopia zaczyna z nowym światem. Włączone: dostaje świat taki, jaki jest teraz; od tej chwili oba światy idą własną drogą.",
+      "worldRunning": "Serwer działa, więc kopia dostaje świat z ostatniego zapisu. Serwer działa dalej.",
+      "noWorld": "Ten serwer nie ma jeszcze świata.",
+      "size": "Kopia ma {size}.",
+      "sizeFree": "Kopia ma {size}; wolne miejsce tam: {free}.",
+      "sizeTight": "Kopia ma {size}, a wolne miejsce tam to tylko {free}. Zmieści się tylko wtedy, gdy dysk może współdzielić pliki między oboma serwerami (btrfs, XFS); Kiln sprawdza to przed kopiowaniem.",
+      "cant": "Tego serwera nie można zduplikować",
+      "flowTitle": "Duplikowanie jako {name}",
+      "step": "Kopiowanie plików gry, Kiln, modów i ustawień",
+      "stepWorld": "Kopiowanie plików gry, Kiln, modów, ustawień i świata",
+      "done": "{name} jest gotowy",
+      "what": "Duplikowanie",
+      "recent": "Zduplikowano w {time}.",
+      "word": "Duplikowanie",
+      "busy": "Duplikowanie: {name}",
+      "keepsGoing": "Możesz to zamknąć, kopiowanie trwa dalej: Duplikuj otworzy je ponownie.",
+      "cancel": "Anuluj",
+      "nothingLeft": "Z kopii nic nie zostało, a {name} jest taki jak przedtem.",
+      "shared": "Dysk współdzieli niezmienione pliki między oboma serwerami, więc kopia prawie nie zajmuje miejsca.",
+      "passwords": "Grupy graczy mają nowe hasła: znajdziesz je w ustawieniach kopii.",
+      "leftOut": {
+        "one": "Nie skopiowano {count} danej dostępowej",
+        "few": "Nie skopiowano {count} danych dostępowych",
+        "many": "Nie skopiowano {count} danych dostępowych",
+        "other": "Nie skopiowano {count} danych dostępowych"
+      }
+    },
     "control": {
       "copyAddress": "Kopiuj adres",
       "state": {
@@ -6720,7 +6776,8 @@
     "backUp": "Zrób kopię",
     "note": "Notatka",
     "optional": "Opcjonalnie.",
-    "notePlaceholder": "przed bossem"
+    "notePlaceholder": "przed bossem",
+    "contents": "W tej kopii: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "Zainstalowany jest własny loader ShroudForge",
@@ -12067,7 +12124,8 @@
       "whatsNew": "Co nowego"
     },
     "last": {
-      "kicker": "Ostatnio grane",
+      "line": "Ostatnio grane: {world} - {date}",
+      "lineShort": "Ostatnio grane: {world}",
       "world": "Miejsce świata {n}",
       "played": "Grano: {ago}",
       "joined": "Dołączono: {ago}",

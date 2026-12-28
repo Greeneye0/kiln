@@ -70,7 +70,7 @@ impl Saved {
 /// blob count. The blobs follow, one right after the other. The directory at the next multiple of 16: 20 bytes a blob
 /// {name offset from the entry, name length, blob offset, size, checksum}, the names (docs/re/saves.md; all 80 world files
 /// looked at are like this). The game writes the file from its start to its end, in place.
-fn whole_world(file: &Path) -> Option<Saved> {
+pub(super) fn whole_world(file: &Path) -> Option<Saved> {
     let mut f = std::fs::File::open(file).ok()?;
     let bytes = f.metadata().ok()?.len();
     let mut head = [0u8; 0x30];

@@ -64,6 +64,7 @@ export const sk = {
   mods: (id: ServerId) => ["server_mods", id] as const,
   backups: (id: ServerId) => ["server_backups", id] as const,
   query: (id: ServerId) => ["server_query", id] as const,
+  join: (id: ServerId) => ["server_join", id] as const,
   modpack: (id: ServerId) => ["server_modpack_status", id] as const,
 };
 

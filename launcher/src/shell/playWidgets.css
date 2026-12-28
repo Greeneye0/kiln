@@ -1,7 +1,8 @@
 /* (0.2.0-dev.33.17) Play's widget carousel above the arch (shell/PlayWidgets.tsx): a quiet Hearth Dusk plaque at the top
    of the command card. Absolute, so the hearth's flow never knows it is there (the arch keeps its size and place);
    PlayWidgets measures the room above the arch's crown and picks full (kicker, title, one line: 80 px), compact (kicker
-   and title: 54 px) or none. Every slide has the size's fixed height and the slides share one cell, so a change shifts nothing. */
+   and title: 54 px) or none. The slides share one cell; each has the size's fixed height, but last played, one line at
+   every size, has a box of 34 px. */
 
 .k-pw {
   position: absolute;
@@ -22,6 +23,8 @@
 .k-pw[hidden] { display: none; }
 .k-pw[data-size="full"] { height: 80px; padding-block: 8px 7px; }
 .k-pw[data-size="compact"] { height: 54px; padding-block: 7px 6px; }
+/* one line: the dots, 8 px from the top on every slide, stand in its middle and keep their place on a change */
+.k-pw[data-current="lastPlayed"] { height: 34px; padding-block: 0; }
 
 .k-pw-track {
   display: grid;
@@ -49,7 +52,7 @@
 @media (prefers-reduced-motion: reduce) {
   .k-pw-slide, .k-pw-slide[data-on] { transition: none; }
 }
-:is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) .k-pw-slide { transition: none; }
+:is(.k-app, .deck):is([data-render="software"], [data-render="flat"]) :is(.k-pw, .k-pw-slide) { transition: none; }
 
 .k-pw-kicker {
   margin: 0;
@@ -114,6 +117,40 @@
 .k-pw-action:hover { color: var(--k-gold-300); text-decoration: underline; text-underline-offset: 3px; }
 .k-pw-action:focus-visible { outline: 2px solid var(--k-gold-400); outline-offset: 2px; border-radius: 3px; }
 
+/* Last played: one line, its label and separator from the language's text (white-space: pre keeps their spaces beside
+   the name's and the date's own boxes). The name alone shrinks. */
+.k-pw-one {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  min-width: 0;
+}
+.k-pw-line {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 500 14px/22px var(--k-font-ui);
+  color: var(--k-gold-400);
+}
+.k-pw-line > span { display: flex; align-items: baseline; white-space: pre; }
+.k-pw-line > .k-pw-line-short,
+.k-pw-line[data-short] > .k-pw-line-dated { display: none; }
+.k-pw-line[data-short] > .k-pw-line-short { display: flex; }
+.k-pw-line-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--k-font-display);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--k-text-0);
+}
+.k-pw-line-date { flex: none; color: var(--k-text-1); }
+.k-pw-one > .k-pw-action { max-width: none; align-self: stretch; }
+
 .k-pw-dots {
   position: absolute;
   top: 8px;
@@ -148,7 +185,7 @@
 /* (33.17, owner) A sponsored slide: the launcher's own "Sponsored" pill and the link's domain on the kicker line, a cooler,
    quieter plaque than Kiln's own warm slides while it shows, and an optional picture at the slide's fixed size (so a
    picture that loads late or fails shifts nothing). */
-.k-pw { transition: border-color 0.3s ease, background-color 0.3s ease; }
+.k-pw { transition: border-color 0.3s ease, background-color 0.3s ease, height 0.24s ease; }
 .k-pw[data-current="sponsored"] {
   border-color: rgba(222, 210, 192, 0.2);
   background: linear-gradient(160deg, rgba(31, 29, 27, 0.9), rgba(19, 18, 17, 0.86));

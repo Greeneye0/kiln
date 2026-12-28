@@ -4390,6 +4390,59 @@
       "copyFailed": "복사하지 못했습니다",
       "openFailed": "폴더를 열지 못했습니다"
     },
+    "join": {
+      "title": "참가 주소",
+      "kind": {
+        "this-pc": "이 PC",
+        "network": "홈 네트워크",
+        "vpn": "VPN",
+        "public": "인터넷"
+      },
+      "port": "포트 (UDP)",
+      "copyAddress": "{address} 복사",
+      "copyPort": "포트 {port} 복사",
+      "copied": "주소를 복사했습니다",
+      "portCopied": "포트를 복사했습니다",
+      "how": "게임에서 'Join > Dedicated server > Search by IPv4'를 연 다음 이 주소 중 하나와 포트를 입력하세요.",
+      "stopped": "서버가 실행되면 그 주소에서 응답합니다.",
+      "only": "enshrouded_server.json 설정에 따라 서버는 {address}에서만 연결을 받습니다.",
+      "outside": "집 밖의 친구에게는 공인 주소(공유기에서 확인할 수 있음)와 이 PC로 포워딩된 UDP 포트 {port}이(가) 필요합니다.",
+      "outsidePublic": "집 밖의 친구는 인터넷 주소를 사용합니다. 이 PC의 방화벽에서 UDP 포트 {port}이(가) 열려 있어야 합니다.",
+      "unread": "참가할 주소를 읽을 수 없습니다: {reason}"
+    },
+    "duplicate": {
+      "menu": "복제…",
+      "title": "{name} 복제",
+      "action": "복제",
+      "copyName": "{name} (사본)",
+      "intro": "같은 게임 파일, Kiln, 모드, 설정을 가진 두 번째 서버를 만들어 이것저것 시험해 볼 수 있습니다. 폴더, 포트, ID, 비밀번호는 따로 만들어지며 로그인, 토큰, 키는 복사되지 않습니다.",
+      "folderHint": "새 폴더 또는 빈 폴더입니다.",
+      "portTaken": "{name} 서버가 이 포트를 사용합니다. 다른 포트를 고르세요.",
+      "world": "월드 사본도 포함",
+      "worldHint": "끄면 사본은 새 월드로 시작합니다. 켜면 지금 상태의 월드를 받고, 그 뒤로 두 월드는 따로 진행됩니다.",
+      "worldRunning": "서버가 실행 중이므로 사본은 마지막으로 저장된 월드를 받습니다. 서버는 계속 실행됩니다.",
+      "noWorld": "이 서버에는 아직 월드가 없습니다.",
+      "size": "사본의 크기는 {size}입니다.",
+      "sizeFree": "사본의 크기는 {size}이며, 그곳의 여유 공간은 {free}입니다.",
+      "sizeTight": "사본의 크기는 {size}인데 그곳의 여유 공간은 {free}뿐입니다. 디스크가 두 서버 간에 파일을 공유할 수 있을 때만(btrfs, XFS) 들어갑니다. Kiln이 복사하기 전에 확인합니다.",
+      "cant": "이 서버는 복제할 수 없습니다",
+      "flowTitle": "{name}(으)로 복제하는 중",
+      "step": "게임 파일, Kiln, 모드, 설정 복사",
+      "stepWorld": "게임 파일, Kiln, 모드, 설정, 월드 복사",
+      "done": "{name} 준비 완료",
+      "what": "복제",
+      "recent": "{time} 만에 복제함.",
+      "word": "복제 중",
+      "busy": "{name} 복제 중",
+      "keepsGoing": "닫아도 계속 진행됩니다. 복제를 누르면 다시 열립니다.",
+      "cancel": "취소",
+      "nothingLeft": "사본은 남아 있지 않으며 {name}은(는) 그대로입니다.",
+      "shared": "바뀌지 않은 파일은 디스크에서 두 서버가 공유하므로 사본은 공간을 거의 차지하지 않습니다.",
+      "passwords": "플레이어 그룹의 비밀번호가 새로 바뀌었습니다. 사본의 설정에서 확인하세요.",
+      "leftOut": {
+        "other": "로그인 정보 {count}개는 복사되지 않았습니다"
+      }
+    },
     "control": {
       "copyAddress": "주소 복사",
       "state": {
@@ -6357,7 +6410,8 @@
     "backUp": "백업",
     "note": "메모",
     "optional": "선택 사항.",
-    "notePlaceholder": "보스전 전에"
+    "notePlaceholder": "보스전 전에",
+    "contents": "이 백업에 든 세이브: {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge 자체 로더가 설치되어 있습니다",
@@ -11246,7 +11300,8 @@
       "whatsNew": "새로운 기능"
     },
     "last": {
-      "kicker": "마지막 플레이",
+      "line": "마지막 플레이: {world} - {date}",
+      "lineShort": "마지막 플레이: {world}",
       "world": "월드 슬롯 {n}",
       "played": "플레이: {ago}",
       "joined": "접속: {ago}",

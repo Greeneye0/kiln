@@ -16,6 +16,7 @@ export function listSentence(rows: ServerRow[], t: TFunction): string {
       case "update": parts.push(t("servers.list.say.busyUpdate", { name })); break;
       case "deploy": parts.push(t("servers.list.say.busyDeploy", { name })); break;
       case "create": parts.push(t("servers.list.say.busyCreate", { name })); break;
+      case "duplicate": parts.push(t("servers.duplicate.busy", { name })); break;
       case "backup": parts.push(t("servers.list.say.busyBackup", { name })); break;
       case "mods": parts.push(t("servers.list.say.busyMods", { name })); break;
       case "reset": parts.push(t("servers.reset.busy", { name })); break;

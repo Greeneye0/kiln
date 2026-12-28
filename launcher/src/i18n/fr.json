@@ -4337,6 +4337,60 @@
       "copyFailed": "Copie impossible",
       "openFailed": "Impossible d'ouvrir le dossier"
     },
+    "join": {
+      "title": "Rejoindre à",
+      "kind": {
+        "this-pc": "Ce PC",
+        "network": "Réseau domestique",
+        "vpn": "VPN",
+        "public": "Internet"
+      },
+      "port": "Port (UDP)",
+      "copyAddress": "Copier {address}",
+      "copyPort": "Copier le port {port}",
+      "copied": "Adresse copiée",
+      "portCopied": "Port copié",
+      "how": "Dans le jeu : « Join > Dedicated server > Search by IPv4 », puis l'une de ces adresses et le port.",
+      "stopped": "Le serveur y répond dès qu'il est lancé.",
+      "only": "Le serveur n'écoute que sur {address}, comme indiqué dans enshrouded_server.json.",
+      "outside": "Vos amis hors de chez vous ont besoin de votre adresse publique (votre routeur l'affiche) et du port UDP {port} redirigé vers ce PC.",
+      "outsidePublic": "Vos amis hors de chez vous utilisent l'adresse internet ; le port UDP {port} doit être ouvert dans le pare-feu de ce PC.",
+      "unread": "Impossible de lire les adresses pour rejoindre : {reason}"
+    },
+    "duplicate": {
+      "menu": "Dupliquer…",
+      "title": "Dupliquer {name}",
+      "action": "Dupliquer",
+      "copyName": "{name} (copie)",
+      "intro": "Crée un second serveur avec les mêmes fichiers du jeu, Kiln, mods et réglages, pour faire des essais. Il a son propre dossier, son port, ses identifiants et ses mots de passe ; les connexions, jetons et clés ne sont pas copiés.",
+      "folderHint": "Un dossier nouveau ou vide.",
+      "portTaken": "{name} utilise ce port. Choisissez-en un autre.",
+      "world": "Avec une copie du monde",
+      "worldHint": "Désactivé : la copie commence avec un nouveau monde. Activé : elle reçoit le monde tel qu'il est maintenant ; ensuite, les deux mondes évoluent séparément.",
+      "worldRunning": "Le serveur est lancé : la copie reçoit donc le monde de la dernière sauvegarde. Le serveur continue de tourner.",
+      "noWorld": "Ce serveur n'a pas encore de monde.",
+      "size": "La copie fait {size}.",
+      "sizeFree": "La copie fait {size} ; il y a {free} de libre à cet endroit.",
+      "sizeTight": "La copie fait {size} et il n'y a que {free} de libre à cet endroit. Elle ne tient que si le disque peut partager des fichiers entre les deux serveurs (btrfs, XFS) ; Kiln vérifie avant de copier.",
+      "cant": "Ce serveur ne peut pas être dupliqué",
+      "flowTitle": "Duplication en tant que {name}",
+      "step": "Copier les fichiers du jeu, Kiln, les mods et les réglages",
+      "stepWorld": "Copier les fichiers du jeu, Kiln, les mods, les réglages et le monde",
+      "done": "{name} est prêt",
+      "what": "Duplication",
+      "recent": "Dupliqué en {time}.",
+      "word": "Duplication en cours",
+      "busy": "{name} : duplication en cours",
+      "keepsGoing": "Vous pouvez fermer ceci, la copie continue : Dupliquer la rouvre.",
+      "cancel": "Annuler",
+      "nothingLeft": "Il ne reste rien de la copie, et {name} est comme avant.",
+      "shared": "Le disque partage les fichiers inchangés entre les deux serveurs : la copie ne prend presque pas de place.",
+      "passwords": "Les groupes de joueurs ont de nouveaux mots de passe : consultez les réglages de la copie.",
+      "leftOut": {
+        "one": "{count} donnée de connexion n'a pas été copiée",
+        "other": "{count} données de connexion n'ont pas été copiées"
+      }
+    },
     "control": {
       "copyAddress": "Copier l'adresse",
       "state": {
@@ -6346,7 +6400,8 @@
     "backUp": "Copier",
     "note": "Note",
     "optional": "Facultatif.",
-    "notePlaceholder": "avant le boss"
+    "notePlaceholder": "avant le boss",
+    "contents": "Dans cette copie de secours : {saves}."
   },
   "sfSelfHostedNotice": {
     "title": "Le chargeur propre à ShroudForge est installé",
@@ -11339,7 +11394,8 @@
       "whatsNew": "Nouveautés"
     },
     "last": {
-      "kicker": "Dernière partie",
+      "line": "Dernière partie : {world} - {date}",
+      "lineShort": "Dernière partie : {world}",
       "world": "Emplacement de monde {n}",
       "played": "Joué : {ago}",
       "joined": "Rejoint : {ago}",

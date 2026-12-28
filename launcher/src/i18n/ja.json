@@ -4390,6 +4390,59 @@
       "copyFailed": "コピーできませんでした",
       "openFailed": "フォルダーを開けませんでした"
     },
+    "join": {
+      "title": "参加先",
+      "kind": {
+        "this-pc": "この PC",
+        "network": "ホームネットワーク",
+        "vpn": "VPN",
+        "public": "インターネット"
+      },
+      "port": "ポート (UDP)",
+      "copyAddress": "{address} をコピー",
+      "copyPort": "ポート {port} をコピー",
+      "copied": "アドレスをコピーしました",
+      "portCopied": "ポートをコピーしました",
+      "how": "ゲーム内で「Join > Dedicated server > Search by IPv4」を開き、このアドレスのいずれかとポートを入力します。",
+      "stopped": "サーバーは起動すると、そこで応答します。",
+      "only": "enshrouded_server.json の設定により、サーバーは {address} でのみ待ち受けます。",
+      "outside": "自宅の外のフレンドには、あなたのグローバルアドレス (ルーターで確認できます) と、この PC に転送された UDP ポート {port} が必要です。",
+      "outsidePublic": "自宅の外のフレンドはインターネットのアドレスを使います。この PC のファイアウォールで UDP ポート {port} を開いておく必要があります。",
+      "unread": "参加用のアドレスを読み取れませんでした: {reason}"
+    },
+    "duplicate": {
+      "menu": "複製…",
+      "title": "{name} を複製",
+      "action": "複製",
+      "copyName": "{name} (コピー)",
+      "intro": "同じゲームファイル、Kiln、モッド、設定を持つ 2 つ目のサーバーを作り、いろいろ試せるようにします。フォルダー、ポート、ID、パスワードは専用のものになり、ログイン、トークン、キーはコピーされません。",
+      "folderHint": "新しいフォルダーか空のフォルダー。",
+      "portTaken": "{name} がこのポートを使っています。別のポートを選んでください。",
+      "world": "ワールドのコピーも含める",
+      "worldHint": "オフにすると、コピーは新しいワールドで始まります。オンにすると、今のワールドを受け取り、その後は 2 つのワールドが別々に進みます。",
+      "worldRunning": "サーバーは実行中のため、コピーは最後に保存されたワールドを受け取ります。サーバーは動き続けます。",
+      "noWorld": "このサーバーにはまだワールドがありません。",
+      "size": "コピーのサイズは {size} です。",
+      "sizeFree": "コピーのサイズは {size} です。保存先の空きは {free} です。",
+      "sizeTight": "コピーのサイズは {size} ですが、保存先の空きは {free} しかありません。ディスクが両方のサーバーでファイルを共有できる場合 (btrfs、XFS) にだけ収まります。Kiln はコピーの前に確認します。",
+      "cant": "このサーバーは複製できません",
+      "flowTitle": "{name} として複製中",
+      "step": "ゲームファイル、Kiln、モッド、設定をコピー",
+      "stepWorld": "ゲームファイル、Kiln、モッド、設定、ワールドをコピー",
+      "done": "{name} の準備ができました",
+      "what": "複製",
+      "recent": "複製しました（{time}）。",
+      "word": "複製中",
+      "busy": "{name} は複製中",
+      "keepsGoing": "閉じても続行します。「複製」でもう一度開けます。",
+      "cancel": "キャンセル",
+      "nothingLeft": "コピーは何も残っておらず、{name} は元のままです。",
+      "shared": "変更のないファイルはディスク上で両方のサーバーが共有するため、コピーはほとんど容量を使いません。",
+      "passwords": "プレイヤーグループには新しいパスワードが付きました。コピーの設定で確認できます。",
+      "leftOut": {
+        "other": "ログイン情報 {count} 件はコピーされませんでした"
+      }
+    },
     "control": {
       "copyAddress": "アドレスをコピー",
       "state": {
@@ -6357,7 +6410,8 @@
     "backUp": "バックアップ",
     "note": "メモ",
     "optional": "任意です。",
-    "notePlaceholder": "ボス戦の前"
+    "notePlaceholder": "ボス戦の前",
+    "contents": "このバックアップの内容：{saves}。"
   },
   "sfSelfHostedNotice": {
     "title": "ShroudForge 独自のローダーがインストールされています",
@@ -11246,7 +11300,8 @@
       "whatsNew": "新機能"
     },
     "last": {
-      "kicker": "前回のプレイ",
+      "line": "前回のプレイ: {world} - {date}",
+      "lineShort": "前回のプレイ: {world}",
       "world": "ワールドスロット {n}",
       "played": "プレイ: {ago}",
       "joined": "参加: {ago}",

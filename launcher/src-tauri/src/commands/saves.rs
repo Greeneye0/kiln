@@ -5,7 +5,7 @@
 use crate::state::{blocking, dirs};
 use kiln_manage::Error;
 use kiln_manage::saves::archive::{
-    self, ArchiveSlotResult, LogicalSaveSlot, OldSaveCopies, RestoreArchiveResult, SaveArchive,
+    self, ArchiveSlotResult, BackupSlot, LogicalSaveSlot, OldSaveCopies, RestoreArchiveResult, SaveArchive,
     SlotOccupancy,
 };
 use kiln_manage::saves::profile_saves::{self, ProfileSavesStatus, SeedMode, SetIsolationResult};
@@ -132,6 +132,11 @@ pub async fn saves_archive(
         Ok(res)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn saves_backup_slots(game_id: String, backup_id: String) -> Result<Vec<BackupSlot>, Error> {
+    blocking(move || archive::backup_slots(&dirs()?, &crate::state::game(&game_id)?, &backup_id)).await
 }
 
 #[tauri::command]

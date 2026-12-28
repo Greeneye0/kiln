@@ -4350,6 +4350,59 @@
       "copyFailed": "无法复制",
       "openFailed": "无法打开文件夹"
     },
+    "join": {
+      "title": "加入地址",
+      "kind": {
+        "this-pc": "此电脑",
+        "network": "家庭网络",
+        "vpn": "VPN",
+        "public": "互联网"
+      },
+      "port": "端口（UDP）",
+      "copyAddress": "复制 {address}",
+      "copyPort": "复制端口 {port}",
+      "copied": "已复制地址",
+      "portCopied": "已复制端口",
+      "how": "在游戏中打开“Join > Dedicated server > Search by IPv4”，然后输入其中一个地址和端口。",
+      "stopped": "服务器运行后会在这些地址响应。",
+      "only": "根据 enshrouded_server.json 的设置，服务器只在 {address} 上监听。",
+      "outside": "不在你家网络中的朋友需要你的公网地址（可在路由器中查看），并且 UDP 端口 {port} 要转发到此电脑。",
+      "outsidePublic": "不在你家网络中的朋友使用互联网地址；此电脑的防火墙必须开放 UDP 端口 {port}。",
+      "unread": "无法读取加入地址：{reason}"
+    },
+    "duplicate": {
+      "menu": "创建副本…",
+      "title": "创建 {name} 的副本",
+      "action": "创建副本",
+      "copyName": "{name}（副本）",
+      "intro": "创建第二个服务器，使用相同的游戏文件、Kiln、模组和设置，方便你做各种尝试。它有自己的文件夹、端口、ID 和密码；登录信息、令牌和密钥不会被复制。",
+      "folderHint": "新文件夹或空文件夹。",
+      "portTaken": "{name} 正在使用此端口。请选择其他端口。",
+      "world": "包含世界的副本",
+      "worldHint": "关闭时，副本从新世界开始。开启时，副本会得到当前状态的世界；此后两个世界各自发展。",
+      "worldRunning": "服务器正在运行，因此副本会得到最近一次保存的世界。服务器会继续运行。",
+      "noWorld": "此服务器还没有世界。",
+      "size": "副本大小为 {size}。",
+      "sizeFree": "副本大小为 {size}；目标位置可用空间为 {free}。",
+      "sizeTight": "副本大小为 {size}，而目标位置只有 {free} 可用空间。只有磁盘能在两个服务器之间共享文件（btrfs、XFS）时才放得下；Kiln 会在复制前检查。",
+      "cant": "无法创建此服务器的副本",
+      "flowTitle": "正在创建副本 {name}",
+      "step": "复制游戏文件、Kiln、模组和设置",
+      "stepWorld": "复制游戏文件、Kiln、模组、设置和世界",
+      "done": "{name} 已就绪",
+      "what": "创建副本",
+      "recent": "已创建副本，用时 {time}。",
+      "word": "正在创建副本",
+      "busy": "正在创建副本 {name}",
+      "keepsGoing": "可以关闭此窗口，复制会继续进行：点击“创建副本”可再次打开。",
+      "cancel": "取消",
+      "nothingLeft": "副本没有留下任何内容，{name} 保持原样。",
+      "shared": "磁盘会在两个服务器之间共享未更改的文件，因此副本几乎不占用空间。",
+      "passwords": "玩家组有了新密码：请在副本的设置中查看。",
+      "leftOut": {
+        "other": "{count} 项登录信息未复制"
+      }
+    },
     "control": {
       "copyAddress": "复制地址",
       "state": {
@@ -6317,7 +6370,8 @@
     "backUp": "备份",
     "note": "备注",
     "optional": "选填。",
-    "notePlaceholder": "挑战首领前"
+    "notePlaceholder": "挑战首领前",
+    "contents": "此备份包含：{saves}。"
   },
   "sfSelfHostedNotice": {
     "title": "已安装 ShroudForge 自带的加载器",
@@ -11248,7 +11302,8 @@
       "whatsNew": "新功能"
     },
     "last": {
-      "kicker": "上次游玩",
+      "line": "上次游玩：{world} - {date}",
+      "lineShort": "上次游玩：{world}",
       "world": "世界槽位 {n}",
       "played": "游玩于 {ago}",
       "joined": "加入于 {ago}",
