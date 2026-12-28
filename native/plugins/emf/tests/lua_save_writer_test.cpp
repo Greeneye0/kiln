@@ -73,6 +73,18 @@ int main() {
         FakeDisk d;
         SaveWriter w;
         w.start(d.hooks());
+        check(w.flush(500, true) == 0 && w.closed(), "closing the world also closes an empty writer");
+        bool failed = false;
+        check(!w.put("m", L"a", "stale", &failed) && failed && d.writes() == 0,
+              "a late handoff is refused, including a synchronous fallback");
+        w.server_step();
+        check(!w.closed() && w.put("m", L"b", "next", &failed) && !failed && w.stop(5000) == 0 &&
+                  d.writes() == 1 && d.at(L"b") == "next", "the next server can save again");
+    }
+    {
+        FakeDisk d;
+        SaveWriter w;
+        w.start(d.hooks());
         d.fails = true;
         w.put("one", L"C:\\Game\\config\\keeper\\000a.txt", "old");
         check(w.flush(5000) == 1, "the first write failed");

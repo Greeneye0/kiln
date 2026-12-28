@@ -50,7 +50,7 @@ public:
     // so a C++ mod's WorldFile has exactly the same layout and still writes synchronously.
     struct Later {
         virtual ~Later() = default;
-        // False: the caller writes here. When accepted, failed describes the preceding write at handoff.
+        // False: write here unless failed (the world closed). When accepted, failed describes the preceding write.
         virtual bool put(const std::string& mod, const std::wstring& file, const std::string& text, bool& failed) = 0;
         virtual bool waiting(const std::wstring& file, std::string& text) = 0;
         virtual bool failing(const std::wstring& file) = 0;
@@ -204,6 +204,7 @@ private:
     // True once the file is written or queued. A previous failure is reported even when a newer text was accepted.
     bool write_whole(Later* later, const std::wstring& file, const std::string& text, std::wstring& failed, bool& previous) {
         if (later && later->put(mod_, file, text, previous)) return true;
+        if (previous) return false;  // refused, not a request for a synchronous write
         if (!(later ? later->write : &write_file)(file, text)) {
             if (failed != file) {  // once per file, not on every save
                 failed = file;

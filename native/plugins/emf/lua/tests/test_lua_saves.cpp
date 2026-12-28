@@ -180,6 +180,28 @@ TEST_CASE("lua saves: a world step does not wait for the disk, and the text arri
     CHECK(on_disk(r.players_file) == "emf players 1\n0x00000000000000aa 4\nhp=5\n");
 }
 
+TEST_CASE("lua saves: a late callback after world stop cannot overwrite the previous world") {
+    SaveRig r(L"saves_closed");
+    REQUIRE(r.host.start_saves());
+    r.load(1);
+    CHECK(r.reply("keeper.save home") == "true");
+    CHECK(r.reply("keeper.pset 0xaa home") == "true");
+    REQUIRE(r.host.flush_saves(5000, true) == 0u);  // the server world stops
+    // The core still reports the old session number until a new server world starts. Less than 2 s has passed.
+    r.host.tick(kClient);
+    CHECK(r.reply("keeper.save wrong") == "false");
+    CHECK(r.reply("keeper.pset 0xaa wrong") == "false");
+    CHECK(r.reply("keeper.pget 0xaa") == "nil");
+    r.fake.session = 2;
+    r.load(2);
+    CHECK(r.reply("keeper.save next") == "true");
+    CHECK(r.reply("keeper.pset 0xaa next") == "true");
+    REQUIRE(r.host.flush_saves(5000) == 0u);
+    CHECK(on_disk(r.world_file) == "home");
+    CHECK(on_disk(r.players_file) == "emf players 1\n0x00000000000000aa 4\nhome\n");
+    CHECK(on_disk(r.config + L"\\keeper\\0002.txt") == "next");
+}
+
 TEST_CASE("lua saves: 200 saves in a row: the last text is on the disk, and few writes were made") {
     SaveRig r(L"saves_many");
     REQUIRE(r.host.start_saves());

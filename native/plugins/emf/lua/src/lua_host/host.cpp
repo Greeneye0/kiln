@@ -710,7 +710,8 @@ int l_save_world_data(lua_State* L) {
     Script* s = script_of(L);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 1, &n);
-    const bool saved = s->file && s->world_delivered == s->loads && s->file->save_with(&s->host->saves_later, std::string(text, n));
+    const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
+                       s->file->save_with(&s->host->saves_later, std::string(text, n));
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -739,7 +740,7 @@ int l_player_data(lua_State* L) {
     Script* s = script_of(L);
     const uint64_t account = account_arg(L, 1);
     const auto text =
-        s->file && account && s->world_delivered == s->loads ? s->file->player(account) : std::nullopt;
+        s->file && account && s->world_delivered == s->loads && !s->host->saves.closed() ? s->file->player(account) : std::nullopt;
     if (text) lua_pushlstring(L, text->data(), text->size());
     else lua_pushnil(L);
     return 1;
@@ -752,8 +753,8 @@ int l_save_player_data(lua_State* L) {
     const uint64_t account = account_arg(L, 1);
     size_t n = 0;
     const char* text = luaL_checklstring(L, 2, &n);
-    const bool saved =
-        s->file && s->world_delivered == s->loads && s->file->save_player_with(&s->host->saves_later, account, std::string(text, n));
+    const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
+                       s->file->save_player_with(&s->host->saves_later, account, std::string(text, n));
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -1230,7 +1231,10 @@ void Host::tick_body(EmfWorld* world) {
     if (!h.rechecked.exchange(true)) h.recheck();
     const uint64_t now = GetTickCount64();
     const bool server = kind == EMF_WORLD_SERVER;
-    if (server) h.server_seen = now;
+    if (server) {
+        h.saves.server_step();
+        h.server_seen = now;
+    }
     const uint64_t server_at = h.server_seen.load();
     // a server step this second (one stored after this step read its clock counts too)
     const bool hosting_now = server_at != 0 && (now < server_at || now - server_at < 1000);
@@ -1486,7 +1490,8 @@ bool Host::start_saves(const SaveHooks* tests) {
     SaveHooks hooks = tests ? *tests : SaveHooks{};
     if (!hooks.write) hooks.write = h.saves_later.write;
     hooks.failed = [&h](const std::string& mod, const std::wstring& file) {
-        h.api->log(mod.c_str(), "could not write %s: its newest data is kept and tried again (further failures for it are not logged)",
+        h.api->log(mod.c_str(), "could not write %s: its newest data is kept and tried again. Check free space and write access "
+                                "to the folder (further failures for this file are not logged)",
                    utf8(file).c_str());
     };
     hooks.slow = [&h](const std::string& mod, const std::wstring& file, double ms, bool waited) {
@@ -1508,7 +1513,7 @@ bool Host::start_saves(const SaveHooks* tests) {
     return h.saves.start(std::move(hooks));
 }
 
-size_t Host::flush_saves(uint32_t timeout_ms) { return impl_->saves.flush(timeout_ms); }
+size_t Host::flush_saves(uint32_t timeout_ms, bool closing) { return impl_->saves.flush(timeout_ms, closing); }
 
 size_t Host::stop_saves(uint32_t timeout_ms) { return impl_->saves.stop(timeout_ms); }
 

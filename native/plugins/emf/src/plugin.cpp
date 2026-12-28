@@ -181,8 +181,8 @@ void KILN_CALL on_world_event(const KilnWorldEvent* e, void*) {
         environment_hits_world_stopping();
         events_world_stopping();
         components_world_stopping();
-        // The Lua mods' saved data is on the disk before the world is gone. This is the last sure moment before a normal
-        // exit: on native Windows a plugin's on_unload is not called (kiln_api.h).
+        // Close this world's Lua saves and give queued files time to finish. On native Windows a plugin's
+        // on_unload is off by default (kiln_api.h).
         if (const auto* saves = lua_saves.load(std::memory_order_acquire))
             lua_saves_left(saves->flush(saves->self, 5000), "the server world stops");
     }

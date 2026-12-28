@@ -73,7 +73,7 @@ extern "C" __declspec(dllexport) const emf::lua::SavesApi* kiln_emf_saves_v1() {
         },
         [](void* host, uint32_t timeout_ms) -> uint32_t {
             try {
-                return static_cast<uint32_t>(static_cast<Host*>(host)->flush_saves(timeout_ms));
+                return static_cast<uint32_t>(static_cast<Host*>(host)->flush_saves(timeout_ms, true));
             } catch (...) {
                 return 1;
             }

@@ -20,6 +20,7 @@
 // Portable (std::thread): native/plugins/emf/tests/lua_save_writer_test.cpp runs it on Linux.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -76,11 +77,15 @@ public:
         return true;
     }
 
-    // Takes `text` over as the newest of `file`. False without a thread: nothing was taken.
+    // False without a thread: write here. False with *failed: the world closed before handoff, refuse the write.
     bool put(const std::string& mod, const std::wstring& file, const std::string& text, bool* failed = nullptr) {
         auto newest = std::make_shared<const std::string>(text);
         {
             std::lock_guard<std::mutex> l(m_);
+            if (closed_) {
+                if (failed) *failed = true;
+                return false;
+            }
             if (!alive_ || (stopping_ && files_.empty())) return false;
             const auto [it, first] = files_.try_emplace(file, File{mod, newest});
             if (first) it->second.turn = ++turns_;
@@ -118,9 +123,16 @@ public:
         return true;
     }
 
+    // The core keeps the previous session number between worlds. Close admission under the lock put takes,
+    // so a callback on another thread cannot slip a write in just after the last flush.
+    bool closed() const { return closed_.load(); }
+    void server_step() {
+        if (closed_) closed_ = false;
+    }
     // Both: at most `ms`; how many files are not on the disk after it.
-    size_t flush(uint32_t ms) {
+    size_t flush(uint32_t ms, bool closing = false) {
         std::unique_lock<std::mutex> l(m_);
+        if (closing) closed_ = true;
         return flush_until(l, Clock::now() + std::chrono::milliseconds(ms));
     }
     size_t stop(uint32_t ms) {
@@ -259,6 +271,7 @@ private:
     std::function<void()> job_;
     uint64_t turns_ = 0;
     uint32_t flushing_ = 0;
+    std::atomic<bool> closed_{false};
     bool alive_ = false, stopping_ = false, abandoned_ = false;
     std::thread thread_;
 };

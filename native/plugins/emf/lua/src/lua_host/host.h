@@ -54,7 +54,7 @@ public:
     // stop_saves before the process ends. Both wait at most timeout_ms and give the number of files still not on the
     // disk. False: the thread did not start, and every save is written at once, as without this call.
     bool start_saves(const SaveHooks* tests = nullptr);
-    size_t flush_saves(uint32_t timeout_ms);
+    size_t flush_saves(uint32_t timeout_ms, bool closing = false);
     size_t stop_saves(uint32_t timeout_ms);
     // What writes one of those files, at once or on the thread (default emf::WorldFile::write_file; tests use their own).
     void set_file_write(bool (*write)(const std::wstring& file, const std::string& text));
