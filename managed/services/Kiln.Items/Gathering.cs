@@ -184,7 +184,7 @@ public sealed class GatherReward
     /// <exception cref="ArgumentException"><paramref name="item"/> is none.</exception>
     public GatherLine Add(ItemId item, int amount)
     {
-        if (item.IsNone) throw new ArgumentException("GatherReward.Add needs an item", nameof(item));
+        if (Open && item.IsNone) throw new ArgumentException("GatherReward.Add needs an item", nameof(item));
         var line = new GatherLine(this, new GatherNative.Line { Origin = -1, Change = GatherNative.ChangeItem }, item, amount, default, 0);
         if (!Open) return line;
         _lines.Add(line);
@@ -294,9 +294,10 @@ public static unsafe class Gathering
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable OnReward(Action<GatherReward> handler, int priority = 0)
     {
+        if (!ModContext.TryCaller("Gathering.OnReward", System.Reflection.Assembly.GetCallingAssembly(), out var mod, handler)
+            || mod is { Unloading: true }) return GatherDispatch.Nothing;
         ArgumentNullException.ThrowIfNull(handler);
-        return ModContext.TryCaller("Gathering.OnReward", System.Reflection.Assembly.GetCallingAssembly(), out var mod, handler)
-            ? GatherDispatch.Add(handler, priority, mod) : GatherDispatch.Nothing;
+        return GatherDispatch.Add(handler, priority, mod);
     }
 
     /// <summary>The reward as a handler sees it, from kiln.gather's record.</summary>
@@ -310,7 +311,8 @@ public static unsafe class Gathering
         {
             var line = r->Lines[i];
             var (item, amount) = What(line);
-            var (gameItem, gameAmount) = line.Origin >= 0 && (uint)line.Origin < r->GameCount ? What(r->Game[line.Origin]) : default;
+            var (gameItem, gameAmount) = line.Origin < 0 || (uint)line.Origin >= r->GameCount ? default
+                : line.Change == GatherNative.ChangeKeep ? (item, amount) : What(r->Game[line.Origin]);
             reward.Take(new GatherLine(reward, line, item, amount, gameItem, gameAmount));
         }
         return reward;
@@ -329,12 +331,11 @@ public static unsafe class Gathering
         try
         {
             if (ReflectedResources.Get(template, "keen::ecs::TemplateResource") is not { } resource) return default;
-            for (var i = 0; i < resource.Count("components"); i++)
+            var count = resource.Count("components");
+            for (var i = 0; i < count; i++)
             {
                 if (resource.VariantType($"components[{i}]")?.QualifiedName != "keen::ecs::RuntimePickupItem") continue;
-                var data = $"components[{i}].data.";
-                return (new ItemId(Convert.ToUInt32(resource[data + "itemId"], CultureInfo.InvariantCulture)),
-                    Convert.ToInt32(resource[data + "amount"], CultureInfo.InvariantCulture));
+                return ReadPickup(i, path => resource[path]);
             }
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or KeyNotFoundException or InvalidCastException
@@ -343,6 +344,13 @@ public static unsafe class Gathering
             // no item can be named: the line stays the game's
         }
         return default;
+    }
+
+    internal static (ItemId, int) ReadPickup(int index, Func<string, object?> read)
+    {
+        var data = $"components[{index}].data.";
+        return (new ItemId(Convert.ToUInt32(read(data + "itemId"), CultureInfo.InvariantCulture)),
+            Convert.ToInt32(read(data + "pickupAmount"), CultureInfo.InvariantCulture));
     }
 }
 

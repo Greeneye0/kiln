@@ -275,6 +275,65 @@ public sealed unsafe class GatheringTests : IDisposable
     }
 
     [Fact]
+    public void Template_uses_the_game_pickup_fields_and_keeps_the_full_unsigned_amount()
+    {
+        Gathering.TemplateItem = _ => Gathering.ReadPickup(2, path => path switch
+        {
+            "components[2].data.itemId" => Wood.Value,
+            "components[2].data.pickupAmount" => ushort.MaxValue,
+            _ => throw new KeyNotFoundException(path)
+        });
+        using var sub = Gathering.OnReward(r => r.Lines[0].Amount *= 2);
+        var result = Run([TemplateLine(Loose, 0)], GatherSource.Node);
+        Assert.Equal([(Wood.Value, 131070u, 0, GatherNative.ChangeAmount)], Short(result));
+    }
+
+    [Fact]
+    public void Unloading_and_retired_calls_are_inert_even_with_bad_arguments_or_an_offline_service()
+    {
+        _a.BeginUnload();
+        _available = 0;
+        Gathering.OnReward(_ => { }).Dispose();
+        Gathering.OnReward(null!).Dispose();
+        _a.Retire();
+        Gathering.OnReward(null!).Dispose();
+        Assert.Empty(Listeners);
+    }
+
+    [Fact]
+    public void A_handler_can_end_itself_and_register_its_successor_for_the_next_reward()
+    {
+        IDisposable? self = null;
+        self = Gathering.OnReward(r =>
+        {
+            self!.Dispose();
+            Gathering.OnReward(next => next.Lines[0].Amount += 4);
+            r.Lines[0].Amount++;
+        });
+        Assert.Equal(2u, Assert.Single(Run([GameLine(Wood, 1, 0)])).Amount);
+        Assert.Equal(5u, Assert.Single(Run([GameLine(Wood, 1, 0)])).Amount);
+        Assert.Single(Listeners);
+    }
+
+    [Fact]
+    public void Unload_closes_admission_and_waits_for_a_handler_already_inside()
+    {
+        string? waiting = null;
+        var calls = 0;
+        Gathering.OnReward(r =>
+        {
+            ++calls;
+            waiting = _a.BeginUnload();
+            r.Lines[0].Amount++;
+        });
+        Assert.Equal(2u, Assert.Single(Run([GameLine(Wood, 1, 0)])).Amount);
+        Assert.NotNull(waiting);
+        Assert.Null(_a.UnloadWaitsFor());
+        Assert.Equal(1u, Assert.Single(Run([GameLine(Wood, 1, 0)])).Amount);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void Changing_it_after_the_handler_returned_does_nothing()
     {
         GatherReward? kept = null;
@@ -283,6 +342,7 @@ public sealed unsafe class GatheringTests : IDisposable
         kept!.Lines[0].Amount = 50;
         kept.Lines[0].Item = Resin;
         kept.Add(Resin, 5);
+        kept.Add(ItemId.None, 5);
         kept.Clear();
         Assert.False(kept.Remove(kept.Lines[0]));
         Assert.Equal((Wood, 1), (Assert.Single(kept.Lines).Item, kept.Lines[0].Amount));
