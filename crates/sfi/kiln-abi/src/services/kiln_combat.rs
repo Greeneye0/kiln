@@ -13,6 +13,7 @@ pub const KILN_ATTR_NONE: i32 = 0;
 pub const KILN_ATTR_OXYGEN: i32 = 5;
 pub const KILN_ATTR_SHROUD_TIME: i32 = 6;
 pub const KILN_ATTR_STAMINA: i32 = 2;
+pub const KILN_COMBAT_BLOCKED: i32 = 10;
 pub const KILN_COMBAT_DAMAGED: i32 = 3;
 pub const KILN_COMBAT_DIED: i32 = 4;
 pub const KILN_COMBAT_DROPS: i32 = 6;
@@ -20,6 +21,7 @@ pub const KILN_COMBAT_FALL: i32 = 8;
 pub const KILN_COMBAT_HEAL: i32 = 2;
 pub const KILN_COMBAT_HURT: i32 = 1;
 pub const KILN_COMBAT_KNOCKBACK: i32 = 7;
+pub const KILN_COMBAT_PARRIED: i32 = 11;
 pub const KILN_COMBAT_RESPAWNED: i32 = 5;
 pub const KILN_COMBAT_REVIVED: i32 = 9;
 pub const KILN_COMBAT_SERVICE: &[u8] = b"kiln.combat\0";
@@ -147,6 +149,8 @@ pub struct KilnCombatEvent {
     pub hit_shape_present: u8,
     pub reserved4: [u8; 3],
     pub hit_shape_name: [core::ffi::c_char; 64],
+    pub stamina: i32,
+    pub weapon_category_id: u32,
 }
 
 #[repr(C)]
@@ -179,7 +183,9 @@ pub struct KilnCombatStatus {
     pub regen: u8,
     pub attr_heals: u8,
     pub revives: u8,
-    pub reserved3: [u8; 4],
+    pub blocks: u8,
+    pub parries: u8,
+    pub reserved3: [u8; 2],
     pub falls_seen: u64,
     pub falls_canceled: u64,
     pub falls_modified: u64,

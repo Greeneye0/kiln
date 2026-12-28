@@ -14,11 +14,13 @@ internal static class EquipmentBoxes
     // The Character page's own slot grid in the game's UI units from the canvas middle, as the game draws it at 16:9
     // (docs/re/game-ui.md "The Character page's layout"). The boxes stand on that grid, left of the tool and ring slots:
     // column 1 is the first one left of them, rows 3 and 4 are theirs, and above those the stat labels reach 616 units out.
+    // The game's own glider is the inner one of the two tool slots (column -1). The cosmetic glider goes beside it, on the free
+    // side towards the character: on the other one the grappling hook is between them (HadToRegister's wish).
     // kiln-game-value: kept: measured on a picture of the page, not in the game's data; only places Kiln's boxes beside the game's (kiln#408, reviewed)
     private const float Side = 127, ColumnStep = 138, ToolColumn = -566, FirstRow = -401, RowStep = 172,
         ClearOfLabels = 640, UnderTabs = 80, EdgeMargin = 8, ClearOfMiddle = 160;
 
-    private const int LastRow = 4;
+    private const int LastRow = 4, GliderColumn = -2, GliderRow = 3;
     private const long StatusMs = 4000, OpenMs = 1500;
 
     private static readonly int[] RowOrder = [3, 4, 2, 1, 0];
@@ -130,11 +132,14 @@ internal static class EquipmentBoxes
 
     /// <summary>The boxes for <paramref name="slots"/> slots on an overlay of <paramref name="screenW"/> x
     /// <paramref name="screenH"/> pixels with the game's canvas <paramref name="game"/>, in reading order, each the size of
-    /// the game's own. As many as fit; then the last one is <see cref="More"/>. None where the game draws its page so large
-    /// that nothing is free.</summary>
-    internal static Spot[] Place(float screenW, float screenH, UiScaleInfo game, int slots, bool besidePanel = false)
+    /// the game's own. As many as fit; then the last one left of the page is <see cref="More"/>. None there where the game
+    /// draws its page so large that nothing is free. The slot at index <paramref name="glider"/> (-1: none of them) is the
+    /// cosmetic glider's: it always has the place beside the game's own glider, and the others stand as if it were not there.</summary>
+    internal static Spot[] Place(float screenW, float screenH, UiScaleInfo game, int slots, bool besidePanel = false, int glider = -1)
     {
         if (slots <= 0 || !(screenW >= 1 && screenH >= 1)) return [];
+        var hasGlider = glider >= 0 && glider < slots;
+        var others = hasGlider ? slots - 1 : slots;
         var (canvasW, canvasH) = EquipmentPanel.Canvas(screenW, screenH, game);
         float ux = screenW / canvasW, uy = screenH / canvasH;
         static float Left(int column) => ToolColumn - column * ColumnStep;
@@ -142,7 +147,7 @@ internal static class EquipmentBoxes
         var cells = new List<(int Column, int Row)>();
         void Take(int column, int row)
         {
-            if (cells.Count >= slots || (besidePanel && row < 3)) return;
+            if (cells.Count >= others || (besidePanel && row < 3)) return;
             float left = Left(column), top = Top(row);
             if (left < EdgeMargin - canvasW / 2 || top < UnderTabs - canvasH / 2 || top + Side > canvasH / 2 - EdgeMargin) return;
             if (row < 3 && left + Side > -ClearOfLabels) return;
@@ -159,16 +164,33 @@ internal static class EquipmentBoxes
         for (var column = 3; column <= 16; column++)
             foreach (var row in RowOrder)
                 Take(column, row);
-        cells.Sort(static (a, b) => a.Row != b.Row ? a.Row - b.Row : b.Column - a.Column);
-        var spots = new Spot[cells.Count];
-        for (var i = 0; i < spots.Length; i++)
-        {
-            var (column, row) = cells[i];
-            var box = new EquipmentPanel.Box(screenW / 2 + Left(column) * ux, screenH / 2 + Top(row) * uy, Side * ux, Side * uy);
-            spots[i] = new(box, i == spots.Length - 1 && slots > spots.Length ? More : i, column, row);
-        }
-        return spots;
+        static int ReadingOrder(int rowA, int columnA, int rowB, int columnB) => rowA != rowB ? rowA - rowB : columnB - columnA;
+        cells.Sort(static (a, b) => ReadingOrder(a.Row, a.Column, b.Row, b.Column));
+        Spot At(int column, int row, int slot) => new(new(screenW / 2 + Left(column) * ux, screenH / 2 + Top(row) * uy,
+            Side * ux, Side * uy), slot, column, row);
+        var spots = new List<Spot>(cells.Count + 1);
+        for (var i = 0; i < cells.Count; i++)
+            spots.Add(At(cells[i].Column, cells[i].Row,
+                i == cells.Count - 1 && others > cells.Count ? More : hasGlider && i >= glider ? i + 1 : i));
+        if (hasGlider) spots.Add(At(GliderColumn, GliderRow, glider));
+        spots.Sort(static (a, b) => ReadingOrder(a.Row, a.Column, b.Row, b.Column));
+        return [.. spots];
     }
+
+    /// <summary>The first slot with no box of its own: where the "more" box opens the page.</summary>
+    internal static int FirstHidden(Spot[] spots)
+    {
+        for (var slot = 0; ; slot++)
+        {
+            var has = false;
+            foreach (var spot in spots) has |= spot.Slot == slot;
+            if (!has) return slot;
+        }
+    }
+
+    /// <summary>The index of the cosmetic glider's slot in the sheet, -1 without one.</summary>
+    internal static int Glider(EquipmentSheet sheet) =>
+        Array.FindIndex(sheet.Slots, static s => s.FullId == CosmeticGliderSlot.FullId);
 
     private static bool Available(UiDraw ui) => !ui.MenuOpen && !Ui.MenuOpen && UiWidgets.Available && ui.HasLayout;
 
@@ -201,14 +223,16 @@ internal static class EquipmentBoxes
             return;
         }
         var panel = _panelAt is { } at && ui.FrameNumber - at <= 1;
-        var spots = Place(ui.Width, ui.Height, game, sheet.Slots.Length, panel);
+        var spots = Place(ui.Width, ui.Height, game, sheet.Slots.Length, panel, Glider(sheet));
+        if (!_noRoomSaid && spots.Length < sheet.Slots.Length && !Array.Exists(spots, static s => s.Slot == More))
+        {
+            UiEngine.Log(LogLevel.Info, "Equipment boxes: no room on the Character page at this game UI size; " +
+                "the Equipment button and its key still open the page");
+            _noRoomSaid = true;
+        }
         if (spots.Length == 0)
         {
             if (visit.Focused) visit.Focus(false);  // nothing to reach
-            if (!_noRoomSaid)
-                UiEngine.Log(LogLevel.Info, "Equipment boxes: no room on the Character page at this game UI size; " +
-                    "the Equipment button and its key still open the page");
-            _noRoomSaid = true;
             return;
         }
         Show(ui, visit, sheet, spots, game, confirmed, mousePressed, input.Device == UiInputDevice.Gamepad);
@@ -328,7 +352,7 @@ internal static class EquipmentBoxes
         foreach (var spot in shown)
         {
             var more = spot.Slot == More;
-            var index = more ? spots.Length - 1 : spot.Slot;  // the "more" box opens the page at the first hidden slot
+            var index = more ? FirstHidden(spots) : spot.Slot;  // the "more" box opens the page at the first hidden slot
             var s = sheet.Slots[index];
             var key = Key(sheet, spot);
             var empty = more || s.Item.IsNone;
@@ -400,7 +424,8 @@ internal static class EquipmentBoxes
 
     // One line under the boxes: what became of the last click or move, else the name of the box the pad is on or how to
     // reach the boxes with it. Under the game's last slot row it ends before the middle of the page, where the game's own
-    // button is; higher up (lastRow false) it stays left of the game's tool and ring slots.
+    // button is; higher up (lastRow false) it stays left of the game's tool and ring slots. With nothing but the cosmetic glider
+    // it goes between those two rows, up to the middle too.
     private static void Line(UiDraw ui, EquipmentSheet sheet, EquipmentPanel.Box around, bool lastRow, (float X, float Y) units,
         UiNative.Popups? popups, string? other)
     {
@@ -412,9 +437,10 @@ internal static class EquipmentBoxes
         if (string.IsNullOrEmpty(line)) line = other;
         if (string.IsNullOrEmpty(line)) return;
         var font = .8f * NavigationHeader.BodyFont(ui);
-        float pad = font * .4f, edge = EdgeMargin * units.X;
-        var right = ui.Width / 2 + (lastRow ? -ClearOfMiddle : ToolColumn - EdgeMargin) * units.X;
-        var wrap = Math.Max(font * 6, right - (lastRow ? around.X : edge) - 2 * pad);
+        float pad = font * .4f, edge = EdgeMargin * units.X, tools = ui.Width / 2 + ToolColumn * units.X;
+        var inside = around.X > tools;
+        var right = lastRow || inside ? ui.Width / 2 - ClearOfMiddle * units.X : tools - edge;
+        var wrap = Math.Max(font * 6, right - (inside ? tools : lastRow ? around.X : edge) - 2 * pad);
         var size = EquipmentStyle.Measure(ui, line, font, wrap);
         var box = new EquipmentPanel.Box(Math.Max(edge, Math.Min(around.X, right - size.Width - 2 * pad)),
             Math.Min(around.Y + around.H + pad, ui.Height - size.Height - 2 * pad), size.Width + 2 * pad, size.Height + pad);

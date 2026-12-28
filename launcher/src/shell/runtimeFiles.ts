@@ -3,9 +3,10 @@
 // install::status lists both in `modified` and the gone ones again in `missingFiles`. A missing file is put back by
 // installing the same bundle again (Runtime's Repair); a changed file can be repaired too, with its old bytes kept.
 import type { InstallState, KilnError, Platform } from "../api/commands";
+import { REPOSITORY } from "../repository";
 
 /** The player docs' Antivirus section (docs/kiln/launcher/app.md), linked from Runtime's banner. */
-export const ANTIVIRUS_DOCS = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/launcher/app.md#antivirus";
+export const ANTIVIRUS_DOCS = `${REPOSITORY}/blob/main/docs/kiln/launcher/app.md#antivirus`;
 
 export interface FileProblems {
   /** Receipt files not in the game folder. */

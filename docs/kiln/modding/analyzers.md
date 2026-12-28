@@ -51,7 +51,8 @@ Other KILN codes:
   material's: [materials.md](materials.md#its-shader)).
   Since 0.2.0-dev.33.34 `kiln pack` looks at the files of the package: **KILN047** (error) is a file a cook made from the game's
   own models (a `.region`, a bone set's `.skeleton`; keep `assets/cooked/**` in `KilnPackExclude`), and **KILN048** (warning) a
-  glTF that still holds `reference_body`, the game's body that `kiln skeleton player` puts in (delete it from the file).
+  glTF that still holds what `kiln skeleton` puts in to model around: the game's body (`reference_body`), and since 1.0 a glider's wing and
+  its animations (`reference_wing`, `reference_fly` and so on). Delete them from the file.
   Since 0.2.0-dev.33.40 **KILN049** (warning) is a material's PNG that is nowhere in the project, and **KILN050** (warning) an effect's
   ([packages.md](packages.md#which-files-are-packed)).
 - **KILN190** to **KILN193**, **KILN198** are the game-id generator's notes (catalogs.md).
@@ -968,7 +969,7 @@ The guide: [registries/README.md](registries/README.md).
 
 <a id="kilnx032"></a>
 ## KILNX032: the Gate (retired in 1.0.0)
-**What.** `Kiln.Gate` (`Gate`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
+**What.** `Kiln.Gate` (`Gate`, `GateRaw`, `GateField<T>`, `GateTransaction`, `GateActions`, the generated instance registries and
 `AssetRegistry`; [gate.md](../services/gate.md)) was `[Experimental("KILNX032")]` from 0.2.0-dev.32 until 1.0.0. It is normal API
 since mod API 1.0.0; an existing suppression is harmless and can go. On an older SDK, opt in with
 `<NoWarn>$(NoWarn);KILNX032</NoWarn>`.

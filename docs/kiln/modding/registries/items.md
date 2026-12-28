@@ -124,6 +124,7 @@ Groups of fields:
 | `placedMaterial` | ref materials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The building material a block item places (a wall, floor or roof block); absent for an item that places no building material. |
 | `placedTerrain` | ref terrainMaterials, optional | now | read-only | 0.1.8 | mapped | serverOnly | The terrain material a terrain item places (soil, stone, sand); absent for an item that places no terrain material. |
 | `ammunition` | enum (none, arrow, spell, fishingBait) | now | read-only | 0.1.9 | mapped | serverOnly | The kind of ammunition the item is (an arrow, a spell, a bait) or, for a weapon or a rod, the kind it shoots (a bow: arrow, a staff: spell); none for every other item. Select by it with a where: {"ammunition": "spell"}. |
+| `itemClass` | enum (none, warrior, mage, ranger) | now | set | 1.0.0 | mapped | now | The class the item is for. The game uses it for item lists and what the screen shows of an item, and nothing on the server was found that reads it: a change gives nobody a bonus and stops nobody from using the item. none: the game names no class, which is so for its gliders, vanity pieces, weapons and a few armour sets, so a list of items is the way to tell those apart. Mods read it with Items.ClassOf. Not a skill's class numbers. |
 | `fishingRod.shoeWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on boot/shoe catch chance when fishing with this rod (0 disables shoe weight scaling; 1 = normal). |
 | `fishingRod.trashWeightFactor` | float 0..1000 | now | number | 1.0.0 | mapped | serverOnly | Multiplier on trash/treasure catch chance when fishing with this rod (1 = normal). |
 | `fishingBait.boosts` | list of entries, at most 512 | restart | list | 1.0.0 | mapped | serverOnly | Fish weight multipliers applied when casting with this bait (supports adding, removing and replacing entries at GameStart). |
@@ -186,6 +187,11 @@ An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact confi
   item's own rows, and a relative edit is refused there (the item has no number to change). The whole-number ones refuse a
   fraction (`not_exact`). An item that applies a buff with its own amount replaces the buff's `magnitude` ([buffs](buffs.md)):
   edit the item's field.
+
+`itemClass` (since Kiln 1.0) is the class the game names for an item: `none`, `warrior`, `mage` or `ranger`. The game uses it for
+item lists and for what the screen shows, and mods read it with `Items.ClassOf`. We found nothing on the server that reads it, so
+changing it gives nobody a bonus. The game names no class for its vanity pieces, gliders and weapons, for some shields and for
+some armour sets: they read `none`. A 0.2.0-dev.33.x Kiln doesn't know the field and leaves such an edit out.
 
 Weapon and gear attributes (items 0.1.10, attr-gear), any item, the game's own included, the tooltip following:
 

@@ -240,7 +240,12 @@ internal static partial class Compiler
             CharacterPresetBlock p => DefineCharacterPreset(ctx, low, name, p),
             _ => DefineItemBlock(ctx, low, name, block) ?? DefineAbilityBlock(ctx, low, name, block) ?? DefineScreenBlock(ctx, low, name, block) ?? DefineNpcBlock(ctx, low, name, block) ?? DefineQuestBlock(ctx, low, name, block) ?? DefineUiBlock(ctx, low, name, block) ?? DefinePetBlock(ctx, low, name, block) ?? DefineTamingBlock(ctx, low, name, block) ?? DefineBoneBlock(ctx, low, name, block) ?? throw new BlockError(label, null, $"{typeof(T).Name} is not a block Kiln can compile yet"),
         };
-        if (block is ITweakable { Tweak.Count: > 0 } tweak) low.Tweak(label, block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items", handle.GameName, tweak.Tweak);
+        NameItemClass(ctx, low, handle.GameName, block);
+        if (block is ITweakable { Tweak.Count: > 0 } tweak)
+        {
+            var section = block is StatusBlock ? "buffs" : block is PerkBlock ? "perks" : "items";
+            low.Tweak(label, section, handle.GameName, tweak.Tweak, block is CosmeticBlock { Slot: CosmeticSlot.Glider } ? ctx : null);
+        }
         if (ctx.Tolerated.Count > 0)
         {
             low.Tolerated.AddRange(ctx.Tolerated);
@@ -1156,12 +1161,24 @@ internal sealed class Lowered(ModBlocks mod)
     }
 
     /// <summary>What the author set below the block: applied with the block's other rules, after them.</summary>
-    public void Tweak(string block, string section, string entry, FieldValues values)
+    public void Tweak(string block, string section, string entry, FieldValues values, BlockContext? cosmeticGlider = null)
     {
         try { values.Require(section, "tweak"); }
         catch (ArgumentException e) { throw new BlockError(block, "tweak", e.Message); }
         var rules = new JsonObject();
-        foreach (var (path, value) in values.Json) rules[path] = value.DeepClone();
+        foreach (var (path, value) in values.Json)
+        {
+            // This runs after the starter's equipment type was cleared. Restoring it would give the
+            // cosmetic the starter's real flight stats. Other tweaks, including the wing, still apply.
+            if (cosmeticGlider != null && (path.Equals("equipment.slot", StringComparison.OrdinalIgnoreCase) ||
+                                          path.Equals("equipment", StringComparison.OrdinalIgnoreCase)))
+            {
+                cosmeticGlider.Warn("tweak." + path, "a cosmetic glider cannot be equipped in the game's own slot. Kiln ignores this field.");
+                continue;
+            }
+            rules[path] = value.DeepClone();
+        }
+        if (rules.Count == 0) return;
         _rules.Add((section, entry, rules));
         Json[section == "templates" ? "templateTweak" : "tweak"] = rules.DeepClone();
     }

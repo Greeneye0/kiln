@@ -1362,14 +1362,19 @@ void ember_item_fields(const std::string& dir) {
 void ember_selectors(const std::string& dir) {
     Fixture f(dir);
     f.view.add("keen::ItemInfo", g(820), {{"itemId", 7820}, {"objectId", g(820)}, {"maxStackSize", 1}, {"debugName", "Weapon_Staff_T1"}, {"ammunitionType", "Spell"},
+                                          {"itemClassAlignment", "Mage"},
                                           {"category", "Weapons"}});
     f.view.add("keen::ItemInfo", g(821), {{"itemId", 7821}, {"objectId", g(821)}, {"maxStackSize", 99}, {"debugName", "Ammo_Arrow_T1"}, {"ammunitionType", "Arrow"},
                                           {"category", "Ammunition"}});
     f.view.add("keen::ItemInfo", g(822), {{"itemId", 7822}, {"objectId", g(822)}, {"maxStackSize", 20}, {"debugName", "Material_Stone"}, {"ammunitionType", "Invalid"},
+                                          {"itemClassAlignment", "None"},
                                           {"category", "Materials"}});
     check(f.val("items", "game:weapon_staff_t1", "ammunition") == Value::text("spell") && f.val("items", "game:ammo_arrow_t1", "ammunition") == Value::text("arrow") &&
               f.val("items", "game:material_stone", "ammunition") == Value::text("none"),
           "ammunition: the game's kind as a Kiln name (none: no ammunition): " + f.val("items", "game:weapon_staff_t1", "ammunition").text_of());
+    // since Kiln 1.0: the class the game names for an item
+    check(f.val("items", "game:weapon_staff_t1", "itemClass") == Value::text("mage") && f.val("items", "game:material_stone", "itemClass") == Value::text("none"),
+          "itemClass: the game's class as a Kiln name: " + f.val("items", "game:weapon_staff_t1", "itemClass").text_of());
     auto tmpl = [&](int n, const std::string& name, json comps) {
         f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
     };

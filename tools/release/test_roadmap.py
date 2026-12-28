@@ -335,7 +335,7 @@ class Ship(unittest.TestCase):
     def test_github_date(self):
         ok = Fake({("gh", "release", "view"): (0, '{"isDraft": false, "publishedAt": "2026-11-20T03:30:00Z"}')})
         self.assertEqual(roadmap.github_date("0.2.0-dev.29.19", ok), "2026-11-19")
-        self.assertIn(["gh", "release", "view", "v0.2.0-dev.29.19", "--repo", "frostdev-ops/kiln", "--json",
+        self.assertIn(["gh", "release", "view", "v0.2.0-dev.29.19", "--repo", "Kiln-Team/kiln", "--json",
                        "isDraft,publishedAt"], ok.calls)
         for answer in [(0, '{"isDraft": true, "publishedAt": null}'), (1, "release not found")]:
             with self.assertRaisesRegex(roadmap.RoadmapError, "--date"):
@@ -580,7 +580,7 @@ class Hooks(unittest.TestCase):
         fn = text[text.index("release_notes_url()"):text.index("update_status_feed()")]
         script = (
             "set -euo pipefail\n"
-            "gh_repo=frostdev-ops/kiln tag=v0.2.0-dev.33.9-beta.1\n"
+            "gh_repo=Kiln-Team/kiln tag=v0.2.0-dev.33.9-beta.1\n"
             + fn
             + "\n"
             'printf "%s\\n%s\\n%s\\n" "$(release_notes_url 0.2.0-dev.33.9)" "$(release_notes_url 1.0.0)" "$(release_notes_url 0.2.0-dev.33.9+beta.1)"\n'
@@ -591,7 +591,7 @@ class Hooks(unittest.TestCase):
             [
                 "https://frostdev.io/kiln/announcements/dev-33-9",
                 "https://frostdev.io/kiln/announcements/1-0-0",
-                "https://github.com/frostdev-ops/kiln/releases/tag/v0.2.0-dev.33.9-beta.1",
+                "https://github.com/Kiln-Team/kiln/releases/tag/v0.2.0-dev.33.9-beta.1",
             ],
         )
 
@@ -914,7 +914,7 @@ class SiteEnvFile(unittest.TestCase):
     def test_publish_sh_notes_url_follows_kiln_site_origin(self):
         text = (HERE / "publish.sh").read_text(encoding="utf-8")
         fn = text[text.index("release_notes_url()"):text.index("update_status_feed()")]
-        script = ("set -euo pipefail\ngh_repo=frostdev-ops/kiln tag=v1.0.0\n" + fn +
+        script = ("set -euo pipefail\ngh_repo=Kiln-Team/kiln tag=v1.0.0\n" + fn +
                   '\nrelease_notes_url 0.2.0-dev.33.9\nrelease_notes_url 1.0.0\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True,
                            env={"PATH": "/usr/bin:/bin", "KILN_SITE_ORIGIN": "https://site.example"})

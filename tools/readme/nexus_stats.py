@@ -34,7 +34,7 @@ README = os.path.join(REPO, "README.md")
 STATS = os.path.join(REPO, "docs", "readme", "nexus-stats.json")
 BADGES = os.path.join(REPO, "docs", "readme", "badges")
 ENDPOINTS = ("https://api-router.nexusmods.com/graphql", "https://api.nexusmods.com/v2/graphql")
-AGENT = "kiln-readme-stats (+https://github.com/frostdev-ops/kiln)"
+AGENT = "kiln-readme-stats (+https://github.com/Kiln-Team/kiln)"
 PAGE = 50
 
 # The page says it needs Kiln, or is built for it. A bare "kiln" in a description is often the crafting station.

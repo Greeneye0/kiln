@@ -37,7 +37,7 @@ namespace Kiln;
 /// <seealso cref="Pets"/>
 /// <seealso cref="PetOwnerView"/>
 /// <seealso cref="PetOwnerViewChangedEvent"/>
-/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/pets.md">Pets service</seealso>
+/// <seealso href="https://github.com/Kiln-Team/kiln/blob/main/docs/kiln/services/pets.md">Pets service</seealso>
 [ClientOnly]
 public static class PetsClient
 {

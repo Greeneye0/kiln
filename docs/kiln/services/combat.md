@@ -85,7 +85,7 @@ Host tests: `tests/reflected_test.cpp`, `tests/sampler_test.cpp` (`hands_by_name
 ## Managed (mods)
 
 Reference `managed/services/Kiln.Combat/Kiln.Combat.csproj` with `Private="false" ExcludeAssets="runtime"`. All calls
-are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`.
+are tick-thread only (mod callbacks, after `await NextTick()`); other threads get `InvalidOperationException`. God mode on a player (`SetInvulnerable`) ends when the player leaves (since 1.0.0). Before, it stayed with the player's number, also when somebody else got it: end it at `Players.Left` when your mod runs on an older Kiln too.
 
 ```csharp
 using Kiln;
@@ -489,6 +489,31 @@ private void OnHurt(EntityHurtEvent e)
   while `IsArmour` is false.
 - Not yet seen in a real client: that a written material changes what is heard. The server writes it into the hit every
   client receives, and the client picks sound and sparks by those two numbers (read from the game's code).
+
+### Blocks and parries (since Kiln 1.0)
+
+Two events tell what a guard did, after the fact, on the server and on a host. They hold nothing and change nothing: no hit
+waits for them, and to change a hit there is `EntityHurtEvent`. A mod that plays an effect on a block needs no more than this:
+[effects on what a player wears](../modding/worn-effects.md) has a complete one.
+
+| Event | When | What it says |
+|---|---|---|
+| `HitBlockedEvent` | the step after a guard took a hit, a player's or a creature's | `Blocker`, `Attacker` (none for a trap), `Source`, `OwnerPlayer`, `StaminaCost`, `GuardBroken`, `GuardMaterial` (the shield or weapon that was struck), `SourceMaterial`, `Attacks`, `AttackCategory`, `WeaponCategory`, `Position`, `ImpactId`, `IsPlayer`, `Step` |
+| `AttackParriedEvent` | the step after somebody parried | `Parrier`, `Attacker`, `StaminaDrain`, `IsPlayer`, `Position`, `Step` |
+
+- **A blocked hit is a hit without damage.** The game makes the hit as usual, marks it as blocked, takes stamina instead of
+  health and gives it no change of health. So it raises no `EntityDamagedEvent`; that is as before. `HitFlags.Blocked` in a
+  hit's `Flags` is the same mark, for a mod that holds hits.
+- **A broken guard is one event, not two:** the same `HitBlockedEvent` with `GuardBroken` true.
+- **A hit that strikes several parts of one body is one event.** Two attackers in one step are two.
+- **A parry is decided by the game of the player who parries,** which tells the server. The server makes no hit for it, so there
+  is no `HitBlockedEvent` with it. `StaminaDrain` is the number in the game's message; who pays it is not known.
+- **Listening for one of them doesn't make the game hold hits.** Without a listener Kiln reads neither.
+- `Combat.Status.Blocks` and `.Parries`, and the capabilities `combat.blocks` and `combat.parries`, say whether this version of
+  the game can be read. If not, the events don't come, and everything else goes on.
+- `Combat.BodyMaterial(player)` reads what a player's body is made of when something hits it, without a hit: plate, chain mail,
+  leather or cloth. Null when it can't be read now.
+- Not yet seen with a real client: both events in a real fight.
 
 ### Healing received (since 0.2.0-dev.32.37)
 
@@ -1931,7 +1956,9 @@ Combat.OnRegen((ref RegenEvent e) =>
   one without does not; a stamina ability's check names the player; `regen_pools` is 0x1e and a mana handler (x2) doubles
   the regeneration a player sees; with a health handler `EntityHealEvent` (Regeneration) reports the faster points.
 
-## Inline entity hits (upcoming mod API 0.2.47)
+<a id="inline-entity-hits-upcoming-mod-api-0247"></a>
+
+## Inline entity hits (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 The appended native `hit_subscribe(owner, callback, user, out_handle)` and `hit_unsubscribe(owner, handle)` are
 independent of `set_listener`, which retains its existing one-step managed event behavior. Check the table's byte size.
@@ -1970,7 +1997,7 @@ fell from 119 to 110. This test did not exercise a client or an enemy order.
 A managed counterpart needs worker-safe callback lifetime/dispatch support and remains follow-up, not a thin wrapper
 over managed tick events. Native API reference: `native/core/abi/services/kiln_combat.h`.
 
-## Environment-damage observations (upcoming mod API 0.2.47)
+## Environment-damage observations (since 0.2.0-dev.32.23, mod API 0.2.47)
 
 Native `environment_subscribe(owner, callback, user, out_handle)` / `environment_unsubscribe(owner, handle)` append
 a separate read-only multicast stream. `environment_status(out_active_kinds)` returns a bit per active kind: 1 fall,

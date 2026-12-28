@@ -26,8 +26,8 @@ Status:
 
 ## The rule: ship sources and a recipe, never game data
 A mod folder holds only what its author made: audio files, JSON, code. The cook runs locally:
-- today: `python3 tools/soundcook/soundcook.py recipe <mod>/assets/cook.json`;
-- later: the launcher, at install time.
+- while you work: `kiln cook <mod>`, or `python3 tools/soundcook/soundcook.py recipe <mod>/assets/cook.json`;
+- for players: the launcher cooks when the mod is installed ([cooking.md](cooking.md)).
 
 It writes `assets/cooked/`, which is never committed or shipped (`.gitignore`: `assets/cooked/`). New sounds need no
 game at all. Only an **override that starts from a vanilla cue or voice-over** reads the installed client (read only),
@@ -301,7 +301,7 @@ with the same name is preserved. Source paths, including symbolic links, must st
   - Vanilla clients hear vanilla sounds.
   - A dedicated server has no sound system:
     - it registers your voice-overs (it keeps the type);
-    - with the requested kiln.assets change it skips the `"side": "client"` entries;
+    - it skips the `"side": "client"` entries;
     - its cook skips overrides of client-only vanilla cues.
 
 ## Give a fight three layers
@@ -327,6 +327,9 @@ Sound.SetVolume(band.Layers[2], .75f, TimeSpan.FromSeconds(1));
 await fight;
 band.Stop(TimeSpan.FromSeconds(1)); // yours fades out while the game's music fades back in
 ```
+
+A server mod can ask one player's game to hold its music: `Audio.HoldGameMusicFor(player, ...)`, on a server tick
+([details](../services/audio.md)).
 
 Preload earlier if you know a fight is coming. Hold one preload per cue for `State == SoundLoadState.Loaded`.
 The group can wait for the rest. If one voice is refused, the group cancels the other two.

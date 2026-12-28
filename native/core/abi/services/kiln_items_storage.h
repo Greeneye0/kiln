@@ -113,6 +113,10 @@ enum {
     KIS_DEATH_FOLLOW_GAME = 2, /* the game's own rule (GameSettings.tombstoneMode) decides which stacks go */
 };
 
+/* KilnStorageDef.flags. Reserved for Kiln's own cosmetic glider slot. The same owner replaces just the
+ * nonempty list of accepted ids. The registration, handle and all holders stay live. */
+enum { KIS_DEF_REFRESH_GLIDERS = 1u };
+
 /* KilnStorageFilter.flags */
 enum {
     KIS_FILTER_AMMO_ARROW = 1u, /* items the game equips into the arrow slot */
@@ -274,7 +278,7 @@ typedef struct KilnStorageDef {
     uint32_t slots;            /* 1..KIS_MAX_SLOTS; pages = slots rounded up to 8 */
     KilnStr key;               /* full key "<mod id>:<name>" (copied) */
     uint32_t death;            /* KIS_DEATH_* */
-    uint32_t flags;            /* 0 */
+    uint32_t flags;            /* 0 for registration, KIS_DEF_REFRESH_GLIDERS for Kiln's filter update */
     KilnStorageFilter filter;
 } KilnStorageDef;
 
@@ -555,7 +559,8 @@ typedef struct KilnItemsStorageApi {
      * each rounded up to an 8-slot page (at most 128 pages per player); def->slots remains the logical capacity.
      * Players already restored get the key's holder in the next sim step (their parked records of the key go in).
      * INVALID_ARGUMENT: a bad size, key, slot count, death rule, flags or id list (unsorted, duplicates, too many), or the
-     * key is registered already; UNAVAILABLE: a quota is full; REVOKED: the owner is gone. *out_handle != 0 on OK. */
+     * key is registered already (except KIS_DEF_REFRESH_GLIDERS above); UNAVAILABLE: a quota is full; REVOKED: the
+     * owner is gone. *out_handle != 0 on OK. */
     KilnResult(KILN_CALL* register_storage)(KilnOwner owner, const KilnStorageDef* def, uint32_t* out_handle);
     /* The player's holder of a registration. NOT_FOUND until READY, for a player without storages, or a handle that is
      * not the owner's. */

@@ -6,14 +6,14 @@
 <p align="center">Install mods in one click. Play them with friends and on dedicated servers. Make your own.</p>
 
 <p align="center">
-  <a href="https://github.com/frostdev-ops/kiln/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/frostdev-ops/kiln?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
-  <a href="https://github.com/frostdev-ops/kiln/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/frostdev-ops/kiln/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
-  <a href="#popular-kiln-mods"><img alt="Kiln mods on Nexus" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffrostdev-ops%2Fkiln%2Freadme-stats%2Fkiln-mods.json&style=for-the-badge"></a>
-  <a href="https://www.nexusmods.com/enshrouded/mods/301"><img alt="Nexus downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffrostdev-ops%2Fkiln%2Freadme-stats%2Fnexus-downloads.json&style=for-the-badge"></a>
+  <a href="https://github.com/Kiln-Team/kiln/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Kiln-Team/kiln?include_prereleases&sort=date&style=for-the-badge&label=release&labelColor=1a120e&color=ff6a1a"></a>
+  <a href="https://github.com/Kiln-Team/kiln/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/Kiln-Team/kiln/total?style=for-the-badge&label=downloads&labelColor=1a120e&color=e5530a"></a>
+  <a href="#popular-kiln-mods"><img alt="Kiln mods on Nexus" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FKiln-Team%2Fkiln%2Freadme-stats%2Fkiln-mods.json&style=for-the-badge"></a>
+  <a href="https://www.nexusmods.com/enshrouded/mods/301"><img alt="Nexus downloads" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FKiln-Team%2Fkiln%2Freadme-stats%2Fnexus-downloads.json&style=for-the-badge"></a>
   <br>
   <a href="https://discord.gg/7pjr8SMTfU"><img alt="Discord" src="https://img.shields.io/discord/1568454645683195976?style=for-the-badge&logo=discord&logoColor=white&label=discord&labelColor=1a120e&color=5865F2"></a>
   <a href="https://ko-fi.com/frostdev_ops"><img alt="Support Kiln on Ko-fi" src="https://img.shields.io/badge/Ko--fi-support%20Kiln-f9c74f?style=for-the-badge&logo=kofi&logoColor=white&labelColor=1a120e"></a>
-  <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/github/license/frostdev-ops/kiln?style=for-the-badge&labelColor=1a120e&color=8fd6b4"></a>
+  <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/github/license/Kiln-Team/kiln?style=for-the-badge&labelColor=1a120e&color=8fd6b4"></a>
   <img alt="Windows, Linux and Steam Deck" src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20Steam%20Deck-dccbba?style=for-the-badge&labelColor=1a120e">
 </p>
 
@@ -25,7 +25,7 @@
   <a href="https://discord.gg/7pjr8SMTfU">Discord</a>
 </p>
 
-<p align="center"><sub><b>Early access.</b> Kiln ships updates often. What changed: <a href="https://github.com/frostdev-ops/kiln/releases">release notes</a>.</sub></p>
+<p align="center"><sub><b>Early access.</b> Kiln ships updates often. What changed: <a href="https://github.com/Kiln-Team/kiln/releases">release notes</a>.</sub></p>
 
 <p align="center"><img src="docs/readme/divider.svg" alt="" width="100%"></p>
 
@@ -346,7 +346,7 @@ above.
 ## Downloads
 
 - **[frostdev.io](https://frostdev.io/kiln/download)**: the launcher for Windows and Linux. It updates itself.
-- **[GitHub Releases](https://github.com/frostdev-ops/kiln/releases)**: the same builds, the dedicated-server pack and
+- **[GitHub Releases](https://github.com/Kiln-Team/kiln/releases)**: the same builds, the dedicated-server pack and
   the SDK.
 - **[Nexus Mods](https://www.nexusmods.com/enshrouded/mods/301?tab=files)**: the Nexus build. It has no self-updater;
   update from Nexus.
@@ -359,7 +359,7 @@ above.
 
 Get help with mods and servers, share what you make and follow new releases on the
 [Kiln Discord](https://discord.gg/7pjr8SMTfU). Bugs and ideas are welcome on
-[GitHub Issues](https://github.com/frostdev-ops/kiln/issues) too.
+[GitHub Issues](https://github.com/Kiln-Team/kiln/issues) too.
 
 ## Support Kiln
 
