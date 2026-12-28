@@ -831,6 +831,28 @@ class Mistakes(Base):
             with self.subTest(want):
                 self.bad(block, want, files)
 
+    def test_a_damaged_or_huge_picture_in_the_hair_fields(self):
+        whole, claims = painted(16, 16, lambda x, y: (x * 9, y * 9, x * y, 255)), png(8, 8)
+        claims = claims[:16] + struct.pack(">II", 4096, 4096) + claims[24:]  # eight rows of pixels under a header that says 4096
+        cut = whole[:whole.index(b"IDAT") + 4 + 20]
+        for field, block in (("height", {"height": "a.png"}), ("anisotropy", {"anisotropy": "a.png"}), ("anisotropy", {"anisotropy": {"map": "a.png", "strength": 0.5}})):
+            for want, data in (
+                ("can't read it", None), ("not a PNG", b""), ("not a PNG", b"nope"), ("not a PNG", whole[:20]), ("not a readable PNG", cut), ("not a readable PNG", claims),
+                ("3x4 is not a power of two", png(3, 4)), ("2x2 is outside 4..16384", png(2, 2)), ("32768x4 is outside 4..16384", png(32768, 4)),
+            ):
+                with self.subTest(block=block, want=want):
+                    self.bad(block, f"materials.x.{field}: a.png: {want}", None if data is None else {"a.png": data})
+        self.bad({"height": "../a.png"}, "materials.x.height: ../a.png: must be relative")
+        self.bad({"anisotropy": "../a.png"}, "materials.x.anisotropy: ../a.png: must be relative")
+
+    def test_a_small_picture_that_unpacks_to_a_quarter_gigabyte(self):
+        head, data = png(8, 8), zlib.compress(bytes(256 << 20), 1)
+        at = head.index(b"IDAT") - 4
+        bomb = head[:at] + struct.pack(">I", len(data)) + b"IDAT" + data + struct.pack(">I", zlib.crc32(b"IDAT" + data)) + head[-12:]
+        for field in ("albedo", "height", "anisotropy"):
+            with self.subTest(field):
+                self.bad({field: "a.png"}, f"materials.x.{field}: a.png: not a readable PNG: its data unpacks to more than 8x8 pixels hold", {"a.png": bomb})
+
     def test_one_bad_block_doesnt_take_the_others(self):
         c = cook(MatMod(self.tmp, "m", {"bad": {"roughness": 9}, "good": {}}), tmp=self.tmp, ok=(1,))
         self.assertEqual(list(blocks_in(c)), ["good"])
