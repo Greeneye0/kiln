@@ -10266,6 +10266,13 @@
           "gamePending": true
         },
         {
+          "title": "Taller characters stand on the ground",
+          "text": "Players and creatures that a mod makes taller no longer stand a few centimeters above it.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
           "title": "New items show their own bonus",
           "text": "The tooltip shows the item's own number, not that of the item it was made from.",
           "area": "content",
