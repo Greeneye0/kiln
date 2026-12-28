@@ -107,6 +107,7 @@ uint32_t Orders::order(const OrderRequest& r, std::string* why) {
         if (old != orders_.end()) {
             if (reuse) {
                 o.asserted = old->asserted;  // still held (with the old target until the next step writes this one)
+                o.roused = old->roused;      // and what the old order wrote is this one's to undo
                 o.renewed = true;
                 old->lease = 0;
                 old->asserted = 0;
@@ -131,7 +132,10 @@ void Orders::end_order(Order& o) {
     if (o.rule) d_.finish_rule(o.rule, 0);
     o.rule = 0;
     if (o.asserted) d_.prefer(o.enemy, 0, 0);
+    // this order put it in Combat: back to Idle if no target is left (a fight the game found itself goes on)
+    if (o.asserted && o.roused && d_.rouse) d_.rouse(o.enemy, false, o.tag);
     o.asserted = 0;
+    o.roused = false;
     if (o.lease) d_.release(o.lease);
     o.lease = 0;
 }
@@ -168,6 +172,7 @@ int Orders::tick_order(Order& o, uint64_t now) {
     if (!d_.creature(o.enemy, &c) || !c.ai || c.dead || d_.player(o.enemy)) return 1;
     if (is_ally(c, n_) && !(o.flags & EMF_ORDER_ALLIES)) return 1;  // it became a player's ally
     const LeaseView v = d_.lease_view(o.lease);
+    if (v.state != LeaseState::Active) o.roused = false;  // whoever drives it now owns its state
     if (v.state == LeaseState::Ended) return 1;
     if (v.state != LeaseState::Active) {  // preempted (a ride) or not yet granted: nothing is held meanwhile
         if (o.asserted) d_.prefer(o.enemy, 0, 0);
@@ -185,6 +190,10 @@ int Orders::tick_order(Order& o, uint64_t now) {
         d_.threat(o.enemy, o.target);  // out of its fight with the target: the threat puts it back in Combat
         o.last_threat = now;
     }
+    // At rest (idle, roaming, at home, asleep, ...) a threat alone does not start a fight with a target that has no
+    // faction (a dummy, a door): while its pick is the order's target, its fight state, at every step (the game may put
+    // it back). Another mod's target_prefer that won keeps the creature that mod's.
+    if (c.target == o.target && !fighting(c, n_) && d_.rouse && d_.rouse(o.enemy, true, o.tag)) o.roused = true;
     return 0;
 }
 
