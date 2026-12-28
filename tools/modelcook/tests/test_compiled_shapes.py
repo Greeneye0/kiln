@@ -5,12 +5,15 @@ Set KILN_TEST_MODELS to a built kiln.
     python3 -m unittest discover -s tools/modelcook/tests -p test_compiled_shapes.py
 """
 import base64
+import copy
 import json
+import os
 import random
 import struct
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -143,6 +146,54 @@ class Shapes(L.Models, P.Models, M.Base):
         broken(a["sparse"]["indices"]["bufferView"], "<H", 60000, "out of range")
         path.write_text(good.replace('"targetNames": ["Hat"]', '"targetNames": ["Hat", "Hood"]'))
         self.compare([job])
+
+    @L.needs_kiln
+    def test_damaged_files(self):
+        """Counts, offsets, sizes and numbers nobody meant, in a model with a line, a pose and shapes: whatever Python says of the file, the cook says."""
+        rnd = random.Random(1234)
+        job = self.random_model("bent", rnd, (3,), clean=True, shapes=("Hat", "Hood"))
+        path = Path(job[0][0][0])
+        thin(rnd, path)
+        good = json.loads(path.read_text())
+        raw = base64.b64decode(good["buffers"][0]["uri"].split(",")[1])
+
+        def numbers(doc):  # (holder, key) of every number of the parts that say where the data is, and of the bones' places
+            found, todo = [], [doc["accessors"], doc["bufferViews"], doc["meshes"], doc["skins"], doc["nodes"]]
+            while todo:
+                x = todo.pop()
+                for key, v in x.items() if isinstance(x, dict) else enumerate(x):
+                    if isinstance(v, (dict, list)):
+                        if key != "children":  # the tree is read by the same code either way
+                            todo.append(v)
+                    elif isinstance(v, (int, float)):
+                        found.append((x, key))
+            return found
+
+        def outcome(way):
+            with way:
+                try:
+                    return self.make([job])
+                except Exception as e:
+                    return type(e), str(e)
+        made = refused = 0
+        for i in range(90):
+            doc, data = copy.deepcopy(good), bytearray(raw)
+            if i % 2:
+                holder, key = rnd.choice(numbers(doc))
+                holder[key] = rnd.choice((-1, 0, 1, holder[key] + 1, holder[key] - 1, 5121, 5126, 70000, .5, 1e30, None, "1", True))
+            else:
+                view = rnd.choice(doc["bufferViews"])
+                for _ in range(rnd.choice((1, 1, 20))):
+                    struct.pack_into("<I", data, view["byteOffset"] + 4 * rnd.randrange(view["byteLength"] // 4),
+                                     rnd.choice((0x7fc00000, 0x7f800000, 0xff800000, 0x7f7fffff, 0, 1, 0xffffffff, rnd.getrandbits(32))))
+            doc["buffers"][0]["uri"] = "data:application/octet-stream;base64," + base64.b64encode(bytes(data)).decode()
+            path.write_text(json.dumps(doc))
+            with self.subTest(i):
+                python = outcome(L.CM.python_only())
+                self.assertEqual(outcome(mock.patch.dict(os.environ, KILN_COOK_MODELS=L.CM.EXE)), python)
+                refused += isinstance(python[0], type)
+                made += not isinstance(python[0], type)
+        self.assertGreater(min(made, refused), 10)
 
 
 if __name__ == "__main__":

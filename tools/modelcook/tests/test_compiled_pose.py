@@ -198,20 +198,22 @@ class Posed(Models, M.Base):
                 shutil.copy(f, path.parent / "src")
             (path.parent / "physics.json").write_text(json.dumps(physics))
             return path
+
+        def cook(path, game, out, **env):
+            """`modelcook.py recipe`, which hands the skeleton step to animcook."""
+            keep = {k: v for k, v in os.environ.items() if not k.startswith("KILN_")}
+            tool = Path(recipe.__file__).resolve().parents[1] / "modelcook.py"
+            p = subprocess.run([sys.executable, "-B", "-I", "-X", "utf8", str(tool), "--game", str(game), "recipe", str(path), "--update-manifest"], capture_output=True, text=True,
+                               encoding="utf-8", timeout=120, env=dict(keep, KILN_COOK_JOBS="1", KILN_COOK_PLAY="1", KILN_MODEL_CACHE="0", KILN_OUT=str(out), PYTHONUTF8="1", **env))
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertNotIn("falling back", p.stderr)
         path = mod(self.root / "open")
-        with CM.compiled_only():
-            report = recipe.run(path, self.k, self.t, update_manifest=True)
-        self.assertTrue(report["ok"], json.dumps(report)[:2000])
+        cook(path, self.root / "client", self.root / "out", KILN_COOK_MODELS=CM.EXE, KILN_COOK_PLACES=str(self.root / "places"))
         there = mod(room / "work")
         M.F.build(room / "game", "server", self.t, kiln_out=room / "out").close()
         (room / "receipts").mkdir()
-        env = dict({k: v for k, v in os.environ.items() if not k.startswith("KILN_")}, KILN_SERVER_COOK="1", KILN_SERVER_GAME=str(room / "game"), KILN_SERVER_WORK=str(room / "work"),
-                   KILN_SERVER_MOD=str(room / "mod"), KILN_SERVER_RECEIPTS=str(room / "receipts"), KILN_COOK_RECEIPT="1", KILN_COOK_REPLACED=str(room / "replaced"),
-                   KILN_COOK_PLACES=str(room / "places"), KILN_COOK_JOBS="1", KILN_COOK_PLAY="1", KILN_MODEL_CACHE="0", KILN_OUT=str(room / "out"), PYTHONUTF8="1")
-        tool = Path(recipe.__file__).resolve().parents[1] / "modelcook.py"
-        p = subprocess.run([sys.executable, "-B", "-I", "-X", "utf8", str(tool), "--game", str(room / "game"), "recipe", str(there), "--update-manifest"],
-                           capture_output=True, text=True, encoding="utf-8", env=env, timeout=120)
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        cook(there, room / "game", room / "out", KILN_SERVER_COOK="1", KILN_SERVER_GAME=str(room / "game"), KILN_SERVER_WORK=str(room / "work"), KILN_SERVER_MOD=str(room / "mod"),
+             KILN_SERVER_RECEIPTS=str(room / "receipts"), KILN_COOK_RECEIPT="1", KILN_COOK_REPLACED=str(room / "replaced"), KILN_COOK_PLACES=str(room / "places"))
         client, server = (json.loads((x.parent / f"cooked/{name}.model.json").read_text()) for x in (path, there))
         self.assertTrue(server.pop("skipped"))
         self.assertEqual(server["physics"]["chains"], 2)
