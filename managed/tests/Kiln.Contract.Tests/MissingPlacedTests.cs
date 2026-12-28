@@ -88,6 +88,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
     private static readonly List<JsonObject> Defines = [], Applied = [];
     private static readonly List<(Guid Guid, string Section, string Name, bool Placeholder)> Clones = [];
     private static string? _refusedClones;  // why the world refuses the mod's own perks and buffs, null: it takes them
+    private static bool _ownIsMade;  // the game has made the refused ones and only has no room for them: it answers a stand-in with "defined"
     private static bool Refused((Guid, string Section, string, bool Placeholder) c) => _refusedClones is not null && !c.Placeholder && c.Section != "templates";
     // kiln.saves: the events its pump reads, and the window of a load (kiln.internal.saves.loading)
     private static readonly List<SavesNative.Event> Queued = [];
@@ -126,6 +127,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
         Applied.Clear();
         Clones.Clear();
         _refusedClones = null;
+        _ownIsMade = false;
         Queued.Clear();
         lock (Asked) Asked.Clear();
         _answer = """{"outcome":"made","folder":"C:\\game\\kiln\\backups\\new-build\\1-missing-mods","ms":3.5}""";
@@ -1093,6 +1095,25 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             _state = 2;
             Loaded(WorldA, revision);
         }
+    }
+
+    [Fact]
+    public void A_perk_the_game_made_and_has_no_room_for_is_not_said_to_have_a_placeholder()
+    {
+        ModsBackend.Current = new LoadedMods("perkmod", "gemmod");
+        Clones.Add((Guid.Parse("88888888-1111-4111-8111-111111111111"), "perks", "sharp", false));
+        HostedWorldWithTheItem();
+        Applied.Clear();
+        _refusedClones = "the perk registry is full";
+        _ownIsMade = true;
+        StartClient();
+        Host(WorldA, 5, loads: false);
+        Ready();
+        Loading(WorldA, 5);
+
+        var line = Assert.Single(AllLines(), l => l.Contains("of mods that are here were refused at this start", StringComparison.Ordinal));
+        Assert.Contains("the perk registry is full", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("kept as placeholders", line, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -2488,7 +2509,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             {
                 var name = (string)clone!["name"]!;
                 if (section == "templates" && _standInRefusal is { } why) errors.Add($"templates.add {name}: {why}");
-                else Clones.Add((Guid.Parse((string)clone["guid"]!), section, name, true));
+                else if (!_ownIsMade) Clones.Add((Guid.Parse((string)clone["guid"]!), section, name, true));
             }
         return Text(new JsonObject { ["applied"] = 1, ["errors"] = errors }.ToJsonString(), report, cap, len);
     }

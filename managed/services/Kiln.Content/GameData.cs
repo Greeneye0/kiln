@@ -1921,9 +1921,21 @@ internal static unsafe partial class GameDataMissing
         if (_placed.Count > before) Log(LogLevel.Warn, KeptText(_placed.GetRange(before, _placed.Count - before)));
         before = _placed.Count;
         PlaceAll(refused);
-        if (refused.Count > 0) Log(LogLevel.Warn, RefusedText(why, _placed.Count - before));
+        if (refused.Count > 0)
+        {
+            // One the game has made and only has no room for is still the mod's own: it got no placeholder, and is not said to have one.
+            if (_placed.Count > before && Content.TryGameDataDefinitions(out var now))
+            {
+                var stands = now.Where(d => d.IsPlaceholder).Select(d => d.Guid).ToHashSet();
+                foreach (var (guid, seen) in refused)
+                    if (!stands.Contains(guid)) _placed.Remove(PlacedText(seen));
+            }
+            Log(LogLevel.Warn, RefusedText(why, _placed.Count - before));
+        }
         return standing || gone.Count + refused.Count > 0;
     }
+
+    private static string PlacedText(SeenClone seen) => $"{seen.Section} {seen.Mod ?? "?"}:{seen.Name} ({seen.Id})";
 
     private static string RefusedText(IReadOnlyList<string> why, int kept)
     {
@@ -2194,7 +2206,7 @@ internal static unsafe partial class GameDataMissing
             var prefix = $"{(section == GameDataSection.Perks ? "perks" : "buffs")}.add {seen.Name}: ";
             var why = errors.FirstOrDefault(e => e.StartsWith(prefix, StringComparison.Ordinal));
             if (why != null) Log(LogLevel.Warn, $"{seen.Section} {label} ({g}): no placeholder: {why[prefix.Length..]}");
-            else _placed.Add($"{seen.Section} {label} ({seen.Id})");
+            else _placed.Add(PlacedText(seen));
         }
     }
 
@@ -2256,7 +2268,7 @@ internal static unsafe partial class GameDataMissing
             using var j = new ContentNative.Utf8(ph.ToJsonString());
             var (rc, text) = GameDataNative.Json((b, c, l) => Content.GD->Define(_owner, (uint)section, j.Str, (byte*)b, c, (nuint*)l), 4096);
             if (rc != ContentNative.Ok) throw new InvalidOperationException((string?)JsonNode.Parse(text)?["error"] ?? ContentNative.Message(rc));
-            _placed.Add($"{seen.Section} {label} ({seen.Id})");
+            _placed.Add(PlacedText(seen));
         }
         catch (Exception e)
         {
