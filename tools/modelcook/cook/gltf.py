@@ -283,9 +283,11 @@ def _skins(doc, buffers):
     for i, sk in enumerate(doc.get("skins", [])):
         ibm = None
         if "inverseBindMatrices" in sk:
-            ibm = [[[m[c * 4 + r] for c in range(4)] for r in range(4)] for m in _accessor(doc, buffers, sk["inverseBindMatrices"])]
-            if len(ibm) != len(sk["joints"]):
-                raise GltfError(f"skin {i}: {len(ibm)} inverse bind matrices for {len(sk['joints'])} joints")
+            idx = sk["inverseBindMatrices"]
+            count = doc["accessors"][idx]["count"]
+            if count != len(sk["joints"]):
+                raise GltfError(f"skin {i}: {count} inverse bind matrices for {len(sk['joints'])} joints")
+            ibm = [[[m[c * 4 + r] for c in range(4)] for r in range(4)] for m in _accessor(doc, buffers, idx)]
         out.append({"name": sk.get("name") or f"skin{i}", "joints": list(sk["joints"]), "ibm": ibm})
     return out
 
@@ -363,7 +365,10 @@ def read(path, *, sources=None, layouts=None, worlds=None):
     if not prims:
         raise GltfError("no mesh primitives in the default scene")
     nodes = doc.get("nodes", [])
-    world = kept(worlds, [[n.get(what) for what in ("children", "matrix", "translation", "rotation", "scale")] for n in nodes], lambda: world_matrices(nodes))
+    # Missing fields select glTF defaults. An explicit null must still go through the reader.
+    fields = ("children", "matrix", "translation", "rotation", "scale")
+    key = [{k: n[k] for k in fields if k in n} for n in nodes] if worlds is not None else None
+    world = kept(worlds, key, lambda: world_matrices(nodes))
     return {"primitives": prims, "materials": [m.get("name", "") for m in doc.get("materials", [])], "skins": _skins(doc, buffers),
             "node_names": [n.get("name") or f"node{i}" for i, n in enumerate(nodes)], "node_extras": [n.get("extras") or {} for n in nodes],
             "node_parents": node_parents(nodes), "world": world, "file": Path(path).name}

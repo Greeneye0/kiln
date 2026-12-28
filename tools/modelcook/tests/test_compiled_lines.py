@@ -100,6 +100,23 @@ class Models(CM.Both):
 
 
 class Lines(Models, M.Base):
+    def test_replacing_a_file_with_a_null_transform_misses_the_memo(self):
+        (files, _), _, _ = self.model("replace", random.Random(9), lods=1)
+        path = Path(files[0])
+        worlds = {}
+        G.read(path, layouts=[], worlds=worlds)
+        doc = json.loads(path.read_text())
+        doc["nodes"][0]["matrix"] = None
+        path.write_text(json.dumps(doc))
+        with self.assertRaises(TypeError):
+            G.read(path, layouts=[], worlds=worlds)
+
+    def test_check_inverse_bind_count_before_expanding_it(self):
+        doc = dict(skins=[dict(joints=[0], inverseBindMatrices=0)], accessors=[dict(type="MAT4", componentType=5126, count=2**32 - 1)])
+        with mock.patch.object(G, "_accessor", side_effect=AssertionError("expanded before checking")), \
+                self.assertRaisesRegex(G.GltfError, "4294967295 inverse bind matrices for 1 joints"):
+            G._skins(doc, [])
+
     @needs_kiln
     def test_random_models(self):
         rnd = random.Random(77)
