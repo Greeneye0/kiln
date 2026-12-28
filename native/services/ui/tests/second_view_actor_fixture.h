@@ -116,6 +116,18 @@ void actors() {
     draw();
     CHECK(posed == 1 && b.live == 3 && sync.cost.actors.shown == 1 && sync.cost.actors.waiting == 1);
     CHECK(!b.row[0].visibility[0] && current() && dst.joints.get<unsigned>(0) == 78);
+    // The joint storage can still be readable after the group's destination allocation changed.
+    const auto submitted = dst.pose(0);
+    auto moved = submitted;
+    ++moved.allocation;
+    dst.put(0, moved);
+    CHECK(!current());
+    moved = submitted;
+    moved.start = 4;
+    dst.put(0, moved);
+    CHECK(!current());
+    dst.put(0, submitted);
+    CHECK(current());
     model(body, 78);
     CHECK(!current());
     model(body, 77);

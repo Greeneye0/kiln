@@ -66,9 +66,10 @@ struct Actor {
     // Keep just the identity, without the intervening bytes of the game record.
     struct Snapshot {
         Address skeleton, first;
-        uint32_t start, count, allocation;
-        bool operator==(const Pose& p) const {
-            return skeleton == p.skeleton && first == p.first && start == p.start && count == p.count && allocation == p.allocation;
+        uint32_t start, count, allocation, owned_start, owned_allocation;
+        bool matches(const Pose& p, const Pose& owned) const {
+            return skeleton == p.skeleton && first == p.first && start == p.start && count == p.count &&
+                   allocation == p.allocation && owned_start == owned.start && owned_allocation == owned.allocation;
         }
     } pose;
     uint64_t last;
@@ -161,8 +162,7 @@ struct Actors {
         q.reset();
         page = cursor = 0;
     }
-    bool valid(Step& s, const Groups& from, const Groups& to, const Actor& a, Pose& p) const {
-        Pose other;
+    bool valid(Step& s, const Groups& from, const Groups& to, const Actor& a, Pose& p, Pose& other) const {
         Guid guid;
         if (!from.unchanged(s.m, s.from.scene) || !to.unchanged(s.m, s.to.scene) || !from.away(to) ||
             !from.read(s.m, a.group.source, p, guid) || guid != a.group.guid ||
@@ -172,8 +172,8 @@ struct Actors {
     }
     // On admission and again every drawing. A changed chain is rebuilt, never posed by a partly matching skeleton.
     uint32_t pose(Step& s, const Groups& from, const Groups& to, Actor& a, uint64_t now, bool refresh) {
-        Pose p;
-        if (!valid(s, from, to, a, p)) return KILN_RENDER_VIEW_POSE;
+        Pose p, owned;
+        if (!valid(s, from, to, a, p, owned)) return KILN_RENDER_VIEW_POSE;
         if (a.count > s.opt.parts) return KILN_RENDER_VIEW_PARTS;
         Address current = p.first;
         for (uint32_t i = 0; i < a.count; ++i) {
@@ -190,16 +190,16 @@ struct Actors {
         }
         if (current || !a.count) return KILN_RENDER_VIEW_PARTS;
         // Deferring a pose never defers safety checks. Never feed bad cloth to the next scene step.
-        if (!refresh) return a.pose == p && now - a.last <= 500 ? 0u : uint32_t(KILN_RENDER_VIEW_POSE);
+        if (!refresh) return a.pose.matches(p, owned) && now - a.last <= 500 ? 0u : uint32_t(KILN_RENDER_VIEW_POSE);
         // Borrow no source pointer across a game call. A failed read never passes a truncated pose to the renderer.
         Pose check;
-        if (!valid(s, from, to, a, check) || !(check == p) ||
+        if (!valid(s, from, to, a, check, owned) || !(check == p) ||
             !s.m.read(joints, from.locals + size_t(p.start) * 48, size_t(p.count) * 48) ||
-            !valid(s, from, to, a, check) || !(check == p)) return KILN_RENDER_VIEW_POSE;
+            !valid(s, from, to, a, check, owned) || !(check == p)) return KILN_RENDER_VIEW_POSE;
         const Span span{joints, p.count};
         s.call.pose(s.scene(), a.group.own, &span);
         if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
-        a.pose = {p.skeleton, p.first, p.start, p.count, p.allocation};
+        a.pose = {p.skeleton, p.first, p.start, p.count, p.allocation, owned.start, owned.allocation};
         a.last = now;
         return 0;
     }
@@ -224,7 +224,7 @@ struct Actors {
         // Preflight can wait. Once started, finish this one validated group even if a call overruns.
         a.group.own = s.call.make_group(s.scene(), &a.group.guid);
         // The first group can allocate the first page. A later one can move the page list.
-        Pose check;
+        Pose check, owned;
         if (!s.recheck()) return KILN_RENDER_VIEW_INVALID;
         if (!a.group.own) return KILN_RENDER_VIEW_ALLOCATION;
         Groups grown;
@@ -241,7 +241,7 @@ struct Actors {
             s.safe = false;
             return KILN_RENDER_VIEW_INVALID;
         }
-        if (!valid(s, from, to, a, check) || !(p == check)) return KILN_RENDER_VIEW_POSE;
+        if (!valid(s, from, to, a, check, owned) || !(p == check)) return KILN_RENDER_VIEW_POSE;
         for (auto& id : ids) {
             Instance x, y;
             if (!s.from.read(s.m, id, x) || x.group != a.group.source || !s.model(x, model)) return KILN_RENDER_VIEW_INVALID;

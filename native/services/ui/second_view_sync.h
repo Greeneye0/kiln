@@ -217,7 +217,7 @@ struct Sync {
     // The renderer has already staged its draw lists. A despawn now cancels this one drawing.
     // Remove it at the next sync point, before the scene is stepped again.
     bool current(Mem& m, Clock clock, Address player, Address owned) {
-        if (!actors || actors->live.empty()) return true;
+        if (!actors || actors->live.empty()) { cancelled = 0; return true; }
         Limit limit{clock, clock.now()};
         const bool ok = verified(m, player, owned);
         cost.actors.ms += limit.elapsed();
@@ -230,8 +230,8 @@ struct Sync {
         if (scene != owned || !s.from.load(m, player) || !s.to.load(m, owned) || !same_store(s.to) || !s.from.away(s.to) ||
             !from.load(m, player) || !to.load(m, owned)) return false;
         for (const auto& a : actors->live) {
-            Pose p;
-            if (!actors->valid(s, from, to, a, p) || !(p == a.pose)) return false;
+            Pose p, owned_pose;
+            if (!actors->valid(s, from, to, a, p, owned_pose) || !a.pose.matches(p, owned_pose)) return false;
             auto at = p.first;
             for (uint32_t i = 0; i < a.count; ++i) {
                 const auto& t = actors->parts[a.start + i];
