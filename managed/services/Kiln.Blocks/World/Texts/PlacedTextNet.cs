@@ -6,7 +6,6 @@
 // everything (TextUpdate): places, what is gone, what stands where; at most PartBytes, so that a market does not stall the
 // connection. A player who joins gets it in parts, one a step, each with what is true when it goes out; changes meanwhile go to
 // everybody as usual.
-using System.Collections.Concurrent;
 using System.Numerics;
 
 namespace Kiln;
@@ -145,12 +144,10 @@ internal sealed class PlacedTextSync : ITextSink
 {
     internal const int PartBytes = 16 * 1024, PartsPerStep = 4, MostTries = 300;
 
-    private sealed class Joining(uint[] styles, (uint, uint)[] rows)
+    private sealed class Joining
     {
-        public readonly uint[] Styles = styles;
-        public readonly (uint Entity, uint Style)[] Rows = rows;
+        public (uint Entity, uint Style)[]? Rows;
         public int Style, Row, Tries;
-        public bool Started;
     }
 
     private readonly ITextNet _net;
@@ -214,7 +211,7 @@ internal sealed class PlacedTextSync : ITextSink
     private void Join(object peer)
     {
         lock (_gate)
-            if (_styles.Count > 0) _joining[peer] = new Joining([.. _styles.Keys.Order()], [.. _rows.Keys.Order()]);
+            if (_styles.Count > 0) _joining[peer] = new Joining();
     }
 
     public void Step()
@@ -222,7 +219,14 @@ internal sealed class PlacedTextSync : ITextSink
         for (var n = 0; n < PartsPerStep && NextChange() is { } part; n++)
         {
             _net.Local(part);
-            foreach (var peer in _net.Peers) _net.Send(peer, part);
+            foreach (var peer in _net.Peers)
+            {
+                // The first reset would erase this change. Until the peer has all styles, the
+                // snapshot below includes it. After that, live changes run alongside the rows.
+                lock (_gate) if (_joining.TryGetValue(peer, out var j) && j.Rows is null) continue;
+                if (!_net.Send(peer, part))
+                    lock (_gate) _joining[peer] = new Joining();  // recover even a lost removal
+            }
         }
         KeyValuePair<object, Joining>[] joining;
         lock (_gate)
@@ -240,7 +244,7 @@ internal sealed class PlacedTextSync : ITextSink
             if (!_reset && _newStyles.Count + _gone.Count + _order.Count == 0) return null;
             var reset = _reset;
             _reset = false;
-            var room = PartBytes;
+            var room = PartBytes - 7;  // reset and the three counts
             var styles = _newStyles.Take(room / TextStyleRow.Bytes).ToArray();
             _newStyles.RemoveRange(0, styles.Length);
             room -= styles.Length * TextStyleRow.Bytes;
@@ -253,7 +257,7 @@ internal sealed class PlacedTextSync : ITextSink
             {
                 if (_rows.TryGetValue(key, out var row))
                 {
-                    if (rows.Count > 0 && row.Bytes > room) break;  // one text alone may be larger than a part
+                    if (rows.Count + styles.Length + gone.Length > 0 && row.Bytes > room) break;  // one text alone may be larger than a part
                     room -= row.Bytes;
                     rows.Add(row);
                 }
@@ -271,35 +275,36 @@ internal sealed class PlacedTextSync : ITextSink
         lock (_gate)
         {
             if (!_joining.TryGetValue(peer, out var now) || now != j) return;
-            var room = PartBytes;
-            var styles = new List<TextStyleRow>();
-            for (; style < j.Styles.Length && room >= TextStyleRow.Bytes; style++)
-                if (_styles.TryGetValue(j.Styles[style], out var s))
-                {
-                    styles.Add(s);
-                    room -= TextStyleRow.Bytes;
-                }
+            var room = PartBytes - 7;
+            // Styles only append until Reset. Take the row snapshot on the tick thread, after the
+            // last style, so a new prop cannot slip between a join and the first accepted part.
+            var styles = j.Rows is null ? _styles.Values.Skip(style).Take(room / TextStyleRow.Bytes).ToArray() : [];
+            style += styles.Length;
+            room -= styles.Length * TextStyleRow.Bytes;
             var rows = new List<PlacedTextRow>();
-            for (; style == j.Styles.Length && row < j.Rows.Length; row++)
-                if (_rows.TryGetValue(j.Rows[row], out var t))
+            if (j.Rows is null && style == _styles.Count) j.Rows = [.. _rows.Keys];
+            for (; j.Rows is { } keys && row < keys.Length; row++)
+                if (_rows.TryGetValue(keys[row], out var t))
                 {
-                    if (rows.Count + styles.Count > 0 && t.Bytes > room) break;
+                    if (rows.Count + styles.Length > 0 && t.Bytes > room) break;
                     room -= t.Bytes;
                     rows.Add(t);
                 }
-            part = new(!j.Started, [.. styles], [], [.. rows]);
+            part = new(j.Style == 0 && j.Row == 0, styles, [], [.. rows]);
         }
-        var sent = _net.Ready(peer) && _net.Send(peer, part);
+        var ready = _net.Ready(peer);
+        var sent = ready && _net.Send(peer, part);
         lock (_gate)
         {
-            if (sent) (j.Started, j.Style, j.Row, j.Tries) = (true, style, row, 0);
-            else if (++j.Tries < MostTries && _net.Ready(peer)) return;
-            else
+            if (!_joining.TryGetValue(peer, out var now) || now != j) return;
+            if (!sent)
             {
-                _joining.Remove(peer);
+                if (j.Style != style) j.Rows = null;
+                if (++j.Tries >= MostTries || !ready) _joining.Remove(peer);
                 return;
             }
-            if (j.Style == j.Styles.Length && j.Row == j.Rows.Length) _joining.Remove(peer);
+            (j.Style, j.Row, j.Tries) = (style, row, 0);
+            if (j.Rows is { } rest && row == rest.Length) _joining.Remove(peer);
         }
     }
 }
@@ -312,8 +317,9 @@ internal sealed class TextNet : ITextNet
     private static NetChannel? _channel;
     private static bool _started;
     private static Action<object>? _joined;
-    private static readonly ConcurrentQueue<(EntityId Player, TextWrite Text)> Inbox = new();
-    private static IDisposable? _inboxTick;
+    private static readonly Queue<(EntityId Player, TextWrite Text)> Inbox = [];
+    private static readonly Dictionary<EntityId, long> NextWrite = [];
+    private const int QueueLimit = 256, WriteIntervalMs = 250;
 
     internal static void Start()
     {
@@ -341,7 +347,7 @@ internal sealed class TextNet : ITextNet
             {
                 if (!peer.IsServer) _joined?.Invoke(peer);
             };
-            if (Client.IsClient) Network.Disconnected += static _ => PlacedTextView.Left();
+            if (Client.IsClient) Network.Disconnected += static peer => { if (peer.IsServer) PlacedTextView.Left(); };
             _channel = ch;
         }
         catch (Exception e)
@@ -354,18 +360,45 @@ internal sealed class TextNet : ITextNet
         }
     }
 
-    // What players confirmed waits for the tick; a flood of it is dropped, not kept.
+    // Only a server with a text tick needs an inbox. Charge even invalid tokens to their sender
+    // before doing any world lookups or replying. A stalled tick never drains an unbounded producer.
     internal static bool Enqueue(EntityId player, TextWrite m)
     {
-        if (player.IsNone || Inbox.Count >= 256) return false;
-        Inbox.Enqueue((player, m));
-        lock (Gate) _inboxTick ??= ServiceTick.Add("kiln.blocks text windows", static (in TickInfo _) => Pump());
-        return true;
+        if (player.IsNone || !PlacedTextRules.Ticking) return false;
+        lock (Gate)
+        {
+            var now = PlacedTextRules.World.NowMs;
+            if (Inbox.Count >= QueueLimit || NextWrite.TryGetValue(player, out var next) && now < next) return false;
+            if (NextWrite.Count >= QueueLimit)
+            {
+                foreach (var old in NextWrite.Where(x => x.Value <= now).Select(x => x.Key).ToArray()) NextWrite.Remove(old);
+                if (NextWrite.Count >= QueueLimit) return false;
+            }
+            NextWrite[player] = now + WriteIntervalMs;
+            Inbox.Enqueue((player, m));
+            return true;
+        }
     }
 
-    private static void Pump()
+    internal static void Pump()
     {
-        while (Inbox.TryDequeue(out var x)) PlacedTextRules.Written(x.Player, x.Text);
+        (EntityId Player, TextWrite Text)[] batch;
+        lock (Gate)
+        {
+            if (Inbox.Count == 0) return;
+            batch = Inbox.ToArray();
+            Inbox.Clear();
+        }
+        foreach (var x in batch) PlacedTextRules.Written(x.Player, x.Text);
+    }
+
+    internal static void Clear()
+    {
+        lock (Gate)
+        {
+            Inbox.Clear();
+            NextWrite.Clear();
+        }
     }
 
     internal static bool IsLocal(EntityId player) => Client.Available && Client.IsHosting && Client.HasLocalPlayer && Client.LocalPlayer == player;

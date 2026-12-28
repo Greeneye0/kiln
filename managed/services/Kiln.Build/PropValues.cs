@@ -7,7 +7,7 @@ namespace Kiln;
 
 internal static class PropValues
 {
-    private sealed record Kind(string Key, Func<EntityId, JsonNode?> Capture, Action<EntityId, JsonNode, EntityId> Apply) : IDisposable
+    private sealed record Kind(string Key, Func<EntityId, JsonNode?> Capture, Action<EntityId, JsonNode, EntityId, Guid?, WorldPosition?> Apply) : IDisposable
     {
         public void Dispose()
         {
@@ -21,8 +21,8 @@ internal static class PropValues
     /// <summary>Adds a kind of values.</summary>
     /// <param name="key">Its name in a schematic.</param>
     /// <param name="capture">What the thing has; null: nothing.</param>
-    /// <param name="apply">Puts it on a new thing: (thing, value, who pastes). The thing may not be in the world yet.</param>
-    internal static IDisposable Add(string key, Func<EntityId, JsonNode?> capture, Action<EntityId, JsonNode, EntityId> apply)
+    /// <param name="apply">Puts it on a new thing (thing, value, who pastes, template, position). The thing may not be in the world yet.</param>
+    internal static IDisposable Add(string key, Func<EntityId, JsonNode?> capture, Action<EntityId, JsonNode, EntityId, Guid?, WorldPosition?> apply)
     {
         var kind = new Kind(key, capture, apply);
         lock (Lock) _kinds = [.. _kinds.Where(k => k.Key != key), kind];
@@ -40,14 +40,14 @@ internal static class PropValues
 
     /// <summary>Puts them on a thing. A kind nobody adds here (the mod is away) is left out; a value that cannot be read costs that
     /// value, never the paste.</summary>
-    internal static void Apply(EntityId entity, string? values, EntityId actor)
+    internal static void Apply(EntityId entity, string? values, EntityId actor, Guid? template = null, WorldPosition? position = null)
     {
         if (string.IsNullOrEmpty(values) || _kinds.Length == 0) return;
         try
         {
-            if (JsonNode.Parse(values) is not JsonObject all) return;
+            if (JsonNode.Parse(values, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject all) return;
             foreach (var k in _kinds)
-                if (all[k.Key] is { } value) k.Apply(entity, value, actor);
+                if (all[k.Key] is { } value) k.Apply(entity, value, actor, template, position);
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
     }

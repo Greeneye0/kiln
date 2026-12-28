@@ -191,8 +191,8 @@ public static class PlacedTexts
     [ServerOnly, TickThreadOnly]
     public static string? Get(EntityId entity, string place = DefaultPlace)
     {
-        Name(place);
         if (!ModContext.TryCaller("PlacedTexts.Get", out _)) return null;
+        Name(place);
         Services.RequireTickThread("PlacedTexts.Get");
         return PlacedTextRules.Get(entity, place);
     }
@@ -215,9 +215,9 @@ public static class PlacedTexts
     [ServerOnly, TickThreadOnly]
     public static PlacedTextChange Set(EntityId entity, string text, string place = DefaultPlace, EntityId player = default)
     {
+        if (!ModContext.TryCaller("PlacedTexts.Set", out _)) return Unloaded;
         ArgumentNullException.ThrowIfNull(text);
         Name(place);
-        if (!ModContext.TryCaller("PlacedTexts.Set", out _)) return Unloaded;
         Services.RequireTickThread("PlacedTexts.Set");
         return PlacedTextRules.Set(entity, place, text, player);
     }
@@ -229,8 +229,8 @@ public static class PlacedTexts
     [ServerOnly, TickThreadOnly]
     public static PlacedTextChange Clear(EntityId entity, string place = DefaultPlace, EntityId player = default)
     {
-        Name(place);
         if (!ModContext.TryCaller("PlacedTexts.Clear", out _)) return Unloaded;
+        Name(place);
         Services.RequireTickThread("PlacedTexts.Clear");
         return PlacedTextRules.Set(entity, place, "", player);
     }
@@ -257,9 +257,9 @@ public static class PlacedTexts
     [ServerOnly, TickThreadOnly]
     public static PlacedTextChange CanWrite(EntityId player, EntityId entity, string place = DefaultPlace, TextWriteOptions? options = null)
     {
+        if (!ModContext.TryCaller("PlacedTexts.CanWrite", out _)) return Unloaded;
         Name(place);
         options?.Validate(nameof(options));
-        if (!ModContext.TryCaller("PlacedTexts.CanWrite", out _)) return Unloaded;
         Services.RequireTickThread("PlacedTexts.CanWrite");
         return PlacedTextRules.CanWrite(player, entity, place, options ?? TextWriteOptions.Default);
     }
@@ -275,9 +275,9 @@ public static class PlacedTexts
     [ServerOnly, TickThreadOnly]
     public static PlacedTextChange Ask(EntityId player, EntityId entity, string place = DefaultPlace, TextWriteOptions? options = null)
     {
+        if (!ModContext.TryCaller("PlacedTexts.Ask", out var mod)) return Unloaded;
         Name(place);
         options?.Validate(nameof(options));
-        if (!ModContext.TryCaller("PlacedTexts.Ask", out var mod)) return Unloaded;
         Services.RequireTickThread("PlacedTexts.Ask");
         return PlacedTextRules.Ask(player, entity, place, options ?? TextWriteOptions.Default, mod?.Info.Id);
     }

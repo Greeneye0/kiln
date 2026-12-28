@@ -154,6 +154,145 @@ public sealed class PlacedTextTests : IDisposable
         Assert.Equal((0, 0), (_game.Calls, _screens.Calls));
     }
 
+    [Fact]
+    public void A_write_without_any_text_block_starts_no_pump()
+    {
+        PlacedTextRules.Boot();
+        Assert.False(TextNet.Enqueue(Player, new(1, "no window")));
+    }
+
+    [Fact]
+    public void Confirmations_are_limited_per_player()
+    {
+        Mod();
+        PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, "m");
+        var confirm = new TextWrite(_game.Windows.Single().Ask.Token, "typed");
+        Assert.True(TextNet.Enqueue(Player, confirm));
+        Assert.Equal(0, Enumerable.Range(1, 1000).Count(_ => TextNet.Enqueue(Player, confirm)));
+        var other = new EntityId(4);
+        PlacedTextRules.Ask(other, B, "text", TextWriteOptions.Default, "m");
+        Assert.True(TextNet.Enqueue(other, new(_game.Windows.Last().Ask.Token, "other")));
+        Ticks();
+        Assert.Equal(["typed", "other"], _screens.Texts);
+        Assert.False(TextNet.Enqueue(Player, confirm));
+        _game.NowMs += 1000;
+        Assert.True(TextNet.Enqueue(Player, confirm));
+    }
+
+    [Fact]
+    public void Large_mark_runs_cannot_eclipse_the_rest_of_a_sign()
+    {
+        Assert.Equal("x", PlainText.Of(new string('\u0300', 100) + "x", 20, 2));
+        var plain = PlainText.Of("x" + new string('\u035c', 200) + " y", 32, 2);
+        Assert.EndsWith(" y", plain);
+        Assert.InRange(plain.Length, 4, 12);
+        Assert.Equal("abc", PlainText.Of("a\ufffeb\uffffc", 20, 2));
+    }
+
+    [Fact]
+    public void A_window_does_not_follow_a_reused_id_or_a_reloaded_rule()
+    {
+        Mod(Board() with { Writers = TextWriters.Everyone });
+        PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, "m");
+        var ask = _game.Windows.Single().Ask;
+        PlacedTextRules.Forget("m");
+        Mod();
+        Assert.False(PlacedTextRules.Written(Player, new(ask.Token, "wrong sign")).Ok);
+        Assert.Empty(_store.Records);
+    }
+
+    [Fact]
+    public void The_thing_cannot_change_under_a_change_handler()
+    {
+        Mod();
+        _game.Changing = _ => _game.Lives[A.Value] = 2;
+        Assert.Equal(PlacedTextOutcome.Gone, Write(A, "old").Outcome);
+        Assert.Empty(_store.Records);
+    }
+
+    [Fact]
+    public void Reads_as_well_as_writes_observe_a_new_world_before_the_next_tick()
+    {
+        Mod();
+        Write(A, "old");
+        _game.Session++;
+        Assert.Empty(PlacedTextRules.All());
+        Assert.Null(PlacedTextRules.Get(A, "text"));
+        Assert.Null(PropValues.Capture(A));
+    }
+
+    [Fact]
+    public void Enumeration_does_not_return_a_demolished_sign_before_its_next_check()
+    {
+        Mod();
+        Write(A, "old");
+        _game.Things.Remove(A.Value);
+        Assert.Empty(PlacedTextRules.All());
+        Assert.Null(PlacedTextRules.Get(A, "text"));
+    }
+
+    [Fact]
+    public void A_save_record_does_not_belong_to_a_different_mod()
+    {
+        Mod();
+        PlacedTextRules.Load(A, """{"mod":"other","item":"0000004d","texts":{"text":"other sign"}}""");
+        Assert.Empty(_screens.Rows);
+        Assert.Null(PlacedTextRules.Get(A, "text"));
+        Assert.Empty(PlacedTextRules.All());
+        Assert.Null(PropValues.Capture(A));
+    }
+
+    [Fact]
+    public void Duplicate_fields_in_a_damaged_record_do_not_escape_the_reader()
+    {
+        Assert.Null(PlacedTextRules.Read("""{"mod":"m","texts":{"text":"one","text":"two"}}"""));
+    }
+
+    [Fact]
+    public void Damaged_blueprint_fields_cost_only_their_values()
+    {
+        Mod();
+        PropValues.Apply(A, """{"kiln:texts":{"text":"one"},"kiln:texts":{"text":"two"}}""", Player);
+        PropValues.Apply(B, """{"kiln:texts":{"text":"one","text":"two"}}""", Player);
+        Ticks();
+        Assert.Empty(_store.Records);
+    }
+
+    [Fact]
+    public void A_reused_number_does_not_get_a_pending_blueprint_or_an_old_window()
+    {
+        Mod();
+        PlacedTextRules.SetKind("n", Grave, GraveItem, "sign", [Board()]);
+        _game.Lives[A.Value] = 0;
+        PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, "m");
+        PropValues.Apply(A, """{"kiln:texts":{"text":"copied"}}""", Player);
+        _game.Things[A.Value] = (Grave, GraveItem, At(1, 2, 3));
+        Ticks();
+        Assert.Null(PlacedTextRules.Get(A, "text"));
+        Assert.False(PlacedTextRules.Written(Player, new(_game.Windows.Single().Ask.Token, "new")).Ok);
+    }
+
+    [Fact]
+    public void Nonfinite_player_positions_are_out_of_range()
+    {
+        Mod();
+        _game.Walker = new(double.NaN, 1, 2);
+        Assert.Equal(PlacedTextOutcome.TooFar, PlacedTextRules.Ask(Player, A, "text", TextWriteOptions.Default, null).Outcome);
+    }
+
+    [Fact]
+    public void Late_calls_ignore_even_stale_window_options()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("signs", "Signs", "1.0.0", Path.GetTempPath()), 9754, Path.GetTempPath());
+        Kiln.TestKit.LateCalls.LateCall(mod, () =>
+        {
+            Assert.False(PlacedTexts.Ask(Player, A, options: new() { Range = 0 }).Ok);
+            Assert.False(PlacedTexts.Set(A, null!).Ok);
+            Assert.Null(PlacedTexts.Get(A, null!));
+        }, () => _store.Records.Count, Kiln.TestKit.LateCallShapes.NullUnderFlow);
+    }
+
+
     // ---- the block ----
 
     private static ModBlocks Blocks(string id) => new(id, 1) { ManifestClients = "kiln" };
@@ -699,6 +838,82 @@ public sealed class PlacedTextTests : IDisposable
         Assert.Empty(net.Got["p"]);
         Assert.Empty(net.Own);
     }
+
+    [Fact]
+    public void A_change_during_join_survives_the_first_reset()
+    {
+        var net = new Net();
+        var sync = new PlacedTextSync(net);
+        PlacedTextRules.ResetForTests(_game, sync);
+        Mod();
+        Write(A, "old");
+        Ticks();
+        net.Got["new"] = [];
+        net.Join!("new");
+        Write(B, "during join");
+        Ticks(3);
+        Assert.Equal(Seen(net.Own), Seen(net.Got["new"]));
+    }
+
+    [Fact]
+    public void A_full_connection_eventually_gets_changes_and_removals_too()
+    {
+        var net = new Net { Got = { ["slow"] = [] } };
+        var sync = new PlacedTextSync(net);
+        PlacedTextRules.ResetForTests(_game, sync);
+        Mod();
+        Write(A, "old");
+        Ticks();
+        net.Full.Add("slow");
+        Write(A, "");
+        Write(B, "during stall");
+        Ticks(2);
+        net.Full.Clear();
+        Ticks(3);
+        Assert.Equal(Seen(net.Own), Seen(net.Got["slow"]));
+    }
+
+    [Fact]
+    public void A_large_market_keeps_each_copy_and_rechecks_every_sign()
+    {
+        Mod(Board(letters: 500));
+        var words = new string('木', 500);
+        for (uint i = 1000; i < 11000; i++)
+        {
+            _game.Things[i] = (Sign, SignItem, At(i, 0, 0));
+            Assert.True(Write(new(i), words).Kept);
+        }
+        Assert.Equal(10000, _store.Records.Count);
+        Assert.Equal(10000, _screens.Rows.Count);
+        _game.Things.Remove(10999);
+        Ticks(157);
+        Assert.Equal(9999, _screens.Rows.Count);
+    }
+
+    [Fact]
+    public void The_documented_hanging_sign_lowers_in_both_forms()
+    {
+        var b = BlockJson.Parse<PropBlock>("""
+            { "name": "Hanging Sign", "visual": { "like": "Prop_Decoration_T4_Banner_Wall" }, "placement": { "on": "wall" },
+              "recipe": { "needs": { "Material_T1_Twigs": 4 } },
+              "texts": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
+              "onInteract": { "prompt": "Write", "write": "text" } }
+            """);
+        var j = Lower(b);
+        var code = Lower(new PropBlock
+        {
+            Name = "Hanging Sign",
+            Visual = new VisualBlock { Like = "Prop_Decoration_T4_Banner_Wall" },
+            Placement = new PlacementBlock { On = Surface.Wall },
+            Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
+            Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
+            OnInteract = new InteractBlock { Prompt = "Write", Write = "text" },
+        });
+        Assert.True(JsonNode.DeepEquals(code, j));
+        Assert.Equal("text", (string?)j["interact"]!["write"]);
+        Assert.Equal("text", (string?)j["texts"]![0]!["name"]);
+    }
+
 
     // ---- on the player's game ----
 

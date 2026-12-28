@@ -638,7 +638,7 @@ public sealed class Schematic
                         }
                         placed.Add(id);
                         entry?.AddPlaced(id, At(p));
-                        PropValues.Apply(id, p.Values, bo.Actor);
+                        PropValues.Apply(id, p.Values, bo.Actor, p.Template, At(p));
                     }
                     catch (Exception e) when (e is BuildException or ArgumentException)
                     {

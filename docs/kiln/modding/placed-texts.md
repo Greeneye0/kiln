@@ -6,7 +6,7 @@ it, and it is saved with the world. A shop sign, a grave, a label on a chest, a 
 
 ## A whole mod
 
-A hanging sign. Press E, type, done:
+This example uses a wall banner so you can try it without a model file. Press E, type and choose Write.
 
 ```csharp
 using System.Numerics;
@@ -17,7 +17,7 @@ public sealed class SignMod : Mod
     public override void OnLoad() => Blocks.Define("hanging-sign", new PropBlock
     {
         Name = "Hanging Sign",
-        Visual = new VisualBlock { Model = "hanging-sign" },     // a cooked model of yours, or Like = a game item
+        Visual = new VisualBlock { Like = "Prop_Decoration_T4_Banner_Wall" },
         Placement = new PlacementBlock { On = Surface.Wall },
         Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
         Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
@@ -33,7 +33,7 @@ The same without code, `blocks/sign.json`:
   "props": {
     "hanging-sign": {
       "name": "Hanging Sign",
-      "visual": { "model": "hanging-sign" },
+      "visual": { "like": "Prop_Decoration_T4_Banner_Wall" },
       "placement": { "on": "wall" },
       "recipe": { "needs": { "Material_T1_Twigs": 4 } },
       "texts": [ { "at": [0, 0.3, 0.04], "width": 0.8, "height": 0.35 } ],
@@ -41,11 +41,11 @@ The same without code, `blocks/sign.json`:
     } } }
 ```
 
-That is all of it. Kiln opens the window in the player's own look and language, checks who may write, keeps the text and shows
-it. JSON can do everything on this page except the parts under [From code](#from-code).
+For a wooden sign, replace `Like` with `Model = "models/sign.glb"`, cook the model and adjust the rectangle to its face.
+Kiln finds the file in JSON. For C# add a model step in `assets/cook.json`. Each player needs the cooked model.
 
-**Every placed block can have texts:** a `PropBlock`, a station, a container, a door, a bed, a seat. On a chest that opens with E
-there is no E left for writing; open the window from a command, a key or a tool of yours (`PlacedTexts.Ask`).
+Props, stations, containers, doors, beds and seats can all have texts. `Write` replaces the usual E action unless you supply
+`Plays`. Checks and effects still run. To keep E for a door or chest, omit `Write` and call `PlacedTexts.Ask` from a command or tool.
 
 ## The text place
 
@@ -99,11 +99,9 @@ public void Examples(Player player, EntityId sign)
     PlacedTexts.Clear(sign);
     foreach (PlacedText t in PlacedTexts.All()) Log.Info($"{t.Entity} {t.Place}: {t.Text}");
 
-    // the window, with a rule of your own in place of the block's Writers: only its owner writes on it
-    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => IsOwner(p, sign) });
+    // Replace the block's Writers rule so only admins can edit this sign.
+    PlacedTexts.Ask(player.Entity, sign, "text", new TextWriteOptions { Title = "Your shop", MayWrite = p => p.IsAdmin });
 }
-
-private bool IsOwner(Player player, EntityId sign) => player.IsAdmin;
 ```
 
 **Refuse or change a text** before it is there, and hear of it after:
@@ -123,7 +121,8 @@ public void OnWriting(PlacedTextChangingEvent e)
 public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \"{e.Text}\" on {e.Entity} (it said \"{e.Old}\")");
 ```
 
-`Set` asks the same event with no player. Undo and redo ask nobody: they put back what was allowed before.
+`Set` asks the same event with no player by default. Undo and redo restore approved text without asking again.
+The mod's `Reason` goes to the caller and logs. Players see a translated refusal without any private details from the event.
 
 ## What players type
 
@@ -133,7 +132,12 @@ public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \
   is as it should be.
 - **The server decides.** Letters and lines are counted there. Whether the player may write, is near enough (`Range`, 10 m) and
   the sign is still the same one is asked when the window opens and again when they confirm. A refusal shows in the window, so
-  nothing typed is lost.
+  nothing typed is lost. A player may submit four times a second. When two players edit the same place, the last accepted
+  text wins. Both see the change on the sign. There is no separate overwrite alert.
+- **Builders** uses `Bases.MayBuild` on the server. Inside a base this checks the group's EditBase right and any membership
+  a mod keeps for that base. Outside bases this check allows everyone. Use `MayWrite` for a different rule.
+- Edit with a keyboard or the controller letter board. Kiln counts Unicode code points after composition. A base letter
+  can carry up to eight combining marks. Extra line breaks turn into spaces.
 - Arabic, Hebrew, Hindi and other scripts that join or run from right to left show letter by letter from left to right, as in
   Kiln's windows. Kiln has no shaping for them yet.
 
@@ -164,9 +168,10 @@ public void OnWritten(PlacedTextChangedEvent e) => Log.Info($"{e.Player} wrote \
 
 ## What it costs
 
-- **Without a block with texts nothing runs:** no hook, no tick, no message.
+- Without a block or saved text, Kiln registers the optional channel and save reader but runs no sign tick or drawing.
 - **On the server** Kiln looks at up to 64 signs a step to see whether they still stand there. A text goes out once when it changes,
-  and once to each player who joins, in parts of 16 KB.
+  and once to each player who joins, in parts of 16 KB. A longer text travels on its own. Each connected Kiln 1.0 game
+  receives the whole world's signs, even those too far away to draw. Keep private information off signs.
 - **On a player's PC** only texts that are near, face the player and are in view are drawn, at most 512, the nearest first. Kiln
   looks about eight times a second, not each frame. Pictures of texts share sheets of 1024 x 512, equal texts share a picture,
   and what nobody has looked at for ten seconds is given back.

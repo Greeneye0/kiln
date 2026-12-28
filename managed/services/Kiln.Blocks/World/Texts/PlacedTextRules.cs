@@ -82,10 +82,12 @@ internal static class PlacedTextRules
         public Guid? Template;
         public TextPose? Pose;
         public readonly SortedDictionary<string, string> Texts = new(StringComparer.Ordinal);
+        public readonly HashSet<uint> Shown = [];
     }
 
-    private sealed record Window(uint Token, EntityId Entity, uint Life, string Place, double Range, Func<Player, bool>? MayWrite, string? Mod, long Until, long Session);
-    private sealed record Copy(EntityId To, IReadOnlyDictionary<string, string> Texts, EntityId Actor, long Session) { public int Tries; }
+    private sealed record Window(uint Token, EntityId Entity, uint Life, Kind Kind, string Place, double Range, Func<Player, bool>? MayWrite, string? Mod, long Until, long Session);
+    private sealed record Copy(EntityId To, Guid? Template, WorldPosition? Position, uint Life, IReadOnlyDictionary<string, string> Texts,
+        EntityId Actor, long Session) { public int Tries; }
 
     private static readonly object Gate = new();  // Kinds: a mod's blocks compile off the tick thread
     private static readonly Dictionary<Guid, Kind> Kinds = [];
@@ -167,7 +169,7 @@ internal static class PlacedTextRules
                 Kinds.Remove(t);
                 _kindsChanged = true;
             }
-        if (_booted) GoneMods.Enqueue(mod);
+        if (Ticking) GoneMods.Enqueue(mod);
     }
 
     /// <summary>Before anything that reads or writes: another world than last time starts with nothing, and the windows whose check
@@ -175,7 +177,7 @@ internal static class PlacedTextRules
     private static void Enter()
     {
         while (GoneMods.TryDequeue(out var mod))
-            foreach (var w in Windows.Where(w => w.Value.Mod == mod && w.Value.MayWrite is not null).Select(w => w.Key).ToList()) Windows.Remove(w);
+            foreach (var w in Windows.Where(w => w.Value.Mod == mod || w.Value.Kind.Mod == mod).Select(w => w.Key).ToList()) Windows.Remove(w);
         if (World.Session is var now && now == _session) return;
         if (_session != 0) Close();
         _session = now;
@@ -204,16 +206,24 @@ internal static class PlacedTextRules
     internal static IReadOnlyList<TextPlace> PlacesOf(EntityId entity) =>
         World.Running && World.Exists(entity) && KindOf(entity) is { } kind ? kind.Places : [];
 
-    internal static string? Get(EntityId entity, string place) =>
-        World.Running && Find(entity) is { } piece && PlaceOf(KindOf(piece.Template, piece.Item), place) is not null
+    private static Kind? Owner(Piece piece) =>
+        KindOf(piece.Template, piece.Item) is { } kind && (piece.Mod.Length == 0 || piece.Mod == kind.Mod) ? kind : null;
+
+    internal static string? Get(EntityId entity, string place)
+    {
+        if (!World.Running) return null;
+        Enter();
+        return Find(entity) is { } piece && World.Exists(entity) && PlaceOf(Owner(piece), place) is not null
             ? piece.Texts.GetValueOrDefault(place) : null;
+    }
 
     internal static IReadOnlyList<PlacedText> All()
     {
         if (!World.Running) return [];
+        Enter();
         var all = new List<PlacedText>();
-        foreach (var (id, piece) in Pieces)
-            if (KindOf(piece.Template, piece.Item) is { } kind)
+        foreach (var id in Pieces.Keys.ToArray())
+            if (Find(new(id)) is { } piece && World.Exists(new(id)) && Owner(piece) is { } kind)
                 foreach (var place in kind.Places)
                     if (piece.Texts.TryGetValue(place.Name, out var text)) all.Add(new PlacedText(new EntityId(id), place.Name, text));
         return all;
@@ -224,7 +234,17 @@ internal static class PlacedTextRules
     {
         if (!Pieces.TryGetValue(entity.Value, out var piece)) return null;
         var life = World.Incarnation(entity);
-        if (life == 0 || piece.Life == 0 || life == piece.Life) return piece;
+        if (life != 0 && life == piece.Life) return piece;
+        if (life == 0 || piece.Life == 0)
+        {
+            // Loaded props can lack a generation. Never carry their text to a different template or placing item.
+            if (!(piece.Template is { } before && World.Template(entity) is { } now && before != now) &&
+                !(piece.Item != 0 && World.PlacedBy(entity) is var item && item != 0 && piece.Item != item))
+            {
+                if (life != 0) piece.Life = life;
+                return piece;
+            }
+        }
         Drop(entity.Value);
         return null;
     }
@@ -243,11 +263,15 @@ internal static class PlacedTextRules
         var old = Find(entity)?.Texts.GetValueOrDefault(place) ?? "";
         var now = PlainText.Of(text, at.MaxLetters, at.Lines);
         if (now == old) return new(PlacedTextOutcome.Done, old, true, "it says that already");
+        var session = _session;
+        var life = World.Incarnation(entity);
         var ask = new PlacedTextChangingEvent(entity, by, place, old, now);
         World.Post(ask);
         if (ask.Canceled) return new(PlacedTextOutcome.Canceled, old, false, ask.Reason ?? "a mod did not take it");
         now = PlainText.Of(ask.Text, at.MaxLetters, at.Lines);  // a handler may have changed it, or the world
-        if (!World.Exists(entity)) return new(PlacedTextOutcome.Gone, null, false, $"no entity {entity} in the world now");
+        if (!World.Running || session != World.Session || !World.Exists(entity) ||
+            life != 0 && World.Incarnation(entity) != life || !ReferenceEquals(kind, KindOf(entity)))
+            return new(PlacedTextOutcome.Gone, null, false, $"the placed thing {entity} changed while writing");
         old = Find(entity)?.Texts.GetValueOrDefault(place) ?? "";
         if (now == old) return new(PlacedTextOutcome.Done, old, true, "it says that already");
         var kept = Put(entity, kind!, new Dictionary<string, string> { [place] = now });
@@ -305,7 +329,7 @@ internal static class PlacedTextRules
     {
         try
         {
-            if (JsonNode.Parse(json) is not JsonObject o) return null;
+            if (JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject o) return null;
             var item = (string?)o["item"] is { } hex && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var i) ? i : 0;
             var texts = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (place, text) in o["texts"] as JsonObject ?? [])
@@ -322,7 +346,8 @@ internal static class PlacedTextRules
             World.Log(LogLevel.Warn, $"placed texts: entity {entity}: its kept text cannot be read; the record is left alone");
             return;
         }
-        if (r.Item != 0 && World.PlacedBy(entity) != r.Item || r.Texts.Count == 0) return;
+        if (r.Item != 0 && World.PlacedBy(entity) != r.Item || r.Texts.Count == 0 ||
+            r.Mod.Length != 0 && KindOf(entity) is { } owner && owner.Mod != r.Mod) return;
         EnsureTick();
         Enter();
         // written before its record was matched: what was written now counts
@@ -365,21 +390,24 @@ internal static class PlacedTextRules
 
     private static void Show(uint id, Piece piece)
     {
-        var kind = KindOf(piece.Template, piece.Item);
-        List<uint>? stay = null;
+        var kind = Owner(piece);
+        // Walk only the previous faces of this sign. A replay of N signs should not scan N squared rows.
+        var old = piece.Shown.ToArray();
+        piece.Shown.Clear();
         if (kind is not null && piece.Pose is { } pose)
             foreach (var place in kind.Places)
             {
                 if (!piece.Texts.TryGetValue(place.Name, out var text)) continue;
                 var style = StyleOf(kind, place);
-                (stay ??= []).Add(style.Id);
+                piece.Shown.Add(style.Id);
                 // the place's limits can have become smaller with an update of its mod: the record keeps the whole text
                 var row = new PlacedTextRow(id, style.Id, pose, PlainText.Of(text, place.MaxLetters, place.Lines));
                 if (Shown.TryGetValue((id, style.Id), out var was) && was == row) continue;
                 Shown[(id, style.Id)] = row;
                 Sink.Set(row);
             }
-        foreach (var gone in Shown.Keys.Where(k => k.Entity == id && stay?.Contains(k.Style) != true).ToList()) Hide(gone);
+        foreach (var style in old)
+            if (!piece.Shown.Contains(style)) Hide((id, style));
     }
 
     private static void Hide((uint Entity, uint Style) key)
@@ -399,8 +427,8 @@ internal static class PlacedTextRules
 
     private static void Drop(uint id)
     {
-        Pieces.Remove(id);
-        foreach (var gone in Shown.Keys.Where(k => k.Entity == id).ToList()) Hide(gone);
+        if (Pieces.Remove(id, out var piece))
+            foreach (var style in piece.Shown) Hide((id, style));
     }
 
     // ---- typing ----
@@ -410,7 +438,7 @@ internal static class PlacedTextRules
         double range, Func<Player, bool>? mayWrite)
     {
         if (World.Pose(entity) is not { } pose) return (PlacedTextOutcome.Gone, TextTexts.Gone, "it is gone");
-        if (World.PlayerAt(player) is not { } at || at.DistanceTo(pose.Position) > range)
+        if (World.PlayerAt(player) is not { } at || !(at.DistanceTo(pose.Position) <= range))
             return (PlacedTextOutcome.TooFar, TextTexts.TooFar, $"farther than {range} m from it");
         if (mayWrite is not null)
         {
@@ -458,11 +486,12 @@ internal static class PlacedTextRules
             World.Tell(player, TextTexts.NeedsKiln.For(World.Language(player) ?? "en"));
             return new(PlacedTextOutcome.NoWindow, can.Text, false, "the player's game has no Kiln 1.0 with its overlay");
         }
-        var at = PlaceOf(KindOf(entity), place)!;
+        if (KindOf(entity) is not { } kind || PlaceOf(kind, place) is not { } at)
+            return new(PlacedTextOutcome.NoPlace, null, false, "the text place is gone");
         var token = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
-        var title = string.IsNullOrWhiteSpace(options.Title) ? World.ItemName(World.PlacedBy(entity), World.Language(player)) ?? KindOf(entity)!.Block : options.Title!;
+        var title = string.IsNullOrWhiteSpace(options.Title) ? World.ItemName(World.PlacedBy(entity), World.Language(player)) ?? kind.Block : options.Title!;
         foreach (var old in Windows.Where(w => w.Value.Until < World.NowMs).Select(w => w.Key).ToList()) Windows.Remove(old);
-        Windows[player.Value] = new Window(token, entity, World.Incarnation(entity), place, options.Range, options.MayWrite, mod,
+        Windows[player.Value] = new Window(token, entity, World.Incarnation(entity), kind, place, options.Range, options.MayWrite, mod,
             World.NowMs + (long)WindowLife.TotalMilliseconds, _session);
         EnsureTick();
         if (World.Ask(player, new TextAsk(token, PlainText.Of(title, 100, 1), can.Text ?? "", at.MaxLetters, at.Lines)))
@@ -475,10 +504,10 @@ internal static class PlacedTextRules
     internal static PlacedTextChange Written(EntityId player, TextWrite m)
     {
         Enter();
-        if (!Windows.TryGetValue(player.Value, out var w) || w.Token != m.Token || w.Until < World.NowMs || w.Session != _session ||
-            w.Life != 0 && World.Incarnation(w.Entity) is var life && life != 0 && life != w.Life)
+        if (!World.Running || !Windows.TryGetValue(player.Value, out var w) || w.Token != m.Token || w.Until < World.NowMs || w.Session != _session ||
+            !World.Exists(w.Entity) || w.Life != 0 && World.Incarnation(w.Entity) != w.Life || !ReferenceEquals(w.Kind, KindOf(w.Entity)))
             return Refuse(new(PlacedTextOutcome.Gone, null, false, "that window is no longer open"), TextTexts.Closed);
-        if (PlaceOf(KindOf(w.Entity), w.Place) is not { } place)
+        if (PlaceOf(w.Kind, w.Place) is not { } place)
             return Refuse(new(PlacedTextOutcome.NoPlace, null, false, "its mod has unloaded"), TextTexts.Gone);
         if (Refusal(player, w.Entity, place, w.Range, w.MayWrite) is { } no)
             return Refuse(new(no.Outcome, null, false, no.Why), no.Told);
@@ -505,8 +534,13 @@ internal static class PlacedTextRules
     // ---- copying, history ----
 
     /// <summary>Every kept text of it, also of places its block has no more; null: none.</summary>
-    internal static IReadOnlyDictionary<string, string>? TextsOf(EntityId entity) =>
-        World.Running && Pieces.Count > 0 && Find(entity) is { Texts.Count: > 0 } piece ? new Dictionary<string, string>(piece.Texts) : null;
+    internal static IReadOnlyDictionary<string, string>? TextsOf(EntityId entity)
+    {
+        if (Pieces.Count == 0 || !World.Running) return null;
+        Enter();
+        return Find(entity) is { Texts.Count: > 0 } piece && (KindOf(entity) is not { } kind || piece.Mod.Length == 0 || kind.Mod == piece.Mod)
+            ? new Dictionary<string, string>(piece.Texts) : null;
+    }
 
     internal static PlacedTextChange CopyTo(EntityId from, EntityId to, EntityId by)
     {
@@ -523,12 +557,17 @@ internal static class PlacedTextRules
     // Kiln.Build's blueprints: the texts a captured thing has, and those a pasted one gets once it stands there.
     private static JsonNode? Capture(EntityId entity) => TextsOf(entity) is { } texts ? TextsJson(texts) : null;
 
-    private static void Apply(EntityId entity, JsonNode value, EntityId actor)
+    private static void Apply(EntityId entity, JsonNode value, EntityId actor, Guid? template, WorldPosition? position)
     {
-        if (value is not JsonObject o || Read(new JsonObject { ["texts"] = o.DeepClone() }.ToJsonString()) is not { Texts.Count: > 0 } r) return;
+        if (value is not JsonObject o || !World.Running) return;
+        var texts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, text) in o)
+            if (name.Length is > 0 and <= 32 && text is JsonValue v && v.TryGetValue<string>(out var raw) &&
+                PlainText.Of(raw, 16000, 1000) is { Length: > 0 } plain) texts[name] = plain;
+        if (texts.Count == 0) return;
         EnsureTick();
         Enter();
-        Copies.Add(new Copy(entity, r.Texts, actor, _session));
+        Copies.Add(new Copy(entity, template ?? World.Template(entity), position, World.Incarnation(entity), texts, actor, _session));
     }
 
     private static void StepCopies()
@@ -539,7 +578,10 @@ internal static class PlacedTextRules
             // the game shows a new thing a step or more after it was asked for it
             if (c.Session == _session && !World.Exists(c.To) && ++c.Tries < 600) continue;
             Copies.RemoveAt(i);
-            if (c.Session != _session || KindOf(c.To) is not { } kind) continue;
+            if (c.Session != _session || c.Template is { } expected && World.Template(c.To) != expected ||
+                c.Life != 0 && World.Incarnation(c.To) != c.Life ||
+                c.Position is { } at && !(World.Pose(c.To)?.Position.DistanceTo(at) <= ServiceEntityData.PropRadius) ||
+                KindOf(c.To) is not { } kind) continue;
             foreach (var (place, text) in c.Texts)
                 if (PlaceOf(kind, place) is not null) Set(c.To, place, text, c.Actor);
         }
@@ -575,6 +617,7 @@ internal static class PlacedTextRules
 
     private static void Close()
     {
+        TextNet.Clear();
         Pieces.Clear();
         Shown.Clear();
         Windows.Clear();
@@ -598,6 +641,7 @@ internal static class PlacedTextRules
         }
         Enter();
         _running = true;
+        TextNet.Pump();
         if (_kindsChanged)
         {
             _kindsChanged = false;
@@ -660,6 +704,7 @@ internal static class PlacedTextRules
 
     internal static void ResetForTests(ITextWorld? world = null, ITextSink? sink = null)
     {
+        TextNet.Clear();
         lock (Gate)
         {
             Kinds.Clear();

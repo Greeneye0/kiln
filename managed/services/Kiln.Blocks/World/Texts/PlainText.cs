@@ -16,7 +16,7 @@ internal static class PlainText
         if (string.IsNullOrEmpty(text)) return "";
         // a letter of the limit is at most a handful of UTF-16 units before composing: a huge text costs no more than its limit
         var most = Math.Min(text.Length, checked(letters * 8 + 64));
-        var plain = Composed(text[..most]);
+        var plain = Composed(text.AsSpan(0, most));
         var made = new StringBuilder(Math.Min(plain.Length, letters * 2));
         int count = 0, breaks = 0;
         var space = false;  // a space is written with the letter after it: none at a line's end
@@ -74,14 +74,30 @@ internal static class PlainText
         return n;
     }
 
-    private static string Composed(string text)
+    private static string Composed(ReadOnlySpan<char> text)
     {
-        // half of a surrogate pair makes Normalize throw: runes read it as the replacement character, which is no letter here
+        // Bound combining runs before normalization (which may reorder an entire run). Leave room for
+        // vowel signs and accents together. No mark starts a word or attaches to an invisible control.
         var clean = new StringBuilder(text.Length);
+        var marks = -1;
         foreach (var rune in text.EnumerateRunes())
-            if (rune.Value == '\r') continue;
-            else if (rune.Value is 0x0b or 0x0c or 0x85 or 0x2028 or 0x2029) clean.Append('\n');
-            else if (rune != Rune.ReplacementChar) clean.Append(rune.ToString());
+        {
+            if (rune.Value is '\n' or '\t' or 0x0b or 0x0c or 0x85 or 0x2028 or 0x2029)
+            {
+                clean.Append(rune.Value == '\t' ? ' ' : '\n');
+                marks = -1;
+                continue;
+            }
+            if (rune == Rune.ReplacementChar || !Letter(rune)) continue;
+            var category = Rune.GetUnicodeCategory(rune);
+            if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)
+            {
+                if (marks is < 0 or >= 8) continue;
+                marks++;
+            }
+            else marks = category == UnicodeCategory.SpaceSeparator ? -1 : 0;
+            clean.Append(rune.ToString());
+        }
         return clean.ToString().Normalize(NormalizationForm.FormC);
     }
 
