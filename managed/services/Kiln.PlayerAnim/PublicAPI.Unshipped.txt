@@ -1,1 +1,77 @@
 #nullable enable
+Kiln.AnimatedBodies
+Kiln.AnimatedBodyKind
+Kiln.AnimatedBodyKind.<Clone>$() -> Kiln.AnimatedBodyKind!
+Kiln.AnimatedBodyKind.AnimatedBodyKind(System.Guid Graph, int Count, long Bytes, long LargestBytes) -> void
+Kiln.AnimatedBodyKind.Bytes.get -> long
+Kiln.AnimatedBodyKind.Bytes.init -> void
+Kiln.AnimatedBodyKind.BytesEach.get -> long
+Kiln.AnimatedBodyKind.Count.get -> int
+Kiln.AnimatedBodyKind.Count.init -> void
+Kiln.AnimatedBodyKind.Deconstruct(out System.Guid Graph, out int Count, out long Bytes, out long LargestBytes) -> void
+Kiln.AnimatedBodyKind.Equals(Kiln.AnimatedBodyKind? other) -> bool
+Kiln.AnimatedBodyKind.Graph.get -> System.Guid
+Kiln.AnimatedBodyKind.Graph.init -> void
+Kiln.AnimatedBodyKind.LargestBytes.get -> long
+Kiln.AnimatedBodyKind.LargestBytes.init -> void
+Kiln.AnimatedBodyRoom
+Kiln.AnimatedBodyRoom.Game = 0 -> Kiln.AnimatedBodyRoom
+Kiln.AnimatedBodyRoom.Grows = 1 -> Kiln.AnimatedBodyRoom
+Kiln.AnimatedBodyRoom.Off = 2 -> Kiln.AnimatedBodyRoom
+Kiln.AnimatedBodySource
+Kiln.AnimatedBodySource.<Clone>$() -> Kiln.AnimatedBodySource!
+Kiln.AnimatedBodySource.AnimatedBodySource(string! Mod, string! What, System.Guid Graph) -> void
+Kiln.AnimatedBodySource.Deconstruct(out string! Mod, out string! What, out System.Guid Graph) -> void
+Kiln.AnimatedBodySource.Equals(Kiln.AnimatedBodySource? other) -> bool
+Kiln.AnimatedBodySource.Graph.get -> System.Guid
+Kiln.AnimatedBodySource.Graph.init -> void
+Kiln.AnimatedBodySource.Mod.get -> string!
+Kiln.AnimatedBodySource.Mod.init -> void
+Kiln.AnimatedBodySource.What.get -> string!
+Kiln.AnimatedBodySource.What.init -> void
+Kiln.AnimatedBodyStore
+Kiln.AnimatedBodyStore.<Clone>$() -> Kiln.AnimatedBodyStore!
+Kiln.AnimatedBodyStore.AddedPieces.get -> int
+Kiln.AnimatedBodyStore.AddedPieces.init -> void
+Kiln.AnimatedBodyStore.AnimatedBodyStore(int Bodies, int Places, long GameBytes, long RoomBytes, long UsedBytes, long PeakBytes, long AskedBytes, long SpareBytes, int AddedPieces, int Refused) -> void
+Kiln.AnimatedBodyStore.AskedBytes.get -> long
+Kiln.AnimatedBodyStore.AskedBytes.init -> void
+Kiln.AnimatedBodyStore.Bodies.get -> int
+Kiln.AnimatedBodyStore.Bodies.init -> void
+Kiln.AnimatedBodyStore.Deconstruct(out int Bodies, out int Places, out long GameBytes, out long RoomBytes, out long UsedBytes, out long PeakBytes, out long AskedBytes, out long SpareBytes, out int AddedPieces, out int Refused) -> void
+Kiln.AnimatedBodyStore.Equals(Kiln.AnimatedBodyStore? other) -> bool
+Kiln.AnimatedBodyStore.GameBytes.get -> long
+Kiln.AnimatedBodyStore.GameBytes.init -> void
+Kiln.AnimatedBodyStore.PeakBytes.get -> long
+Kiln.AnimatedBodyStore.PeakBytes.init -> void
+Kiln.AnimatedBodyStore.Places.get -> int
+Kiln.AnimatedBodyStore.Places.init -> void
+Kiln.AnimatedBodyStore.Refused.get -> int
+Kiln.AnimatedBodyStore.Refused.init -> void
+Kiln.AnimatedBodyStore.RoomBytes.get -> long
+Kiln.AnimatedBodyStore.RoomBytes.init -> void
+Kiln.AnimatedBodyStore.SpareBytes.get -> long
+Kiln.AnimatedBodyStore.SpareBytes.init -> void
+Kiln.AnimatedBodyStore.UsedBytes.get -> long
+Kiln.AnimatedBodyStore.UsedBytes.init -> void
+override Kiln.AnimatedBodyKind.Equals(object? obj) -> bool
+override Kiln.AnimatedBodyKind.GetHashCode() -> int
+override Kiln.AnimatedBodyKind.ToString() -> string!
+override Kiln.AnimatedBodySource.Equals(object? obj) -> bool
+override Kiln.AnimatedBodySource.GetHashCode() -> int
+override Kiln.AnimatedBodySource.ToString() -> string!
+override Kiln.AnimatedBodyStore.Equals(object? obj) -> bool
+override Kiln.AnimatedBodyStore.GetHashCode() -> int
+override Kiln.AnimatedBodyStore.ToString() -> string!
+static Kiln.AnimatedBodies.Available.get -> bool
+static Kiln.AnimatedBodies.Kinds(Kiln.WorldKind world) -> System.Collections.Generic.IReadOnlyList<Kiln.AnimatedBodyKind!>!
+static Kiln.AnimatedBodies.OffReason.get -> string!
+static Kiln.AnimatedBodies.Read(Kiln.WorldKind world) -> Kiln.AnimatedBodyStore?
+static Kiln.AnimatedBodies.Room.get -> Kiln.AnimatedBodyRoom
+static Kiln.AnimatedBodies.Sources() -> System.Collections.Generic.IReadOnlyList<Kiln.AnimatedBodySource!>!
+static Kiln.AnimatedBodyKind.operator !=(Kiln.AnimatedBodyKind? left, Kiln.AnimatedBodyKind? right) -> bool
+static Kiln.AnimatedBodyKind.operator ==(Kiln.AnimatedBodyKind? left, Kiln.AnimatedBodyKind? right) -> bool
+static Kiln.AnimatedBodySource.operator !=(Kiln.AnimatedBodySource? left, Kiln.AnimatedBodySource? right) -> bool
+static Kiln.AnimatedBodySource.operator ==(Kiln.AnimatedBodySource? left, Kiln.AnimatedBodySource? right) -> bool
+static Kiln.AnimatedBodyStore.operator !=(Kiln.AnimatedBodyStore? left, Kiln.AnimatedBodyStore? right) -> bool
+static Kiln.AnimatedBodyStore.operator ==(Kiln.AnimatedBodyStore? left, Kiln.AnimatedBodyStore? right) -> bool
