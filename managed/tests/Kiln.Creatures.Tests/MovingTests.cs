@@ -862,7 +862,7 @@ public sealed class MovingTests
     }
 
     [Fact]
-    public void A_time_limit_bars_the_next_leg_and_bounds_the_return_to_combat()
+    public void A_time_limit_bars_the_next_leg_and_leaves_the_return_to_combat_its_own_five_seconds()
     {
         var o = new MoveAlongOptions { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(2) };
         var m = Go(o, 20, 40);
@@ -873,10 +873,98 @@ public sealed class MovingTests
         _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
         m = Go(o, 20);
         Pass(1);
+        Pass(4.9);  // long past the limit
         Assert.False(m.Ended);
-        Pass(1);
+        Pass(0.1);
         Assert.Equal(MoveEnd.Arrived, EndOf(m));
         Assert.Equal(1, _g.Forgot);
+    }
+
+    // a move with Resume and a target, whose walk ends by itself at the next step without arriving
+    private CreatureMove Ending(MoveEnd how)
+    {
+        _g.At[1] = P(5);
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1), State = EnemyState.Combat };
+        var m = Go(how == MoveEnd.Stuck
+            ? new() { Fights = MoveFights.Resume, StuckAfter = TimeSpan.FromSeconds(3) }
+            : new() { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(3) }, 20);
+        _g.Body = _g.Body!.Value with { Target = EntityId.None, State = EnemyState.Guard, Guard = new EntityId(5001) };
+        Pass(0.1);
+        _g.Log.Clear();
+        return m;
+    }
+
+    [Theory]
+    [InlineData(MoveEnd.Stuck)]
+    [InlineData(MoveEnd.TimedOut)]
+    public void A_walk_that_ends_short_gives_the_fight_back_too_and_still_says_how_it_ended(MoveEnd how)
+    {
+        var m = Ending(how);
+        Pass(3);
+        Assert.False(m.Ended);
+        Assert.Equal(["destroy 5001", "stop 5001", "attack 1"], _g.Log);  // no home: it did not arrive
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1), State = EnemyState.Idle, Guard = EntityId.None };
+        Pass(0.1);
+        Assert.Equal("rouse", _g.Log[^1]);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Combat };
+        Pass(0.1);
+        Pass(0.9);
+        Assert.False(m.Ended);
+        Pass(0.1);
+        Assert.Equal(how, EndOf(m));
+        Assert.Equal((1, 1, 0), (_g.Forgot, _g.Released, _moves.Count));
+        Assert.DoesNotContain(_g.Log, line => line.StartsWith("home"));
+    }
+
+    [Theory]
+    [InlineData(MoveEnd.Stuck, "time")]
+    [InlineData(MoveEnd.Stuck, "target")]
+    [InlineData(MoveEnd.Stuck, "ride")]
+    [InlineData(MoveEnd.Stuck, "service")]
+    [InlineData(MoveEnd.TimedOut, "time")]
+    [InlineData(MoveEnd.TimedOut, "target")]
+    [InlineData(MoveEnd.TimedOut, "ride")]
+    [InlineData(MoveEnd.TimedOut, "service")]
+    public void A_return_that_fails_still_says_how_the_walk_ended(MoveEnd how, string fails)
+    {
+        var m = Ending(how);
+        Pass(3);
+        Assert.False(m.Ended);
+        if (fails == "target") _g.At.Remove(1);
+        if (fails == "ride") _g.State = new(MoveLeaseState.Preempted, 2);
+        if (fails == "service")
+        {
+            _g.RouseFails = true;
+            _g.Body = _g.Body!.Value with { Target = new EntityId(1), State = EnemyState.Idle };
+        }
+        Pass(fails == "time" ? 5 : 0.1);
+        Assert.Equal(how, EndOf(m));
+        Assert.Equal((1, 1), (_g.Forgot, _g.Released));
+    }
+
+    [Theory]
+    [InlineData(MoveEnd.TimedOut, false)]  // somebody rides it
+    [InlineData(MoveEnd.Stuck, true)]      // the lease is over
+    public void A_walk_that_ends_without_control_does_not_go_back_to_the_fight(MoveEnd how, bool over)
+    {
+        var m = Ending(how);
+        _g.State = over ? new(MoveLeaseState.Ended) : new(MoveLeaseState.Preempted, 2);
+        Pass(3);
+        Assert.Equal(how, EndOf(m));
+        Assert.DoesNotContain("attack 1", _g.Log);
+        Assert.Equal(0, _g.Forgot);
+    }
+
+    [Theory]
+    [InlineData(MoveEnd.Gone)]
+    [InlineData(MoveEnd.Cancelled)]
+    public void A_creature_that_died_or_was_tamed_on_the_way_is_not_sent_back_to_the_fight(MoveEnd how)
+    {
+        var m = Ending(MoveEnd.Stuck);
+        _g.Body = _g.Body!.Value with { Dead = how == MoveEnd.Gone, Ally = how == MoveEnd.Cancelled };
+        Pass(0.1);
+        Assert.Equal(how, EndOf(m));
+        Assert.DoesNotContain("attack 1", _g.Log);
     }
 
     [Fact]
