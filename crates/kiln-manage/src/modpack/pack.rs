@@ -1751,20 +1751,14 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
             }
             let sha = file.as_ref().map(|f| f.sha256.clone()).ok_or_else(|| err(ErrorCode::Schema, format!("{id}: the index names no file for it")))?;
             let arc = archives.get(&sha).ok_or_else(|| err(ErrorCode::NotFound, format!("{id}: its archive was not downloaded")))?;
-            let many = || err(ErrorCode::Refused, format!("{id}: its archive has more than {MAX_ENTRIES} entries"));
-            if claims_too_many(arc) {
-                return Err(many());
-            }
-            let af = std::fs::File::open(arc).map_err(crate::util::io_at(arc, "opening"))?;
-            let mut a = zip::ZipArchive::new(af).map_err(|e| err(ErrorCode::Parse, format!("{id}: its archive is no zip ({e})")))?;
-            if a.len() > MAX_ENTRIES {
-                return Err(many());
-            }
+            // Raw copying would hide duplicate names and could copy the same compressed extent many times.
+            let mut a = open_pack_zip(arc)?;
             let mut files = 0usize;
             for i in 0..a.len() {
                 let e = a.by_index_raw(i).map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?;
                 let name = e.name().map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?.to_string();
                 if e.is_dir() {
+                    if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
                     continue;
                 }
                 if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {

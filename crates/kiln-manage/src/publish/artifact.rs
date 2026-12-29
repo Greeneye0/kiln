@@ -76,6 +76,9 @@ fn open_zip_source(path: &Path) -> Result<std::fs::File> {
     let meta = f.metadata().map_err(crate::util::io_at(path, "reading"))?;
     if !meta.is_file() { return refuse("zip-unreadable", None, "the source is not a regular file"); }
     if meta.len() > policy::MAX_ZIP_BYTES { return refuse("too-large", None, policy::ASSET_LIMIT); }
+    if crate::modpack::check::claimed_entries(path).is_some_and(|n| n > policy::MAX_MEMBERS as u64) {
+        return refuse("too-many-members", None, format!("it has more than {} members", policy::MAX_MEMBERS));
+    }
     Ok(f)
 }
 
@@ -106,6 +109,10 @@ struct Entry {
 fn list(a: &mut zip::ZipArchive<std::fs::File>) -> Result<Vec<Entry>> {
     if a.len() > policy::MAX_MEMBERS {
         return refuse("too-many-members", None, format!("it has more than {} members", policy::MAX_MEMBERS));
+    }
+    if a.has_duplicate_names() { return refuse("duplicate-name", None, "the zip holds a name twice"); }
+    if a.has_overlapping_entries().map_err(unreadable)? {
+        return refuse("zip-unreadable", None, "the zip has overlapping entries");
     }
     let mut out = Vec::with_capacity(a.len());
     let mut exact: HashSet<String> = HashSet::new();
@@ -208,7 +215,11 @@ fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u6
     let mut bytes = 0u64;
     let mut buf = vec![0u8; 64 * 1024];
     loop {
-        let n = f.read(&mut buf).map_err(|err| Error::from(Refusal::new("zip-unreadable", Some(&e.name), format!("it cannot be read ({err})"))))?;
+        let want = (declared - bytes).saturating_add(1).min(buf.len() as u64) as usize;
+        let n = f.read(&mut buf[..want]).map_err(|err| Error::from(Refusal::new("zip-unreadable", Some(&e.name), format!("it cannot be read ({err})"))))?;
+        if n as u64 > declared - bytes {
+            return refuse("size-mismatch", Some(&e.name), "its real size differs from the size the zip states");
+        }
         if n == 0 {
             break;
         }
@@ -218,7 +229,7 @@ fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u6
         if *total > policy::MAX_EXPANDED_BYTES {
             return refuse("expanded-too-large", None, format!("it expands to more than {} GiB", policy::MAX_EXPANDED_BYTES >> 30));
         }
-        if bytes > RATIO_FLOOR && bytes / policy::MAX_RATIO > e.compressed.max(1) {
+        if bytes > RATIO_FLOOR && bytes > e.compressed.max(1).saturating_mul(policy::MAX_RATIO) {
             return refuse("ratio", Some(&e.name), format!("it expands more than {} times", policy::MAX_RATIO));
         }
         hasher.update(&buf[..n]);
@@ -403,7 +414,7 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
         }
         members.push(Member { name: e.name.clone(), bytes: r.bytes, sha256: r.sha256 });
     }
-    if total / policy::MAX_RATIO > zip_bytes.max(1) {
+    if total > zip_bytes.max(1).saturating_mul(policy::MAX_RATIO) {
         return refuse("ratio", None, format!("as a whole it expands more than {} times", policy::MAX_RATIO));
     }
     if let Some(missing) = input.package_files.iter().find(|p| !seen_declared.contains(&p.path.to_lowercase())) {

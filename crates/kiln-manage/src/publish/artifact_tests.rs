@@ -355,3 +355,30 @@ fn native_plugins_cannot_be_published_as_kiln_mod_packages() {
     let wrapper = d.zip("release.zip", &[("native.kiln", &std::fs::read(package).unwrap())]);
     assert!(audit(&wrapper, &AuditInput::default()).is_err());
 }
+
+#[test]
+fn pack_review_publish_ratio_checks_the_remainder() {
+    let d = Dir::new();
+    let zip = d.zip("ratio.zip", &[("payload", &vec![0; 66_001])]);
+    let mut a = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+    let e = Entry { index: 0, name: "payload".into(), is_dir: false, compressed: 660 };
+    let result = read_member(&mut a, &e, &mut 0, false);
+    assert_eq!(result.err().as_ref().and_then(reason_of), Some("ratio"));
+}
+
+#[test]
+fn pack_review_publish_stops_at_the_declared_length() {
+    let d = Dir::new();
+    let zip = d.zip("short.zip", &[("payload", &vec![0; 1 << 20])]);
+    let mut bytes = std::fs::read(&zip).unwrap();
+    let at = bytes.windows(4).position(|b| b == b"PK\x01\x02").unwrap();
+    bytes[at + 24..at + 28].copy_from_slice(&1u32.to_le_bytes());
+    std::fs::write(&zip, bytes).unwrap();
+    let mut a = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+    let e = list(&mut a).unwrap().pop().unwrap();
+    let mut total = 0;
+    let result = read_member(&mut a, &e, &mut total, false);
+    // A ZIP decoder can also report a bad stream before it returns the extra byte.
+    assert!(matches!(result.err().as_ref().and_then(reason_of), Some("size-mismatch" | "zip-unreadable")));
+    assert!(total <= 1);
+}

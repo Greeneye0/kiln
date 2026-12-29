@@ -221,3 +221,37 @@ fn pack_review_reclaims_only_marked_abandoned_staging() {
     assert!(!stale.exists() && !marker.exists());
     assert!(other.join("partial").exists());
 }
+
+#[test]
+fn pack_review_rejects_duplicate_parts_before_raw_copy() {
+    let t = tmp("duplicate-part");
+    let dirs = DataDirs { root: t.0.join("creator") };
+    let p = creator(&dirs, &t.0, "1.0.0", 0);
+    let mut ix = pack::build(&dirs, &request(&p, "1.0.0"), &t.0.join("out"), &mut NoProgress).unwrap().index;
+    let path = t.0.join("part.zip");
+    let m = &p.mods.kiln[0];
+    let r = library::LibraryRef { kind: kiln_manage::manifest::ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+    let mut part = pack::mod_archive(&dirs, &r, &path).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let end = bytes.len() - 22;
+    let start = u32::from_le_bytes(bytes[end+16..end+20].try_into().unwrap()) as usize;
+    let mut eocd = bytes.split_off(end);
+    let count = u16::from_le_bytes(eocd[10..12].try_into().unwrap()) * 2;
+    bytes.extend_from_within(start..);
+    eocd[8..10].copy_from_slice(&count.to_le_bytes());
+    eocd[10..12].copy_from_slice(&count.to_le_bytes());
+    eocd[12..16].copy_from_slice(&((bytes.len() - start) as u32).to_le_bytes());
+    bytes.extend(eocd);
+    std::fs::write(&path, &bytes).unwrap();
+    part.sha256 = hash::sha256_hex(&bytes);
+    part.size = bytes.len() as u64;
+    let archives = BTreeMap::from([(part.sha256.clone(), path)]);
+    ix.mods[0].file = Some(part);
+    let out = t.0.join("restored.kilnpack");
+    std::fs::write(&out, b"previous").unwrap();
+    let dest = DataDirs { root: t.0.join("reader") };
+    let result = pack::assemble(&dest, &ix, &archives, &BTreeMap::new(), &out);
+    let error = result.unwrap_err();
+    assert!(error.message.contains("duplicate"), "{error}");
+    assert_eq!(std::fs::read(out).unwrap(), b"previous");
+}
