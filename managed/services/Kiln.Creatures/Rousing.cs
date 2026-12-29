@@ -63,6 +63,8 @@ internal static unsafe class RouseNative
     internal static Table* RequireRouse(string api)
     {
         Creatures.RequireTick(api);
+        if (!Backend.Current.OnServerWorldThread || Lifecycle.Phase == ServerPhase.Idle)
+            throw new InvalidOperationException($"{api} needs the server world tick thread");
         var t = (Table*)CreaturesNative.T;
         if (t == null || t->Header.Size < WithRouse || t->Rouse == null)
             throw new KilnUnavailableException("kiln.creatures", $"{api}: this kiln.creatures cannot rouse (needs 0.2.0-dev.33.41)");
@@ -72,6 +74,8 @@ internal static unsafe class RouseNative
     internal static Table* RequireHold(string api)
     {
         Creatures.RequireTick(api);
+        if (!Backend.Current.OnServerWorldThread || Lifecycle.Phase == ServerPhase.Idle)
+            throw new InvalidOperationException($"{api} needs the server world tick thread");
         var t = (Table*)CreaturesNative.T;
         if (t == null || t->Header.Size < WithHold || t->Hold == null)
             throw new KilnUnavailableException("kiln.creatures", $"{api}: this kiln.creatures cannot hold a threat (needs 0.2.0-dev.33.42)");

@@ -9,7 +9,7 @@ namespace Kiln.CreaturesTests;
 [Collection("UnreadableValue")]
 public sealed class MovingTests
 {
-    private sealed class Game : IMoveGame
+    internal sealed class Game : IMoveGame
     {
         public long NowMs { get; set; } = 1000;
         public MoveBody? Body = new(true, false, false, false, EnemyState.Idle, EntityId.None, EntityId.None);
@@ -22,6 +22,7 @@ public sealed class MovingTests
         public EntityRef Capture(EntityId e) => At.ContainsKey(e.Value) ? new(e, Serials.GetValueOrDefault(e.Value, 1UL)) : default;
         public bool Current(EntityRef e) => !e.IsNone && Capture(e.Id) == e;
         public bool SpawnFails, ReleaseFails;
+        public Action? OnSpawn;
         public EntityId LeaseFails;
         public int Errors;
         public void Warn(CreatureMove m, Exception ex) => Errors++;
@@ -45,6 +46,7 @@ public sealed class MovingTests
         {
             if (SpawnFails) throw new InvalidOperationException("spawn");
             if (NoWaypoint) return default;
+            OnSpawn?.Invoke();
             At[++LastWaypoint] = at;
             return Capture(new EntityId(LastWaypoint));
         }
@@ -524,13 +526,74 @@ public sealed class MovingTests
         Assert.False(kiln.As(other, m.Cancel));
         var resumed = false;
         async Task Wait() { await m.Completion; resumed = true; }
-        var context = mod.Context;
         kiln.As(mod, () => { _ = Wait(); });
-        kiln.Unload(mod, checkCollected: false);
-        kiln.Run(() => _moves.Drop(context));
+        var saved = MovingGame.Moves;
+        MovingGame.Moves = _moves;
+        try { kiln.Unload(mod, checkCollected: false); }
+        finally { MovingGame.Moves = saved; }
         kiln.Step();
         Assert.Equal(MoveEnd.Cancelled, EndOf(m));
         Assert.False(resumed);
+    }
+
+    [Fact]
+    public void A_hosted_world_stop_drops_the_moves_before_the_next_world()
+    {
+        using var kiln = new KilnHarness(new KilnHarnessOptions { Side = HarnessSide.HostingClient });
+        kiln.Boot();
+        var saved = MovingGame.Moves;
+        MovingGame.Moves = _moves;
+        try
+        {
+            kiln.Run(MovingGame.EnsureTick);
+            var m = Go(null, 20);
+            kiln.Stop();
+            Assert.Equal(MoveEnd.Cancelled, EndOf(m));
+            Assert.Equal((1, 0), (_g.Released, _moves.Count));
+        }
+        finally { MovingGame.Moves = saved; }
+    }
+
+    [Fact]
+    public void A_waypoint_spawn_handler_cannot_start_a_second_move_inside_the_first()
+    {
+        MoveAlongResult? nested = null;
+        _g.OnSpawn = () => { _g.OnSpawn = null; nested = Try(null, 30); };
+        var m = Go(null, 20);
+        Assert.False(nested!.Ok);
+        Assert.Same(m, _moves.Of(E));
+        Assert.Equal(1, _moves.Count);
+    }
+
+    [Fact]
+    public void Stopping_a_guard_during_a_move_does_not_put_it_back_on_arrival()
+    {
+        var saved = MovingGame.Moves;
+        MovingGame.Moves = _moves;
+        try
+        {
+            _g.At[77] = P(-5);
+            _g.Body = _g.Body!.Value with { Guard = new EntityId(77) };
+            Go(null, 20);
+            Guarding.Stop(E, new EntityId(77));
+            _g.Put(20);
+            Pass(1);
+            Assert.DoesNotContain("guard 77", _g.Log);
+            Assert.Contains("home 20", _g.Log);
+        }
+        finally { MovingGame.Moves = saved; }
+    }
+
+    [Fact]
+    public void The_previous_target_needs_an_identity_and_must_be_alive()
+    {
+        _g.At[1] = P(6);
+        _g.Serials[1] = 0;
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
+        var m = Go(new() { Fights = MoveFights.Resume }, 0);
+        Pass(1);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+        Assert.DoesNotContain("attack 1", _g.Log);
     }
 
     [Fact]

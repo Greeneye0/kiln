@@ -190,6 +190,15 @@ internal sealed class Moves(IMoveGame game)
     private const int ReplacedMax = 3;        // a waypoint that vanished is placed again this often
 
     private readonly List<CreatureMove> _moves = [];
+    // Spawn and Destroy post events inline. The same creature cannot take another order inside one of those events.
+    private readonly HashSet<EntityId> _changing = [];
+    internal bool Changing(EntityId creature) => _changing.Contains(creature);
+
+    internal void GuardChanged(EntityId creature, EntityId target, EntityId stopped = default)
+    {
+        if (Of(creature) is { } m && (stopped.IsNone || stopped == m.PriorGuard.Id))
+            m.PriorGuard = target.IsNone ? default : game.Capture(target);
+    }
 
     internal int Count => _moves.Count;
 
@@ -209,6 +218,7 @@ internal sealed class Moves(IMoveGame game)
     internal MoveAlongResult Begin(EntityId creature, IReadOnlyList<WorldPosition> points, MoveAlongOptions o, Creatures.OwnerKey owner)
     {
         Check(points, o);
+        if (Changing(creature)) return No("its waypoint is changing");
         if (game.IsPlayer(creature)) return No("that is a player");
         if (game.Read(creature) is not { } c) return No("no such creature");
         if (!c.Ai) return No("it has no enemy AI to move");
@@ -267,7 +277,7 @@ internal sealed class Moves(IMoveGame game)
 
     internal bool Cancel(CreatureMove m)
     {
-        if (!_moves.Contains(m)) return false;
+        if (Changing(m.Creature) || !_moves.Contains(m)) return false;
         End(m, MoveEnd.Cancelled, write: true);
         return true;
     }
@@ -322,7 +332,7 @@ internal sealed class Moves(IMoveGame game)
         if (Reached(m, c, at, point))
         {
             if (m.Next + 1 >= m.Points.Count) return MoveEnd.Arrived;
-            if (WaypointAlive(m)) game.Destroy(m.Waypoint);
+            DestroyWaypoint(m);
             m.OldWaypoint = m.Waypoint;
             m.Waypoint = default;
             m.Next++;
@@ -429,7 +439,9 @@ internal sealed class Moves(IMoveGame game)
         var p = m.Points[m.Next];
         m.LastPlace = now;
         m.WaypointAt = p;
-        m.Waypoint = game.SpawnWaypoint(p);
+        _changing.Add(m.Creature);
+        try { m.Waypoint = game.SpawnWaypoint(p); }
+        finally { _changing.Remove(m.Creature); }
         if (m.Waypoint.IsNone) return false;
         m.WaypointAt = game.Position(m.Waypoint) ?? p;
         m.GuardSequence = 0;  // its guard order goes out once the lease is Active
@@ -445,7 +457,7 @@ internal sealed class Moves(IMoveGame game)
     private bool WaypointAlive(CreatureMove m) =>
         !m.Waypoint.IsNone && game.Current(m.Waypoint) && game.Position(m.Waypoint) is { } at && at.DistanceTo(m.WaypointAt) <= 0.1;
 
-    private bool Alive(EntityRef e) => !e.IsNone && game.Current(e) && game.Position(e) is not null && game.Read(e) is not { Dead: true };
+    private bool Alive(EntityRef e) => e.HasSerial && game.Current(e) && game.Position(e) is not null && game.Read(e) is not { Dead: true };
 
     private void SendGuard(CreatureMove m, long now, ulong sequence)
     {
@@ -463,7 +475,7 @@ internal sealed class Moves(IMoveGame game)
 
     private void Stroll(CreatureMove m, bool may)
     {
-        if (m.StrollOff != may) return;
+        if (m.StrollOff == !may) return;
         m.StrollOff = !may;
         try { game.Stroll(m, may); }
         catch (Exception ex) { Warn(m, ex); }
@@ -471,8 +483,10 @@ internal sealed class Moves(IMoveGame game)
 
     private void DestroyWaypoint(CreatureMove m)
     {
+        _changing.Add(m.Creature);
         try { if (WaypointAlive(m)) game.Destroy(m.Waypoint); }
         catch (Exception ex) { Warn(m, ex); }
+        finally { _changing.Remove(m.Creature); }
     }
 
     private void Release(CreatureMove m)

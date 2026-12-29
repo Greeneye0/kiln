@@ -202,6 +202,43 @@ public sealed unsafe class RouseTests
     });
 
     [Fact]
+    public void A_kept_guard_sends_no_attack_while_on_a_move() => WithFakeTable(kiln =>
+    {
+        var saved = MovingGame.Moves;
+        var guard = new EntityId(2000);
+        var owner = Creatures.OwnerKey.Named("rouse-tests");
+        var order = new GuardOrder(guard, new EntityId(1), GuardOptions.Default, owner.Name);
+        MovingGame.Moves = new Moves(new MovingTests.Game());
+        Guarding.Orders[guard] = new Guarding.Order { Owner = owner, Public = order };
+        try
+        {
+            var hit = new EntityDamagedEvent(new CombatNative.Event { Target = 1, Attacker = 2002, Amount = 1 });
+            var m = MovingGame.Moves.Begin(guard, [default], MoveAlongOptions.Default, owner).Move!;
+            kiln.Run(() => Guarding.OnDamaged(hit));
+            Assert.Equal(0, order.ThreatsSent);
+            MovingGame.Moves.Cancel(m);
+            kiln.Run(() => Guarding.OnDamaged(hit));
+            Assert.Equal(1, order.ThreatsSent);
+        }
+        finally { Guarding.Orders.Remove(guard); MovingGame.Moves = saved; }
+    });
+
+    [Fact]
+    public void Without_a_server_world_nothing_gets_as_far_as_the_native_rows() => WithFakeTable(kiln =>
+    {
+        var phase = Lifecycle.Phase;
+        Lifecycle.Phase = ServerPhase.Idle;  // the host sets Idle while joined to another server
+        try
+        {
+            Assert.Contains("server world", Assert.Throws<InvalidOperationException>(() => kiln.Run(() => Creature(5).Rouse())).Message);
+            Assert.Contains("server world", Assert.Throws<InvalidOperationException>(() => kiln.Run(() => Creature(5).HoldThreat(new EntityId(1)))).Message);
+            Assert.Contains("server world", kiln.Run(() => Creature(5).MoveAlong([default])).Reason);
+            Assert.Empty(Calls);
+        }
+        finally { Lifecycle.Phase = phase; }
+    });
+
+    [Fact]
     public void An_older_service_is_named_and_33_41_has_rouse_without_the_hold()
     {
         WithFakeTable(kiln =>

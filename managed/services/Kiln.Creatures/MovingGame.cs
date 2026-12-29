@@ -55,7 +55,7 @@ internal sealed unsafe class MovingGame : IMoveGame
     private static EventSubscription? _stopping;
     private static double _clock;  // simulated milliseconds: a paused game is not a creature that is stuck
 
-    internal static readonly Moves Moves = new(new MovingGame());
+    internal static Moves Moves = new(new MovingGame());
 
     internal static void EnsureTick()
     {
@@ -103,10 +103,10 @@ internal sealed unsafe class MovingGame : IMoveGame
         return new MoveBody(i.HasAi, i.Dead || (i.HealthMax > 0 && i.Health <= 0), boss, i.Faction == Faction.PlayerAlly, i.State, i.Target, i.Guard);
     }
 
-    public bool IsPlayer(EntityId entity) => entity.Value is >= 1 and <= 16 || Players.IsPlayer(entity);
+    public bool IsPlayer(EntityId entity) => entity.IsPlayer || Players.IsPlayer(entity);
 
     public EntityRef Capture(EntityId entity) => EntityRef.Of(entity);
-    public bool Current(EntityRef entity) => entity.IsAlive;
+    public bool Current(EntityRef entity) => entity.HasSerial ? EntityRef.Of(entity.Id) == entity : entity.IsAlive;
 
     public ulong CircleOf(EntityId creature)
     {
@@ -205,7 +205,7 @@ internal sealed unsafe class MovingGame : IMoveGame
         var t = CreaturesNative.T;
         if (t == null) return;
         var c = new CreaturesNative.Command { Size = (uint)sizeof(CreaturesNative.Command), Kind = kind, Entity = creature.Value, Target = target.Value };
-        t->SendCommand(&c);
+        Creatures.Check(t->SendCommand(&c), $"entity {creature}: guard command {kind}");
     }
 }
 
@@ -247,7 +247,7 @@ public readonly unsafe partial struct CreatureRef
         var o = options ?? MoveAlongOptions.Default;
         WorldPosition[] way = [.. points.Take(Moves.PointsMax + 1)];
         Moves.Check(way, o);
-        if (Lifecycle.Phase is ServerPhase.Idle or ServerPhase.Stopping)
+        if (!Backend.Current.OnServerWorldThread || Lifecycle.Phase is ServerPhase.Idle or ServerPhase.Stopping)
             return new MoveAlongResult(false, null, "no running server world");
         if (o.Fights != MoveFights.OnTheWay && !CalmNative.Ready)
             throw new KilnUnavailableException("kiln.creatures", $"{api}: this kiln.creatures cannot clear targets (needs 0.2.0-dev.32.23)");
