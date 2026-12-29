@@ -18,7 +18,7 @@ public sealed class KilnPackSpace : Microsoft.Build.Utilities.Task
         try
         {
             // Reclaim interrupted outputs before measuring available space on a retry.
-            if (!string.IsNullOrEmpty(Package))
+            if (!string.IsNullOrEmpty(Package) && File.Exists(KilnPackArchives.LockPath(Package)))
             {
                 using var lease = KilnPackArchives.Open(Package, out var temp);
                 KilnPackArchives.Recover(temp, Path.ChangeExtension(Package, ".zip"));
@@ -50,13 +50,16 @@ public sealed class KilnPackArchives : Microsoft.Build.Utilities.Task
     [Required] public string Package { get; set; } = "";
     [Required] public string Release { get; set; } = "";
 
+    internal static string LockPath(string package) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package))!, ".kiln-pack", Path.GetFileName(package) + ".lock");
+
     // Hold this output's lock until both renames (or rollback) are complete. The small
     // persistent token names only our own files, even if the process died during packing.
     internal static FileStream Open(string package, out string temp)
     {
-        var dir = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(package))!, ".kiln-pack"));
+        var path = LockPath(package);
+        var dir = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException($"Cannot stage archives through a link at {dir}.");
-        var path = Path.Combine(dir.FullName, Path.GetFileName(package) + ".lock");
         if (new FileInfo(path).LinkTarget != null) throw new IOException($"Cannot lock a link at {path}.");
         var lease = File.Open(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         try

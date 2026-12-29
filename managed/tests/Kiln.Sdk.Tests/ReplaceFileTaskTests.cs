@@ -37,6 +37,20 @@ public sealed class ReplaceFileTaskTests
     }
 
     [Fact]
+    public void A_first_space_check_does_not_create_the_output_folder()
+    {
+        InDir(dir =>
+        {
+            var output = Path.Combine(dir, "output");
+            var stage = Path.Combine(dir, "stage");
+            var check = new KilnPackSpace { BuildEngine = new Engine(), Stage = stage, Output = output, Package = Path.Combine(output, "mod.kiln") };
+            Assert.True(check.Execute());
+            Assert.False(Directory.Exists(output));
+            Assert.False(Directory.Exists(stage));
+        });
+    }
+
+    [Fact]
     public void A_duplicate_entry_leaves_both_published_archives_intact()
     {
         InDir(dir =>
