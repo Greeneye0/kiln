@@ -443,9 +443,9 @@ async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
 
 | `MoveAlongOptions` | What it does |
 |---|---|
-| `Fights` | `OnTheWay` (default) lets it fight and then walk on. `Drop` clears all targets and threat entries as it walks. `Resume` does the same, then tries to rejoin the fight with its original target. |
+| `Fights` | `OnTheWay` (default) lets it fight and then walk on. `Drop` clears all targets and threat entries as it walks. `Resume` does the same, then tries to rejoin the fight with its original target, also after a walk that got stuck or ran out of time. |
 | `Arrive` | Distance in metres (0.5 to 50, default 2). The game stops a guard short of its waypoint, so Kiln also accepts that guard distance. |
-| `TimeLimit` | Up to an hour of game time. Zero (default) means no limit. A fight or a ride still counts. |
+| `TimeLimit` | Up to an hour of game time for the walk. Zero (default) means no limit. A fight or a ride still counts. The return to combat with `Resume` can add up to five seconds. |
 | `StuckAfter` | How long it can go without getting a metre closer (2 to 120 seconds, default 15). A fight, a ride and the first 30 seconds of a stroll give it more time. |
 | `NeedsClearLine` | A wall or closed door between it and the point prevents arrival. |
 | `Allies` | Allows a player's ally, such as a tamed beast. Otherwise a creature tamed on the way stops with `Cancelled`. |
@@ -461,8 +461,12 @@ async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
 - On arrival the last point becomes the creature's home, as with `Command.MoveTo`. This is a layer of the calling mod.
   `Reset` or unloading the mod removes it. If the creature guarded somebody who is still there, even a dead player, it guards them again instead.
   A kept guard order pauses its follow, defend and assist actions during the move.
-- `Resume` holds the target and its threat until the creature fights for a second, for at most five seconds after arrival.
-  It skips a target that is dead or gone. `Arrived` means the walk succeeded even if the fight did not resume.
+- `Resume` returns to the fight after `Arrived`, `Stuck` and `TimedOut`. It holds the target and its threat until the creature
+  fights for a second, for at most five seconds. It skips a target that is dead or gone, and a creature the move no longer
+  controls, such as one somebody rides. `Completion` comes after the return and still says how the walk ended: `Arrived` means
+  the walk succeeded even if the fight did not resume. On a short walk set `StuckAfter` to about 5 seconds, so that a creature
+  that cannot get past the player soon fights again. Less is risky: the game often lets it stand for 2 to 3 seconds
+  before it sets off and at each point.
   The move lets go of its own holds. A separate `HoldThreat` during the return to combat stays the caller's.
 - `CreatureMove.Cancel()`, replacement, mod unload and world shutdown end a move with `Cancelled`.
   Mod code awaiting completion resumes on its scheduler while the mod is loaded.

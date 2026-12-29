@@ -167,7 +167,7 @@ enum: Environment, HitAll, Fogger, Vukah, Scavenger, Wildlife, WildBeast, Player
 - `Fights { get; init; } -> MoveFights` — What it does with a fight on the way (default `MoveFights.OnTheWay`).
 - `NeedsClearLine { get; init; } -> bool` — A point counts as reached only with nothing solid between it and the creature: not from behind a wall or a closed...
 - `StuckAfter { get; init; } -> TimeSpan` — How long it may come no nearer before the move ends as `MoveEnd.Stuck` (2 to 120 seconds, default 15).
-- `TimeLimit { get; init; } -> TimeSpan` — The longest the whole move may take (up to 1 hour); zero, the default: no limit.
+- `TimeLimit { get; init; } -> TimeSpan` — The longest the walk may take (up to 1 hour); zero, the default: no limit.
 
 ## MoveAlongResult `1.0.0` — The answer of `CreatureRef.MoveAlong`.
 - `MoveAlongResult(bool Ok, CreatureMove? Move, string? Reason)`

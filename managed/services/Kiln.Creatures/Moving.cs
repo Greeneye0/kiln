@@ -16,9 +16,11 @@ public enum MoveFights
     /// <summary>It lets go of every target while it walks. After its arrival the game's own AI looks for one again.</summary>
     Drop = 1,
 
-    /// <summary>As <see cref="Drop"/>. On arrival it tries to fight its original target again if that is still there and alive.
-    /// It holds the target and threat until the fight lasts one second, for at most five seconds. The walk counts as
-    /// arrived even if the fight never starts.</summary>
+    /// <summary>As <see cref="Drop"/>. When the walk ends as <see cref="MoveEnd.Arrived"/>, <see cref="MoveEnd.Stuck"/> or
+    /// <see cref="MoveEnd.TimedOut"/>, it tries to fight its original target again if that is still there and alive and the
+    /// move still controls the creature. It holds the target and threat until the fight lasts one second, for at most five
+    /// seconds. <see cref="CreatureMove.Completion"/> comes after that and still says how the walk ended, even if the fight
+    /// never starts.</summary>
     Resume = 2,
 }
 
@@ -52,7 +54,8 @@ public sealed record MoveAlongOptions
     /// short of what it guards, so a creature that stands there has arrived too.</summary>
     public double Arrive { get; init; } = 2;
 
-    /// <summary>The longest the whole move may take (up to 1 hour); zero, the default: no limit.</summary>
+    /// <summary>The longest the walk may take (up to 1 hour); zero, the default: no limit. The return to the fight with
+    /// <see cref="MoveFights.Resume"/> comes on top, at most 5 seconds.</summary>
     public TimeSpan TimeLimit { get; init; }
 
     /// <summary>How long it may come no nearer before the move ends as <see cref="MoveEnd.Stuck"/> (2 to 120 seconds, default
@@ -134,6 +137,7 @@ public sealed class CreatureMove
     internal WorldPosition WaypointAt;
     internal long Until, Since, LastGuard, LastPlace;  // Until 0: no limit
     internal long BackSince = -1, BackAsked, BackFights;  // Resume starts at BackSince, which can be clock zero
+    internal MoveEnd Walked;  // how the walk ended, once BackSince is set
     internal double Best, GuardDistance = -1;
     internal ulong GuardSequence;
     internal int Replaced;
@@ -313,12 +317,12 @@ internal sealed class Moves(IMoveGame game)
             {
                 var now = game.NowMs;
                 end = m.BackSince >= 0 ? Back(m, now) : Tick(m, now);
-                if (end == MoveEnd.Arrived && m.BackSince < 0 && GoBack(m, now)) continue;
+                if (end is { } walked && m.BackSince < 0 && GoBack(m, walked, now)) continue;
             }
             catch (Exception ex)
             {
                 Warn(m, ex);
-                end = m.BackSince >= 0 ? MoveEnd.Arrived : MoveEnd.Stuck;
+                end = m.BackSince >= 0 ? m.Walked : MoveEnd.Stuck;
             }
             if (end is { } e) End(m, e, write: e != MoveEnd.Gone);
         }
@@ -389,13 +393,15 @@ internal sealed class Moves(IMoveGame game)
         return null;
     }
 
-    // Arrived with Resume: the way is over, and the move stays until the creature is back in its fight.
-    private bool GoBack(CreatureMove m, long now)
+    // The walk ended by itself with Resume: the move stays until the creature is back in its fight.
+    private bool GoBack(CreatureMove m, MoveEnd walked, long now)
     {
-        if (m.Options.Fights != MoveFights.Resume || (m.Until != 0 && now >= m.Until) || !Alive(m.PriorTarget)) return false;
+        if (m.Options.Fights != MoveFights.Resume || walked is not (MoveEnd.Arrived or MoveEnd.Stuck or MoveEnd.TimedOut)) return false;
+        if (game.Lease(m).State != MoveLeaseState.Active || !Alive(m.PriorTarget)) return false;
+        m.Walked = walked;
         m.BackSince = m.BackAsked = now;
-        CheckKeptGuard(m, MoveEnd.Arrived);
-        HandBack(m, MoveEnd.Arrived);
+        CheckKeptGuard(m, walked);
+        HandBack(m, walked);
         game.Attack(m, m.PriorTarget);
         return true;
     }
@@ -406,10 +412,10 @@ internal sealed class Moves(IMoveGame game)
         var lease = game.Lease(m);
         if (lease.BodyGone) return MoveEnd.Gone;
         if (lease.WorldEnded) return MoveEnd.Cancelled;
-        if (lease.State != MoveLeaseState.Active) return MoveEnd.Arrived;
+        if (lease.State != MoveLeaseState.Active) return m.Walked;
         if (game.Read(m.Creature) is not { Ai: true, Dead: false } c) return MoveEnd.Gone;
         if (c.Ally && !m.Options.Allies) return MoveEnd.Cancelled;
-        if ((m.Until != 0 && now >= m.Until) || now - m.BackSince >= BackMs || !Alive(m.PriorTarget)) return MoveEnd.Arrived;
+        if (now - m.BackSince >= BackMs || !Alive(m.PriorTarget)) return m.Walked;
         game.Remember(m, m.PriorTarget);  // dropping the fight emptied its threat memory, and without an entry the game drops the target again
         if (!c.Target.Equals(m.PriorTarget.Id))
         {
@@ -424,7 +430,7 @@ internal sealed class Moves(IMoveGame game)
             game.Rouse(m);
         }
         else if (m.BackFights == 0) m.BackFights = now;
-        else if (now - m.BackFights >= BackHoldsMs) return MoveEnd.Arrived;
+        else if (now - m.BackFights >= BackHoldsMs) return m.Walked;
         return null;
     }
 
@@ -539,7 +545,7 @@ internal sealed class Moves(IMoveGame game)
         CheckKeptGuard(m, end);
         try
         {
-            if (m.BackSince >= 0) game.Forget(m, m.PriorTarget);  // handed back when it arrived
+            if (m.BackSince >= 0) game.Forget(m, m.PriorTarget);  // handed back when its walk ended
             else
             {
                 var active = false;
