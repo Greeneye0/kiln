@@ -372,6 +372,7 @@ public static unsafe partial class Creatures
     {
         lock (WatchedMods) WatchedMods.Remove(mod);
         CreatureVariants.Retire(mod);
+        try { MovingGame.Moves.Drop(mod); } catch (Exception) { }  // before the guard orders: a move gives its creature back to one
         try { Guarding.Retire(mod); } catch (Exception) { }
         try { Arsenals.Retire(mod); } catch (Exception) { }
         ForgetHolds(mod.Owner);

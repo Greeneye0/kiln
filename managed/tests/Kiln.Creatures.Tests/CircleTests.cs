@@ -133,6 +133,31 @@ public sealed unsafe class CircleTests
     });
 
     [Fact]
+    public void Only_a_successful_circle_from_the_same_mod_replaces_a_move() => WithFakeTable(kiln =>
+    {
+        var saved = MovingGame.Moves;
+        var game = new MovingTests.Game();
+        MovingGame.Moves = new Moves(game);
+        try
+        {
+            var e = new EntityId(2000);
+            var owner = Creatures.OwnerKey.Named("circle-tests");
+            var m = MovingGame.Moves.Begin(e, [new WorldPosition(20, 0, 0)], MoveAlongOptions.Default, owner).Move!;
+            Assert.False(kiln.Run(() => new CreatureRef(e, Creatures.OwnerKey.Named("other")).FlyTo(default)).Ok);
+            Assert.Empty(Orders);
+            _setAnswer = CreaturesNative.Unavailable;
+            Assert.False(kiln.Run(() => Creature(e.Value).FlyTo(default)).Ok);
+            Assert.False(m.Ended);
+            _setAnswer = CreaturesNative.Ok;
+            Assert.True(kiln.Run(() => Creature(e.Value).FlyTo(default)).Ok);
+            Assert.True(m.Ended);
+            Assert.Equal(MoveEnd.Cancelled, m.Completion.Result);
+            Assert.Equal(1, game.Released);
+        }
+        finally { MovingGame.Moves = saved; }
+    });
+
+    [Fact]
     public void FlyTo_is_a_small_level_circle_that_holds_fire_unless_asked() => WithFakeTable(kiln =>
     {
         Assert.True(kiln.Run(() => Creature(5).FlyTo(new WorldPosition(1, 2, 3))).Ok);

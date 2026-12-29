@@ -887,12 +887,16 @@
           "members": 5
         },
         {
+          "name": "creature_control",
+          "members": 1
+        },
+        {
           "name": "creatures.arsenals",
           "members": 3
         },
         {
           "name": "kiln.creatures",
-          "members": 80
+          "members": 85
         },
         {
           "name": "kiln.gamedata",

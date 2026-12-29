@@ -171,8 +171,8 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon
     /// and other flyers have in their AI. It keeps its AI, its animations and, unless
     /// <see cref="CircleOrder.HoldFire"/>, its attacks, so players with and without Kiln see it. A flyer on the ground takes
-    /// off first. The newest order on a creature wins, and the mod whose order it replaced reads it from
-    /// <see cref="CircleState.Mine"/>. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
+    /// off first. The newest circle wins. The previous mod can check
+    /// <see cref="CircleState.Mine"/>. A circle also replaces this mod's move. Another mod's move blocks it. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
     /// <see cref="Reset"/>, the mod's unload, the creature's death, or when its area unloads; it is not saved. A creature
     /// with no enemy AI, a dead one, one whose AI is off and one another driver holds are refused with the reason. Server
     /// world, tick thread. Since 0.2.0-dev.33.42.</summary>
@@ -193,6 +193,9 @@ public readonly unsafe partial struct CreatureRef
             return new CircleResult(false, "the mod has unloaded");  // a late call: nothing
         var t = CircleNative.Require("CreatureRef.Circle");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.Circle");
+        if (MovingGame.Moves.Changing(Entity)) return new CircleResult(false, "its waypoint is changing");
+        var move = MovingGame.Moves.Of(Entity);
+        if (move is not null && move.Owner != o) return new CircleResult(false, "another mod is moving it");
         var n = new CircleNative.Order
         {
             Size = (uint)sizeof(CircleNative.Order),
@@ -211,6 +214,7 @@ public readonly unsafe partial struct CreatureRef
         var why = reason.ToString();
         if (rc == CreaturesNative.Unavailable) return new CircleResult(false, why.Length > 0 ? why : "it cannot circle");
         Creatures.Check(rc, why.Length > 0 ? $"entity {Entity}: circle: {why}" : $"entity {Entity}: circle");
+        if (move is not null) MovingGame.Moves.Cancel(move);
         Creatures.Changed(Entity, "Circle");
         return new CircleResult(true, null);
     }

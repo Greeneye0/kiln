@@ -497,6 +497,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureHitShapes.IsEnabled(Kiln.EntityId,System.String)", // CreatureHitShapes.IsEnabled(EntityId, string): via CreatureHitShapes.Get(EntityId)
         "M:Kiln.CreatureHitShapes.SetEnabled(Kiln.EntityId,System.String,System.Boolean)", // CreatureHitShapes.SetEnabled(EntityId, string, bool): Services.RequireTickThread
         "M:Kiln.CreatureModels.TryGet(Kiln.EntityId,Kiln.CreatureModelInfo@)", // CreatureModels.TryGet(EntityId, out CreatureModelInfo): Services.RequireTickThread
+        "M:Kiln.CreatureMove.Cancel", // CreatureMove.Cancel(): Services.RequireTickThread
         "M:Kiln.CreatureRef.Circle(Kiln.CircleOrder)", // CreatureRef.Circle(CircleOrder): via CircleNative.Require(string)
         "M:Kiln.CreatureRef.FeatureAccess.Disable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Disable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.FeatureAccess.Enable(Kiln.EnemyFeatures)", // CreatureRef.FeatureAccess.Enable(EnemyFeatures): via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
@@ -506,6 +507,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.FlyTo(Kiln.WorldPosition,System.Boolean)", // CreatureRef.FlyTo(WorldPosition, bool): via CreatureRef.Circle(CircleOrder)
         "M:Kiln.CreatureRef.ForceReady(System.Boolean)", // CreatureRef.ForceReady(bool): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.ForgetTarget(Kiln.EntityId)", // CreatureRef.ForgetTarget(EntityId): via Creatures.Tick(string)
+        "M:Kiln.CreatureRef.HoldThreat(Kiln.EntityId)", // CreatureRef.HoldThreat(EntityId): via CreatureRef.WriteThreat(EntityId, uint, string)
         "M:Kiln.CreatureRef.Inspect", // CreatureRef.Inspect(): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.LootAccess.get_Disabled", // CreatureRef.LootAccess.Disabled.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.LootAccess.get_Labels", // CreatureRef.LootAccess.Labels.get: via CreatureRef.GetRaw(uint, uint)
@@ -516,14 +518,18 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.LootAccess.set_Node(System.Nullable{System.UInt32})", // CreatureRef.LootAccess.Node.set: via CreatureRef.LootAccess.Set<T>(T?, Func<ulong, EntityId, T?, bool>, string)
         "M:Kiln.CreatureRef.LootAccess.set_Slots(System.ValueTuple{System.Int32,System.Int32})", // CreatureRef.LootAccess.Slots.set: via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
         "M:Kiln.CreatureRef.LootAccess.set_Tier(System.Nullable{System.Int32})", // CreatureRef.LootAccess.Tier.set: via CreatureRef.LootAccess.Set<T>(T?, Func<ulong, EntityId, T?, bool>, string)
+        "M:Kiln.CreatureRef.MoveAlong(System.Collections.Generic.IEnumerable{Kiln.WorldPosition},Kiln.MoveAlongOptions)", // CreatureRef.MoveAlong(IEnumerable<WorldPosition>, MoveAlongOptions?): via Creatures.RequireTick(string)
         "M:Kiln.CreatureRef.PreferTarget(Kiln.EntityId,System.Double,System.Single)", // CreatureRef.PreferTarget(EntityId, double, float): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.ReleaseTarget", // CreatureRef.ReleaseTarget(): via Creatures.Tick(string)
+        "M:Kiln.CreatureRef.ReleaseThreat(Kiln.EntityId)", // CreatureRef.ReleaseThreat(EntityId): via CreatureRef.WriteThreat(EntityId, uint, string)
         "M:Kiln.CreatureRef.Reset", // CreatureRef.Reset(): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.ResistanceAccess.Reset(Kiln.DamageKind)", // CreatureRef.ResistanceAccess.Reset(DamageKind): via CreatureRef.ResetField(uint, uint)
         "M:Kiln.CreatureRef.ResistanceAccess.get_Item(Kiln.DamageKind)", // CreatureRef.ResistanceAccess.this[DamageKind].get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.ResistanceAccess.set_Item(Kiln.DamageKind,System.Single)", // CreatureRef.ResistanceAccess.this[DamageKind].set: via CreatureRef.SetRaw(uint, uint, CreaturesNative.Value, string)
+        "M:Kiln.CreatureRef.Rouse", // CreatureRef.Rouse(): via CreatureRef.WriteState(uint, string, string)
         "M:Kiln.CreatureRef.SetPhase(System.Guid)", // CreatureRef.SetPhase(Guid): via Creatures.Tick(string)
         "M:Kiln.CreatureRef.SetPhase(System.String)", // CreatureRef.SetPhase(string): via CreatureRef.SetPhase(Guid)
+        "M:Kiln.CreatureRef.Settle", // CreatureRef.Settle(): via CreatureRef.WriteState(uint, string, string)
         "M:Kiln.CreatureRef.StopCircling", // CreatureRef.StopCircling(): via CircleNative.Require(string)
         "M:Kiln.CreatureRef.get_AiEnabled", // CreatureRef.AiEnabled.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Arsenal", // CreatureRef.Arsenal.get: via Creatures.Tick(string)
@@ -534,6 +540,7 @@ internal static partial class KilnApis
         "M:Kiln.CreatureRef.get_Home", // CreatureRef.Home.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_LastNoise", // CreatureRef.LastNoise.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Level", // CreatureRef.Level.get: via CreatureRef.GetRaw(uint, uint)
+        "M:Kiln.CreatureRef.get_Move", // CreatureRef.Move.get: Services.RequireTickThread
         "M:Kiln.CreatureRef.get_Phase", // CreatureRef.Phase.get: via Creatures.Tick(string)
         "M:Kiln.CreatureRef.get_Scale", // CreatureRef.Scale.get: via CreatureRef.GetRaw(uint, uint)
         "M:Kiln.CreatureRef.get_SpeedFactor", // CreatureRef.SpeedFactor.get: via CreatureRef.GetRaw(uint, uint)

@@ -107,6 +107,7 @@ internal static unsafe class Guarding
     /// <summary>A new order (replaces the guard's previous one). Tick thread.</summary>
     internal static void Start(EntityId guard, EntityId target, GuardOptions o, Creatures.OwnerKey owner)
     {
+        MovingGame.Moves.GuardChanged(guard, target);
         if (Orders.Remove(guard, out var old)) Drop(old, sendStop: !old.Target.Equals(target));
         if (!o.Keep && !o.HomeFollows && o.CatchUpDistance <= 0 && o.StuckSeconds <= 0 && !o.Defend && !o.Assist && !o.Focus) return;
         var ord = new Order { Public = new GuardOrder(guard, target, o, owner.Name), Owner = owner, StartMs = Clock.ElapsedMilliseconds };
@@ -180,6 +181,7 @@ internal static unsafe class Guarding
     /// <summary>The order ends (StopGuarding, Stay, unload). sendStop: also tell the game (StopGuardingEvent).</summary>
     internal static void Stop(EntityId guard, EntityId target)
     {
+        MovingGame.Moves.GuardChanged(guard, default, target);
         if (Orders.TryGetValue(guard, out var o) && (target.IsNone || o.Target.Equals(target)))
         {
             Orders.Remove(guard);
@@ -224,6 +226,7 @@ internal static unsafe class Guarding
         foreach (var o in Orders.Values.Where(which).ToList())
         {
             Orders.Remove(o.Guard);
+            MovingGame.Moves.GuardChanged(o.Guard, default, o.Target);
             Unfocus(o);  // the owner's own layers (home) go with its release
             try
             {
@@ -314,6 +317,7 @@ internal static unsafe class Guarding
             Log($"guard order {o.Guard} -> {o.Target} ended: the guard is gone or dead");
             return;
         }
+        if (MovingGame.Moves.Of(o.Guard) is not null) return;  // on a move order: it guards again when that ends
         if (!World.TryGetPosition(o.Target, out var tp) || !World.Exists(o.Target))
         {
             Orders.Remove(o.Guard);
@@ -419,7 +423,7 @@ internal static unsafe class Guarding
         finally { ModContext.CurrentMod = outer; }
     }
 
-    private static void OnDamaged(EntityDamagedEvent e)
+    internal static void OnDamaged(EntityDamagedEvent e)
     {
         if (Orders.Count == 0 || e.Amount <= 0 || e.Attacker.IsNone || e.Attacker.Equals(e.Target)) return;
         foreach (var o in Orders.Values)
@@ -429,6 +433,7 @@ internal static unsafe class Guarding
             else if (o.Options.Assist && e.Attacker.Equals(o.Target)) foe = e.Target;
             else continue;
             if (foe.Equals(o.Guard) || foe.Equals(o.Target) || IsGuardOf(foe, o.Target)) continue;
+            if (MovingGame.Moves.Of(o.Guard) is not null) continue;
             if (VillagerCombat.Fights.Ignores(o.Guard, foe)) continue;  // a threat would make him pick an enemy beyond his leash
             try
             {

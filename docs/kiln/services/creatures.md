@@ -426,6 +426,90 @@ when a creature hears a noise and switches state, subscribe to `CreatureStateEve
   shifted reflection layouts and server binary disassembly; live in-game creature hearing and investigation reactions
   have not been run yet.
 
+### Move orders (`CreatureRef.MoveAlong`, since 1.0)
+
+An enemy walks along 1 to 16 points using the game's path finding. Its AI stays on. Like
+`emf.enemy_move` for [Lua mods](../emf.md), the order uses a temporary guard waypoint. Call it on the server tick thread.
+
+```csharp
+async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
+{
+    var order = Creatures.Of(enemy).MoveAlong([side, behind], new MoveAlongOptions { Fights = MoveFights.Resume });
+    if (order.Move is not { } move) { Context.Log.Warn(order.DisplayName); return; }
+    var end = await move.Completion;  // Arrived, Stuck, TimedOut, Gone or Cancelled
+    Context.Log.Info($"The walk ended with {end}");
+}
+```
+
+| `MoveAlongOptions` | What it does |
+|---|---|
+| `Fights` | `OnTheWay` (default) lets it fight and then walk on. `Drop` clears all targets and threat entries as it walks. `Resume` does the same, then tries to rejoin the fight with its original target. |
+| `Arrive` | Distance in metres (0.5 to 50, default 2). The game stops a guard short of its waypoint, so Kiln also accepts that guard distance. |
+| `TimeLimit` | Up to an hour of game time. Zero (default) means no limit. A fight or a ride still counts. |
+| `StuckAfter` | How long it can go without getting a metre closer (2 to 120 seconds, default 15). A fight, a ride and the first 30 seconds of a stroll give it more time. |
+| `NeedsClearLine` | A wall or closed door between it and the point prevents arrival. |
+| `Allies` | Allows a player's ally, such as a tamed beast. Otherwise a creature tamed on the way stops with `Cancelled`. |
+
+- A player must be near enough for the game to run the enemy AI. Kiln suppresses new strolls while it drives.
+  A stroll already under way can delay the start. The clocks stop when game time stops.
+- Players, bosses, dead creatures and creatures without enemy AI are refused. At most 256 moves can run.
+  A move needs a [creature control](creature-control.md) base lease. Another owner's base lease blocks it.
+  A rider takes priority. The order waits for control before telling the creature to walk.
+- A mod can replace its own move with another move, `Circle` or `FlyTo`, and its own circle with a move.
+  A refused order leaves the old one in place. Another mod can read `CreatureRef.Move` but cannot cancel or replace it.
+  Give orders outside the waypoint's spawn and destroy handlers.
+- On arrival the last point becomes the creature's home, as with `Command.MoveTo`. This is a layer of the calling mod.
+  `Reset` or unloading the mod removes it. If the creature guarded somebody who is still there, even a dead player, it guards them again instead.
+  A kept guard order pauses its follow, defend and assist actions during the move.
+- `Resume` holds the target and its threat until the creature fights for a second, for at most five seconds after arrival.
+  It skips a target that is dead or gone. `Arrived` means the walk succeeded even if the fight did not resume.
+  The move lets go of its own holds. A separate `HoldThreat` during the return to combat stays the caller's.
+- `CreatureMove.Cancel()`, replacement, mod unload and world shutdown end a move with `Cancelled`.
+  Mod code awaiting completion resumes on its scheduler while the mod is loaded.
+  `Command.MoveTo` alone still only changes the home point. The creature goes there when it likes.
+
+### Waking an enemy (`CreatureRef.Rouse` and `Settle`, since 1.0)
+
+`Rouse` puts a resting, sleeping, roaming or patrolling enemy into combat. Give it a target first and let the game
+pick it up. `HoldThreat` refreshes its memory of that target each tick. `Settle` returns it from combat to idle
+once its selected target is empty or gone. These calls need the server tick thread.
+
+```csharp
+async Task Wake(EntityId enemy, EntityId player)
+{
+    var body = EntityRef.Of(enemy);
+    var target = EntityRef.Of(player);
+    var c = Creatures.Of(enemy);
+    c.PreferTarget(player, seconds: 10);
+    try
+    {
+        for (var i = 0; i < 120; i++)
+        {
+            await Context.Scheduler.NextTick();
+            if (!body.IsAlive || !target.IsAlive || !c.HoldThreat(player).Ok) break;
+            if (c.Target == player) _ = c.Rouse();
+        }
+    }
+    finally
+    {
+        if (body.IsAlive) { _ = c.ReleaseThreat(player); c.ReleaseTarget(); }
+    }
+}
+```
+
+Call `ReleaseThreat` after the last hold, even after a refusal with `Held` set. It leaves the game's own entry alone.
+The mod's unload also releases its holds. A target without a faction, such as a door or a training dummy, needs the
+hold for the whole fight. See the native rows `rouse` and `aggro_hold` below.
+
+In a hosted game on 33.42, an `Enemy_AncientConstruct_Modular01_sleep` started 40 m from the player.
+
+| Call | What happened |
+|---|---|
+| `Command.Attack(player)` | The creature slept on without a target. |
+| `PreferTarget(player)` | It picked the target and slept on. |
+| `PreferTarget(player)`, then `Rouse()` once | It fought for one step, lost the target, went home and slept again. At 12 m it saw the player on the way home and attacked. |
+| `HoldThreat(player)` every tick with `Rouse()` | It fought while the threat was held (tried for 2 s) and went home on release. |
+
 ### Circle orders (`CreatureRef.Circle`, since 0.2.0-dev.33.42)
 
 The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
@@ -464,15 +548,16 @@ string Report(EntityId dragon) =>
   fight uses the circle (`FightUsesCircle`; the Young Dragon's does) then attacks from around your centre. With
   `HoldFire` Kiln switches its Combat feature off; a creature that already fights finishes its attack or block and then
   leaves. Players can still hit it. When hold fire ends, it notices the player it has in view as if they had just come.
-- **The newest order wins**, across mods, and nobody is told: the mod whose order was replaced reads `Mine` as false. An
+- **The newest circle wins**, across mods, and nobody is told: the mod whose order was replaced reads `Mine` as false. An
   order ends with `StopCircling`, `Reset`, the mod's unload, and the creature's death or despawn. A creature whose area
   unloads (no player near) comes back as another entity without the order, and an order is not saved with the world. A
   mod's later order replaces its earlier one; values it no longer gives go back.
 - **What comes back at the end:** the circle's centre, radius, height, direction and step as the game last wrote them, and
   the Combat switch. A creature the order put into Circling goes to Idle, where its AI decides again; one that circled by
   itself goes on.
-- **Next to other calls.** A [`CreatureControl`](creature-control.md) lease wins: a new order is refused while one holds
-  the body, and a running order waits until the body is free again. `AiEnabled = false` does the same. `Features.Enable` or `Disable(Combat)` set during `HoldFire`, by a mod, a
+- **Next to other calls.** A circle replaces the same mod's `MoveAlong`. Another mod's move blocks it.
+  A driver that takes the SteeringAgent or switches the AI off blocks a new circle. A running circle waits for it to return.
+  `AiEnabled = false` does the same. `Features.Enable` or `Disable(Combat)` set during `HoldFire`, by a mod, a
   variant or another loader through the Gate, counts from the order's end on.
 - **The one it circles goes away** (a player logs off, a creature despawns): the last place stays the centre and
   `TargetLost` is true, for good: order again when they are back. A dead player who is still there counts, and so does one
@@ -973,8 +1058,7 @@ write's receipt. Writes use `Creature.AggroHold` and mark the threat memory for 
 
 EMF's `enemy_order` should hold the entry from the step after its first threat. Renewing the same order keeps
 it. Preemption releases it until the lease resumes. A different order, cancellation, timeout, loss of the target
-or creature, or the mod stopping ends it. This code has not yet been seen in a real game. The successful door
-test in kiln#501 used a separate test mod. See `creatures.aggro_hold` and `tests/motion_test.cpp`.
+or creature, or the mod stopping ends it. The hosted test above used a player. The door test in kiln#501 used a separate test mod. See `creatures.aggro_hold` and `tests/motion_test.cpp`.
 
 **The formula values (since 0.2.0-dev.32.17).** `KilnCreaturesStatus` ends with `health_growth_per_level` and
 `attribute_points_per_level`: the two numbers of the game's creature formulas that are in its code, not its data
@@ -1132,9 +1216,7 @@ Runtime field offsets and enum values come from kiln.types, not a compiled game 
 
 `tests/motion_test.cpp` drives production code over shifted fields and renumbered enums under ASan/UBSan, including
 owner isolation, replacement/drop, full-buffer retry, stale/revoked owners, world stop and exact calm byte edits.
-No Windows/game execution was run in this lane. Managed movement/profile counterparts are follow-up: the older
-hand-written managed native table ends at `target_prefer`, so exposing these coherently also needs its intervening
-slots, owner retirement and command/result models; no existing public C# member changes here.
+`MoveAlong` uses `calm` with `ALL` for `Drop` and `Resume`. A refusal while walking ends the move with `Stuck`.
 
 ## Read it back
 
