@@ -1,0 +1,63 @@
+schema = 1
+id = "creatures.move-along"
+about = "A sleeper wakes, an enemy walks round a player and resumes its fight, and a reload frees a moving enemy"
+level = "server"
+gate = false
+limit_s = 300
+touches = ["managed/services/Kiln.Creatures/**", "managed/services/Kiln.CreatureControl/**", "native/services/creatures/**", "native/services/creature_control/**"]
+
+[server]
+new = true
+mods = ["lab-agent", "move-along-lab"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "spawn.destroy", "creatures.commands", "creature_control", "queries.ground"]
+
+[[player]]
+name = "Ada"
+kind = "bot"
+group = "admin"
+ready = "intro_over"
+
+[[step]]
+who = "Ada"
+do = "command"
+line = "walklab orders"
+mod = "move-along-lab"
+within_s = 180
+as = "orders"
+
+[[step]]
+who = "Ada"
+do = "interrupt"
+as = "reload"
+
+[[control]]
+id = "a sleeping construct had the bot in sight of the server but was still asleep with a target"
+expect = "orders.WAKE.asleep and orders.WAKE.picked and orders.WAKE.distance > 30"
+
+[[fact]]
+id = "Rouse woke it and it stayed in combat with the bot while the threat was held"
+expect = "orders.WAKE.changed and orders.WAKE.held and orders.WAKE.fighting"
+
+[[control]]
+id = "a live enemy was fighting the bot before its detour"
+expect = "orders.WALK.started and orders.WALK.near"
+
+[[fact]]
+id = "it walked to both points in order and arrived"
+expect = 'orders.WALK.first and orders.WALK.last and orders.WALK.end == "Arrived"'
+
+[[fact]]
+id = "it dropped its target on the way and fought the same player again"
+expect = "orders.WALK.dropped and orders.WALK.resumed"
+
+[[control]]
+id = "the reload interrupted a live move guarding a waypoint"
+expect = 'reload.before.moving and reload.before.waypoint > 0 and reload.before.radius > 0 and reload.before.suppressed and first(lines("move-along-lab", "UNLOAD")).moving'
+
+[[fact]]
+id = "the same creature is free and its waypoint and stroll override are gone"
+expect = "reload.ok and reload.after.same and reload.after.free and reload.after.gone and reload.after.radius == reload.before.radius and reload.after.lease"
+
+[[fact]]
+id = "no error was logged"
+expect = "len(errors()) == 0"
