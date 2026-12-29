@@ -173,7 +173,7 @@ test.describe("Steam Deck", () => {
   test("the account row: what is sent and kept, Sign out", async ({ page }) => {
     await page.goto("/?mock=1&deck=steamdeck&discord=in#/deck/community");
     await page.locator('[data-deck-id="account"]').click();
-    await expect(page.getByTestId("deck-privacy")).toContainText("Nothing is sent until you press a button on a screen that shows what goes.");
+    await expect(page.getByTestId("deck-privacy")).toContainText("The Community page sends nothing until you press a button on a screen that shows what goes.");
     await page.locator('[data-deck-dialog="community-privacy"]').getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.locator('[data-deck-id="signin"]')).toBeVisible();
   });
