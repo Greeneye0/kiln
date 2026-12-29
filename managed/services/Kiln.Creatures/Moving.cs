@@ -16,8 +16,9 @@ public enum MoveFights
     /// <summary>It lets go of every target while it walks. After its arrival the game's own AI looks for one again.</summary>
     Drop = 1,
 
-    /// <summary>As <see cref="Drop"/>, and on arrival it goes back to the target it had when the move began, if that is still
-    /// there: one enemy goes round behind the player.</summary>
+    /// <summary>As <see cref="Drop"/>, and on arrival it goes back into the fight with the target it had when the move began, if
+    /// that is still there: one enemy goes round behind the player. The move ends once it fights, or 5 seconds after its
+    /// arrival.</summary>
     Resume = 2,
 }
 
@@ -127,6 +128,7 @@ public sealed class CreatureMove
     internal EntityId Waypoint, OldWaypoint, PriorGuard, PriorTarget;
     internal WorldPosition WaypointAt;
     internal long Until, Since, LastGuard, LastPlace;  // Until 0: no limit
+    internal long BackSince, BackAsked, BackFights;    // on its way back into its fight (Resume); 0: not (yet)
     internal double Best, GuardDistance = -1;
     internal ulong GuardSequence;
     internal int Replaced;
@@ -161,6 +163,10 @@ internal interface IMoveGame
     bool ClearLine(WorldPosition from, WorldPosition to);
     bool Calm(CreatureMove move);  // false: its targets could not be cleared
     void Attack(CreatureMove move, EntityId target);
+    void Rouse(CreatureMove move);
+    void Stroll(CreatureMove move, bool may);  // whether the game may let it stroll about
+    void Remember(CreatureMove move, EntityId target);
+    void Forget(CreatureMove move, EntityId target);
 }
 
 /// <summary>The rules of every move. Tick thread.</summary>
@@ -172,6 +178,8 @@ internal sealed class Moves(IMoveGame game)
     private const double UpDown = 2;          // a point is reached within the radius and this up or down
     private const double GuardFactor = 1.2;   // kiln-game-value: not a game value: a margin of Kiln's own over the template's distance, which the game varies (docs/re/creatures.md 12)
     private const double GuardSlack = 1, GuardMax = 8, GuardFallback = 3;
+    private const long BackMs = 5000, BackAskMs = 1000, BackHoldsMs = 1000;  // back into its fight: at most so long, told again so often, over once it fought so long
+    private const long StrollMs = 30000;      // a stroll it is on already goes to its end first: so long that is not being stuck
     private const int ReplacedMax = 3;        // a waypoint that vanished is placed again this often
 
     private readonly List<CreatureMove> _moves = [];
@@ -223,6 +231,7 @@ internal sealed class Moves(IMoveGame game)
             return No("its waypoint could not be spawned");
         }
         _moves.Add(m);
+        Stroll(m, false);
         return new MoveAlongResult(true, m, null);
     }
 
@@ -249,8 +258,9 @@ internal sealed class Moves(IMoveGame game)
         {
             if (m.Ended) continue;  // ended by the code of an earlier one
             MoveEnd? end;
-            try { end = Tick(m, game.NowMs); }
-            catch (Exception) { end = MoveEnd.Stuck; }  // a service failed under it: let go of the creature
+            try { end = m.BackSince != 0 ? Back(m, game.NowMs) : Tick(m, game.NowMs); }
+            catch (Exception) { end = m.BackSince != 0 ? MoveEnd.Arrived : MoveEnd.Stuck; }  // a service failed under it: let go of the creature
+            if (end == MoveEnd.Arrived && m.BackSince == 0 && GoBack(m, game.NowMs)) continue;
             if (end is { } e) End(m, e, e != MoveEnd.Gone && game.Lease(m).State == MoveLeaseState.Active);
         }
     }
@@ -307,7 +317,7 @@ internal sealed class Moves(IMoveGame game)
             m.Best = distance;
             return null;
         }
-        if (distance <= m.Best - Progress)
+        if (distance <= m.Best - Progress || (c.State == EnemyState.Roaming && now - m.LastPlace < StrollMs))
         {
             m.Best = distance;
             m.Since = now;
@@ -315,6 +325,43 @@ internal sealed class Moves(IMoveGame game)
         else if (now - m.Since >= m.Options.StuckAfter.TotalMilliseconds) return MoveEnd.Stuck;
         var guards = c.State == EnemyState.Guard && c.Guard.Equals(m.Waypoint);
         if (!m.Waypoint.IsNone && !guards && now - m.LastGuard >= ResendMs) SendGuard(m, now, lease.Sequence);
+        return null;
+    }
+
+    // Arrived with Resume: the way is over, and the move stays until the creature is back in its fight.
+    private bool GoBack(CreatureMove m, long now)
+    {
+        if (m.Options.Fights != MoveFights.Resume || !Alive(m.PriorTarget)) return false;
+        try
+        {
+            HandBack(m, MoveEnd.Arrived);
+            game.Attack(m, m.PriorTarget);
+        }
+        catch (Exception) { return false; }  // the creature or a service went meanwhile
+        m.BackSince = m.BackAsked = now;
+        return true;
+    }
+
+    // A target alone does not start a fight in a creature at rest, and the game may take the first state back (kiln#511).
+    private MoveEnd? Back(CreatureMove m, long now)
+    {
+        if (game.Lease(m).State != MoveLeaseState.Active || !Alive(m.PriorTarget) || now - m.BackSince >= BackMs) return MoveEnd.Arrived;
+        if (game.Read(m.Creature) is not { Dead: false } c) return MoveEnd.Gone;
+        game.Remember(m, m.PriorTarget);  // dropping the fight emptied its threat memory, and without an entry the game drops the target again
+        if (!c.Target.Equals(m.PriorTarget))
+        {
+            m.BackFights = 0;
+            if (now - m.BackAsked < BackAskMs) return null;
+            m.BackAsked = now;
+            game.Attack(m, m.PriorTarget);
+        }
+        else if (!Fighting(c.State))
+        {
+            m.BackFights = 0;
+            game.Rouse(m);
+        }
+        else if (m.BackFights == 0) m.BackFights = now;
+        else if (now - m.BackFights >= BackHoldsMs) return MoveEnd.Arrived;
         return null;
     }
 
@@ -368,21 +415,31 @@ internal sealed class Moves(IMoveGame game)
         m.GuardSequence = sequence;
     }
 
+    private void Stroll(CreatureMove m, bool may)
+    {
+        try { game.Stroll(m, may); }
+        catch (Exception) { }  // it is gone, or its AI has no strolls
+    }
+
+    private void HandBack(CreatureMove m, MoveEnd end)
+    {
+        if (WaypointAlive(m)) game.Destroy(m.Waypoint);
+        if (!m.Waypoint.IsNone) game.StopGuard(m.Creature, m.Waypoint);
+        if (!m.OldWaypoint.IsNone && !m.OldWaypoint.Equals(m.Waypoint)) game.StopGuard(m.Creature, m.OldWaypoint);
+        if (Alive(m.PriorGuard)) game.Guard(m.Creature, m.PriorGuard);
+        else if (end == MoveEnd.Arrived) game.SetHome(m, m.Points[^1]);
+    }
+
     // write: the lease may still drive, so the creature can be told
     private void End(CreatureMove m, MoveEnd end, bool write)
     {
         _moves.Remove(m);
         try
         {
-            if (WaypointAlive(m)) game.Destroy(m.Waypoint);
-            if (write)
-            {
-                if (!m.Waypoint.IsNone) game.StopGuard(m.Creature, m.Waypoint);
-                if (!m.OldWaypoint.IsNone && !m.OldWaypoint.Equals(m.Waypoint)) game.StopGuard(m.Creature, m.OldWaypoint);
-                if (Alive(m.PriorGuard)) game.Guard(m.Creature, m.PriorGuard);
-                else if (end == MoveEnd.Arrived) game.SetHome(m, m.Points[^1]);
-                if (end == MoveEnd.Arrived && m.Options.Fights == MoveFights.Resume && Alive(m.PriorTarget)) game.Attack(m, m.PriorTarget);
-            }
+            Stroll(m, true);
+            if (m.BackSince != 0) game.Forget(m, m.PriorTarget);  // handed back when it arrived
+            else if (write) HandBack(m, end);
+            else if (WaypointAlive(m)) game.Destroy(m.Waypoint);
         }
         catch (Exception) { }  // the creature or a service went meanwhile: the lease still goes back
         finally

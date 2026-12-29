@@ -91,13 +91,19 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>Puts a creature at rest into its fight: one that is idle, asleep, roaming, on patrol, on its way home or
     /// guarding goes to <see cref="EnemyState.Combat"/>. It needs a target first (<see cref="PreferTarget"/>, and a step for
     /// the game to take it up). A creature in any other state, such as an attack, a hit or its death, is left as it is.
-    /// Nothing is held: the game's own AI goes on from there and may leave the fight again. Server world, tick thread.
-    /// Since 1.0.</summary>
+    /// Nothing is held: the game's own AI goes on from there, and leaves the fight at the next step when the creature does not
+    /// know of its target, as one that slept or that dropped its fight. Call <see cref="HoldThreat"/> at every tick
+    /// for as long as it should fight. Server world, tick thread. Since 1.0.</summary>
     /// <returns>Whether the state was written, both states, and why not.</returns>
     /// <example><code>
     /// scout.PreferTarget(player, 10);
-    /// await Context.Scheduler.NextTick();
-    /// var woke = scout.Rouse();
+    /// for (var i = 0; i &lt; 600; i++)
+    /// {
+    ///     await Context.Scheduler.NextTick();
+    ///     if (!scout.HoldThreat(player).Ok) break;
+    ///     if (scout.Target == player) _ = scout.Rouse();
+    /// }
+    /// _ = scout.ReleaseThreat(player);
     /// </code></example>
     /// <exception cref="KeyNotFoundException">The creature is gone.</exception>
     /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 0.2.0-dev.33.41.</exception>
@@ -137,9 +143,9 @@ public readonly unsafe partial struct CreatureRef
             RouseNative.Words(n.Reason, ok ? "its state was right as it was" : "its state cannot be written", changed));
     }
 
-    /// <summary>Gives the creature an entry for <paramref name="target"/> in its threat memory, for a target the game makes
-    /// none for: one without a faction, such as a door or a training dummy. Against players and other creatures
-    /// <see cref="PreferTarget"/> is enough. An entry the game wrote itself is left alone. The entry fades, so call this every
+    /// <summary>Gives the creature an entry for <paramref name="target"/> in its threat memory, for a target it does not know of:
+    /// one too far away or behind it, or one the game never makes an entry for, without a faction, such as a door or
+    /// a training dummy. Without an entry the game drops the target. An entry the game wrote itself is left alone. The entry fades, so call this every
     /// tick while it should hold, then <see cref="ReleaseThreat"/> once. The entry is the calling mod's and goes when it
     /// unloads. Server world, tick thread. Since 1.0.</summary>
     /// <param name="target">Whom to remember.</param>

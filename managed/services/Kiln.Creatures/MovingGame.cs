@@ -80,6 +80,9 @@ internal sealed unsafe class MovingGame : IMoveGame
         }
     }
 
+    private static readonly Creatures.OwnerKey StrollOwner = Creatures.OwnerKey.Named("kiln.creatures:moves");
+    private static readonly string[] StrollRadius = ["roamingSetup.minRadius", "roamingSetup.maxRadius"];
+
     public long NowMs => (long)_clock;
 
     public MoveBody? Read(EntityId creature)
@@ -149,6 +152,21 @@ internal sealed unsafe class MovingGame : IMoveGame
     public bool Calm(CreatureMove move) => CalmNative.Call(move.Owner.Native, move.Creature);
 
     public void Attack(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, move.Owner).PreferTarget(target);
+
+    public void Rouse(CreatureMove move) => new CreatureRef(move.Creature, move.Owner).Rouse();
+
+    // The game looks whether an idle creature is due for a stroll before it looks at a guard order, and after a fight it
+    // always is. The move's own layer, so a mod's settings for the creature stay as they are.
+    public void Stroll(CreatureMove move, bool may)
+    {
+        var ai = new CreatureRef(move.Creature, StrollOwner).Ai;
+        if (may) ai.Reset();
+        else foreach (var path in StrollRadius) ai.Set(path, 0);
+    }
+
+    public void Remember(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, move.Owner).HoldThreat(target);
+
+    public void Forget(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, move.Owner).ReleaseThreat(target);
 
     private static void Send(uint kind, EntityId creature, EntityId target)
     {

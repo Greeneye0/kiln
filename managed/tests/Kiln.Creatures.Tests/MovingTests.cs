@@ -39,6 +39,13 @@ public sealed class MovingTests
         public bool ClearLine(WorldPosition a, WorldPosition b) => Clear;
         public bool Calm(CreatureMove m) { Calms++; return CalmWorks; }
         public void Attack(CreatureMove m, EntityId t) => Log.Add($"attack {t.Value}");
+        public bool RouseFails;
+        public void Rouse(CreatureMove m) { if (RouseFails) throw new InvalidOperationException("gone"); Log.Add("rouse"); }
+        public bool Strolls = true;
+        public int Remembered, Forgot;
+        public void Stroll(CreatureMove m, bool may) => Strolls = may;
+        public void Remember(CreatureMove m, EntityId t) => Remembered++;
+        public void Forget(CreatureMove m, EntityId t) => Forgot++;
 
         public void Put(double x, double y = 0) => At[E.Value] = new(x, y, 0);
     }
@@ -277,8 +284,109 @@ public sealed class MovingTests
         _g.Body = _g.Body!.Value with { State = EnemyState.Idle, Target = EntityId.None };
         _g.Put(20);
         Pass(0.1);
-        Assert.Equal(MoveEnd.Arrived, EndOf(m));
         Assert.Equal(goesBack, _g.Log.Contains("attack 1"));
+        Assert.Equal(!goesBack, m.Ended);
+        Pass(5);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    // seen in the game (kiln#511): out of its fight it strolled about for up to 12 s before it looked at the order
+    [Fact]
+    public void It_does_not_stroll_while_it_is_on_a_move_and_may_again_afterwards()
+    {
+        var m = Go(null, 20);
+        Assert.False(_g.Strolls);
+        var second = Go(null, 40);
+        Assert.True(m.Ended);
+        Assert.False(_g.Strolls);
+        _moves.Cancel(second);
+        Assert.True(_g.Strolls);
+        Go(null, 20);
+        _g.State = new(MoveLeaseState.Ended, 9);
+        Pass(0.1);
+        Assert.True(_g.Strolls);
+    }
+
+    [Fact]
+    public void A_stroll_it_is_on_already_is_waited_for_but_not_for_ever()
+    {
+        _g.Body = _g.Body!.Value with { State = EnemyState.Roaming };
+        var m = Go(new() { StuckAfter = TimeSpan.FromSeconds(5) }, 50);
+        for (var i = 0; i < 12; i++) Pass(1);
+        Assert.False(m.Ended);
+        for (var i = 0; i < 25; i++) Pass(1);
+        Assert.Equal(MoveEnd.Stuck, EndOf(m));
+    }
+
+    private CreatureMove ArrivedWithATarget()
+    {
+        _g.At[1] = P(5);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Combat, Target = new EntityId(1) };
+        var m = Go(new() { Fights = MoveFights.Resume }, 20);
+        Pass(0.1);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Idle, Target = EntityId.None };
+        _g.Put(20);
+        Pass(0.1);
+        _g.Log.Clear();
+        return m;
+    }
+
+    // seen in the game (kiln#511): the target alone left it standing idle beside the player
+    [Fact]
+    public void Back_at_its_target_it_is_roused_until_its_fight_holds()
+    {
+        var m = ArrivedWithATarget();
+        Pass(0.1);
+        Assert.Empty(_g.Log);  // no target yet: the game would not take the state
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
+        Pass(0.1);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Combat };
+        Pass(0.5);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Idle };  // the game took it back
+        Pass(0.1);
+        Assert.Equal(["rouse", "rouse"], _g.Log);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Combat };
+        Pass(0.1);
+        Pass(0.8);
+        Assert.False(m.Ended);
+        Pass(0.3);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+        Assert.Equal((2, 1), (_g.Log.Count, _g.Released));
+        Assert.Equal((7, 1), (_g.Remembered, _g.Forgot));  // at every step, or the game drops the target again
+    }
+
+    [Fact]
+    public void Without_its_target_it_is_told_again_and_after_five_seconds_the_move_has_arrived_all_the_same()
+    {
+        var m = ArrivedWithATarget();
+        Pass(1.1);
+        Assert.Equal(["attack 1"], _g.Log);
+        Pass(3);
+        Assert.False(m.Ended);
+        Pass(1);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    [Fact]
+    public void A_service_that_fails_on_the_way_back_does_not_undo_the_arrival()
+    {
+        var m = ArrivedWithATarget();
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
+        _g.RouseFails = true;
+        Pass(0.1);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Going_back_ends_early_when_the_target_or_the_control_goes(bool target)
+    {
+        var m = ArrivedWithATarget();
+        if (target) _g.At.Remove(1); else _g.State = new(MoveLeaseState.Preempted, 2);
+        Pass(0.1);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+        Assert.Empty(_g.Log);
     }
 
     [Fact]

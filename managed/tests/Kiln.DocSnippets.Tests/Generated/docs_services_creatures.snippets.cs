@@ -61,13 +61,18 @@ namespace DocSnippets.docs_services_creatures_6
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 467 "docs/kiln/services/creatures.md"
+#line 469 "docs/kiln/services/creatures.md"
 async Task Wake(EntityId enemy, EntityId player)
 {
     var c = Creatures.Of(enemy);
     c.PreferTarget(player, seconds: 10);
-    await Context.Scheduler.NextTick();
-    Context.Log.Info(c.Rouse().DisplayName);          // "Sleep to Combat", or why it was left as it was
+    for (var i = 0; i < 600 && World.Exists(enemy); i++)   // as long as it should fight, near or far: here ten seconds
+    {
+        await Context.Scheduler.NextTick();
+        if (!c.HoldThreat(player).Ok) break;
+        if (c.Target == player) _ = c.Rouse();             // "Sleep to Combat" once, then it is left as it is
+    }
+    if (World.Exists(enemy)) _ = c.ReleaseThreat(player);  // from here on its own senses decide
 }
 #line default
 #pragma warning restore KILN121
@@ -79,7 +84,7 @@ namespace DocSnippets.docs_services_creatures_7
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 488 "docs/kiln/services/creatures.md"
+#line 503 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 
