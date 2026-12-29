@@ -1493,7 +1493,7 @@ pub(crate) fn mod_archive_with(dirs: &DataDirs, r: &LibraryRef, out: &Path, prog
     let _asked = crate::give_way::ask(&dirs.root);
     let at = crate::library::path_of(dirs, r)?;
     let (files, _) = library_files(dirs, r, &at, progress)?;
-    archive_files(&files, &format!("{} {}", r.kind.as_str(), r.id), out, progress)
+    archive_files(&files, r.kind, &r.hash, &format!("{} {}", r.kind.as_str(), r.id), out, progress)
 }
 
 /// Only the files attested by this Library import travel. Reuse the Library's conservative proof of new runtime
@@ -1528,12 +1528,13 @@ fn library_files(dirs: &DataDirs, r: &LibraryRef, at: &Path, progress: &mut dyn 
 pub fn folder_archive(kind: ModKind, dir: &Path, out: &Path) -> Result<(StoredFile, String)> {
     let files = super::mod_files(kind, dir)?;
     let hash = crate::hash::of_mod_records(kind, records(&files)?)?;
-    Ok((archive_files(&files, &dir.display().to_string(), out, &mut crate::task::NoProgress)?, hash))
+    Ok((archive_files(&files, kind, &hash, &dir.display().to_string(), out, &mut crate::task::NoProgress)?, hash))
 }
 
 /// The deterministic archive writer of [`mod_archive`] and [`folder_archive`].
 #[cfg(feature = "zip")]
-fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: &mut dyn Progress) -> Result<StoredFile> {
+fn archive_files(files: &[(String, PathBuf)], kind: ModKind, expected: &str, what: &str, out: &Path,
+                 progress: &mut dyn Progress) -> Result<StoredFile> {
     use std::io::Write;
     let mut seen = BTreeSet::new();
     for (rel, _) in files {
@@ -1571,8 +1572,29 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: 
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
-    crate::util::rename_replace(&tmp, out).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    // A hash of the zip alone cannot tell if a source changed between selection and packing.
+    let mut zip = open_pack_zip(&tmp)?;
+    let mut records = Vec::with_capacity(zip.len());
+    let mut buffer = vec![0; 128 << 10];
+    for i in 0..zip.len() {
+        if progress.canceled() { return Err(err(ErrorCode::Canceled, "canceled")); }
+        let mut entry = zip.by_index(i).map_err(|e| err(ErrorCode::Parse, e.to_string()))?;
+        let path = entry.name().map_err(|e| err(ErrorCode::Parse, e.to_string()))?.into_owned();
+        let size = entry.size();
+        let (sha256, _) = crate::mod_package::copy_hashed_until(&mut entry, &mut std::io::sink(), size, &mut buffer, &|| progress.canceled())?;
+        records.push(crate::hash::Record { path, size, sha256 });
+    }
+    drop(zip);
+    let actual = if kind == ModKind::Plugin && records.len() == 1 && !expected.starts_with(crate::hash::KDH1_PREFIX) {
+        records[0].sha256.clone()
+    } else {
+        crate::hash::of_mod_records(kind, records)?
+    };
+    if actual != expected {
+        return Err(err(ErrorCode::HashMismatch, format!("{what}: files changed while packing")));
+    }
+    let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress)?;
+    crate::util::rename_replace(&tmp, out)?;
     Ok(StoredFile { sha256, size, url: None })
 }
 
@@ -4142,6 +4164,22 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_changed_split_input_preserves_the_last_archive() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-split-retry").unwrap();
+        let file = temp.path().join("data");
+        let out = temp.path().join("out.zip");
+        std::fs::write(&file, "first").unwrap();
+        let files = vec![("data".to_owned(), file.clone())];
+        let expected = crate::hash::of_mod_records(ModKind::Kiln, records(&files).unwrap()).unwrap();
+        std::fs::write(&out, "keep").unwrap();
+        std::fs::write(file, "later").unwrap();
+        let result = archive_files(&files, ModKind::Kiln, &expected, "mod", &out, &mut crate::task::NoProgress);
+        assert_eq!(result.unwrap_err().code, ErrorCode::HashMismatch);
+        assert_eq!(std::fs::read(out).unwrap(), b"keep");
+    }
 
     #[test]
     fn pack_review_failed_retry_preserves_the_only_pack_base() {

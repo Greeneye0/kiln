@@ -470,19 +470,8 @@ fn inspect_archive(path: &Path, mode: InspectMode<'_>, workers: usize, stop: &dy
         // here the change time does count: what is handed on to the cook must be the very file that was read
         let id = Some(reader.identity()).filter(fast_read::FileIdentity::is_strong);
         id.and_then(|id| {
-            let mut r = reader.clone();
-            let cd_start = zip.central_directory_start();
-            let end = reader.len().min(cd_start.saturating_add(64 << 20));
-            let mut h = <sha2::Sha256 as sha2::Digest>::new();
-            let mut buf = vec![0u8; 32 * 1024];
-            let mut off = cd_start;
-            while off < end {
-                let want = ((end - off) as usize).min(buf.len());
-                r.read_exact_at(off, &mut buf[..want]).ok()?;
-                sha2::Digest::update(&mut h, &buf[..want]);
-                off += want as u64;
-            }
-            (fast_read::FileIdentity::of_path(path) == Some(id)).then(|| (id, crate::hash::hex(&sha2::Digest::finalize(h))))
+            let hash = hash_directory(reader.clone(), zip.central_directory_start())?;
+            (fast_read::FileIdentity::of_path(path) == Some(id)).then_some((id, hash))
         })
     } else {
         None
@@ -628,7 +617,7 @@ pub(crate) fn visit_files(path: &Path, want: &dyn Fn(&str) -> bool,
         let size = entry.size();
         let mut reader = entry.take(size.saturating_add(1));
         visit(name, &mut reader)?;
-        if reader.limit() != 1 { return Err(Error::invalid(".kiln entry size mismatch")); }
+        if reader.limit() != 1 { return Err(Error::invalid("archive entry size mismatch")); }
     }
     Ok(())
 }
@@ -792,13 +781,22 @@ pub(crate) fn peek(_: &Path, _: u64) -> Option<(Vec<String>, Option<Vec<u8>>)> {
 /// two packages of the same size and time apart without reading them. None: not a zip that can be read.
 #[cfg(feature = "zip")]
 pub(crate) fn directory_hash(path: &Path) -> Option<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
+    let file = std::fs::File::open(path).ok()?;
     let at = zip::ZipArchive::new(file.try_clone().ok()?).ok()?.central_directory_start();
-    file.seek(SeekFrom::Start(at)).ok()?;
-    let mut directory = Vec::new();
-    file.take(64 << 20).read_to_end(&mut directory).ok()?;
-    Some(crate::hash::sha256_hex(&directory))
+    hash_directory(file, at)
+}
+
+#[cfg(feature = "zip")]
+fn hash_directory(mut file: impl std::io::Read + std::io::Seek, at: u64) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    file.seek(std::io::SeekFrom::Start(at)).ok()?;
+    let mut digest = Sha256::new();
+    let mut buf = [0; 32 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 { return Some(crate::hash::hex(&digest.finalize())); }
+        digest.update(&buf[..n]);
+    }
 }
 #[cfg(not(feature = "zip"))]
 pub(crate) fn directory_hash(_: &Path) -> Option<String> { None }
@@ -904,7 +902,7 @@ fn cook_output(name: &str, dir: bool) -> bool {
 }
 
 #[cfg(feature = "zip")]
-fn copy_hashed_until(
+pub(crate) fn copy_hashed_until(
     from: &mut impl std::io::Read,
     to: &mut impl std::io::Write,
     declared: u64,
@@ -918,7 +916,7 @@ fn copy_hashed_until(
     loop {
         let n = match reader.read(buf) {
             Ok(0) if size == declared => return Ok((crate::hash::hex(&digest.finalize()), size)),
-            Ok(n) if n == 0 || n as u64 > declared - size => return Err(Error::invalid(".kiln entry size mismatch")),
+            Ok(n) if n == 0 || n as u64 > declared - size => return Err(Error::invalid("archive entry size mismatch")),
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e.into()),
@@ -1612,6 +1610,18 @@ mod large_tests;
 #[cfg(all(test, feature = "zip"))]
 mod reader_tests {
     use super::*;
+
+    #[test]
+    fn the_stamp_includes_the_end_of_a_large_directory() {
+        use std::io::{Seek, Write};
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-stamp").unwrap();
+        let mut file = std::fs::File::create_new(temp.path().join("directory")).unwrap();
+        file.set_len(3 + (64 << 20)).unwrap();
+        let before = hash_directory(&mut file, 3).unwrap();
+        file.seek(std::io::SeekFrom::End(0)).unwrap();
+        file.write_all(b"!").unwrap();
+        assert_ne!(before, hash_directory(&mut file, 3).unwrap());
+    }
 
     #[test]
     fn ten_gib_entry_uses_worker_buffers_and_counts_past_four_gib() {
