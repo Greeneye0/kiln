@@ -2306,7 +2306,19 @@ struct OverrideWrite {
 }
 
 fn read_override(target: &Path) -> Result<Option<Vec<u8>>> {
-    crate::util::read_bytes_with_retry(target, std::time::Duration::from_millis(100))
+    // A player's own settings may be larger than the small patch a pack applies to them.
+    // A failed read must never be taken for an absent file when merging an update.
+    crate::util::read_with_retry(target, std::time::Duration::from_millis(100), || {
+        use std::io::Read;
+        let file = std::fs::File::open(target)?;
+        let limit = crate::mod_size::INSPECT;
+        let too_large = || std::io::Error::new(std::io::ErrorKind::InvalidData, "settings exceed 512 MiB");
+        if file.metadata()?.len() > limit { return Err(too_large()); }
+        let mut bytes = Vec::new();
+        file.take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit { return Err(too_large()); }
+        Ok(bytes)
+    })
 }
 
 /// Keep the exact bytes each edit was based on. A file two overrides change has two edits, the second based on the first.
@@ -2905,7 +2917,7 @@ fn written_now(config_dir: &Path, ix: &PackIndex, ov: &BTreeMap<(PartSide, Strin
     }
     for path in client_paths(ix) {
         let Some((mode, leaves)) = side_leaves(ix, ov, &path)? else { continue };
-        let text = std::fs::read(config_dir.join(&path)).ok().map(|b| crate::manifest::decode_text(&b));
+        let text = read_override(&config_dir.join(&path))?.map(|b| crate::manifest::decode_text(&b));
         let list = out.entry(path.clone()).or_default();
         for k in leaves.keys() {
             let v = merge::value_at(mode, text.as_deref(), k);
@@ -3029,7 +3041,9 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
     let renamed = renames(&base, &base_ov, theirs, &new.overrides)?;
     let written = read_written(dirs, &profile.id);
     let paths: BTreeSet<String> = client_paths(&base).union(&client_paths(theirs)).filter(|p| !renamed.values().any(|f| f == *p)).cloned().collect();
-    let read_live = |p: &str| std::fs::read(config_dir.join(p)).ok().map(|b| crate::manifest::decode_text(&b));
+    let read_live = |p: &str| -> Result<Option<String>> {
+        Ok(read_override(&config_dir.join(p))?.map(|b| crate::manifest::decode_text(&b)))
+    };
     let mut files = Vec::new();
     let mut merges = Vec::new();
     let mut conflicts = 0usize;
@@ -3039,7 +3053,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let b = side_leaves(&base, &base_ov, &mine_path)?;
         let t = side_leaves(theirs, &new.overrides, &path)?;
         let mode = t.as_ref().or(b.as_ref()).map(|x| x.0).unwrap_or(OverrideMode::for_path(&path));
-        let live = read_live(&mine_path);
+        let live = read_live(&mine_path)?;
         let mine = |k: &[String]| merge::value_at(mode, live.as_deref(), k);
         let empty = Vec::new();
         let kiln_wrote = written.as_ref().map(|w| w.get(&mine_path).unwrap_or(&empty));
@@ -3049,7 +3063,7 @@ fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, 
         let m = merge::three_way_since(b.as_ref().map(|x| &x.1), t.as_ref().map(|x| &x.1), &mine, written_fn);
         let (mut start, mut carry) = (None, Vec::new());
         if from.is_some() {
-            let here = read_live(&path);
+            let here = read_live(&path)?;
             if here.is_none() && from.as_deref().map(base_name).is_some_and(|f| f.eq_ignore_ascii_case(base_name(&path))) {
                 // the same file moved: it starts as a copy of the player's (their other keys come along)
                 start = live.clone();
@@ -3225,7 +3239,7 @@ pub(crate) fn update_with(dirs: &DataDirs, req: &UpdateRequest, may_lack: &dyn F
         let target = config_dir.join(&f.path);
         let live = match &f.start {
             Some(s) => Some(s.clone()),
-            None => std::fs::read(before.join(&f.path)).ok().map(|b| crate::manifest::decode_text(&b)),
+            None => read_override(&before.join(&f.path))?.map(|b| crate::manifest::decode_text(&b)),
         };
         let out = if edits.is_empty() { live.unwrap_or_default() } else { merge::apply(f.mode, &f.path, live.as_deref(), &edits)? };
         writes.push((target, out));
@@ -4179,6 +4193,15 @@ mod tests {
         let result = archive_files(&files, ModKind::Kiln, &expected, "mod", &out, &mut crate::task::NoProgress);
         assert_eq!(result.unwrap_err().code, ErrorCode::HashMismatch);
         assert_eq!(std::fs::read(out).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn oversized_player_settings_are_never_treated_as_missing() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-player-settings").unwrap();
+        let path = temp.path().join("settings.json");
+        assert_eq!(read_override(&path).unwrap(), None);
+        std::fs::File::create_new(&path).unwrap().set_len(crate::mod_size::INSPECT + 1).unwrap();
+        assert!(read_override(&path).unwrap_err().to_string().contains("512 MiB"));
     }
 
     #[test]

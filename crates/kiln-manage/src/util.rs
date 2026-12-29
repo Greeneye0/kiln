@@ -681,13 +681,17 @@ pub(crate) fn write_atomic_durable_exclusive_retry(path: &Path, data: &[u8], ret
 /// Reads a file's bytes; Ok(None) when missing. On Windows, retries transient sharing/access contention
 /// for up to `retry` so brief AV scans or concurrent atomic replaces do not fail startup reads.
 pub(crate) fn read_bytes_with_retry(path: &Path, retry: Duration) -> Result<Option<Vec<u8>>> {
+    read_with_retry(path, retry, || std::fs::read(path))
+}
+
+pub(crate) fn read_with_retry(path: &Path, retry: Duration, read: impl Fn() -> std::io::Result<Vec<u8>>) -> Result<Option<Vec<u8>>> {
     #[cfg(windows)]
     {
         use std::time::Instant;
         use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
         let start = Instant::now();
         loop {
-            match std::fs::read(path) {
+            match read() {
                 Ok(bytes) => return Ok(Some(bytes)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => {
@@ -705,7 +709,7 @@ pub(crate) fn read_bytes_with_retry(path: &Path, retry: Duration) -> Result<Opti
     #[cfg(not(windows))]
     {
         let _ = retry;
-        match std::fs::read(path) {
+        match read() {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(io_at(path, "reading")(e)),
