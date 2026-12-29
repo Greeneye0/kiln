@@ -20,7 +20,8 @@ public sealed class MovingTests
         public int Leases, Released, Calms;
         public readonly Dictionary<uint, ulong> Serials = [];
         public EntityRef Capture(EntityId e) => At.ContainsKey(e.Value) ? new(e, Serials.GetValueOrDefault(e.Value, 1UL)) : default;
-        public bool Current(EntityRef e) => !e.IsNone && Capture(e.Id) == e;
+        public bool Current(EntityRef e) => At.ContainsKey(e.Id.Value) && (e.Serial == 0 || Capture(e.Id) == e);  // as EntityRef.IsAlive
+        public readonly HashSet<uint> Dead = [];
         public bool SpawnFails, ReleaseFails;
         public Action? OnSpawn;
         public EntityId LeaseFails;
@@ -32,7 +33,7 @@ public sealed class MovingTests
         public uint LastWaypoint = 5000;
         public readonly List<string> Log = [];
 
-        public MoveBody? Read(EntityId e) => e.Equals(E) || e.Value == 2001 ? Body : null;
+        public MoveBody? Read(EntityId e) => e.Equals(E) || e.Value == 2001 ? Body : Dead.Contains(e.Value) ? new MoveBody(false, true, false, false, default, default, default) : null;
         public bool IsPlayer(EntityId e) => e.Value == 1;
         public WorldPosition? Position(EntityId e) => At.TryGetValue(e.Value, out var p) ? p : null;
         public ulong Acquire(CreatureMove m, out string? why) { why = Refuse ? "another mod moves it" : null; return Refuse ? 0 : (ulong)++Leases; }
@@ -585,16 +586,82 @@ public sealed class MovingTests
         finally { MovingGame.Moves = saved; }
     }
 
-    [Fact]
-    public void The_previous_target_needs_an_identity_and_must_be_alive()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_target_without_a_serial_counts_while_it_is_there_and_alive(bool gone, bool dead)
     {
         _g.At[1] = P(6);
         _g.Serials[1] = 0;
         _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
         var m = Go(new() { Fights = MoveFights.Resume }, 0);
+        if (gone) _g.At.Remove(1);
+        if (dead) _g.Dead.Add(1);
         Pass(1);
-        Assert.Equal(MoveEnd.Arrived, EndOf(m));
-        Assert.DoesNotContain("attack 1", _g.Log);
+        Assert.Equal(gone || dead, m.Ended);
+        Assert.Equal(!gone && !dead, _g.Log.Contains("attack 1"));
+    }
+
+    [Fact]
+    public void A_kept_guard_order_stays_when_the_guarded_player_is_dead_on_arrival()
+    {
+        _g.At[1] = P(10);
+        Guarding.Orders.Add(E, new Guarding.Order { Owner = Mod, Public = new GuardOrder(E, new EntityId(1), GuardOptions.Default, Mod.Name) });
+        try
+        {
+            Go(null, 20);
+            _g.Dead.Add(1);
+            _g.Put(20);
+            Pass(1);
+            Assert.True(Guarding.Orders.ContainsKey(E));
+            Assert.Contains("guard 1", _g.Log);
+        }
+        finally { Guarding.Orders.Remove(E); }
+    }
+
+    private sealed class Ledger : IEntityIncarnationSource, IEntityStampSource
+    {
+        public uint Now = 5;
+        public ulong Spawned;
+        public ulong StampOf(EntityId e) => Now == 0 ? 0 : IdentitySources.IncarnationStamp(3, Now);
+        public ulong Session() => 3;
+        public EntitySerialAnswer Query(EntityId e, out ulong stamp) { stamp = Spawned; return EntitySerialAnswer.Alive; }
+    }
+
+    [Fact]
+    public void A_waypoint_is_still_ours_while_its_serial_cannot_be_read()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        EntitySourceOrder[] places = [EntitySourceOrder.Players, EntitySourceOrder.Items, EntitySourceOrder.Spawn];
+        var (entities, incarnations, sources) = (IdentitySources.Entities, IdentitySources.Incarnations, places.Select(IdentitySources.EntitySource).ToArray());
+        try
+        {
+            foreach (var p in places) IdentitySources.SetEntitySource(p, null);
+            var ledger = new Ledger();
+            (IdentitySources.Entities, IdentitySources.Incarnations) = (null, ledger);
+            IdentitySources.SetEntitySource(EntitySourceOrder.Spawn, ledger);
+            kiln.Run(() =>
+            {
+                var game = new MovingGame();
+                var made = game.Capture(new EntityId(5001));
+                Assert.True(made.HasSerial);
+                Assert.True(game.Current(made), "as made");
+                ledger.Now = 0;
+                Assert.True(game.Current(made), "the ledger is busy, or forgot the id");
+                ledger.Now = 5;
+                ledger.Spawned = IdentitySources.Stamp(EntitySourceOrder.Spawn, 9);
+                Assert.True(game.Current(made), "the game stamped it a moment later");
+                ledger.Now = 6;
+                Assert.False(game.Current(made), "another entity has the id");
+            });
+        }
+        finally
+        {
+            (IdentitySources.Entities, IdentitySources.Incarnations) = (entities, incarnations);
+            for (var i = 0; i < places.Length; i++) IdentitySources.SetEntitySource(places[i], sources[i]);
+        }
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public enum MoveFights
     /// <summary>It lets go of every target while it walks. After its arrival the game's own AI looks for one again.</summary>
     Drop = 1,
 
-    /// <summary>As <see cref="Drop"/>. On arrival it tries to fight its original target again if it can still identify it.
+    /// <summary>As <see cref="Drop"/>. On arrival it tries to fight its original target again if that is still there and alive.
     /// It holds the target and threat until the fight lasts one second, for at most five seconds. The walk counts as
     /// arrived even if the fight never starts.</summary>
     Resume = 2,
@@ -472,7 +472,9 @@ internal sealed class Moves(IMoveGame game)
     private bool WaypointAlive(CreatureMove m) =>
         !m.Waypoint.IsNone && game.Current(m.Waypoint) && game.Position(m.Waypoint) is { } at && at.DistanceTo(m.WaypointAt) <= 0.1;
 
-    private bool Alive(EntityRef e) => e.HasSerial && game.Current(e) && game.Position(e) is not null && game.Read(e) is not { Dead: true };
+    private bool There(EntityRef e) => !e.IsNone && game.Current(e) && game.Position(e) is not null;
+
+    private bool Alive(EntityRef e) => There(e) && game.Read(e) is not { Dead: true };
 
     private void SendGuard(CreatureMove m, long now, ulong sequence)
     {
@@ -515,7 +517,7 @@ internal sealed class Moves(IMoveGame game)
         DestroyWaypoint(m);
         if (!m.Waypoint.IsNone) game.StopGuard(m.Creature, m.Waypoint);
         if (!m.OldWaypoint.IsNone && !m.OldWaypoint.Equals(m.Waypoint.Id)) game.StopGuard(m.Creature, m.OldWaypoint);
-        if (Alive(m.PriorGuard)) game.Guard(m.Creature, m.PriorGuard);
+        if (There(m.PriorGuard)) game.Guard(m.Creature, m.PriorGuard);  // a dead player comes back under the same id
         else if (end == MoveEnd.Arrived) game.SetHome(m, m.Points[^1]);
     }
 
@@ -525,7 +527,7 @@ internal sealed class Moves(IMoveGame game)
         if (!Guarding.Orders.TryGetValue(m.Creature, out var order)) return;
         try
         {
-            if (end == MoveEnd.Gone || !Alive(m.PriorGuard)) Guarding.Stop(m.Creature, order.Target);
+            if (end == MoveEnd.Gone || !There(m.PriorGuard)) Guarding.Stop(m.Creature, order.Target);
         }
         catch (Exception ex) { Warn(m, ex); }
     }

@@ -66,7 +66,6 @@ async Task Wake(EntityId enemy, EntityId player)
 {
     var body = EntityRef.Of(enemy);
     var target = EntityRef.Of(player);
-    if (!body.HasSerial || !target.HasSerial) return;
     var c = Creatures.Of(enemy);
     c.PreferTarget(player, seconds: 10);
     try
@@ -93,7 +92,7 @@ namespace DocSnippets.docs_services_creatures_7
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 522 "docs/kiln/services/creatures.md"
+#line 521 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

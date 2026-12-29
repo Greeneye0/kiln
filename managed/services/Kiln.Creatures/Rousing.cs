@@ -102,7 +102,6 @@ public readonly unsafe partial struct CreatureRef
     /// <example><code>
     /// var body = EntityRef.Of(scout.Entity);
     /// var target = EntityRef.Of(player);
-    /// if (!body.HasSerial || !target.HasSerial) return;
     /// scout.PreferTarget(player, 10);
     /// try
     /// {

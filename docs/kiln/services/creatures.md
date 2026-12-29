@@ -459,10 +459,10 @@ async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
   A refused order leaves the old one in place. Another mod can read `CreatureRef.Move` but cannot cancel or replace it.
   Give orders outside the waypoint's spawn and destroy handlers.
 - On arrival the last point becomes the creature's home, as with `Command.MoveTo`. This is a layer of the calling mod.
-  `Reset` or unloading the mod removes it. If there is still a guard target to return to, the creature guards it instead.
+  `Reset` or unloading the mod removes it. If the creature guarded somebody who is still there, even a dead player, it guards them again instead.
   A kept guard order pauses its follow, defend and assist actions during the move.
 - `Resume` holds the target and its threat until the creature fights for a second, for at most five seconds after arrival.
-  It skips a dead, missing or unidentifiable target. `Arrived` means the walk succeeded even if the fight did not resume.
+  It skips a target that is dead or gone. `Arrived` means the walk succeeded even if the fight did not resume.
   The move lets go of its own holds. A separate `HoldThreat` during the return to combat stays the caller's.
 - `CreatureMove.Cancel()`, replacement, mod unload and world shutdown end a move with `Cancelled`.
   Mod code awaiting completion resumes on its scheduler while the mod is loaded.
@@ -479,7 +479,6 @@ async Task Wake(EntityId enemy, EntityId player)
 {
     var body = EntityRef.Of(enemy);
     var target = EntityRef.Of(player);
-    if (!body.HasSerial || !target.HasSerial) return;
     var c = Creatures.Of(enemy);
     c.PreferTarget(player, seconds: 10);
     try

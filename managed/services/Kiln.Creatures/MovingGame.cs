@@ -106,7 +106,8 @@ internal sealed unsafe class MovingGame : IMoveGame
     public bool IsPlayer(EntityId entity) => entity.IsPlayer || Players.IsPlayer(entity);
 
     public EntityRef Capture(EntityId entity) => EntityRef.Of(entity);
-    public bool Current(EntityRef entity) => entity.HasSerial ? EntityRef.Of(entity.Id) == entity : entity.IsAlive;
+    // IsAlive, not a comparison with EntityRef.Of: for a step Of can have no serial, or one from another source
+    public bool Current(EntityRef entity) => entity.IsAlive;
 
     public ulong CircleOf(EntityId creature)
     {
@@ -213,7 +214,7 @@ public readonly unsafe partial struct CreatureRef
 {
     /// <summary>Sends an enemy along 1 to 16 points on foot, by the game's own path finding, and then hands it back to the
     /// game. It keeps its AI. A player must be near enough for it to run. On arrival the last point becomes its home
-    /// until this mod resets it or unloads. A previous guard target that can still be identified gets it back instead.
+    /// until this mod resets it or unloads. If it guarded somebody who is still there, it guards them again instead.
     /// A new move, Circle or FlyTo by the same mod replaces its order. Another mod's move, circle or base lease blocks
     /// the move. It waits during a ride. Players, bosses, dead creatures and creatures without enemy AI are refused,
     /// as are players' allies unless <see cref="MoveAlongOptions.Allies"/> is set. The move ends with the calling mod.
