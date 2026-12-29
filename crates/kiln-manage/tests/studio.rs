@@ -70,6 +70,17 @@ fn studio_of(dirs: &DataDirs, src: &Path) -> studio::Studio {
 }
 
 #[test]
+fn studio_reads_enforce_the_same_limit_as_layer_edits() {
+    let t = tmp("studio-read");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    put(&st.dir, "layer/content/items.json", b"{}");
+    let path = st.dir.join("layer/content/items.json");
+    std::fs::File::options().write(true).open(path).unwrap().set_len((4 << 20) + 1).unwrap();
+    assert!(studio::layer_read(&st.dir, "content/items.json").unwrap_err().to_string().contains("4 MiB"));
+}
+
+#[test]
 fn studio_saves_leave_existing_temp_files_alone() {
     let t = tmp("studio-siblings");
     let dirs = DataDirs::at(t.0.join("data"));

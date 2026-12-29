@@ -971,7 +971,7 @@ pub fn capture(dirs: &DataDirs, dir: &Path) -> Result<Vec<CaptureFile>> {
             out.push(cf);
             continue;
         }
-        let text = crate::manifest::decode_text(&std::fs::read(&path).map_err(crate::util::io_at(&path, "reading"))?);
+        let text = crate::manifest::decode_text(&pack::read_pack_override(&path, &mut 0)?);
         if mode == OverrideMode::Replace {
             let found = pack::secret_findings(&f.file, &text);
             if !found.is_empty() {
@@ -1321,9 +1321,22 @@ fn layer_file(dir: &Path, path: &str) -> Result<PathBuf> {
     Ok(dir.join(LAYER_DIR).join(path))
 }
 
+const STUDIO_FILE_LIMIT: usize = 4 << 20;
+
+fn read_content(path: &Path, limit: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("larger than {} MiB", limit >> 20)));
+    }
+    Ok(bytes)
+}
+
 pub fn layer_read(dir: &Path, path: &str) -> Result<String> {
     let p = layer_file(dir, path)?;
-    match std::fs::read(&p) {
+    match read_content(&p, STUDIO_FILE_LIMIT) {
         Ok(b) => Ok(crate::manifest::decode_text(&b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Error::not_found(format!("{path}: no such layer file"))),
         Err(e) => Err(crate::util::io_at(&p, "reading")(e)),
@@ -1334,7 +1347,7 @@ pub fn layer_read(dir: &Path, path: &str) -> Result<String> {
 pub fn layer_write(dir: &Path, path: &str, text: &str) -> Result<()> {
     read_source(dir)?;
     let p = layer_file(dir, path)?;
-    if text.len() > 4 * 1024 * 1024 {
+    if text.len() > STUDIO_FILE_LIMIT {
         return Err(err(ErrorCode::Refused, format!("{path}: larger than 4 MiB")));
     }
     let found = pack::secret_findings(path, text);
@@ -1437,14 +1450,14 @@ pub fn added_names(dirs: &DataDirs, dir: &Path) -> Result<Vec<PickHit>> {
     roots.push((format!("{}{}", pack::LAYER_PREFIX, s.id), dir.join(LAYER_DIR)));
     let mut out = Vec::new();
     for (mod_id, root) in roots {
-        let texts: Vec<Vec<u8>> = if root.is_file() {
+        let texts: Box<dyn Iterator<Item = Vec<u8>>> = if root.is_file() {
             let Ok(files) = crate::mod_package::content_files(&root, &["json", "jsonc"], 4096, 64 << 20) else { continue };
-            files.into_iter().map(|f| f.1).collect()
+            Box::new(files.into_iter().map(|f| f.1))
         } else {
             let Ok(rd) = std::fs::read_dir(root.join("content")) else { continue };
             let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("json") || x.eq_ignore_ascii_case("jsonc"))).collect();
             files.sort();
-            files.iter().filter_map(|f| std::fs::read(f).ok()).collect()
+            Box::new(files.into_iter().filter_map(|f| read_content(&f, 64 << 20).ok()))
         };
         for b in texts {
             let Ok(tree) = crate::jsonc::parse_tree(&crate::manifest::decode_text(&b)) else { continue };
