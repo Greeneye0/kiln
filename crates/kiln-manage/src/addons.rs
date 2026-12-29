@@ -59,8 +59,10 @@ pub fn kinds() -> impl Iterator<Item = ModKind> {
 }
 
 /// Mods Kiln knows add-ons are made for: kind, folder name, name, where to get it.
-const KNOWN: [(ModKind, &str, &str, &str); 1] =
-    [(ModKind::Greeneye, "unlock-map-markers", "The Worst Map Mod", "https://www.nexusmods.com/enshrouded/mods/220")];
+const KNOWN: [(ModKind, &str, &str, &str); 2] = [
+    (ModKind::Greeneye, "unlock-map-markers", "The Worst Map Mod", "https://www.nexusmods.com/enshrouded/mods/220"),
+    (ModKind::Greeneye, "hd-map", "HD Map and Mini Map", "https://www.nexusmods.com/enshrouded/mods/515"),
+];
 
 /// The name of the folder an engine keeps its mods in (the last part of its run folder): `greeneye`, `mods`,
 /// `EnshroudedModLoader`.
@@ -483,6 +485,15 @@ mod tests {
         assert_ne!(a, addon_id("unlock-map-markers", &["other.pak".into()]));
         let long = addon_id(&"x".repeat(64), &["a".into()]);
         assert!(long.len() <= 64 && crate::manifest::is_mod_id(&long), "{long}");
+    }
+
+    #[test]
+    fn a_known_mods_addon_says_where_to_get_the_mod() {
+        assert_eq!(install_first(&[ModKind::Greeneye], "HD-Map").as_deref(), Some("This is an add-on for HD Map and Mini Map (hd-map); \
+            install that first: https://www.nexusmods.com/enshrouded/mods/515. Then add this add-on again"));
+        assert!(install_first(&[ModKind::Greeneye], "unlock-map-markers").is_some_and(|s| s.contains("/mods/220")));
+        assert_eq!(install_first(&[ModKind::Greeneye], "other"), None);
+        assert_eq!(install_first(&[ModKind::Flame], "hd-map"), None, "another engine's folder of that name");
     }
 
     #[test]

@@ -4293,8 +4293,8 @@ fn writable_placed_files(game: &Path, receipts: &[Placement]) {
 /// removed) is in [`PlaceReport::retained`], since the engine's own loader may still run it; a mod with no copy there
 /// is in [`PlaceReport::warnings`]. An id that is no safe Windows folder name ([`is_game_folder_name`]) is not placed
 /// either. Copies of mods switched off or gone from the profile are removed, the files the mod wrote kept in
-/// [`kept_dir`]. A player's folder under the mod's name stays theirs ([`PlaceReport::own`]); for Flame, a folder there
-/// that only holds files a mod wrote (no manifest, no code: [`written_files_only`]) takes Kiln's copy and keeps them.
+/// [`kept_dir`]. A player's folder under the mod's name stays theirs ([`PlaceReport::own`]); a folder there that only
+/// holds files a mod wrote (no manifest, no code: [`written_files_only`]) takes Kiln's copy and keeps them.
 #[allow(clippy::too_many_arguments)]
 fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Path, roots: Roots, kind: ModKind, placing: bool,
                     remove_all: bool, receipts: &mut Vec<Placement>, rep: &mut PlaceReport, route: &Route) {
@@ -4376,16 +4376,18 @@ fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir
 /// Enshwick, XHL-Core) or Kiln's copy: a folder with one is never taken for files a mod only wrote.
 const MOD_MANIFESTS: [&str; 9] = ["mod.json", "kiln.mod.json", "native.json", "flame.json", "shroudtopia.json", "pack.toml", "extended.mod.json", XHL_PLUGIN_INI, MARKER];
 
-/// The files of `dst`, a folder at a Flame mod's place in `<game>/mods/` that no receipt names, when it holds no mod:
-/// only files a mod wrote there. Creative Mode makes `<game>\mods\creative\` and writes `logs\` and `notice.txt` into it
-/// even when its DLL runs from elsewhere (Kiln 0.2.0-dev.23 ran it from the Library), so that folder holds no flame.json.
+/// The files of `dst`, a folder at a Flame or Greeneye mod's place in the game folder that no receipt names, when it
+/// holds no mod: only files a mod wrote there. Creative Mode makes `<game>\mods\creative\` and writes `logs\` and
+/// `notice.txt` into it even when its DLL runs from elsewhere (Kiln 0.2.0-dev.23 ran it from the Library), so that folder
+/// holds no flame.json. A Greeneye mod's settings are what is left in `<game>/greeneye/<id>/` when the player deletes a
+/// hand install and keeps them, to go on with the Library's.
 /// None: a manifest of any engine ([`MOD_MANIFESTS`]), code ([`is_game_code`]), a link or anything that is no regular
 /// file is in it (a mod, or something else of the player's), or it cannot be read.
-fn written_files_only(dst: &Path) -> Option<Vec<String>> {
+fn written_files_only(dst: &Path, kind: ModKind) -> Option<Vec<String>> {
     let names: Vec<String> = std::fs::read_dir(dst).ok()?.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
         .collect::<std::io::Result<_>>().ok()?;
     if names.iter().any(|n| MOD_MANIFESTS.iter().any(|m| m.eq_ignore_ascii_case(n))) { return None; }
-    let files = placement_files(dst, ModKind::Flame).ok()?;
+    let files = placement_files(dst, kind).ok()?;
     if files.keys().any(|rel| is_game_code(rel)) { return None; }
     Some(files.into_keys().filter(|rel| !rel.ends_with('/')).collect())
 }
@@ -4411,10 +4413,11 @@ fn place_run_folder_one(dirs: &DataDirs, game_dir: &Path, roots: Roots, kind: Mo
         }
         Err(e) => return Err(e),
     };
-    // Flame: the files a mod wrote into its folder while it ran from elsewhere are the player's, and the folder is the
-    // one the mod reads: Kiln's copy goes into it and they stay in it (never a folder another receipt names)
-    let written = (have.is_none() && kind == ModKind::Flame && dst.is_dir() && !receipts.iter().any(|r| same_folder(&r.path, &dst)))
-        .then(|| written_files_only(dst)).flatten();
+    // Flame, Greeneye: the files a mod wrote into its folder while it ran from elsewhere are the player's, and the folder
+    // is the one the mod reads: Kiln's copy goes into it and they stay in it (never a folder another receipt names)
+    let written = (have.is_none() && matches!(kind, ModKind::Flame | ModKind::Greeneye) && dst.is_dir()
+            && !receipts.iter().any(|r| same_folder(&r.path, &dst)))
+        .then(|| written_files_only(dst, kind)).flatten();
     if have.is_none() && dst.exists() && written.is_none() {
         rep.own.push(tag);
         return Ok(());
@@ -7025,6 +7028,56 @@ mod tests {
         let mut p = crate::profile::create(dirs, "p", None).unwrap();
         p.mods.greeneye = mods;
         place(dirs, &p, game).unwrap()
+    }
+
+    /// A player deletes a mod they unzipped into the game folder, keeps its settings, and adds the mod to Kiln: the folder
+    /// holds no mod, so Kiln's copy goes into it and what the player kept stays in it. Before, the folder stayed the
+    /// player's for good: the mod ran from the Library, and an add-on for it was never placed.
+    #[test]
+    fn a_greeneye_folder_with_only_settings_takes_kilns_copy_and_keeps_them() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "greeneye-settings-only").unwrap();
+        let dirs = DataDirs::at(tmp.path().join("data"));
+        let game = tmp.path().join("game");
+        let copy = game.join("greeneye/a");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::create_dir_all(copy.join("photos")).unwrap();
+        std::fs::write(copy.join("a.ini"), "[General]\nOn=0\n").unwrap();
+        std::fs::write(copy.join("photos/world.bin"), "the player's").unwrap();
+        let a = greeneye_mod(&dirs, tmp.path(), "a", "1.0.0");
+        let rep = greeneye_place(&dirs, &game, vec![a.clone()]);
+        assert_eq!((rep.placed.as_slice(), rep.own.len()), (&["greeneye:a".to_string()][..], 0), "{rep:?}");
+        assert!(rep.kept_files.iter().any(|s| s.starts_with("greeneye:a: ") && s.contains("a.ini")), "the player is told: {rep:?}");
+        assert_eq!(marker(&copy).unwrap().version, "1.0.0");
+        let kept = |dir: &Path| {
+            assert_eq!(std::fs::read_to_string(dir.join("a.ini")).unwrap(), "[General]\nOn=0\n");
+            assert_eq!(std::fs::read_to_string(dir.join("photos/world.bin")).unwrap(), "the player's");
+        };
+        kept(&copy);
+        // an update leaves them, and with the mod off they wait where every mod's files do
+        let b = greeneye_mod(&dirs, tmp.path(), "a", "2.0.0");
+        assert_eq!(greeneye_place(&dirs, &game, vec![b.clone()]).placed, ["greeneye:a"]);
+        kept(&copy);
+        greeneye_place(&dirs, &game, vec![crate::profile::ProfileMod { enabled: false, ..b }]);
+        assert!(!copy.exists());
+        kept(&game.join("kiln/kept-mod-files/greeneye/a"));
+    }
+
+    /// The player's own hand install (its manifest, or only its DLL) is a mod: it stays as it is.
+    #[test]
+    fn a_greeneye_folder_with_a_mod_in_it_stays_the_players() {
+        for (file, content) in [("mod.json", &br#"{"id":"a","version":"0.9.0","dll":"m.dll","side":"client","api":2}"#[..]), ("m.dll", b"MZ")] {
+            let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "greeneye-own").unwrap();
+            let dirs = DataDirs::at(tmp.path().join("data"));
+            let game = tmp.path().join("game");
+            let own = game.join("greeneye/a");
+            std::fs::create_dir_all(game.join("kiln")).unwrap();
+            std::fs::create_dir_all(&own).unwrap();
+            std::fs::write(own.join(file), content).unwrap();
+            std::fs::write(own.join("a.ini"), "x").unwrap();
+            let rep = greeneye_place(&dirs, &game, vec![greeneye_mod(&dirs, tmp.path(), "a", "1.0.0")]);
+            assert!(rep.own == ["greeneye:a"] && rep.placed.is_empty(), "{file}: {rep:?}");
+            assert!(marker(&own).is_none() && std::fs::read(own.join(file)).unwrap() == content, "{file}");
+        }
     }
 
     /// Review R3: a receipt write that fails for one Greeneye mod must not leave its change in the receipt list a later
