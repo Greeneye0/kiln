@@ -34,6 +34,29 @@ pub fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// How many names a file has (hard links), from its open handle.
+#[cfg(unix)]
+pub(crate) fn link_count(_: &std::fs::File, m: &std::fs::Metadata) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Some(m.nlink())
+}
+
+#[cfg(windows)]
+pub(crate) fn link_count(f: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    // SAFETY: a valid open handle and a zeroed out-struct of the right type.
+    unsafe {
+        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
+        (GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) != 0).then_some(u64::from(info.nNumberOfLinks))
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn link_count(_: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
+    None
+}
+
 fn xdg(var: &str, fallback: &str) -> PathBuf {
     match std::env::var_os(var) {
         Some(v) if Path::new(&v).is_absolute() => PathBuf::from(v),

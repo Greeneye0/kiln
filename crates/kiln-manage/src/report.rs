@@ -2051,7 +2051,7 @@ fn read_game_log(game: &Path, name: &str) -> std::result::Result<Option<GameLogC
         Err(e) => return Err(e.to_string()),
     };
     let m = f.metadata().map_err(|e| e.to_string())?;
-    if crate::quick::import_is_link(&m) || link_count(&f, &m) != Some(1) {
+    if crate::quick::import_is_link(&m) || crate::util::link_count(&f, &m) != Some(1) {
         return Err("a link or hard link, not followed".into());
     }
     if !m.is_file() {
@@ -2715,7 +2715,7 @@ fn read_sf_client_log(game: &Path) -> std::result::Result<Option<SfClientLog>, S
         Err(e) => return Err(e.to_string()),
     };
     let m = f.metadata().map_err(|e| e.to_string())?;
-    if crate::quick::import_is_link(&m) || link_count(&f, &m) != Some(1) {
+    if crate::quick::import_is_link(&m) || crate::util::link_count(&f, &m) != Some(1) {
         return Err("a link or hard link, not followed".into());
     }
     if !m.is_file() {
@@ -6013,29 +6013,6 @@ fn kiln_data_root(root: &Path, game: &Path, launcher: Option<&Path>) -> std::res
     if by_name || resolved { Ok(Some(real)) } else { Err(()) }
 }
 
-/// How many names a file has (hard links), from its open handle.
-#[cfg(unix)]
-fn link_count(_: &std::fs::File, m: &std::fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(m.nlink())
-}
-
-#[cfg(windows)]
-fn link_count(f: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-    // SAFETY: a valid open handle and a zeroed out-struct of the right type.
-    unsafe {
-        let mut info: BY_HANDLE_FILE_INFORMATION = std::mem::zeroed();
-        (GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) != 0).then_some(u64::from(info.nNumberOfLinks))
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn link_count(_: &std::fs::File, _: &std::fs::Metadata) -> Option<u64> {
-    None
-}
-
 /// The last `max` bytes of a mod's own log (from a line start), CR removed: (text, older lines cut). One handle, opened
 /// without following a link (Unix O_NOFOLLOW; Windows: the reparse point itself, which is then refused), and read only
 /// when it is a plain file with one name: a hard link to a file elsewhere (a token in kiln-admin/) is refused as a link
@@ -6071,7 +6048,7 @@ fn mod_log_tail(path: &Path, max: u64) -> std::result::Result<(String, bool), St
     if !m.is_file() {
         return Err("not a file".into());
     }
-    if link_count(&f, &m) != Some(1) {
+    if crate::util::link_count(&f, &m) != Some(1) {
         return Err("the file has more than one name (a hard link), not read".into());
     }
     let start = m.len().saturating_sub(max);

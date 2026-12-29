@@ -139,7 +139,7 @@ pub fn fetch(folder: &Path, f: &PinnedFile, client: &Client, meter: Meter, progr
     let mut fetched = 0u64;
     for attempt in 0..2 {
         match std::fs::symlink_metadata(&part) {
-            Ok(m) if !m.is_file() => return Err(Stop::NotPlain(part)),
+            Ok(m) if !m.is_file() || crate::quick::import_is_link(&m) => return Err(Stop::NotPlain(part)),
             Ok(m) if attempt > 0 || m.len() >= f.size => remove_plain(&part)?,
             _ => {}
         }
@@ -157,9 +157,32 @@ pub fn fetch(folder: &Path, f: &PinnedFile, client: &Client, meter: Meter, progr
     Err(Stop::Mismatch)
 }
 
+// The partial is persistent resume state in the download cache. Only append through
+// a plain file handle with a single name, even if the path changed after inspection.
+fn open_partial(part: &Path) -> std::result::Result<std::fs::File, Stop> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).append(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(part).map_err(crate::util::io_at(part, "writing"))?;
+    let m = file.metadata().map_err(crate::util::io_at(part, "checking"))?;
+    if !m.is_file() || crate::quick::import_is_link(&m) || crate::util::link_count(&file, &m) != Some(1) {
+        return Err(Stop::NotPlain(part.to_owned()));
+    }
+    Ok(file)
+}
+
 /// One request: from byte 0, or the rest of the part file with a range request. Hashes what is there first.
 fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progress: &mut dyn Progress) -> std::result::Result<(Outcome, u64), Stop> {
-    let mut file = std::fs::OpenOptions::new().read(true).append(true).create(true).open(part).map_err(crate::util::io_at(part, "writing"))?;
+    let mut file = open_partial(part)?;
     let mut hasher = sha2::Sha256::new();
     let mut have = 0u64;
     {
@@ -170,6 +193,7 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
             if n == 0 {
                 break;
             }
+            if n as u64 > f.size - have { return Ok((Outcome::Restart, 0)); }
             hasher.update(&buf[..n]);
             have += n as u64;
             if crate::task::bytes(progress, "Checking download", have, n).is_err() { return Err(Stop::Canceled); }
@@ -316,6 +340,26 @@ pub fn room(folder: &Path, bytes: u64, files: u64) -> std::result::Result<(), (u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resuming_never_appends_to_an_unrelated_file() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-resume").unwrap();
+        let data = temp.path().join("data");
+        let part = temp.path().join("mod.zip.part");
+        std::fs::write(&data, "precious").unwrap();
+        std::fs::hard_link(&data, &part).unwrap();
+        assert!(matches!(open_partial(&part), Err(Stop::NotPlain(_))));
+        std::fs::remove_file(&part).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&data, &part).unwrap();
+            assert!(open_partial(&part).is_err());
+            std::fs::remove_file(&part).unwrap();
+        }
+        open_partial(&part).unwrap().write_all(b"resume").unwrap();
+        assert_eq!(std::fs::read(&data).unwrap(), b"precious");
+        assert_eq!(std::fs::read(part).unwrap(), b"resume");
+    }
 
     #[test]
     fn the_part_of_a_file_with_the_longest_name_has_a_name_too() {
