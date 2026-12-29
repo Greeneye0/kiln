@@ -61,7 +61,7 @@ namespace DocSnippets.docs_services_creatures_6
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 481 "docs/kiln/services/creatures.md"
+#line 482 "docs/kiln/services/creatures.md"
 async Task Wake(EntityId enemy, EntityId player)
 {
     var body = EntityRef.Of(enemy);
@@ -92,7 +92,7 @@ namespace DocSnippets.docs_services_creatures_7
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 524 "docs/kiln/services/creatures.md"
+#line 525 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 
