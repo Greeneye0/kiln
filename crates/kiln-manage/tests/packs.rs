@@ -1276,6 +1276,54 @@ fn your_own_pack_from_a_file_that_needs_a_newer_kiln_changes_nothing() {
     assert!(!dirs.root.join("backups").exists(), "nothing was even backed up");
 }
 
+/// A pack made with Kiln 1.x opens on the 0.2 line too, unless something in it needs 1.x.
+#[test]
+fn a_pack_asks_only_for_the_kiln_that_its_mods_need() {
+    let t = tmp("kiln-asks");
+    let kiln = |id: &str, more: &str| {
+        let d = t.0.join(format!("src/{id}"));
+        put(&d, "kiln.mod.json", format!(r#"{{ "id": "{id}", "version": "1.0.0", "entryAssembly": "M.dll", "side": "both", {more} }}"#).as_bytes());
+        put(&d, "M.dll", id.as_bytes());
+        d
+    };
+    let native = |id: &str, more: &str| {
+        let d = t.0.join(format!("src/{id}"));
+        put(&d, "native.json", format!(r#"{{ "format": 1, "id": "{id}", "version": "1.0.0", "dlls": ["n.dll"]{more} }}"#).as_bytes());
+        put(&d, "n.dll", b"MZ");
+        d
+    };
+    let old = || kiln("old", r#""apiVersion": "0.2""#);
+    put(&t.0, "layer/content/recipes.json", br#"{ "format": 1, "recipes": [] }"#);
+    // what goes in beside the old mod, whether there is a layer, then what the pack asks of Kiln and of the mod API
+    let (zero, one) = (">=0.2.0-dev", (">=1.0.0-beta", ">=1.0.0"));
+    let cases: [(&str, Option<PathBuf>, bool, (&str, &str)); 11] = [
+        ("only-old", None, false, (zero, ">=0.2.0")),
+        ("a-later-0.2-api", Some(kiln("later", r#""apiVersion": "0.2.71""#)), false, (zero, ">=0.2.71")),
+        ("a-range-over-both", Some(kiln("both", r#""apiVersion": ">=0.2.40 <2""#)), false, (zero, ">=0.2.0")),
+        ("a-0.2-kiln", Some(kiln("since", r#""apiVersion": "0.2", "dependencies": { "kiln": ">=0.2.0-dev.33.28" }"#)), false, (zero, ">=0.2.0")),
+        ("a-native-mod", Some(native("plain", r#", "kiln": ">=0.2.0-dev""#)), false, (zero, ">=0.2.0")),
+        ("the-1.0-api", Some(kiln("new", r#""apiVersion": "1.0""#)), false, one),
+        ("a-1.0-kiln", Some(kiln("asks", r#""apiVersion": "0.2", "dependencies": { "kiln": ">=1.0" }"#)), false, one),
+        ("a-1.0-beta", Some(kiln("beta", r#""apiVersion": "0.2", "dependencies": { "kiln": ">=1.0.0-beta.1" }"#)), false, one),
+        ("a-native-1.0-kiln", Some(native("late", r#", "kiln": ">=1.0.0-beta.1""#)), false, one),
+        ("a-native-host", Some(native("host", r#", "hosts": ["greeneye"]"#)), false, one),
+        ("its-own-layer", None, true, one),
+    ];
+    for (what, more, layer, (asks_kiln, asks_api)) in cases {
+        let dirs = DataDirs::at(t.0.join("data").join(what));
+        let refs = import(&dirs, &std::iter::once(old()).chain(more).collect::<Vec<_>>());
+        let mut p = profile::create(&dirs, "Friends", None).unwrap();
+        for r in &refs {
+            p.mods.list_mut(r.kind).push(pm(r, true));
+        }
+        profile::save(&dirs, &p).unwrap();
+        let req = BuildRequest { profile: p.id.clone(), version: "1.0.0".into(), layer: layer.then(|| t.0.join("layer")), ..Default::default() };
+        let ix = pack::build(&dirs, &req, &t.0.join("out").join(what), &mut NoProgress).unwrap_or_else(|e| panic!("{what}: {e:?}")).index;
+        assert_eq!((ix.kiln.as_deref(), ix.api.as_deref()), (Some(asks_kiln), Some(asks_api)), "{what}");
+        assert_eq!(ix.mods.len(), refs.len(), "{what}");
+    }
+}
+
 #[test]
 fn a_pack_is_held_against_the_kiln_of_the_server_it_goes_on() {
     let t = tmp("kiln-server");

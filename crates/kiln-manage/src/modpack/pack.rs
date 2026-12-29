@@ -26,6 +26,8 @@ use crate::manifest::ModKind;
 use crate::manifest::Side;
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
+#[cfg(feature = "zip")]
+use crate::semver::{SemVersion, VersionRange};
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
@@ -1263,6 +1265,9 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         crate::library::list(dirs, None)?.into_iter().map(|e| ((e.kind, e.id.clone()), e)).collect();
     let mut entries: Vec<(String, Src)> = Vec::new();
     let mut mods = Vec::new();
+    // the 0.x mod API that every mod so far runs on (None: one needs this Kiln's line). A layer made here is written for this Kiln
+    let last_zero = crate::semver::last_zero_api().filter(|_| req.layer.is_none());
+    let mut zero_api = last_zero.as_ref().map(|_| SemVersion::new(0, 2, 0));
     let mut newest = 315_532_800i64;
     let mut stamp = |p: &Path| {
         if let Ok(t) = std::fs::metadata(p).and_then(|m| m.modified()) {
@@ -1289,6 +1294,10 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
             let r = LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
             let at = crate::library::path_of(dirs, &r)?;
             let (files, hash) = library_files(dirs, &r, &at, progress)?;
+            zero_api = zero_api.zip(last_zero.as_ref()).and_then(|(so_far, last)| {
+                let asks = zero_api_of(kind, &m.id, &at, last)?;
+                Some(if asks.compare(&so_far) == std::cmp::Ordering::Greater { asks } else { so_far })
+            });
             let path = if kind == ModKind::Plugin {
                 let file = at.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::invalid(format!("plugin {}: no file name", m.id)))?;
                 format!("{MODS_DIR}/plugin/{file}")
@@ -1337,6 +1346,10 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         }
     }
     let kiln_ids: Vec<String> = mods.iter().filter(|m| m.kind == ModKind::Kiln).map(|m| m.id.clone()).collect();
+    let (kiln, api) = match zero_api {
+        Some(api) => (ZERO_KILN.to_string(), api.to_string()),
+        None => (kiln_floor(env!("CARGO_PKG_VERSION")), crate::profile::KILN_API.to_string()),
+    };
     let mut index = PackIndex {
         format: FORMAT,
         kind: KIND.into(),
@@ -1347,9 +1360,8 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         authors: req.authors.clone(),
         description: req.description.clone().filter(|s| !s.trim().is_empty()),
         game: (!req.game_builds.is_empty()).then(|| PackGame { builds: req.game_builds.clone() }),
-        // (its `api` floor below is the real requirement)
-        kiln: Some(format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION")))),
-        api: Some(format!(">={}", crate::profile::KILN_API)),
+        kiln: Some(format!(">={kiln}")),
+        api: Some(format!(">={api}")),
         crucible: None,
         mods,
         layer: None,
@@ -1873,7 +1885,7 @@ pub(crate) fn needs_this_kiln(ix: &PackIndex) -> Result<()> {
 /// The Kiln a pack made in this tree asks for at least, from the tree's version (0.2.0-dev), not this build's: the pack keeps
 /// loading on an earlier patch of the same release line. From 1.0 on that line is X.Y (a pack of 1.0.1 loads on 1.0.0; what it
 /// needs of the API is in `api`), and it starts at the betas of X.Y.0: 1.0.0-beta.1 sorts below 1.0.0-dev and would refuse the
-/// pack it made itself.
+/// pack it made itself. A pack whose mods all run on 0.2 too asks for that ([`zero_api_of`]).
 #[cfg(any(feature = "zip", test))]
 fn kiln_floor(tree: &str) -> String {
     match tree.strip_suffix("-dev") {
@@ -1882,6 +1894,34 @@ fn kiln_floor(tree: &str) -> String {
             format!("{line}.0-beta")
         }
         _ => tree.to_string(),
+    }
+}
+
+/// The Kiln that a pack asks for when all its mods also run on the 0.2 line, as the packs made there do.
+#[cfg(feature = "zip")]
+const ZERO_KILN: &str = "0.2.0-dev";
+
+/// The 0.x mod API this mod of a pack asks for at least, when a Kiln of the 0.2 line (its last mod API: `last`) runs it too: a
+/// player who is still there can open the pack then. None when it needs a 1.x Kiln (its `apiVersion`, its `kiln` range, a
+/// native mod's `hosts`, which 0.2 doesn't know), or when its manifest can't be read. Mods of other engines ask for no Kiln.
+#[cfg(feature = "zip")]
+fn zero_api_of(kind: ModKind, id: &str, at: &Path, last: &SemVersion) -> Option<SemVersion> {
+    let any = SemVersion::new(0, 2, 0);
+    let on_zero = |range: Option<&str>| {
+        range.is_none_or(|r| VersionRange::try_parse(r).is_ok_and(|r| r.admits_kiln_before(&SemVersion::new(1, 0, 0).lowest())))
+    };
+    match kind {
+        ModKind::Kiln => {
+            let m = crate::manifest::read_kiln(at)
+                .or_else(|_| crate::mod_package::manifest(&at.join(crate::mod_package::filename(id)))).ok()?;
+            let api = crate::semver::ApiRequirement::try_parse(&m.api_version).ok()?;
+            (api.admits(last, None) && on_zero(m.kiln_range())).then(|| api.floor.map_or(any, |f| f.release()))
+        }
+        ModKind::Native => {
+            let m = crate::manifest::read_native(at).ok()?;
+            (m.hosts.is_empty() && on_zero(m.kiln.as_deref())).then_some(any)
+        }
+        _ => Some(any),
     }
 }
 
