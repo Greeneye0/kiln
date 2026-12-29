@@ -97,6 +97,34 @@ public sealed class KilnPackArchives : Microsoft.Build.Utilities.Task
         File.Delete(temp + ".old");
     }
 
+    // Read back both closed archives against their inputs. The ZIP reader alone need not
+    // check the CRC. Resolve each entry through the input list, never as a path from the zip.
+    private static void Verify(string archive, Dictionary<string, string> inputs)
+    {
+        using var zip = ZipFile.OpenRead(archive);
+        var data = new byte[128 * 1024];
+        var source = new byte[data.Length];
+        foreach (var entry in zip.Entries)
+        {
+            if (entry.FullName.EndsWith('/') && entry.Length == 0) continue;
+            if (!inputs.Remove(entry.FullName, out var path))
+                throw new InvalidDataException($"Unexpected or duplicate file in archive: {entry.FullName}.");
+            using var file = File.OpenRead(path);
+            using var content = entry.Open();
+            if (entry.Length != file.Length) throw new InvalidDataException($"Wrong size in archive: {path}.");
+            int n;
+            while ((n = file.Read(source)) != 0)
+            {
+                content.ReadExactly(data.AsSpan(0, n));
+                if (!source.AsSpan(0, n).SequenceEqual(data.AsSpan(0, n)))
+                    throw new InvalidDataException($"File changed while packing: {path}.");
+            }
+            if (content.ReadByte() != -1 || file.Position != entry.Length)
+                throw new InvalidDataException($"Wrong size in archive: {path}.");
+        }
+        if (inputs.Count != 0) throw new InvalidDataException("Files are missing from the archive.");
+    }
+
     public override bool Execute()
     {
         try
@@ -112,6 +140,13 @@ public sealed class KilnPackArchives : Microsoft.Build.Utilities.Task
                 using (var archive = ZipFile.Open(release, ZipArchiveMode.Create))
                     archive.CreateEntryFromFile(package, Path.GetFileName(Package), CompressionLevel.NoCompression);
                 using (var file = File.Open(release, FileMode.Open, FileAccess.Write)) file.Flush(true);
+
+                var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var path in Directory.EnumerateFiles(Stage, "*", SearchOption.AllDirectories))
+                    if (!inputs.TryAdd(Path.GetRelativePath(Stage, path).Replace(Path.DirectorySeparatorChar, '/'), path))
+                        throw new InvalidDataException($"Duplicate file in archive: {path}.");
+                Verify(package, inputs);
+                Verify(release, new() { [Path.GetFileName(Package)] = package });
 
                 if (File.Exists(Release)) File.Replace(release, Release, temp + ".old");
                 else

@@ -37,6 +37,27 @@ public sealed class ReplaceFileTaskTests
     }
 
     [Fact]
+    public void A_duplicate_entry_leaves_both_published_archives_intact()
+    {
+        InDir(dir =>
+        {
+            var stage = Directory.CreateDirectory(Path.Combine(dir, "stage")).FullName;
+            File.WriteAllText(Path.Combine(stage, "data"), "one");
+            File.WriteAllText(Path.Combine(stage, "Data"), "two");
+            if (Directory.GetFiles(stage).Length == 1) return; // case-insensitive volume
+            var package = Path.Combine(dir, "mod.kiln");
+            var release = Path.Combine(dir, "mod.zip");
+            File.WriteAllText(package, "previous package");
+            File.WriteAllText(release, "previous release");
+            var engine = new Engine();
+            Assert.False(new KilnPackArchives { BuildEngine = engine, Stage = stage, Package = package, Release = release }.Execute());
+            Assert.Contains("Duplicate file", Assert.Single(engine.Errors).Message);
+            Assert.Equal("previous package", File.ReadAllText(package));
+            Assert.Equal("previous release", File.ReadAllText(release));
+        });
+    }
+
+    [Fact]
     public void A_read_only_package_is_replaced_and_nothing_is_left_beside_it()
     {
         InDir(dir =>

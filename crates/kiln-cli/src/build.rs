@@ -450,7 +450,7 @@ fn write_native_archive(stage: &Path, id: &str, zip: &Path, space: Option<kiln_m
     let dir = zip.parent().expect("absolute archive path");
     fs::create_dir_all(dir)?;
     let scratch = kiln_manage::library::TempDir::scratch(dir, "kiln-native")?;
-    let temp = scratch.path().join("archive.tmp");
+    let temp = scratch.path().join("archive.zip");
     let file = fs::File::create_new(&temp)?;
     let result = (|| -> Result<()> {
         let mut writer = zip::ZipWriter::new(BufWriter::new(file));
@@ -467,6 +467,7 @@ fn write_native_archive(stage: &Path, id: &str, zip: &Path, space: Option<kiln_m
             }
         }
         writer.finish()?.into_inner()?.sync_all()?;
+        kiln_manage::quick::validate_import_path(&temp)?;
         kiln_manage::util::rename_replace(&temp, zip)?;
         Ok(())
     })();
@@ -501,6 +502,12 @@ fn native_archive_preflights_before_replacing_a_good_zip() {
     assert_eq!(archive.len(), 1);
     assert_eq!(archive.by_name("example/assets/data").unwrap().size(), 7);
     drop(archive);
+    #[cfg(unix)]
+    {
+        std::fs::write(stage.join("example/COM1.txt"), "reserved").unwrap();
+        assert!(write_native_archive(&stage, "example", &zip, None).is_err());
+        assert_eq!(std::fs::read(&zip).unwrap(), data);
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }
 

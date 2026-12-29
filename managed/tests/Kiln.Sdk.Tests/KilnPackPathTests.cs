@@ -76,6 +76,21 @@ public sealed class KilnPackPathTests
     }
 
     [Fact]
+    public void Only_the_command_line_lint_pass_keeps_the_staged_files()
+    {
+        InRoot(root =>
+        {
+            var stage = Path.Combine(root, "mod", "obj", "Release", "net10.0", "kilnpack");
+            var regular = Pack(root);
+            Assert.True(regular.Code == 0, regular.Output);
+            Assert.False(Directory.Exists(stage));
+            var lint = Pack(root, "-p:_KilnKeepStageForLint=true");
+            Assert.True(lint.Code == 0, lint.Output);
+            Assert.True(File.Exists(Path.Combine(stage, "kiln.mod.json")));
+        });
+    }
+
+    [Fact]
     public void A_retry_recovers_the_previous_release_if_the_process_stopped_before_the_package_move()
     {
         InRoot(root =>
