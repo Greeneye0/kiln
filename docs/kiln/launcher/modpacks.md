@@ -63,7 +63,8 @@ launcher downloads, checks and installs it into a profile. Formats: [contracts.m
    - download with ureq (rustls) into `<data>/modpacks/downloads/<sha256>.zip`: https only unless allowed, at most 128 GiB,
      the sha256 computed while streaming (mismatch: `hash_mismatch`, nothing kept), cancelable, progress in
      `kiln://task`; a cached download with the right sha256 is reused;
-   - ZIP import allows 64 GiB per file including the server ZIP itself, 10,000 entries and 32 levels.
+   - The server ZIP can be up to 128 GiB. Each file inside can be up to 64 GiB.
+     The ZIP can contain up to 10,000 entries and 32 levels.
      Unpacked files may use 128 times the packed size, with a minimum allowance of 4,096 MiB and a maximum of 128 GiB.
      Kiln checks free space on the download drive using the reported length or the bytes received so far.
      A failed download or pack build leaves the previous file in place.
