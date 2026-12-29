@@ -710,15 +710,29 @@ public sealed class MovingTests
     {
         _g.At[77] = _g.At[1] = P(10);
         _g.Body = _g.Body!.Value with { Guard = new EntityId(77), Target = new EntityId(1) };
-        Go(null, 20);
+        var first = Go(null, 20);
         _g.State = new(MoveLeaseState.Ended, BodyGone: true);
         _g.Body = _g.Body.Value with { Guard = default, Target = default };
         var m = Go(new() { Fights = MoveFights.Resume }, 0);
+        Assert.Equal(MoveEnd.Gone, EndOf(first));
         _g.State = new(MoveLeaseState.Active, 2);
         Pass(1);
         Assert.DoesNotContain("guard 77", _g.Log);
         Assert.DoesNotContain("attack 1", _g.Log);
         Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    [Fact]
+    public void Replacing_a_move_does_not_refresh_a_stale_target_id()
+    {
+        _g.At[1] = P(10);
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
+        Go(null, 20);
+        _g.Serials[1] = 2;
+        var next = Go(new() { Fights = MoveFights.Resume }, 0);
+        Pass(1);
+        Assert.DoesNotContain("attack 1", _g.Log);
+        Assert.Equal(MoveEnd.Arrived, EndOf(next));
     }
 
     [Fact]

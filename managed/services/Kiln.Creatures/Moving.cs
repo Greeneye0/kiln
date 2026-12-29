@@ -235,14 +235,19 @@ internal sealed class Moves(IMoveGame game)
         if (old is null && _moves.Count >= MovesMax) return No($"too many moves ({MovesMax})");
 
         var now = game.NowMs;
+        var lease = old is null ? new MoveLease(MoveLeaseState.Ended) : game.Lease(old);
+        var previous = lease.State == MoveLeaseState.Ended ? null : old;
+        // A kept order may not have reached the game yet. Never carry orders across a change of body.
+        var guard = !lease.BodyGone && Guarding.Orders.TryGetValue(creature, out var kept) ? kept.Target : c.Guard;
         var m = new CreatureMove(this, creature, points, o, owner)
         {
-            PriorGuard = old?.PriorGuard ?? game.Capture(c.Guard),
-            PriorTarget = old is not null && c.Target.IsNone ? old.PriorTarget : game.Capture(c.Target),
+            PriorGuard = previous?.PriorGuard ?? game.Capture(guard),
+            PriorTarget = previous is not null && (c.Target.IsNone || c.Target == previous.PriorTarget.Id)
+                ? previous.PriorTarget : game.Capture(c.Target),
         };
         if (o.TimeLimit > TimeSpan.Zero) m.Until = now + (long)Math.Ceiling(o.TimeLimit.TotalMilliseconds);
         // Keep the first move intact until its replacement has a waypoint. The same mod can keep its live lease.
-        if (old is null || game.Lease(old).State == MoveLeaseState.Ended)
+        if (previous is null)
         {
             m.Lease = game.Acquire(m, out var why);
             if (m.Lease == 0) return No(why ?? "it cannot be controlled now");
@@ -268,9 +273,14 @@ internal sealed class Moves(IMoveGame game)
             {
                 m.Lease = old.Lease;
                 old.Lease = 0;
+                if (lease.State == MoveLeaseState.Active)
+                {
+                    m.StrollOff = old.StrollOff;
+                    old.StrollOff = false;
+                }
                 m.OldWaypoint = old.Waypoint.IsNone ? old.OldWaypoint : old.Waypoint.Id;
             }
-            End(old, MoveEnd.Cancelled, write: false);
+            End(old, lease.BodyGone ? MoveEnd.Gone : MoveEnd.Cancelled, write: false);
         }
         _moves.Add(m);
         return new MoveAlongResult(true, m, null);
@@ -384,6 +394,7 @@ internal sealed class Moves(IMoveGame game)
     {
         if (m.Options.Fights != MoveFights.Resume || (m.Until != 0 && now >= m.Until) || !Alive(m.PriorTarget)) return false;
         m.BackSince = m.BackAsked = now;
+        CheckKeptGuard(m, MoveEnd.Arrived);
         HandBack(m, MoveEnd.Arrived);
         game.Attack(m, m.PriorTarget);
         return true;
@@ -508,10 +519,22 @@ internal sealed class Moves(IMoveGame game)
         else if (end == MoveEnd.Arrived) game.SetHome(m, m.Points[^1]);
     }
 
+    // Otherwise the guard keeper could send the old id again as soon as we give the creature back.
+    private void CheckKeptGuard(CreatureMove m, MoveEnd end)
+    {
+        if (!Guarding.Orders.TryGetValue(m.Creature, out var order)) return;
+        try
+        {
+            if (end == MoveEnd.Gone || !Alive(m.PriorGuard)) Guarding.Stop(m.Creature, order.Target);
+        }
+        catch (Exception ex) { Warn(m, ex); }
+    }
+
     private void End(CreatureMove m, MoveEnd end, bool write)
     {
         _moves.Remove(m);
         Stroll(m, true);
+        CheckKeptGuard(m, end);
         try
         {
             if (m.BackSince >= 0) game.Forget(m, m.PriorTarget);  // handed back when it arrived
