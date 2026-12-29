@@ -94,6 +94,16 @@ pub fn files(dirs: &DataDirs, pid: &str) -> Result<Vec<LocalFile>> {
 
 /// `content/*.json` of a mod folder, by name.
 pub fn content_files(mod_dir: &Path) -> Result<Vec<LocalFile>> {
+    read_content_files(mod_dir, false)
+}
+
+/// The same of a pack's own layer, whose files may be larger than a player's: those are left out, as they are when the
+/// layer is read from the pack file ([`super::pack::layer_files_in`]).
+pub(crate) fn small_content_files(mod_dir: &Path) -> Result<Vec<LocalFile>> {
+    read_content_files(mod_dir, true)
+}
+
+fn read_content_files(mod_dir: &Path, skip_large: bool) -> Result<Vec<LocalFile>> {
     let mut out = Vec::new();
     let d = mod_dir.join(CONTENT_DIR);
     let Ok(rd) = std::fs::read_dir(&d) else { return Ok(out) };
@@ -108,6 +118,7 @@ pub fn content_files(mod_dir: &Path) -> Result<Vec<LocalFile>> {
         let file = std::fs::File::open(e.path()).map_err(crate::util::io_at(&e.path(), "opening"))?;
         file.take(MAX_LOCAL_FILE as u64 + 1).read_to_end(&mut bytes).map_err(crate::util::io_at(&e.path(), "reading"))?;
         if bytes.len() > MAX_LOCAL_FILE {
+            if skip_large { continue; }
             return Err(Error::invalid(format!("{rel}: larger than 1 MiB")));
         }
         out.push(LocalFile { path: rel, text: crate::manifest::decode_text(&bytes) });

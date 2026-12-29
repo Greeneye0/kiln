@@ -2430,6 +2430,8 @@ pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
     if owned_backup(&backup) {
         std::fs::remove_dir_all(&backup).map_err(crate::util::io_at(&backup, "removing"))?;
     }
+    // A process that stopped before it wrote the marker left an empty folder. One with content is not ours and stays.
+    let _ = std::fs::remove_dir(&backup);
     std::fs::create_dir(&backup).map_err(crate::util::io_at(&backup, "creating"))?;
     std::fs::File::create_new(backup.join(".pack-swap"))?;
     let old = backup.join("tree");
@@ -2968,7 +2970,7 @@ pub fn layer_files_in(zip_file: &Path) -> Result<Vec<super::layers::LocalFile>> 
 fn base_layer_files(dirs: &DataDirs, base: &PackIndex) -> Vec<super::layers::LocalFile> {
     let Some(l) = &base.layer else { return Vec::new() };
     let r = LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() };
-    crate::library::path_of(dirs, &r).ok().and_then(|p| super::layers::content_files(&p).ok()).unwrap_or_default()
+    crate::library::path_of(dirs, &r).ok().and_then(|p| super::layers::small_content_files(&p).ok()).unwrap_or_default()
 }
 
 fn compute(dirs: &DataDirs, profile: &Profile, inst: &Instance, new: &ReadPack, zip_file: &Path, new_choices: &BTreeMap<String, bool>) -> Result<Computed> {
@@ -4233,6 +4235,23 @@ mod tests {
         assert!(swap_in(&stage, &dest).is_err());
         assert_eq!(std::fs::read(backup.join("other")).unwrap(), b"keep");
         assert_eq!(std::fs::read(dest.join("before")).unwrap(), b"intact");
+        std::fs::remove_file(backup.join("other")).unwrap();
+        std::fs::write(stage.join("after"), "new").unwrap();
+        swap_in(&stage, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("after")).unwrap(), b"new");
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn a_large_file_of_the_installed_layer_leaves_the_others_readable() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-layer-large").unwrap();
+        let content = temp.path().join(super::super::layers::CONTENT_DIR);
+        std::fs::create_dir(&content).unwrap();
+        std::fs::write(content.join("a.json"), "{}").unwrap();
+        std::fs::File::create_new(content.join("b.json")).unwrap().set_len(super::super::layers::MAX_LOCAL_FILE as u64 + 1).unwrap();
+        let files = super::super::layers::small_content_files(temp.path()).unwrap();
+        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["content/a.json"]);
+        assert!(super::super::layers::content_files(temp.path()).is_err());
     }
 
     #[test]
