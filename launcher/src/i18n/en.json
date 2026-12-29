@@ -8877,6 +8877,14 @@
       "saveInstead": "Save as file instead",
       "uploadingTitle": "Sharing {name}",
       "starting": "Getting ready…",
+      "checking": "Crucible is checking the file",
+      "unconfirmed": "Crucible has not confirmed a large file yet. Try again in a few minutes: only the files it still lacks are sent.",
+      "tooLarge": {
+        "signIn": "Without signing in, Crucible takes packs up to {limit} with files up to {fileLimit}. This pack is {size}. Sign in with Discord to share it, or save it as a file.",
+        "link": "This link was made without signing in, so it takes packs up to {limit} with files up to {fileLimit}. This pack is {size}. Save it as a file, or sign in and share a copy of the profile.",
+        "file": "One file in this pack is {size}. Crucible takes files up to {limit}. Save the pack as a file and send it yourself, or share a smaller one.",
+        "pack": "This pack is {size}. Crucible takes packs up to {limit}. Save it as a file and send it yourself, or share a smaller one."
+      },
       "keepsGoing": "You can close this. The upload keeps going.",
       "copied": "Link copied. Paste it to your friends.",
       "ready": "Your link is ready",

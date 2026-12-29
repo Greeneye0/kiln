@@ -313,3 +313,33 @@ test("a running export cannot be dismissed or restarted with the pad", async ({ 
   await expect(page.locator('[data-deck-dialog="crucible-share"]')).toBeVisible();
   expect((await calls(page)).filter((x) => x === "pack_build")).toHaveLength(1);
 });
+
+test("a pending share on Deck needs its owner before showing a code", async ({ page }) => {
+  await openDeck(page, "/?deck=steamdeck&crucible=pending,accountshare#/");
+  await focusOn(page, "crucible-share");
+  await pad(page, "a");
+  const dialog = page.locator('[data-deck-dialog="crucible-share"]');
+  await expect(dialog.getByRole("button", { name: "Sign in with Discord" })).toBeVisible();
+  await expect(page.getByTestId("deck-crucible-code")).toHaveCount(0);
+  await expect(dialog.locator('[data-deck-id="crucible-save-file"]')).toBeVisible();
+});
+
+test("Deck shows the refused size, the limit and Save as file", async ({ page }) => {
+  await openDeck(page, "/?deck=steamdeck#/");
+  await page.evaluate(() => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
+    .planCommand("crucible_share", { error: { code: "refused", message: "raw", detail: { shareLimit: "pack", bytes: 5 * 2 ** 30, limitBytes: 4 * 2 ** 30 } } }));
+  await focusOn(page, "crucible-share");
+  await pad(page, "a");
+  await focusOn(page, "crucible-share-confirm");
+  await pad(page, "a");
+  await expect(page.getByTestId("deck-crucible-error")).toContainText("This pack is 5.0 GB. Crucible takes packs up to 4.0 GB.");
+  await expect(page.locator('[data-deck-id="crucible-save-file"]')).toBeVisible();
+});
+
+test("an edited pending share keeps the update choice on Deck without a QR code", async ({ page }) => {
+  await openDeck(page, "/?deck=steamdeck&crucible=pending,shared#/");
+  await focusOn(page, "crucible-share");
+  await pad(page, "a");
+  await expect(page.getByTestId("deck-crucible-changed")).toBeVisible();
+  await expect(page.getByTestId("deck-crucible-code")).toHaveCount(0);
+});

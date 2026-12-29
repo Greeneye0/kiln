@@ -132,7 +132,7 @@ function SharedRow({ profileId, stamp, name, onKnown }: { profileId: string; sta
   const t = useT();
   const qc = useQueryClient();
   const q = useShared(profileId, stamp);
-  const busy = useShareRun((s) => { const r = s.runs[profileId]; return !!r && !r.result && !r.error && !r.pendingSignIn; });
+  const busy = useShareRun((s) => { const r = s.runs[profileId]; return !!r && !r.result && !r.error; });
   const s = q.data;
   const known = q.isSuccess || q.isError;
   useEffect(() => { if (known) onKnown(!!s); });
@@ -145,7 +145,7 @@ function SharedRow({ profileId, stamp, name, onKnown }: { profileId: string; sta
         {changed && <span className="k-row" style={{ gap: 8 }}><span className="kcr-pill">{t("crucible.share.changedPill")}</span>
           <Button size="s" data-menu-action={t("crucible.share.updateLink")} loading={busy} onClick={() => void startShare(qc, profileId)} title={changeWords(changed)}>{t("crucible.share.updateLink")}</Button></span>}
       </span>
-      <LinkRows url={s.pack.url} code={s.pack.code} />
+      {s.pending ? <span className="k-hint">{t("crucible.share.unconfirmed")}</span> : <LinkRows url={s.pack.url} code={s.pack.code} />}
     </li>
   );
 }

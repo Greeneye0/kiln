@@ -8719,6 +8719,14 @@
       "saveInstead": "대신 파일로 저장",
       "uploadingTitle": "{name} 공유 중",
       "starting": "준비 중…",
+      "checking": "Crucible이 파일을 확인하고 있습니다",
+      "unconfirmed": "Crucible이 큰 파일을 아직 확인하지 못했습니다. 몇 분 뒤에 다시 시도하세요. 아직 없는 파일만 전송됩니다.",
+      "tooLarge": {
+        "signIn": "로그인하지 않으면 Crucible은 최대 {limit}의 팩(파일당 최대 {fileLimit})을 받습니다. 이 팩은 {size}입니다. Discord로 로그인해 공유하거나 파일로 저장하세요.",
+        "link": "이 링크는 로그인하지 않고 만들어져서 최대 {limit}의 팩(파일당 최대 {fileLimit})을 받습니다. 이 팩은 {size}입니다. 파일로 저장하거나, 로그인한 뒤 프로필의 복사본을 공유하세요.",
+        "file": "이 팩에 {size} 크기의 파일이 있습니다. Crucible은 파일당 최대 {limit}까지 받습니다. 팩을 파일로 저장해 직접 보내거나 더 작은 팩을 공유하세요.",
+        "pack": "이 팩은 {size}입니다. Crucible은 최대 {limit}의 팩을 받습니다. 파일로 저장해 직접 보내거나 더 작은 팩을 공유하세요."
+      },
       "keepsGoing": "닫아도 됩니다. 업로드는 계속됩니다.",
       "copied": "링크를 복사했습니다. 친구에게 붙여 넣어 보내세요.",
       "ready": "링크가 준비되었습니다",

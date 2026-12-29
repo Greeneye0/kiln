@@ -61,7 +61,12 @@ No kiln.json in packs and no client world settings (decided).
   `COM1`); at most 50 000 entries (counted from the zip's end records before its table is built, as the pack check
   does, so a file that claims millions is refused without reading them; 33.19), 64 GiB a file and 128 GiB for a local pack.
   The unpacked limit is 128 times the packed size, with a minimum allowance of 4,096 MiB and a maximum of 128 GiB.
-  ZIP64 is supported. Overrides may use 64 KiB each and 1 MiB together. Site uploads remain limited to 2 GiB.
+  ZIP64 is supported. Overrides may use 64 KiB each and 1 MiB together. Signed in, you can share up to 4 GiB.
+  Without an account the limit is 512 MiB per pack and 256 MiB per file. A link made without an account keeps those limits.
+  Save as file uses the local limits.
+- If the site is still checking a multipart upload, the launcher repeats the completion request every ten seconds
+  for up to ten minutes. You can cancel. Until the site confirms the upload, the launcher hides the link and code.
+  Retry sends only the files the site still needs for that version.
 - each mod's and the layer's kdh1 recomputed from the entries; each override's sha256 (and size when given); a Kiln mod carrying cook
   outputs (`assets/cooked/`) is refused (they are made on each machine);
 - JSON and INI overrides must parse.

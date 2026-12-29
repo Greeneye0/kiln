@@ -8676,6 +8676,14 @@
       "saveInstead": "改为另存为文件",
       "uploadingTitle": "正在分享 {name}",
       "starting": "正在准备…",
+      "checking": "Crucible 正在检查文件",
+      "unconfirmed": "Crucible 还没有确认一个大文件。请几分钟后再试：只会发送它还缺少的文件。",
+      "tooLarge": {
+        "signIn": "不登录时，Crucible 最大接受 {limit} 的整合包，单个文件最大 {fileLimit}。这个整合包有 {size}。请用 Discord 登录后分享，或另存为文件。",
+        "link": "这个链接是在未登录时创建的，所以最大接受 {limit} 的整合包，单个文件最大 {fileLimit}。这个整合包有 {size}。请另存为文件，或登录后分享该配置方案的副本。",
+        "file": "这个整合包里有一个 {size} 的文件。Crucible 接受的单个文件最大为 {limit}。请把整合包另存为文件自行发送，或分享一个更小的。",
+        "pack": "这个整合包有 {size}。Crucible 接受的整合包最大为 {limit}。请另存为文件自行发送，或分享一个更小的。"
+      },
       "keepsGoing": "你可以关掉这个窗口，上传会继续进行。",
       "copied": "链接已复制，发给你的朋友吧。",
       "ready": "你的链接已就绪",

@@ -8903,6 +8903,14 @@
       "saveInstead": "Stattdessen als Datei speichern",
       "uploadingTitle": "{name} wird geteilt",
       "starting": "Wird vorbereitet…",
+      "checking": "Crucible prüft die Datei",
+      "unconfirmed": "Crucible hat eine große Datei noch nicht bestätigt. Versuche es in ein paar Minuten noch einmal: Gesendet werden nur die Dateien, die noch fehlen.",
+      "tooLarge": {
+        "signIn": "Ohne Anmeldung nimmt Crucible Packs bis {limit} mit Dateien bis {fileLimit} an. Dieses Pack ist {size} groß. Melde dich mit Discord an, um es zu teilen, oder speichere es als Datei.",
+        "link": "Dieser Link wurde ohne Anmeldung erstellt, deshalb nimmt er Packs bis {limit} mit Dateien bis {fileLimit} an. Dieses Pack ist {size} groß. Speichere es als Datei, oder melde dich an und teile eine Kopie des Profils.",
+        "file": "Eine Datei in diesem Pack ist {size} groß. Crucible nimmt Dateien bis {limit} an. Speichere das Pack als Datei und verschicke es selbst, oder teile ein kleineres.",
+        "pack": "Dieses Pack ist {size} groß. Crucible nimmt Packs bis {limit} an. Speichere es als Datei und verschicke es selbst, oder teile ein kleineres."
+      },
       "keepsGoing": "Du kannst das schließen. Der Upload läuft weiter.",
       "copied": "Link kopiert. Schick ihn deinen Freunden.",
       "ready": "Dein Link ist fertig",

@@ -9331,6 +9331,14 @@
       "saveInstead": "Zapisz zamiast tego jako plik",
       "uploadingTitle": "Udostępnianie {name}",
       "starting": "Przygotowujemy…",
+      "checking": "Crucible sprawdza plik",
+      "unconfirmed": "Crucible nie potwierdził jeszcze dużego pliku. Spróbuj ponownie za kilka minut: wysyłane są tylko pliki, których nadal mu brakuje.",
+      "tooLarge": {
+        "signIn": "Bez logowania Crucible przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Zaloguj się przez Discord, aby ją udostępnić, albo zapisz ją jako plik.",
+        "link": "Ten link powstał bez logowania, więc przyjmuje paczki do {limit} z plikami do {fileLimit}. Ta paczka ma {size}. Zapisz ją jako plik albo zaloguj się i udostępnij kopię profilu.",
+        "file": "Jeden plik w tej paczce ma {size}. Crucible przyjmuje pliki do {limit}. Zapisz paczkę jako plik i wyślij ją samodzielnie albo udostępnij mniejszą.",
+        "pack": "Ta paczka ma {size}. Crucible przyjmuje paczki do {limit}. Zapisz ją jako plik i wyślij samodzielnie albo udostępnij mniejszą."
+      },
       "keepsGoing": "Możesz to zamknąć. Wysyłanie trwa dalej.",
       "copied": "Link skopiowany. Wklej go znajomym.",
       "ready": "Twój link jest gotowy",

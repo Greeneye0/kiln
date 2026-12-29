@@ -476,6 +476,18 @@ pub(crate) fn engine_identity(server_dir: &Path, kind: ModKind, dir: &Path) -> R
     Ok(EngineIdentity { advertised: crate::hash::of_mod_records(kind, records(&counted)?)?, files })
 }
 
+// A complete manifest must fit. Stopping at the limit can turn a longer, broken entry into valid JSON.
+#[cfg(feature = "zip")]
+fn read_manifest(e: zip::read::ZipFile<'_, std::fs::File>) -> Result<Vec<u8>> {
+    let size = e.size();
+    if size > 4 << 20 {
+        return Err(err(ErrorCode::Refused, format!("{MANIFEST} is larger than 4 MiB.")));
+    }
+    let mut bytes = Vec::new();
+    crate::quick::copy_zip_entry(e, &mut bytes, size, &mut crate::task::NoProgress, "Reading manifest")?;
+    Ok(bytes)
+}
+
 // Before compression we only know the source sizes. Budget an uncompressed copy and the usual margin.
 #[cfg(feature = "zip")]
 fn writer_room(out: &Path, mut sizes: impl Iterator<Item = std::io::Result<u64>>, manifest: u64) -> Result<()> {
@@ -489,6 +501,13 @@ fn writer_room(out: &Path, mut sizes: impl Iterator<Item = std::io::Result<u64>>
 }
 
 #[cfg(feature = "zip")]
+fn zip_write_error(path: &Path, e: zip::result::ZipError) -> Error {
+    std::error::Error::source(&e).and_then(|io| io.downcast_ref::<std::io::Error>())
+        .and_then(crate::error::drive_error)
+        .unwrap_or_else(|| err(ErrorCode::Io, format!("writing {}: {e}", path.display())))
+}
+
+#[cfg(feature = "zip")]
 fn write_entry(w: &mut zip::ZipWriter<std::io::BufWriter<std::fs::File>>, opts: zip::write::SimpleFileOptions,
     name: &str, path: &Path, progress: &mut dyn Progress) -> Result<()> {
     let input = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
@@ -499,7 +518,7 @@ fn write_entry(w: &mut zip::ZipWriter<std::io::BufWriter<std::fs::File>>, opts: 
         opts.compression_method(zip::CompressionMethod::Stored).compression_level(None)
     } else { opts };
     // Deflate may grow incompressible data slightly before it reaches the 32-bit boundary.
-    w.start_file(name, opts.large_file(size >= 0xff00_0000)).map_err(|e| err(ErrorCode::Io, e.to_string()))?;
+    w.start_file(name, opts.large_file(size >= 0xff00_0000)).map_err(|e| zip_write_error(path, e))?;
     crate::task::stream(input, w, size, progress, "Packing")
 }
 
@@ -708,7 +727,7 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_' { c.to_ascii_lowercase() } else { '-' })
         .collect();
     let file = out_dir.join(format!("{stem}.zip"));
-    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let scratch = crate::library::TempDir::scratch(out_dir, "kiln-pack")?;
     let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest.max(315_532_800));
@@ -726,7 +745,7 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| zip_write_error(&tmp, e);
         // the manifest first (readers find it at once), then the mods' files sorted bytewise
         w.start_file(MANIFEST, opts).map_err(zerr)?;
         w.write_all(&manifest_bytes)?;
@@ -752,6 +771,10 @@ pub(crate) fn build_archive(server_dir: &Path, out_dir: &Path, name: &str, versi
         return Err(e);
     }
     let (sha256, size) = crate::hash::sha256_file_with(&tmp, progress).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
+    if verify_with(&tmp, None, progress)? != manifest {
+        return Err(err(ErrorCode::HashMismatch, "the server pack changed during the build"));
+    }
+    if progress.canceled() { return Err(err(ErrorCode::Canceled, "pack build canceled")); }
     crate::util::rename_replace(&tmp, &file)?;
     let built = BuiltModpack { file, sha256, size, manifest };
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", built.file.display(), built.manifest.mods.len(), built.size));
@@ -870,12 +893,10 @@ pub fn download(url: &str, sha256: &str, dest: &Path, allow_http: bool, progress
     if total.is_some_and(|n| n > MAX_DOWNLOAD) {
         return Err(crate::quick::download_limit(MAX_DOWNLOAD));
     }
+    let scratch = crate::library::TempDir::scratch(dest.parent().unwrap_or(Path::new(".")), "kiln-download")?;
+    let part = scratch.path().join("download.part");
     let space = crate::fetch::space(dest);
     crate::mod_size::check(space, total.unwrap_or(0), 1)?;
-    let part = crate::util::with_suffix(dest, ".part");
-    if let Some(d) = dest.parent() {
-        std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
-    }
     let result = (|| -> Result<()> {
         let mut f = std::fs::File::create(&part).map_err(crate::util::io_at(&part, "writing"))?;
         let mut r = resp.body_mut().with_config().limit(MAX_DOWNLOAD + 1).reader();
@@ -947,15 +968,11 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
             return Err(err(ErrorCode::HashMismatch, format!("{}: sha256 {have}, expected {want}", zip_file.display())));
         }
     }
-    crate::quick::preflight(zip_file, None, progress, false)?;
-    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
+    let (mut a, limit) = crate::quick::checked_server_zip(zip_file)?;
     let zerr = |e: zip::result::ZipError| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display()));
-    let limit = crate::mod_size::expanded(f.metadata()?.len());
-    let mut a = zip::ZipArchive::new(f).map_err(zerr)?;
     let manifest: ModpackManifest = {
         let e = a.by_name(MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {MANIFEST}", zip_file.display())))?;
-        let mut b = Vec::new();
-        e.take(4 << 20).read_to_end(&mut b)?;
+        let b = read_manifest(e)?;
         let v: serde_json::Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{MANIFEST}: {e}")))?;
         if v.get("format").and_then(|f| f.as_u64()) == Some(u64::from(pack::FORMAT)) {
             return Err(err(ErrorCode::Unsupported, "this is a Crucible pack (format 2), not a server modpack: install it as a pack"));
@@ -995,9 +1012,11 @@ pub(crate) fn verify_with(zip_file: &Path, sha256: Option<&str>, progress: &mut 
         if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err(err(ErrorCode::Refused, format!("{}: entry {name} is a symlink", zip_file.display())));
         }
-        if e.is_dir() || name == MANIFEST {
+        if e.is_dir() {
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Checking pack")?;
             continue;
         }
+        if name == MANIFEST { continue; }
         let owner = manifest.mods.iter().find(|m| if m.kind == ModKind::Plugin { name == m.path } else { name.starts_with(&format!("{}/", m.path)) });
         let Some(owner) = owner else {
             return Err(err(ErrorCode::Refused, format!("{}: entry {name} belongs to no listed mod", zip_file.display())));
@@ -1070,7 +1089,7 @@ pub(crate) fn extract_with(zip_file: &Path, manifest: &ModpackManifest, staging:
     // The staging folder is the managed root: it and everything below it must be real folders.
     crate::engine_mods::refuse_symlink_path(staging, staging)?;
     std::fs::create_dir_all(staging).map_err(crate::util::io_at(staging, "creating"))?;
-    let unpacked = crate::library::unpack_with(zip_file, staging, progress)?;
+    let unpacked = crate::library::unpack_server_pack(zip_file, staging, progress)?;
     for m in &manifest.mods {
         let to = staging.join(&m.path);
         crate::engine_mods::refuse_symlink_path(staging, &to)?;
@@ -1172,7 +1191,7 @@ pub fn install(dirs: &DataDirs, game: &GameInstall, request: &ModpackInstallRequ
     if progress.canceled() {
         return Err(err(ErrorCode::Canceled, "canceled"));
     }
-    let staging = crate::library::TempDir::new(&work.join("staging"), "pack")?;
+    let staging = crate::library::TempDir::scratch(&work.join("staging"), "pack")?;
     #[cfg(feature = "zip")]
     let paths = extract_with(&zip_file, &manifest, staging.path(), progress)?;
     #[cfg(not(feature = "zip"))]
@@ -1349,6 +1368,35 @@ mod tests {
         put("hud-none", r#","clients":"none""#);
         let ids: Vec<String> = client_mods(&s).unwrap().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["hud-only", "isle-icons", "fps"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pack_review_server_pack_checks_the_result_before_replacing() {
+        let s = server();
+        let out = temp("readback");
+        let a = build(&s, &out, "Ember Isles", "3", &mut crate::task::NoProgress).unwrap();
+        let good = std::fs::read(&a.file).unwrap();
+        std::fs::write(s.join("kiln/mods/isle-icons/icons/COM1.png"), b"reserved").unwrap();
+        assert!(build(&s, &out, "Ember Isles", "3", &mut crate::task::NoProgress).is_err());
+        assert_eq!(std::fs::read(&a.file).unwrap(), good);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pack_review_server_container_can_exceed_one_members_limit() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = crate::library::TempDir::new(&std::env::temp_dir(), "km-pack-sparse").unwrap();
+        let path = dir.path().join("bundle.zip");
+        let mut f = std::fs::File::create(&path).unwrap();
+        f.seek(SeekFrom::Start(crate::mod_size::FILE + 1)).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        w.start_file(MANIFEST, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(br#"{"format":1,"name":"Test","version":"1","server":{"id":"isles"},"mods":[]}"#).unwrap();
+        drop(w.finish().unwrap());
+        assert!(crate::quick::preflight_import_path(&path).is_err());
+        let manifest = verify(&path, None).unwrap();
+        assert!(extract(&path, &manifest, &dir.path().join("stage")).unwrap().is_empty());
     }
 
     #[test]

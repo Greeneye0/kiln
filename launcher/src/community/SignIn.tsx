@@ -62,8 +62,10 @@ export function SignInDialog({ resumeSend }: { resumeSend: boolean }) {
       clearInterval(timer);
       if (r.state === "approved") {
         await refreshCommunity(qc);
+        if (!live || useCommunityUi.getState().signIn !== ui.signIn) return;
         toast.ok(t("community.signIn.done", { name: r.account.name }), t("community.signIn.doneDetail"));
         ui.closeSignIn();
+        ui.signIn?.onApproved?.();
         // the draft is still in the send dialog, at its check step
         if (resumeSend) { useCommunityUi.getState().setSend({ step: "check" }); useSendOpen.setState({ open: true }); }
         return;

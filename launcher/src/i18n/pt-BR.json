@@ -8903,6 +8903,14 @@
       "saveInstead": "Salvar como arquivo",
       "uploadingTitle": "Compartilhando {name}",
       "starting": "Preparando…",
+      "checking": "O Crucible está verificando o arquivo",
+      "unconfirmed": "O Crucible ainda não confirmou um arquivo grande. Tente de novo em alguns minutos: só são enviados os arquivos que ainda faltam.",
+      "tooLarge": {
+        "signIn": "Sem entrar com uma conta, o Crucible aceita pacotes de até {limit} com arquivos de até {fileLimit}. Este pacote tem {size}. Entre com o Discord para compartilhar ou salve como arquivo.",
+        "link": "Este link foi criado sem conta, então aceita pacotes de até {limit} com arquivos de até {fileLimit}. Este pacote tem {size}. Salve como arquivo, ou entre com o Discord e compartilhe uma cópia do perfil.",
+        "file": "Um arquivo deste pacote tem {size}. O Crucible aceita arquivos de até {limit}. Salve o pacote como arquivo e envie você mesmo, ou compartilhe um menor.",
+        "pack": "Este pacote tem {size}. O Crucible aceita pacotes de até {limit}. Salve como arquivo e envie você mesmo, ou compartilhe um menor."
+      },
       "keepsGoing": "Você pode fechar isto. O envio continua.",
       "copied": "Link copiado. Cole para seus amigos.",
       "ready": "Seu link está pronto",

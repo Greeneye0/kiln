@@ -441,6 +441,8 @@ pub fn check_index(ix: &PackIndex) -> Result<()> {
         }
     }
     let mut paths = BTreeSet::new();
+    let declared = ix.overrides.iter().filter_map(|o| o.size).fold(0u64, u64::saturating_add);
+    if declared > MAX_OVERRIDES { problems.push("pack overrides exceed 1 MiB in total".to_string()); }
     for o in &ix.overrides {
         if !override_path_ok(&o.path) {
             problems.push(format!("override {:?}: a settings file below the config folder (not .schema/, not native.json)", o.path));
@@ -513,7 +515,7 @@ fn packaged_code(dirs: &DataDirs, zip_file: &Path, r: &ReadPack) -> BTreeSet<Str
         return BTreeSet::new();
     }
     let all = || packaged.iter().map(|m| m.id.clone()).collect();
-    let Ok(scratch) = crate::library::TempDir::new(&dirs.root.join("modpacks"), "preview") else { return all() };
+    let Ok(scratch) = crate::library::TempDir::scratch(&dirs.root.join("modpacks"), "preview") else { return all() };
     let Some(mut pack) = std::fs::File::open(zip_file).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else { return all() };
     let mut holds = |m: &PackMod| -> Option<bool> {
         let file = crate::mod_package::filename(&m.id);
@@ -557,9 +559,12 @@ fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
         return Err(many());
     }
     let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
     if a.len() > MAX_ENTRIES {
         return Err(many());
+    }
+    if a.has_duplicate_names() || a.has_overlapping_entries().map_err(|e| Error::invalid(e.to_string()))? {
+        return Err(err(ErrorCode::Refused, "The pack has duplicate or overlapping entries."));
     }
     Ok(a)
 }
@@ -567,13 +572,11 @@ fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
 /// The format of the kiln-modpack.json at a zip's root (1: a server modpack, 2: a Crucible pack).
 #[cfg(feature = "zip")]
 pub fn peek_format(zip_file: &Path) -> Result<u32> {
-    use std::io::Read;
     let mut a = open_pack_zip(zip_file)?;
     let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
-    let mut b = Vec::new();
-    e.take(4 << 20).read_to_end(&mut b)?;
+    let b = super::read_manifest(e)?;
     let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
-    v.get("format").and_then(Value::as_u64).map(|f| f as u32).ok_or_else(|| err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST)))
+    v.get("format").and_then(Value::as_u64).and_then(|f| u32::try_from(f).ok()).ok_or_else(|| err(ErrorCode::Schema, format!("{}: no format", super::MANIFEST)))
 }
 
 /// A pack's index (its rules checked) and the mods (kind and id) its zip carries files of, without unpacking or hashing:
@@ -581,12 +584,10 @@ pub fn peek_format(zip_file: &Path) -> Result<u32> {
 /// game clients lacks the mods only a server uses). The entry limit is [`read`]'s.
 #[cfg(feature = "zip")]
 pub(crate) fn peek_parts(zip_file: &Path) -> Result<(PackIndex, BTreeSet<(ModKind, String)>)> {
-    use std::io::Read;
     let mut a = open_pack_zip(zip_file)?;
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
-        let mut b = Vec::new();
-        e.take(4 << 20).read_to_end(&mut b)?;
+        let b = super::read_manifest(e)?;
         let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
         match v.get("format").and_then(Value::as_u64) {
             Some(2) => {}
@@ -643,14 +644,14 @@ pub(super) fn missing_mod(id: &str) -> Error {
 /// carry is checked as always.
 #[cfg(feature = "zip")]
 pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool) -> Result<ReadPack> {
-    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, &mut crate::task::NoProgress, false)
+    read_inner(zip_file, sha256, extract_to, absent_ok, &|_| true, &mut crate::task::NoProgress, None)
 }
 
 /// [`read_partial`] that unpacks (into `extract_to`) only the files of the mods `extract` names and the layer's: every
 /// entry is still checked and hashed as always. An update unpacks only what the Library lacks.
 #[cfg(feature = "zip")]
 fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
-    progress: &mut dyn Progress, importing: bool) -> Result<ReadPack> {
+    progress: &mut dyn Progress, importing: Option<&DataDirs>) -> Result<ReadPack> {
     use std::io::{Read, Write};
     if std::fs::metadata(zip_file)?.len() > MAX_EXPANDED {
         return Err(err(ErrorCode::Refused, format!("The pack is larger than {} GiB.", MAX_EXPANDED >> 30)));
@@ -663,8 +664,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
     let mut a = open_pack_zip(zip_file)?;
     let index: PackIndex = {
         let e = a.by_name(super::MANIFEST).map_err(|_| err(ErrorCode::Schema, format!("{}: no {}", zip_file.display(), super::MANIFEST)))?;
-        let mut b = Vec::new();
-        e.take(4 << 20).read_to_end(&mut b)?;
+        let b = super::read_manifest(e)?;
         let v: Value = serde_json::from_slice(&b).map_err(|e| err(ErrorCode::Schema, format!("{}: {e}", super::MANIFEST)))?;
         match v.get("format").and_then(Value::as_u64) {
             Some(2) => {}
@@ -692,7 +692,17 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         }
     }
     if let Some(dir) = extract_to {
-        crate::mod_size::room(dir, if importing { selected } else { 0 }, selected, false, a.len() as u64)?;
+        let files = a.len() as u64;
+        let mut copies = 1;
+        if let Some(dirs) = importing {
+            let library = dirs.library();
+            if crate::fetch::same_volume(dirs, dir, &library) {
+                copies = 2;
+            } else {
+                crate::mod_size::room(&library, selected, 0, false, files)?;
+            }
+        }
+        crate::mod_size::room(dir, selected * copies, 0, false, files * copies)?;
         crate::engine_mods::refuse_symlink_path(dir, dir)?;
         std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
     }
@@ -719,9 +729,12 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
         if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
             return Err(err(ErrorCode::Refused, format!("{}: entry {name} is a symlink", zip_file.display())));
         }
-        if e.is_dir() || name == super::MANIFEST {
+        if e.is_dir() {
+            if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+            crate::quick::copy_zip_entry(e, std::io::sink(), 0, progress, "Checking pack")?;
             continue;
         }
+        if name == super::MANIFEST { continue; }
         if let Some((side, o)) = listed.get(&name) {
             let mut b = Vec::new();
             (&mut e).take(MAX_OVERRIDE + 1).read_to_end(&mut b)?;
@@ -729,6 +742,7 @@ fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, 
             if b.len() as u64 > MAX_OVERRIDE || override_bytes > MAX_OVERRIDES {
                 return Err(err(ErrorCode::Refused, format!("{}: override {} is too large (64 KiB a file, 1 MiB in all)", zip_file.display(), o.path)));
             }
+            if b.len() as u64 != e.size() { return Err(crate::quick::zip_mismatch()); }
             if crate::hash::sha256_hex(&b) != o.sha256 {
                 return Err(err(ErrorCode::HashMismatch, format!("override {} does not match its sha256", o.path)));
             }
@@ -844,7 +858,7 @@ pub fn read_partial(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&P
 
 #[cfg(not(feature = "zip"))]
 fn read_inner(zip_file: &Path, sha256: Option<&str>, extract_to: Option<&Path>, absent_ok: &dyn Fn(&PackMod) -> bool, extract: &dyn Fn(&PackMod) -> bool,
-    progress: &mut dyn Progress, importing: bool) -> Result<ReadPack> {
+    progress: &mut dyn Progress, importing: Option<&DataDirs>) -> Result<ReadPack> {
     let _ = (extract, progress, importing);
     read_partial(zip_file, sha256, extract_to, absent_ok)
 }
@@ -1099,7 +1113,7 @@ pub(crate) fn capture(config_dir: &Path, spec: &OverrideSpec, notes: &mut Vec<St
     if md.len() > MAX_OVERRIDE {
         return Err(err(ErrorCode::Refused, format!("{}: larger than 64 KiB", spec.path)));
     }
-    let text = crate::manifest::decode_text(&std::fs::read(&p).map_err(crate::util::io_at(&p, "reading"))?);
+    let text = crate::manifest::decode_text(&read_pack_override(&p, &mut 0)?);
     let mode = OverrideMode::for_path(&spec.path);
     let mut out = match mode {
         OverrideMode::MergePatch => {
@@ -1347,7 +1361,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     };
     // the layer, staged with its manifest
     std::fs::create_dir_all(out_dir).map_err(crate::util::io_at(out_dir, "creating"))?;
-    let stage = crate::library::TempDir::new(out_dir, "kilnpack-layer")?;
+    let stage = crate::library::TempDir::scratch(out_dir, "kilnpack-layer")?;
     if let Some(src) = &req.layer {
         if !semver_ok(&index.version) || !mod_id_ok(&index.id) {
             check_index(&index)?;
@@ -1389,7 +1403,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let mut index_bytes = serde_json::to_vec_pretty(&index)?;
     index_bytes.push(b'\n');
     let file = out_dir.join(format!("{}-{}.{EXTENSION}", index.id, index.version));
-    let scratch = crate::library::TempDir::new(out_dir, "kiln-pack")?;
+    let scratch = crate::library::TempDir::scratch(out_dir, "kiln-pack")?;
     let tmp = scratch.path().join(file.file_name().unwrap());
     let time = {
         let (y, mo, d, h, mi, s) = crate::util::utc_secs(newest);
@@ -1410,7 +1424,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| super::zip_write_error(&tmp, e);
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;
         w.write_all(&index_bytes)?;
         let n = entries.len().max(1);
@@ -1443,7 +1457,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     drop(asked);
     drop(stage);
     progress.report(Some(0.96), "checking the pack");
-    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, false)
+    let checked = read_inner(&tmp, None, None, &|_| false, &|_| true, progress, None)
         .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     crate::util::rename_replace(&tmp, &file)?;
     progress.report(Some(1.0), &format!("built {} ({} mods, {} bytes)", file.display(), checked.index.mods.len(), checked.size));
@@ -1538,12 +1552,13 @@ fn archive_files(files: &[(String, PathBuf)], what: &str, out: &Path, progress: 
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
-    let tmp = crate::util::with_suffix(out, ".tmp");
+    let scratch = crate::library::TempDir::scratch(out.parent().unwrap_or(Path::new(".")), "kiln-pack")?;
+    let tmp = scratch.path().join("archive.tmp");
     super::writer_room(&tmp, files.iter().map(|(_, p)| std::fs::metadata(p).map(|m| m.len())), 0)?;
     let written = (|| -> Result<()> {
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| super::zip_write_error(&tmp, e);
         for (rel, p) in files {
             super::write_entry(&mut w, opts, rel, p, progress)?;
         }
@@ -1676,7 +1691,8 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
-    let tmp = crate::util::with_suffix(out, ".tmp");
+    let scratch = crate::library::TempDir::scratch(out.parent().unwrap_or(Path::new(".")), "kiln-pack")?;
+    let tmp = scratch.path().join("archive.tmp");
     let mut done = Assembled { file: out.to_path_buf(), ..Default::default() };
     // A downloaded part is copied compressed. Library files are stored without compression.
     let mut bytes = blobs.values().map(|v| v.len() as u64).sum::<u64>();
@@ -1704,7 +1720,7 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
         let _asked = crate::give_way::ask(&dirs.root);
         let f = std::fs::File::create(&tmp).map_err(crate::util::io_at(&tmp, "writing"))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
-        let zerr = |e: zip::result::ZipError| err(ErrorCode::Io, format!("writing {}: {e}", tmp.display()));
+        let zerr = |e| super::zip_write_error(&tmp, e);
         let mut index_bytes = serde_json::to_vec_pretty(ix)?;
         index_bytes.push(b'\n');
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;
@@ -1734,20 +1750,14 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
             }
             let sha = file.as_ref().map(|f| f.sha256.clone()).ok_or_else(|| err(ErrorCode::Schema, format!("{id}: the index names no file for it")))?;
             let arc = archives.get(&sha).ok_or_else(|| err(ErrorCode::NotFound, format!("{id}: its archive was not downloaded")))?;
-            let many = || err(ErrorCode::Refused, format!("{id}: its archive has more than {MAX_ENTRIES} entries"));
-            if claims_too_many(arc) {
-                return Err(many());
-            }
-            let af = std::fs::File::open(arc).map_err(crate::util::io_at(arc, "opening"))?;
-            let mut a = zip::ZipArchive::new(af).map_err(|e| err(ErrorCode::Parse, format!("{id}: its archive is no zip ({e})")))?;
-            if a.len() > MAX_ENTRIES {
-                return Err(many());
-            }
+            // Raw copying would hide duplicate names and could copy the same compressed extent many times.
+            let mut a = open_pack_zip(arc)?;
             let mut files = 0usize;
             for i in 0..a.len() {
                 let e = a.by_index_raw(i).map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?;
                 let name = e.name().map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?.to_string();
                 if e.is_dir() {
+                    if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
                     continue;
                 }
                 if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
@@ -1786,7 +1796,7 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    let checked = read_inner(&tmp, None, None, skip, &|_| true, progress, false)
+    let checked = read_inner(&tmp, None, None, skip, &|_| true, progress, None)
         .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
     if checked.index != *ix {
         let _ = std::fs::remove_file(&tmp);
@@ -2131,10 +2141,11 @@ pub(crate) fn import_pack_mods(dirs: &DataDirs, zip_file: &Path, sha256: Option<
 
 fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod: &dyn Fn(&PackMod) -> bool, layer: bool,
     fits: &dyn Fn(&PackIndex) -> Result<()>, progress: &mut dyn Progress) -> Result<(ReadPack, Vec<LibraryRef>)> {
-    let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
-    let result = (|| {
+    let staging = crate::library::TempDir::scratch(&dirs.root.join("modpacks").join("staging"), "pack")?;
+    let staging = staging.path();
+    (|| {
         // a mod this side does not take may be left out of the zip (a pack put together for game clients)
-        let r = read_inner(zip_file, sha256, Some(&staging), &|m| !use_mod(m), use_mod, progress, true)?;
+        let r = read_inner(zip_file, sha256, Some(staging), &|m| !use_mod(m), use_mod, progress, Some(dirs))?;
         fits(&r.index)?;
         let mut paths = Vec::new();
         let mut want: Vec<LibraryRef> = Vec::new();
@@ -2158,26 +2169,18 @@ fn import_parts(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, use_mod:
             }
         }
         Ok((r, report.imported))
-    })();
-    let _ = std::fs::remove_dir_all(&staging);
-    result
+    })()
 }
 
 /// A pack read once for an update ([`stage_read`]): every entry checked and hashed, the client mods the Library lacks
 /// and the layer unpacked into a staging folder (removed when this is dropped).
 struct Staged {
     read: ReadPack,
-    dir: PathBuf,
+    dir: crate::library::TempDir,
     /// The client mods unpacked here (the Library lacks them): (kind, id).
     unpacked: BTreeSet<(ModKind, String)>,
     /// The layer goes into the Library ([`stage_import`]); not while a game runs and the Library has its folder.
     layer: bool,
-}
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
 }
 
 /// Whether the Library has a pack's mod as it was imported ([`library_has`]: its record, its folder, the cheap changed
@@ -2199,7 +2202,7 @@ fn library_entry_there(dirs: &DataDirs, r: &LibraryRef) -> bool {
 /// as changed (a mod wrote into it; on Windows the game runs mods from the Library) is left for the apply with the game
 /// closed: an import would put its files back, and the game holds them.
 fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: &dyn Fn(&PackMod) -> bool, game_runs: bool, progress: &mut dyn Progress) -> Result<Staged> {
-    let dir = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
+    let dir = crate::library::TempDir::scratch(&dirs.root.join("modpacks").join("staging"), "pack")?;
     let unpacked = std::cell::RefCell::new(BTreeSet::new());
     let held = |r: &LibraryRef| game_runs && library_entry_there(dirs, r);
     let want = |m: &PackMod| {
@@ -2209,18 +2212,10 @@ fn stage_read(dirs: &DataDirs, zip_file: &Path, sha256: Option<&str>, may_lack: 
         }
         w
     };
-    let read = read_inner(zip_file, sha256, Some(&dir), &|m| client_skips(m) || may_lack(m), &want, progress, true);
-    let read = match read {
-        Ok(r) => r,
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(e);
-        }
-    };
+    let read = read_inner(zip_file, sha256, Some(dir.path()), &|m| client_skips(m) || may_lack(m), &want, progress, Some(dirs))?;
     let unpacked = unpacked.into_inner();
     // a mod the Library lacks must have come out of the file (by its own path: two kinds of mod may share an id)
-    if let Some(m) = read.index.mods.iter().find(|m| unpacked.contains(&(m.kind, m.id.clone())) && !dir.join(&m.path).exists()) {
-        let _ = std::fs::remove_dir_all(&dir);
+    if let Some(m) = read.index.mods.iter().find(|m| unpacked.contains(&(m.kind, m.id.clone())) && !dir.path().join(&m.path).exists()) {
         return Err(err(ErrorCode::NotFound, format!("{} {} is not in your Library any more and this pack file leaves it out: try the update again",
             m.name.as_deref().unwrap_or(&m.id), m.version)));
     }
@@ -2235,11 +2230,11 @@ fn stage_import(dirs: &DataDirs, st: &Staged, progress: &mut dyn Progress) -> Re
     let mut paths = Vec::new();
     let mut want: Vec<LibraryRef> = Vec::new();
     for m in ix.mods.iter().filter(|m| st.unpacked.contains(&(m.kind, m.id.clone()))) {
-        paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &st.dir.join(&m.path), m.content_hash.as_deref())?);
+        paths.push(crate::mod_package::pack_import_path(m.kind, &m.id, &st.dir.path().join(&m.path), m.content_hash.as_deref())?);
         want.push(m.library_ref());
     }
     if let Some(l) = ix.layer.as_ref().filter(|_| st.layer) {
-        paths.push(st.dir.join(&l.path));
+        paths.push(st.dir.path().join(&l.path));
         want.push(LibraryRef { kind: ModKind::Kiln, id: l.id.clone(), version: l.version.clone(), hash: l.hash.clone() });
     }
     progress.report(Some(0.6), &format!("importing {} new part(s) into the library", paths.len()));
@@ -2358,16 +2353,34 @@ fn write_base(dirs: &DataDirs, pid: &str, r: &ReadPack, written: &Written) -> Re
 /// take its place, so there is always one (read_base falls back to base.old).
 pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
     let old = crate::util::with_suffix(dest, ".old");
-    let _ = std::fs::remove_dir_all(&old);
-    if dest.exists() {
+    // A crash may have stopped the previous swap after the first rename. In that
+    // case the backup is still the installed version, including any local edits.
+    if dest.try_exists()? {
+        if old.try_exists()? { std::fs::remove_dir_all(&old).map_err(crate::util::io_at(&old, "removing"))?; }
         std::fs::rename(dest, &old).map_err(crate::util::io_at(dest, "moving"))?;
     }
     if let Err(e) = std::fs::rename(staged, dest) {
-        let _ = std::fs::rename(&old, dest);
+        if old.try_exists()? {
+            std::fs::rename(&old, dest).map_err(crate::util::io_at(&old, "restoring"))?;
+        }
         return Err(crate::util::io_at(dest, "moving")(e));
     }
     let _ = std::fs::remove_dir_all(&old);
     Ok(())
+}
+
+/// Cached and installed overrides may predate the size field in the index. Bound the actual read too.
+pub(crate) fn read_pack_override(path: &Path, total: &mut u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).map_err(crate::util::io_at(path, "opening"))?
+        .take(MAX_OVERRIDE + 1).read_to_end(&mut bytes).map_err(crate::util::io_at(path, "reading"))?;
+    let sum = total.saturating_add(bytes.len() as u64);
+    if bytes.len() as u64 > MAX_OVERRIDE || sum > MAX_OVERRIDES {
+        return Err(err(ErrorCode::Refused, "The pack overrides are too large (64 KiB per file, 1 MiB in all)."));
+    }
+    *total = sum;
+    Ok(bytes)
 }
 
 /// The installed version (index + overrides) of an instance.
@@ -2380,9 +2393,10 @@ fn read_base(dirs: &DataDirs, pid: &str) -> Result<(PackIndex, BTreeMap<(PartSid
     let ix: PackIndex = crate::util::read_json(&base.join(super::MANIFEST))?
         .ok_or_else(|| Error::not_found(format!("profile {pid} has no pack base (pack/base/{})", super::MANIFEST)))?;
     let mut ov = BTreeMap::new();
+    let mut total = 0;
     for o in &ix.overrides {
         let p = base.join(o.side.dir()).join(&o.path);
-        ov.insert((o.side, o.path.clone()), std::fs::read(&p).map_err(crate::util::io_at(&p, "reading"))?);
+        ov.insert((o.side, o.path.clone()), read_pack_override(&p, &mut total)?);
     }
     Ok((ix, ov))
 }
@@ -4100,6 +4114,17 @@ pub fn plan_server(dirs: &DataDirs, server: &crate::server::instance::ServerInst
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pack_review_failed_retry_preserves_the_only_pack_base() {
+        let temp = crate::library::TempDir::new(&std::env::temp_dir(), "km-pack-retry").unwrap();
+        let base = temp.path().join("base");
+        let old = temp.path().join("base.old");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("saved"), "intact").unwrap();
+        assert!(swap_in(&temp.path().join("missing"), &base).is_err());
+        assert_eq!(std::fs::read_to_string(base.join("saved")).unwrap(), "intact");
+    }
 
     #[test]
     fn review_capture_dotted_ini_section() {

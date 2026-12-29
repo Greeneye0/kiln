@@ -395,9 +395,9 @@
     <ItemGroup>
       <_KilnPackFile Include="@(_KilnModFile)" Exclude="$([MSBuild]::Unescape($(_KilnPackExcludeAbs)))" />
     </ItemGroup>
-    <KilnPackSpace Files="@(_KilnPackFile)" Stage="$(_KilnPackStage)" Output="$(_KilnPackDir)" />
-    <PropertyGroup><_KilnPacking>true</_KilnPacking></PropertyGroup>
     <RemoveDir Directories="$(_KilnPackStage)" />
+    <KilnPackSpace Files="@(_KilnPackFile)" Stage="$(_KilnPackStage)" Output="$(_KilnPackDir)" Package="$(_KilnPackFile)" />
+    <PropertyGroup><_KilnPacking>true</_KilnPacking></PropertyGroup>
     <Copy SourceFiles="@(_KilnPackFile)" DestinationFiles="@(_KilnPackFile->'$(_KilnPackStage)%(RecursiveDir)%(Filename)%(Extension)')" />
     <!-- A mod that ships assets/cooked ships the cook's reports: an older cook wrote this computer's folders into them. -->
     <KilnCookReports Root="$(_KilnPackStage)" />
@@ -408,6 +408,7 @@
     <!-- Exclusions and generated output can change the package after compilation. Recheck the final files. -->
     <KilnLibraryPackage Condition="'$(_KilnLibraryGenerated)' != ''" Root="$(_KilnPackStage)" Source="$(KilnManifestSource)" />
     <KilnPackArchives Stage="$(_KilnPackStage)" Package="$(_KilnPackFile)" Release="$(_KilnReleaseFile)" />
+    <RemoveDir Condition="'$(_KilnKeepStageForLint)' != 'true'" Directories="$(_KilnPackStage)" ContinueOnError="WarnAndContinue" />
     <Message Importance="high" Text="$(MSBuildProjectName) -> $(_KilnPackFile) (release zip: $(_KilnReleaseFile))" />
     <OnError ExecuteTargets="_KilnCleanPackStage" />
   </Target>

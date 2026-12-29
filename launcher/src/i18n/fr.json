@@ -8787,6 +8787,14 @@
       "saveInstead": "Enregistrer en fichier à la place",
       "uploadingTitle": "Partage de {name}",
       "starting": "Préparation…",
+      "checking": "Crucible vérifie le fichier",
+      "unconfirmed": "Crucible n'a pas encore confirmé un gros fichier. Réessayez dans quelques minutes : seuls les fichiers qui lui manquent encore sont envoyés.",
+      "tooLarge": {
+        "signIn": "Sans connexion, Crucible accepte des packs jusqu'à {limit} avec des fichiers jusqu'à {fileLimit}. Ce pack fait {size}. Connectez-vous avec Discord pour le partager, ou enregistrez-le en fichier.",
+        "link": "Ce lien a été créé sans connexion : il accepte des packs jusqu'à {limit} avec des fichiers jusqu'à {fileLimit}. Ce pack fait {size}. Enregistrez-le en fichier, ou connectez-vous et partagez une copie du profil.",
+        "file": "Un fichier de ce pack fait {size}. Crucible accepte des fichiers jusqu'à {limit}. Enregistrez le pack en fichier et envoyez-le vous-même, ou partagez-en un plus petit.",
+        "pack": "Ce pack fait {size}. Crucible accepte des packs jusqu'à {limit}. Enregistrez-le en fichier et envoyez-le vous-même, ou partagez-en un plus petit."
+      },
       "keepsGoing": "Vous pouvez fermer cette fenêtre. L'envoi continue.",
       "copied": "Lien copié. Collez-le à vos amis.",
       "ready": "Votre lien est prêt",

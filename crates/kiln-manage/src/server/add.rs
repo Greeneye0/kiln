@@ -332,13 +332,11 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
             // a server's modpack for its players: the mods players need of that server (each with its side), never the
             // ones only that server runs
             let manifest = crate::modpack::verify_with(zip, None, progress)?;
-            let staging = dirs.root.join("modpacks").join("staging").join(crate::hash::hex(&crate::util::random_bytes::<6>()?));
+            let staging = library::TempDir::scratch(&dirs.root.join("modpacks").join("staging"), "pack")?;
             let hints = library::ImportHints { entries: manifest.mods.iter().map(|m| (LibraryRef { kind: m.kind, id: m.id.clone(),
                 version: m.version.clone(), hash: m.hash.clone() }, m.name.clone())).collect(), ..Default::default() };
-            let imported = crate::modpack::extract_with(zip, &manifest, &staging, progress)
-                .and_then(|paths| library::with_import_hints(hints, || library::import_exact(dirs, &paths, progress)));
-            let _ = std::fs::remove_dir_all(&staging);
-            imported?;
+            let paths = crate::modpack::extract_with(zip, &manifest, staging.path(), progress)?;
+            library::with_import_hints(hints, || library::import_exact(dirs, &paths, progress))?;
             let refs = manifest.mods.iter().map(|m| LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }).collect();
             (DroppedPack { name: manifest.name.clone(), version: manifest.version.clone(), file, format, for_players: true, not_applied: Vec::new() }, refs)
         }

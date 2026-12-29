@@ -93,13 +93,13 @@ interface CommunityUi {
   /** The report sent without Discord whose replies are open on the Community page (a notification's Show opens it). */
   report: string | null;
   setReport: (id: string | null) => void;
-  signIn: { resumeSend: boolean } | null;
+  signIn: { resumeSend: boolean; onApproved?: () => void } | null;
   privacy: boolean;
   openSend: (from: SendFrom, target: LogTarget | null, kind?: ProblemKind) => void;
   setSend: (s: Partial<SendState>) => void;
   setDraft: (d: Partial<ReportDraft>) => void;
   closeSend: () => void;
-  openSignIn: (resumeSend?: boolean) => void;
+  openSignIn: (resumeSend?: boolean, onApproved?: () => void) => void;
   closeSignIn: () => void;
   setPrivacy: (on: boolean) => void;
 }
@@ -129,7 +129,7 @@ export const useCommunityUi = create<CommunityUi>((set, get) => ({
     set({ send: keep ? { ...cur, step: "write" } : null });
     useSendOpen.setState({ open: false });
   },
-  openSignIn: (resumeSend = false) => set({ signIn: { resumeSend } }),
+  openSignIn: (resumeSend = false, onApproved) => set({ signIn: { resumeSend, onApproved } }),
   closeSignIn: () => set({ signIn: null }),
   setPrivacy: (on) => set({ privacy: on }),
 }));

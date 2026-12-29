@@ -274,10 +274,14 @@ thread_local! {
 /// Runs `f` with the disk's free space answered as `free` (None: not known), for tests of the disk check.
 #[doc(hidden)]
 pub fn with_free_space_for_tests<R>(free: Option<u64>, f: impl FnOnce() -> R) -> R {
-    let before = FREE.with(|c| c.replace(Some(free)));
-    let out = f();
-    FREE.with(|c| c.set(before));
-    out
+    struct Reset(Option<Option<u64>>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FREE.with(|c| c.set(self.0));
+        }
+    }
+    let _reset = Reset(FREE.with(|c| c.replace(Some(free))));
+    f()
 }
 
 #[cfg(feature = "zip")]
