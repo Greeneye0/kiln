@@ -171,8 +171,8 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>Orders the creature to circle a place or a living entity: the game's own circling, which the Young Dragon
     /// and other flyers have in their AI. It keeps its AI, its animations and, unless
     /// <see cref="CircleOrder.HoldFire"/>, its attacks, so players with and without Kiln see it. A flyer on the ground takes
-    /// off first. The newest order on a creature wins, and the mod whose order it replaced reads it from
-    /// <see cref="CircleState.Mine"/>. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
+    /// off first. The newest circle wins. The previous mod can check
+    /// <see cref="CircleState.Mine"/>. A circle also replaces this mod's move. Another mod's move blocks it. The order is the calling mod's: it ends with <see cref="StopCircling"/>,
     /// <see cref="Reset"/>, the mod's unload, the creature's death, or when its area unloads; it is not saved. A creature
     /// with no enemy AI, a dead one, one whose AI is off and one another driver holds are refused with the reason. Server
     /// world, tick thread. Since 0.2.0-dev.33.42.</summary>

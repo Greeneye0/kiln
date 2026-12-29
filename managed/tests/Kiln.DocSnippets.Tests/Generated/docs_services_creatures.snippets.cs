@@ -48,8 +48,8 @@ async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
 {
     var order = Creatures.Of(enemy).MoveAlong([side, behind], new MoveAlongOptions { Fights = MoveFights.Resume });
     if (order.Move is not { } move) { Context.Log.Warn(order.DisplayName); return; }
-    var end = await move.Completion;                  // Arrived, Stuck, TimedOut, Gone or Cancelled
-    Context.Log.Info($"the way ended: {end}");
+    var end = await move.Completion;  // Arrived, Stuck, TimedOut, Gone or Cancelled
+    Context.Log.Info($"The walk ended with {end}");
 }
 #line default
 #pragma warning restore KILN121
@@ -61,18 +61,27 @@ namespace DocSnippets.docs_services_creatures_6
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 469 "docs/kiln/services/creatures.md"
+#line 478 "docs/kiln/services/creatures.md"
 async Task Wake(EntityId enemy, EntityId player)
 {
+    var body = EntityRef.Of(enemy);
+    var target = EntityRef.Of(player);
+    if (!body.HasSerial || !target.HasSerial) return;
     var c = Creatures.Of(enemy);
     c.PreferTarget(player, seconds: 10);
-    for (var i = 0; i < 600 && World.Exists(enemy); i++)   // as long as it should fight, near or far: here ten seconds
+    try
     {
-        await Context.Scheduler.NextTick();
-        if (!c.HoldThreat(player).Ok) break;
-        if (c.Target == player) _ = c.Rouse();             // "Sleep to Combat" once, then it is left as it is
+        for (var i = 0; i < 120; i++)
+        {
+            await Context.Scheduler.NextTick();
+            if (!body.IsAlive || !target.IsAlive || !c.HoldThreat(player).Ok) break;
+            if (c.Target == player) _ = c.Rouse();
+        }
     }
-    if (World.Exists(enemy)) _ = c.ReleaseThreat(player);  // from here on its own senses decide
+    finally
+    {
+        if (body.IsAlive) { _ = c.ReleaseThreat(player); c.ReleaseTarget(); }
+    }
 }
 #line default
 #pragma warning restore KILN121
@@ -84,7 +93,7 @@ namespace DocSnippets.docs_services_creatures_7
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 503 "docs/kiln/services/creatures.md"
+#line 522 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

@@ -212,12 +212,12 @@ internal sealed unsafe class MovingGame : IMoveGame
 public readonly unsafe partial struct CreatureRef
 {
     /// <summary>Sends an enemy along 1 to 16 points on foot, by the game's own path finding, and then hands it back to the
-    /// game. It keeps its AI: <see cref="MoveAlongOptions.Fights"/> says what it does with a fight on the way. When it arrives, the
-    /// last point becomes its home, or it goes back to guarding whom it guarded before. A new move of the same creature ends
-    /// the old one. The move ends with the calling mod. It takes a creature control lease (<c>CreatureControl</c>), so a
-    /// creature another mod drives is refused, as are players, bosses, creatures without enemy AI and, unless
-    /// <see cref="MoveAlongOptions.Allies"/> is set, players' allies. It walks only with a player near enough for the game to run
-    /// its AI. Server world, tick thread. Since 1.0.</summary>
+    /// game. It keeps its AI. A player must be near enough for it to run. On arrival the last point becomes its home
+    /// until this mod resets it or unloads. A previous guard target that can still be identified gets it back instead.
+    /// A new move, Circle or FlyTo by the same mod replaces its order. Another mod's move, circle or base lease blocks
+    /// the move. It waits during a ride. Players, bosses, dead creatures and creatures without enemy AI are refused,
+    /// as are players' allies unless <see cref="MoveAlongOptions.Allies"/> is set. The move ends with the calling mod.
+    /// Server world, tick thread. Since 1.0.</summary>
     /// <param name="points">The points, in order.</param>
     /// <param name="options">How it moves (null: <see cref="MoveAlongOptions.Default"/>).</param>
     /// <returns>The move, or why it was refused.</returns>

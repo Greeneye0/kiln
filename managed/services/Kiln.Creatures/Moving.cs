@@ -16,9 +16,9 @@ public enum MoveFights
     /// <summary>It lets go of every target while it walks. After its arrival the game's own AI looks for one again.</summary>
     Drop = 1,
 
-    /// <summary>As <see cref="Drop"/>, and on arrival it goes back into the fight with the target it had when the move began, if
-    /// that is still there: one enemy goes round behind the player. The move ends once it fights, or 5 seconds after its
-    /// arrival.</summary>
+    /// <summary>As <see cref="Drop"/>. On arrival it tries to fight its original target again if it can still identify it.
+    /// It holds the target and threat until the fight lasts one second, for at most five seconds. The walk counts as
+    /// arrived even if the fight never starts.</summary>
     Resume = 2,
 }
 
@@ -37,7 +37,8 @@ public enum MoveEnd
     /// <summary>The creature died or is gone.</summary>
     Gone = 3,
 
-    /// <summary><see cref="CreatureMove.Cancel"/>, a newer move of the creature, the mod's unload or the end of the world.</summary>
+    /// <summary>The mod cancelled or replaced its order, the creature became an excluded ally, the mod unloaded or
+    /// the world ended.</summary>
     Cancelled = 4,
 }
 
@@ -55,7 +56,7 @@ public sealed record MoveAlongOptions
     public TimeSpan TimeLimit { get; init; }
 
     /// <summary>How long it may come no nearer before the move ends as <see cref="MoveEnd.Stuck"/> (2 to 120 seconds, default
-    /// 15). The clock waits while it fights.</summary>
+    /// 15). A fight or a ride pauses the clock. A stroll gets up to 30 seconds before this clock starts.</summary>
     public TimeSpan StuckAfter { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>What it does with a fight on the way (default <see cref="MoveFights.OnTheWay"/>).</summary>
@@ -110,10 +111,12 @@ public sealed class CreatureMove
     /// <summary>Whether the move is over.</summary>
     public bool Ended => _done.Task.IsCompleted;
 
-    /// <summary>Completes when the move ends, with how it ended. It never fails.</summary>
+    /// <summary>Completes when the move ends, with how it ended. It never fails. An await in a mod's tick handler
+    /// resumes on the mod's scheduler while the mod is loaded.</summary>
     public Task<MoveEnd> Completion => _done.Task;
 
-    /// <summary>Ends the move here: the creature is the game's again. False when it is over already. Tick thread.</summary>
+    /// <summary>Ends the move here: the creature is the game's again. Only the mod that began it may cancel.
+    /// False if already over, called by another mod or inside a waypoint change. Tick thread.</summary>
     [ServerOnly]
     [TickThreadOnly]
     public bool Cancel()
@@ -332,6 +335,7 @@ internal sealed class Moves(IMoveGame game)
         if (Reached(m, c, at, point))
         {
             if (m.Next + 1 >= m.Points.Count) return MoveEnd.Arrived;
+            if (late) return MoveEnd.TimedOut;
             DestroyWaypoint(m);
             m.OldWaypoint = m.Waypoint;
             m.Waypoint = default;
@@ -378,7 +382,7 @@ internal sealed class Moves(IMoveGame game)
     // Arrived with Resume: the way is over, and the move stays until the creature is back in its fight.
     private bool GoBack(CreatureMove m, long now)
     {
-        if (m.Options.Fights != MoveFights.Resume || !Alive(m.PriorTarget)) return false;
+        if (m.Options.Fights != MoveFights.Resume || (m.Until != 0 && now >= m.Until) || !Alive(m.PriorTarget)) return false;
         m.BackSince = m.BackAsked = now;
         HandBack(m, MoveEnd.Arrived);
         game.Attack(m, m.PriorTarget);
@@ -394,7 +398,7 @@ internal sealed class Moves(IMoveGame game)
         if (lease.State != MoveLeaseState.Active) return MoveEnd.Arrived;
         if (game.Read(m.Creature) is not { Ai: true, Dead: false } c) return MoveEnd.Gone;
         if (c.Ally && !m.Options.Allies) return MoveEnd.Cancelled;
-        if (!Alive(m.PriorTarget) || now - m.BackSince >= BackMs) return MoveEnd.Arrived;
+        if ((m.Until != 0 && now >= m.Until) || now - m.BackSince >= BackMs || !Alive(m.PriorTarget)) return MoveEnd.Arrived;
         game.Remember(m, m.PriorTarget);  // dropping the fight emptied its threat memory, and without an entry the game drops the target again
         if (!c.Target.Equals(m.PriorTarget.Id))
         {

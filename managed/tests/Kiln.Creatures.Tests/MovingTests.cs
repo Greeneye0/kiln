@@ -742,6 +742,24 @@ public sealed class MovingTests
     }
 
     [Fact]
+    public void A_time_limit_bars_the_next_leg_and_bounds_the_return_to_combat()
+    {
+        var o = new MoveAlongOptions { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(2) };
+        var m = Go(o, 20, 40);
+        _g.Put(20);
+        Pass(2);
+        Assert.Equal(MoveEnd.TimedOut, EndOf(m));
+        _g.At[1] = P(5);
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
+        m = Go(o, 20);
+        Pass(1);
+        Assert.False(m.Ended);
+        Pass(1);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+        Assert.Equal(1, _g.Forgot);
+    }
+
+    [Fact]
     public void A_move_at_clock_zero_still_finishes_Resume_and_releases_the_hold()
     {
         _g.NowMs = 0;

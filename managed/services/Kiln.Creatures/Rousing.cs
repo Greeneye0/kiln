@@ -100,14 +100,23 @@ public readonly unsafe partial struct CreatureRef
     /// for as long as it should fight. Server world, tick thread. Since 1.0.</summary>
     /// <returns>Whether the state was written, both states, and why not.</returns>
     /// <example><code>
+    /// var body = EntityRef.Of(scout.Entity);
+    /// var target = EntityRef.Of(player);
+    /// if (!body.HasSerial || !target.HasSerial) return;
     /// scout.PreferTarget(player, 10);
-    /// for (var i = 0; i &lt; 600; i++)
+    /// try
     /// {
-    ///     await Context.Scheduler.NextTick();
-    ///     if (!scout.HoldThreat(player).Ok) break;
-    ///     if (scout.Target == player) _ = scout.Rouse();
+    ///     for (var i = 0; i &lt; 120; i++)
+    ///     {
+    ///         await Context.Scheduler.NextTick();
+    ///         if (!body.IsAlive || !target.IsAlive || !scout.HoldThreat(player).Ok) break;
+    ///         if (scout.Target == player) _ = scout.Rouse();
+    ///     }
     /// }
-    /// _ = scout.ReleaseThreat(player);
+    /// finally
+    /// {
+    ///     if (body.IsAlive) { _ = scout.ReleaseThreat(player); scout.ReleaseTarget(); }
+    /// }
     /// </code></example>
     /// <exception cref="KeyNotFoundException">The creature is gone.</exception>
     /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 0.2.0-dev.33.41.</exception>
@@ -119,7 +128,7 @@ public readonly unsafe partial struct CreatureRef
     public RouseResult Rouse() => WriteState(RouseNative.Fight, "CreatureRef.Rouse", "Rouse");
 
     /// <summary>Ends the fight of a creature that has nobody left to fight: from <see cref="EnemyState.Combat"/> to
-    /// <see cref="EnemyState.Idle"/>, never back to sleep. While it has a living target it is left as it is. Server world,
+    /// <see cref="EnemyState.Idle"/>, never back to sleep. While its selected target still exists it is left as it is. Server world,
     /// tick thread. Since 1.0.</summary>
     /// <returns>Whether the state was written, both states, and why not.</returns>
     /// <exception cref="KeyNotFoundException">The creature is gone.</exception>
@@ -150,8 +159,8 @@ public readonly unsafe partial struct CreatureRef
     /// <summary>Gives the creature an entry for <paramref name="target"/> in its threat memory, for a target it does not know of:
     /// one too far away or behind it, or one the game never makes an entry for, without a faction, such as a door or
     /// a training dummy. Without an entry the game drops the target. An entry the game wrote itself is left alone. The entry fades, so call this every
-    /// tick while it should hold, then <see cref="ReleaseThreat"/> once. The entry is the calling mod's and goes when it
-    /// unloads. Server world, tick thread. Since 1.0.</summary>
+    /// tick while it should hold, then <see cref="ReleaseThreat"/> once, even after a refusal with <see cref="ThreatHoldResult.Held"/>
+    /// set. The mod's unload also releases the entry. Server world, tick thread. Since 1.0.</summary>
     /// <param name="target">Whom to remember.</param>
     /// <returns>Whether the calling mod holds the entry, and why not.</returns>
     /// <exception cref="ArgumentException">No target, or the creature itself.</exception>
