@@ -337,7 +337,7 @@ fn central_headers(f: &mut std::fs::File) -> Option<u64> {
 pub fn check(input: Input, opts: &CheckOptions) -> Result<CheckReport> {
     let work_parent = opts.work.clone().unwrap_or_else(std::env::temp_dir);
     std::fs::create_dir_all(&work_parent).map_err(crate::util::io_at(&work_parent, "creating"))?;
-    let work = crate::library::TempDir::new(&work_parent, "kiln-pack-check")?;
+    let work = crate::library::TempDir::scratch(&work_parent, "kiln-pack-check")?;
     let mut out = Out { findings: Vec::new() };
     let mut stored_index: Option<PackIndex> = None;
     let mut archive_shas: Vec<(String, String)> = Vec::new(); // (what, sha256)
@@ -631,10 +631,7 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
         w.write_all(&bytes).map_err(|e| e.to_string())?;
         let mut entries = 0usize;
         for (prefix, p, plugin) in &parts {
-            if claimed_entries(p).is_some_and(|n| n > MAX_ENTRIES as u64) {
-                return Err(format!("{prefix}: the archive claims more than {MAX_ENTRIES} entries"));
-            }
-            let mut a = zip::ZipArchive::new(std::fs::File::open(p).map_err(|e| e.to_string())?).map_err(|e| format!("{prefix}: {e}"))?;
+            let mut a = pack::open_pack_zip(p).map_err(|e| format!("{prefix}: {e}"))?;
             entries += a.len();
             if entries > MAX_ENTRIES {
                 return Err(format!("the pack's archives hold more than {MAX_ENTRIES} entries"));
@@ -643,7 +640,11 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
             for i in 0..a.len() {
                 let e = a.by_index_raw(i).map_err(|e| format!("{prefix}: {e}"))?;
                 let name = e.name().map_err(|e| format!("{prefix}: {e}"))?.to_string();
-                if name.ends_with('/') {
+                if e.is_dir() {
+                    drop(e);
+                    let dir = a.by_index(i).map_err(|e| e.to_string())?;
+                    crate::quick::copy_zip_entry(dir, std::io::sink(), 0, &mut crate::task::NoProgress, "Checking pack")
+                        .map_err(|e| e.message)?;
                     continue;
                 }
                 files_in += 1;
@@ -658,9 +659,11 @@ fn assemble(index: &Path, files: &Path, out_zip: &Path, out: &mut Out, shas: &mu
                 w.raw_copy_file_rename(e, to).map_err(|e| format!("{prefix}: {e}"))?;
             }
         }
+        let mut override_bytes = 0;
         for (to, p) in &blobs {
             w.start_file(to.as_str(), opts).map_err(|e| e.to_string())?;
-            w.write_all(&std::fs::read(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            let bytes = pack::read_pack_override(p, &mut override_bytes).map_err(|e| e.message)?;
+            w.write_all(&bytes).map_err(|e| e.to_string())?;
         }
         w.finish().map_err(|e| e.to_string())?;
         Ok(())

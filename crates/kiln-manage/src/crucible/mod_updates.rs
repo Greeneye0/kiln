@@ -127,13 +127,30 @@ fn index_path(dirs: &DataDirs, version_id: &str) -> PathBuf {
     root(dirs).join("indexes").join(format!("{version_id}.json"))
 }
 
+// Apply the same bound as the response reader before allocating for a cached index.
+fn cached_envelope(file: impl std::io::Read) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut body = Vec::new();
+    file.take(super::sign::MAX_ENVELOPE + 1).read_to_end(&mut body).ok()?;
+    (body.len() as u64 <= super::sign::MAX_ENVELOPE).then_some(body)
+}
+
+#[test]
+fn oversized_cached_index_stops_after_one_extra_byte() {
+    use std::io::Read;
+    let mut file = std::io::repeat(b' ').take(super::sign::MAX_ENVELOPE * 2);
+    assert!(cached_envelope(&mut file).is_none());
+    assert_eq!(file.limit(), super::sign::MAX_ENVELOPE - 1);
+}
+
 /// A version's signed index: the kept copy when it opens and checks, else downloaded (and kept).
 pub fn index_cached(dirs: &DataDirs, c: &Crucible, version_id: &str) -> Result<(PackIndex, Value)> {
     if !version_id_ok(version_id) {
         return Err(Error::invalid("not a Crucible version id"));
     }
     let path = index_path(dirs, version_id);
-    if let Ok(body) = std::fs::read(&path)
+    if let Ok(file) = std::fs::File::open(&path)
+        && let Some(body) = cached_envelope(file)
         && let Ok(got) = open(c.ep, &body, version_id)
     {
         // used now: the prune at the end of a check ([`prune_indexes`]) goes by when an index was last used
@@ -146,7 +163,7 @@ pub fn index_cached(dirs: &DataDirs, c: &Crucible, version_id: &str) -> Result<(
     if let Some(d) = path.parent()
         && std::fs::create_dir_all(d).is_ok()
     {
-        let _ = crate::util::write_atomic(&path, &body);
+        let _ = crate::util::write_atomic_exclusive(&path, &body);
     }
     Ok(got)
 }
@@ -640,12 +657,13 @@ fn manifest_name(kind: ModKind) -> &'static str {
 #[cfg(feature = "zip")]
 fn archive_authors(dirs: &DataDirs, path: &Path, kind: ModKind, id: &str, cap: u64) -> Option<Vec<String>> {
     use std::io::Read;
-    let f = std::fs::File::open(path).ok()?;
-    let mut z = zip::ZipArchive::new(f).ok()?;
+    let mut z = pack::open_pack_zip(path).ok()?;
     if let Ok(e) = z.by_name(manifest_name(kind)) {
-        let mut text = String::new();
-        e.take(1024 * 1024).read_to_string(&mut text).ok()?;
-        let v: Value = crate::jsonc::parse(&text).ok()?;
+        let size = e.size();
+        if size > 1 << 20 { return None; }
+        let mut bytes = Vec::new();
+        crate::quick::copy_zip_entry(e, &mut bytes, size, &mut crate::task::NoProgress, "Reading authors").ok()?;
+        let v: Value = crate::jsonc::parse(std::str::from_utf8(&bytes).ok()?).ok()?;
         return authors_of(&v);
     }
     if kind != ModKind::Kiln {
@@ -657,8 +675,9 @@ fn archive_authors(dirs: &DataDirs, path: &Path, kind: ModKind, id: &str, cap: u
     if e.is_dir() || size > cap {
         return None;
     }
-    crate::mod_size::room(&root(dirs), size, 0, false, 1).ok()?;
-    let tmp = crate::library::TempDir::new(&root(dirs), "mod-update-package").ok()?;
+    let parent = root(dirs);
+    let tmp = crate::library::TempDir::scratch_checked(&parent, "mod-update-package",
+        || crate::mod_size::room(&parent, size, 0, false, 1)).ok()?;
     let package = tmp.path().join(&name);
     let mut out = std::fs::File::create_new(&package).ok()?;
     // one byte past the declared size: a dishonest size is caught without reading on
@@ -826,6 +845,12 @@ mod tests {
         // a root manifest is the one read when there is one; a manifest of another kind's name never stands in
         let both = zip("d.zip", &[("kiln.mod.json", manifest("alpha", r#"["Wren"]"#).as_bytes()), ("alpha.kiln", &package)]);
         assert_eq!(archive_authors(&dirs, &both, ModKind::Kiln, "alpha", u64::MAX), Some(vec!["wren".to_string()]));
+        // A prefix that parses must not stand in for an unreadable author's manifest.
+        let mut prefix = manifest("alpha", r#"["Wren"]"#).into_bytes();
+        prefix.resize(1 << 20, b' ');
+        prefix.push(b'!');
+        let oversized = zip("long.zip", &[("kiln.mod.json", &prefix)]);
+        assert_eq!(archive_authors(&dirs, &oversized, ModKind::Kiln, "alpha", u64::MAX), None);
         let emf = zip("e.zip", &[("mod.json", br#"{ "authors": ["Wren"] }"#)]);
         assert_eq!(archive_authors(&dirs, &emf, ModKind::Kiln, "alpha", u64::MAX), None);
         let _ = std::fs::remove_dir_all(&t);

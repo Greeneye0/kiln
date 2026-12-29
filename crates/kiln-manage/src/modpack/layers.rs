@@ -102,7 +102,13 @@ pub fn content_files(mod_dir: &Path) -> Result<Vec<LocalFile>> {
         if !local_path_ok(&rel) || !e.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
-        let bytes = std::fs::read(e.path()).map_err(crate::util::io_at(&e.path(), "reading"))?;
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let file = std::fs::File::open(e.path()).map_err(crate::util::io_at(&e.path(), "opening"))?;
+        file.take(MAX_LOCAL_FILE as u64 + 1).read_to_end(&mut bytes).map_err(crate::util::io_at(&e.path(), "reading"))?;
+        if bytes.len() > MAX_LOCAL_FILE {
+            return Err(Error::invalid(format!("{rel}: larger than 1 MiB")));
+        }
         out.push(LocalFile { path: rel, text: crate::manifest::decode_text(&bytes) });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));

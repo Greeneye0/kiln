@@ -553,7 +553,7 @@ fn claims_too_many(zip_file: &Path) -> bool {
 /// A pack zip's table: refused from its end records when it may list more than [`MAX_ENTRIES`] entries
 /// ([`claims_too_many`]), and by the table's real size once built.
 #[cfg(feature = "zip")]
-fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
+pub(crate) fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     let many = || err(ErrorCode::Refused, format!("{}: more than {MAX_ENTRIES} entries, more than a pack may hold", zip_file.display()));
     if claims_too_many(zip_file) {
         return Err(many());
@@ -1757,7 +1757,9 @@ pub(crate) fn assemble_with(dirs: &DataDirs, ix: &PackIndex, skip: &dyn Fn(&Pack
                 let e = a.by_index_raw(i).map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?;
                 let name = e.name().map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?.to_string();
                 if e.is_dir() {
-                    if e.size() != 0 { return Err(crate::quick::zip_mismatch()); }
+                    drop(e);
+                    let dir = a.by_index(i).map_err(|e| err(ErrorCode::Parse, format!("{id}: {e}")))?;
+                    crate::quick::copy_zip_entry(dir, std::io::sink(), 0, progress, "Checking pack")?;
                     continue;
                 }
                 if e.is_symlink() || e.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
@@ -2864,9 +2866,7 @@ fn read_written(dirs: &DataDirs, pid: &str) -> Option<Written> {
 /// The data files of the layer in a pack zip (`layer/content/*.json`).
 #[cfg(feature = "zip")]
 pub fn layer_files_in(zip_file: &Path) -> Result<Vec<super::layers::LocalFile>> {
-    use std::io::Read;
-    let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = open_pack_zip(zip_file)?;
     let mut out = Vec::new();
     for i in 0..a.len() {
         let e = a.by_index(i).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
@@ -2876,7 +2876,8 @@ pub fn layer_files_in(zip_file: &Path) -> Result<Vec<super::layers::LocalFile>> 
             continue;
         }
         let mut b = Vec::new();
-        e.take(super::layers::MAX_LOCAL_FILE as u64).read_to_end(&mut b)?;
+        let size = e.size();
+        crate::quick::copy_zip_entry(e, &mut b, size, &mut crate::task::NoProgress, "Reading layer")?;
         out.push(super::layers::LocalFile { path: rel, text: crate::manifest::decode_text(&b) });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
