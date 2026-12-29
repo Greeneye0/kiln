@@ -83,6 +83,17 @@ internal sealed unsafe class MovingGame : IMoveGame
     private static readonly Creatures.OwnerKey StrollOwner = Creatures.OwnerKey.Named("kiln.creatures:moves");
     private static readonly string[] StrollRadius = ["roamingSetup.minRadius", "roamingSetup.maxRadius"];
 
+    // A real native owner: aggro_hold checks it at the first claim. Neither release may touch a mod's own hold.
+    private static Creatures.OwnerKey _fightOwner;
+    private static Creatures.OwnerKey FightOwner
+    {
+        get
+        {
+            if (_fightOwner.IsNone) _fightOwner = new(Backend.Current.OwnerCreate(Service), null, Service);
+            return _fightOwner;
+        }
+    }
+
     public long NowMs => (long)_clock;
 
     public MoveBody? Read(EntityId creature)
@@ -93,6 +104,22 @@ internal sealed unsafe class MovingGame : IMoveGame
     }
 
     public bool IsPlayer(EntityId entity) => entity.Value is >= 1 and <= 16 || Players.IsPlayer(entity);
+
+    public EntityRef Capture(EntityId entity) => EntityRef.Of(entity);
+    public bool Current(EntityRef entity) => entity.IsAlive;
+
+    public ulong CircleOf(EntityId creature)
+    {
+        var t = CircleNative.T;
+        if (t == null) return 0;
+        var s = new CircleNative.State { Size = (uint)sizeof(CircleNative.State) };
+        return t->Get(creature.Value, &s) == CreaturesNative.Ok && (s.Flags & CircleNative.IsOrdered) != 0 ? s.Owner : 0;
+    }
+
+    public void StopCircle(CreatureMove move) => new CreatureRef(move.Creature, move.Owner).StopCircling();
+
+    public void Warn(CreatureMove move, Exception ex) =>
+        Backend.Current.Log(0, LogLevel.Warn, $"Kiln.Creatures: move of {move.Creature} for {move.Owner.Name}: {ex.Message}");
 
     public WorldPosition? Position(EntityId entity) => World.Exists(entity) && World.TryGetPosition(entity, out var p) ? p : null;
 
@@ -122,10 +149,10 @@ internal sealed unsafe class MovingGame : IMoveGame
 
     public void Release(CreatureMove move) => CreatureControl.ReleaseNow(new ControlLeaseId(move.Lease));
 
-    public EntityId SpawnWaypoint(WorldPosition at)
+    public EntityRef SpawnWaypoint(WorldPosition at)
     {
         var r = Spawn.TryEntity(Waypoint, at, 0, new SpawnOptions { Flags = SpawnFlags.Transient | SpawnFlags.NoTrack });
-        return r.Ok ? r.Entity.Id : EntityId.None;
+        return r.Ok ? r.Entity : EntityRef.None;
     }
 
     public void Destroy(EntityId waypoint) => Spawn.Destroy(waypoint);
@@ -151,7 +178,7 @@ internal sealed unsafe class MovingGame : IMoveGame
 
     public bool Calm(CreatureMove move) => CalmNative.Call(move.Owner.Native, move.Creature);
 
-    public void Attack(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, move.Owner).PreferTarget(target);
+    public void Attack(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, FightOwner).PreferTarget(target);
 
     public void Rouse(CreatureMove move) => new CreatureRef(move.Creature, move.Owner).Rouse();
 
@@ -164,9 +191,14 @@ internal sealed unsafe class MovingGame : IMoveGame
         else foreach (var path in StrollRadius) ai.Set(path, 0);
     }
 
-    public void Remember(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, move.Owner).HoldThreat(target);
+    public void Remember(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, FightOwner).HoldThreat(target);
 
-    public void Forget(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, move.Owner).ReleaseThreat(target);
+    public void Forget(CreatureMove move, EntityId target)
+    {
+        var c = new CreatureRef(move.Creature, FightOwner);
+        try { c.ReleaseThreat(target); }
+        finally { c.ReleaseTarget(); }
+    }
 
     private static void Send(uint kind, EntityId creature, EntityId target)
     {
@@ -213,8 +245,10 @@ public readonly unsafe partial struct CreatureRef
         Creatures.RequireTick(api);
         var owner = Creatures.RequireOwner(_owner, api);
         var o = options ?? MoveAlongOptions.Default;
-        WorldPosition[] way = [.. points];
+        WorldPosition[] way = [.. points.Take(Moves.PointsMax + 1)];
         Moves.Check(way, o);
+        if (Lifecycle.Phase is ServerPhase.Idle or ServerPhase.Stopping)
+            return new MoveAlongResult(false, null, "no running server world");
         if (o.Fights != MoveFights.OnTheWay && !CalmNative.Ready)
             throw new KilnUnavailableException("kiln.creatures", $"{api}: this kiln.creatures cannot clear targets (needs 0.2.0-dev.32.23)");
         if (o.NeedsClearLine)  // throws here when lines of sight are off, not on the way

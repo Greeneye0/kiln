@@ -45,6 +45,16 @@ public sealed unsafe class RouseTests
         return _answer;
     }
 
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakePrefer(ulong owner, uint entity, uint target, float seconds)
+    {
+        Calls.Add(("prefer", owner, entity, target, 0));
+        return CreaturesNative.Ok;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSend(CreaturesNative.Command* command) => CreaturesNative.Ok;
+
     private static void WithFakeTable(Action<KilnHarness> run, uint size = 664, string why = "it holds no target")
     {
         using var kiln = new KilnHarness();
@@ -55,6 +65,8 @@ public sealed unsafe class RouseTests
         table->Header.Version = 1;
         table->Rouse = &FakeRouse;
         table->Hold = &FakeHold;
+        ((CreaturesNative.Table*)table)->TargetPrefer = &FakePrefer;
+        ((CreaturesNative.Table*)table)->SendCommand = &FakeSend;
         var restore = new List<(FieldInfo Field, object? Was)>();
         void Swap(Type type, string field, object? value)
         {
@@ -157,6 +169,28 @@ public sealed unsafe class RouseTests
         _answer = CreaturesNative.Unavailable;
         var half = kiln.Run(() => Creature(5).HoldThreat(new EntityId(9)));
         Assert.Equal((false, true), (half.Ok, half.Held));
+    });
+
+    [Fact]
+    public void Resume_releases_only_its_own_threat_and_preference() => WithFakeTable(kiln =>
+    {
+        var game = new MovingGame();
+        var owner = Creatures.OwnerKey.Named("rouse-tests");
+        var m = new CreatureMove(new Moves(game), new EntityId(5), [default], MoveAlongOptions.Default, owner);
+        var target = new EntityId(9);
+        kiln.Run(() =>
+        {
+            Creature(5).HoldThreat(target);
+            game.Attack(m, target);
+            game.Remember(m, target);
+            game.Forget(m, target);
+        });
+        Assert.Equal(["hold", "prefer", "hold", "hold", "prefer"], Calls.Select(c => c.What));
+        Assert.Equal(owner.Native, Calls[0].Owner);
+        Assert.NotEqual(owner.Native, Calls[1].Owner);
+        Assert.All(Calls.Skip(1), c => Assert.Equal(Calls[1].Owner, c.Owner));
+        Assert.Equal(1u, Calls[3].Mode);
+        Assert.Equal(0u, Calls[4].Target);
     });
 
     [Fact]

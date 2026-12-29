@@ -41,12 +41,12 @@ public sealed class MovingTests
             Released++;
             if (ReleaseFails) throw new InvalidOperationException("release");
         }
-        public EntityId SpawnWaypoint(WorldPosition at)
+        public EntityRef SpawnWaypoint(WorldPosition at)
         {
             if (SpawnFails) throw new InvalidOperationException("spawn");
-            if (NoWaypoint) return EntityId.None;
+            if (NoWaypoint) return default;
             At[++LastWaypoint] = at;
-            return new EntityId(LastWaypoint);
+            return Capture(new EntityId(LastWaypoint));
         }
         public void Destroy(EntityId w) { At.Remove(w.Value); Log.Add($"destroy {w.Value}"); }
         public void Guard(EntityId e, EntityId t) => Log.Add($"guard {t.Value}");
@@ -253,7 +253,7 @@ public sealed class MovingTests
             _g.At.Remove(_g.LastWaypoint);
             Pass(3);
             Assert.False(m.Ended);
-            Assert.Equal(5001u + (uint)i, m.Waypoint.Value);
+            Assert.Equal(5001u + (uint)i, m.Waypoint.Id.Value);
         }
         _g.At.Remove(_g.LastWaypoint);
         Pass(3);
@@ -509,6 +509,38 @@ public sealed class MovingTests
         Assert.Equal(MoveEnd.Cancelled, EndOf(second));
         Assert.Same(next, _moves.Of(E));
         Assert.Equal(1, _moves.Count);
+    }
+
+    [Fact]
+    public void Only_the_owning_mod_can_cancel_and_an_unloaded_mod_does_not_resume()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("move-first"));
+        var other = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("move-other"));
+        kiln.Step();
+        var owner = kiln.As(mod, () => Creatures.OwnerKey.Caller("move"));
+        var m = _moves.Begin(E, [P(40)], MoveAlongOptions.Default, owner).Move!;
+        Assert.False(kiln.As(other, m.Cancel));
+        var resumed = false;
+        async Task Wait() { await m.Completion; resumed = true; }
+        var context = mod.Context;
+        kiln.As(mod, () => { _ = Wait(); });
+        kiln.Unload(mod, checkCollected: false);
+        kiln.Run(() => _moves.Drop(context));
+        kiln.Step();
+        Assert.Equal(MoveEnd.Cancelled, EndOf(m));
+        Assert.False(resumed);
+    }
+
+    [Fact]
+    public void An_accepted_way_cannot_be_changed_through_its_list()
+    {
+        WorldPosition[] points = [P(20)];
+        var m = _moves.Begin(E, points, MoveAlongOptions.Default, Mod).Move!;
+        points[0] = P(50);
+        Assert.Equal(P(20), m.Points[0]);
+        Assert.Throws<NotSupportedException>(() => ((IList<WorldPosition>)m.Points)[0] = P(30));
     }
 
     [Fact]

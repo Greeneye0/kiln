@@ -193,6 +193,8 @@ public readonly unsafe partial struct CreatureRef
             return new CircleResult(false, "the mod has unloaded");  // a late call: nothing
         var t = CircleNative.Require("CreatureRef.Circle");
         var o = Creatures.RequireOwner(_owner, "CreatureRef.Circle");
+        var move = MovingGame.Moves.Of(Entity);
+        if (move is not null && move.Owner != o) return new CircleResult(false, "another mod is moving it");
         var n = new CircleNative.Order
         {
             Size = (uint)sizeof(CircleNative.Order),
@@ -211,6 +213,7 @@ public readonly unsafe partial struct CreatureRef
         var why = reason.ToString();
         if (rc == CreaturesNative.Unavailable) return new CircleResult(false, why.Length > 0 ? why : "it cannot circle");
         Creatures.Check(rc, why.Length > 0 ? $"entity {Entity}: circle: {why}" : $"entity {Entity}: circle");
+        if (move is not null) MovingGame.Moves.Cancel(move);
         Creatures.Changed(Entity, "Circle");
         return new CircleResult(true, null);
     }
