@@ -1066,12 +1066,12 @@ static_assert(offsetof(KilnCreaturesApi, circle_stop) == 600, "KilnCreaturesApi.
 static_assert(offsetof(KilnCreaturesApi, circle_get) == 608, "KilnCreaturesApi.circle_get (managed mirror: Kiln.Creatures/Circling.cs, CircleNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_time_get) == 616, "KilnCreaturesApi.graph_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
 static_assert(offsetof(KilnCreaturesApi, graph_screen_time_get) == 624, "KilnCreaturesApi.graph_screen_time_get (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, Table)");
-static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (no managed mirror in this release)");
-static_assert(offsetof(KilnCreaturesApi, aggro_hold) == 648, "KilnCreaturesApi.aggro_hold (no managed mirror in this release)");
+static_assert(offsetof(KilnCreaturesApi, rouse) == 632, "KilnCreaturesApi.rouse (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.Table)");
+static_assert(offsetof(KilnCreaturesApi, aggro_hold) == 648, "KilnCreaturesApi.aggro_hold (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.Table)");
 static_assert(offsetof(KilnCreaturesApi, aggro_hold_ready) == 656, "KilnCreaturesApi.aggro_hold_ready");
 static_assert(sizeof(KilnCreaturesApi) == 664, "KilnCreaturesApi ends after aggro_hold_ready (append rows after it)");
-static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (no managed mirror in this release)");
-static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (no managed mirror in this release)");
+static_assert(sizeof(KilnCreatureRouseResult) == 32, "KilnCreatureRouseResult (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.RouseOut)");
+static_assert(sizeof(KilnCreatureAggroResult) == 32, "KilnCreatureAggroResult (managed mirror: Kiln.Creatures/Rousing.cs, RouseNative.HoldOut)");
 static_assert(sizeof(KilnCreatureClipTime) == 28, "KilnCreatureClipTime (managed mirror: Kiln.PlayerAnim/GraphNumbersNative.cs, ClipTime)");
 static_assert(sizeof(KilnCreatureCircleOrder) == 56 && sizeof(KilnCreatureCircleState) == 160,
               "KilnCreatureCircle* layouts (managed mirror: Kiln.Creatures/Circling.cs)");

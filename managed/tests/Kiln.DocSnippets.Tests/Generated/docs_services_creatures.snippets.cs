@@ -43,7 +43,43 @@ namespace DocSnippets.docs_services_creatures_5
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 437 "docs/kiln/services/creatures.md"
+#line 435 "docs/kiln/services/creatures.md"
+async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
+{
+    var order = Creatures.Of(enemy).MoveAlong([side, behind], new MoveAlongOptions { Fights = MoveFights.Resume });
+    if (order.Move is not { } move) { Context.Log.Warn(order.DisplayName); return; }
+    var end = await move.Completion;                  // Arrived, Stuck, TimedOut, Gone or Cancelled
+    Context.Log.Info($"the way ended: {end}");
+}
+#line default
+#pragma warning restore KILN121
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_6
+{
+    public sealed partial class Snippet : Mod
+    {
+#pragma warning disable KILN121
+#line 467 "docs/kiln/services/creatures.md"
+async Task Wake(EntityId enemy, EntityId player)
+{
+    var c = Creatures.Of(enemy);
+    c.PreferTarget(player, seconds: 10);
+    await Context.Scheduler.NextTick();
+    Context.Log.Info(c.Rouse().DisplayName);          // "Sleep to Combat", or why it was left as it was
+}
+#line default
+#pragma warning restore KILN121
+    }
+}
+
+namespace DocSnippets.docs_services_creatures_7
+{
+    public sealed partial class Snippet : Mod
+    {
+#pragma warning disable KILN121
+#line 488 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

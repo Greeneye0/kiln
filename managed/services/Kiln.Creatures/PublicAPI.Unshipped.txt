@@ -66,3 +66,106 @@ override Kiln.CreatureNoiseInfo.ToString() -> string!
 static Kiln.CreatureNoiseInfo.operator !=(Kiln.CreatureNoiseInfo? left, Kiln.CreatureNoiseInfo? right) -> bool
 static Kiln.CreatureNoiseInfo.operator ==(Kiln.CreatureNoiseInfo? left, Kiln.CreatureNoiseInfo? right) -> bool
 static Kiln.Creatures.MakeNoise(Kiln.WorldPosition position, float range, Kiln.EntityId source = default(Kiln.EntityId), float awareness = 0.1, bool sneaking = false) -> void
+Kiln.CreatureMove
+Kiln.CreatureMove.Cancel() -> bool
+Kiln.CreatureMove.Completion.get -> System.Threading.Tasks.Task<Kiln.MoveEnd>!
+Kiln.CreatureMove.Creature.get -> Kiln.EntityId
+Kiln.CreatureMove.Ended.get -> bool
+Kiln.CreatureMove.Next.get -> int
+Kiln.CreatureMove.Options.get -> Kiln.MoveAlongOptions!
+Kiln.CreatureMove.Points.get -> System.Collections.Generic.IReadOnlyList<Kiln.WorldPosition>!
+Kiln.CreatureRef.HoldThreat(Kiln.EntityId target) -> Kiln.ThreatHoldResult!
+Kiln.CreatureRef.Move.get -> Kiln.CreatureMove?
+Kiln.CreatureRef.MoveAlong(System.Collections.Generic.IEnumerable<Kiln.WorldPosition>! points, Kiln.MoveAlongOptions? options = null) -> Kiln.MoveAlongResult!
+Kiln.CreatureRef.ReleaseThreat(Kiln.EntityId target) -> Kiln.ThreatHoldResult!
+Kiln.CreatureRef.Rouse() -> Kiln.RouseResult!
+Kiln.CreatureRef.Settle() -> Kiln.RouseResult!
+Kiln.MoveAlongOptions
+Kiln.MoveAlongOptions.<Clone>$() -> Kiln.MoveAlongOptions!
+Kiln.MoveAlongOptions.Allies.get -> bool
+Kiln.MoveAlongOptions.Allies.init -> void
+Kiln.MoveAlongOptions.Arrive.get -> double
+Kiln.MoveAlongOptions.Arrive.init -> void
+Kiln.MoveAlongOptions.Equals(Kiln.MoveAlongOptions? other) -> bool
+Kiln.MoveAlongOptions.Fights.get -> Kiln.MoveFights
+Kiln.MoveAlongOptions.Fights.init -> void
+Kiln.MoveAlongOptions.MoveAlongOptions() -> void
+Kiln.MoveAlongOptions.NeedsClearLine.get -> bool
+Kiln.MoveAlongOptions.NeedsClearLine.init -> void
+Kiln.MoveAlongOptions.StuckAfter.get -> System.TimeSpan
+Kiln.MoveAlongOptions.StuckAfter.init -> void
+Kiln.MoveAlongOptions.TimeLimit.get -> System.TimeSpan
+Kiln.MoveAlongOptions.TimeLimit.init -> void
+Kiln.MoveAlongResult
+Kiln.MoveAlongResult.<Clone>$() -> Kiln.MoveAlongResult!
+Kiln.MoveAlongResult.Deconstruct(out bool Ok, out Kiln.CreatureMove? Move, out string? Reason) -> void
+Kiln.MoveAlongResult.DisplayName.get -> string!
+Kiln.MoveAlongResult.Equals(Kiln.MoveAlongResult? other) -> bool
+Kiln.MoveAlongResult.Move.get -> Kiln.CreatureMove?
+Kiln.MoveAlongResult.Move.init -> void
+Kiln.MoveAlongResult.MoveAlongResult(bool Ok, Kiln.CreatureMove? Move, string? Reason) -> void
+Kiln.MoveAlongResult.Ok.get -> bool
+Kiln.MoveAlongResult.Ok.init -> void
+Kiln.MoveAlongResult.Reason.get -> string?
+Kiln.MoveAlongResult.Reason.init -> void
+Kiln.MoveEnd
+Kiln.MoveEnd.Arrived = 0 -> Kiln.MoveEnd
+Kiln.MoveEnd.Cancelled = 4 -> Kiln.MoveEnd
+Kiln.MoveEnd.Gone = 3 -> Kiln.MoveEnd
+Kiln.MoveEnd.Stuck = 1 -> Kiln.MoveEnd
+Kiln.MoveEnd.TimedOut = 2 -> Kiln.MoveEnd
+Kiln.MoveFights
+Kiln.MoveFights.Drop = 1 -> Kiln.MoveFights
+Kiln.MoveFights.OnTheWay = 0 -> Kiln.MoveFights
+Kiln.MoveFights.Resume = 2 -> Kiln.MoveFights
+Kiln.RouseResult
+Kiln.RouseResult.<Clone>$() -> Kiln.RouseResult!
+Kiln.RouseResult.After.get -> Kiln.EnemyState
+Kiln.RouseResult.After.init -> void
+Kiln.RouseResult.Before.get -> Kiln.EnemyState
+Kiln.RouseResult.Before.init -> void
+Kiln.RouseResult.Changed.get -> bool
+Kiln.RouseResult.Changed.init -> void
+Kiln.RouseResult.Deconstruct(out bool Ok, out bool Changed, out Kiln.EnemyState Before, out Kiln.EnemyState After, out string? Reason) -> void
+Kiln.RouseResult.DisplayName.get -> string!
+Kiln.RouseResult.Equals(Kiln.RouseResult? other) -> bool
+Kiln.RouseResult.Ok.get -> bool
+Kiln.RouseResult.Ok.init -> void
+Kiln.RouseResult.Reason.get -> string?
+Kiln.RouseResult.Reason.init -> void
+Kiln.RouseResult.RouseResult(bool Ok, bool Changed, Kiln.EnemyState Before, Kiln.EnemyState After, string? Reason) -> void
+Kiln.ThreatHoldResult
+Kiln.ThreatHoldResult.<Clone>$() -> Kiln.ThreatHoldResult!
+Kiln.ThreatHoldResult.Changed.get -> bool
+Kiln.ThreatHoldResult.Changed.init -> void
+Kiln.ThreatHoldResult.Deconstruct(out bool Ok, out bool Held, out bool Changed, out string? Reason) -> void
+Kiln.ThreatHoldResult.DisplayName.get -> string!
+Kiln.ThreatHoldResult.Equals(Kiln.ThreatHoldResult? other) -> bool
+Kiln.ThreatHoldResult.Held.get -> bool
+Kiln.ThreatHoldResult.Held.init -> void
+Kiln.ThreatHoldResult.Ok.get -> bool
+Kiln.ThreatHoldResult.Ok.init -> void
+Kiln.ThreatHoldResult.Reason.get -> string?
+Kiln.ThreatHoldResult.Reason.init -> void
+Kiln.ThreatHoldResult.ThreatHoldResult(bool Ok, bool Held, bool Changed, string? Reason) -> void
+override Kiln.MoveAlongOptions.Equals(object? obj) -> bool
+override Kiln.MoveAlongOptions.GetHashCode() -> int
+override Kiln.MoveAlongOptions.ToString() -> string!
+override Kiln.MoveAlongResult.Equals(object? obj) -> bool
+override Kiln.MoveAlongResult.GetHashCode() -> int
+override Kiln.MoveAlongResult.ToString() -> string!
+override Kiln.RouseResult.Equals(object? obj) -> bool
+override Kiln.RouseResult.GetHashCode() -> int
+override Kiln.RouseResult.ToString() -> string!
+override Kiln.ThreatHoldResult.Equals(object? obj) -> bool
+override Kiln.ThreatHoldResult.GetHashCode() -> int
+override Kiln.ThreatHoldResult.ToString() -> string!
+static Kiln.MoveAlongOptions.operator !=(Kiln.MoveAlongOptions? left, Kiln.MoveAlongOptions? right) -> bool
+static Kiln.MoveAlongOptions.operator ==(Kiln.MoveAlongOptions? left, Kiln.MoveAlongOptions? right) -> bool
+static Kiln.MoveAlongResult.operator !=(Kiln.MoveAlongResult? left, Kiln.MoveAlongResult? right) -> bool
+static Kiln.MoveAlongResult.operator ==(Kiln.MoveAlongResult? left, Kiln.MoveAlongResult? right) -> bool
+static Kiln.RouseResult.operator !=(Kiln.RouseResult? left, Kiln.RouseResult? right) -> bool
+static Kiln.RouseResult.operator ==(Kiln.RouseResult? left, Kiln.RouseResult? right) -> bool
+static Kiln.ThreatHoldResult.operator !=(Kiln.ThreatHoldResult? left, Kiln.ThreatHoldResult? right) -> bool
+static Kiln.ThreatHoldResult.operator ==(Kiln.ThreatHoldResult? left, Kiln.ThreatHoldResult? right) -> bool
+static readonly Kiln.MoveAlongOptions.Default -> Kiln.MoveAlongOptions!

@@ -426,6 +426,57 @@ when a creature hears a noise and switches state, subscribe to `CreatureStateEve
   shifted reflection layouts and server binary disassembly; live in-game creature hearing and investigation reactions
   have not been run yet.
 
+### Move orders (`CreatureRef.MoveAlong`, since 1.0)
+
+An enemy walks along 1 to 16 points with the game's own path finding, and is the game's again at the end. It is what
+`emf.enemy_move` does for Lua mods ([kiln-emf](../emf.md)), and it keeps the enemy's own AI on.
+
+```csharp
+async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
+{
+    var order = Creatures.Of(enemy).MoveAlong([side, behind], new MoveAlongOptions { Fights = MoveFights.Resume });
+    if (order.Move is not { } move) { Context.Log.Warn(order.DisplayName); return; }
+    var end = await move.Completion;                  // Arrived, Stuck, TimedOut, Gone or Cancelled
+    Context.Log.Info($"the way ended: {end}");
+}
+```
+
+| `MoveAlongOptions` | Does |
+|---|---|
+| `Fights` | `OnTheWay` (default): it may fight, then walks on. `Drop`: it lets go of every target while it walks. `Resume`: as `Drop`, and on arrival it goes back to the target it had when the move began, if that is still there |
+| `Arrive` | How near a point counts as reached (0.5 to 50 m, default 2). The game stops a few metres short of a point, so a creature standing there has arrived too |
+| `TimeLimit`, `StuckAfter` | The longest the move may take (default: no limit), and how long it may come no nearer (2 to 120 s, default 15). The stuck clock waits during a fight and while the game is paused |
+| `NeedsClearLine` | A point behind a wall or a closed door does not count as reached |
+| `Allies` | Moves a player's ally (a tamed beast) too; without it that is refused |
+
+- **Refused with a reason:** players, bosses, creatures without the enemy AI, dead ones, more than 256 moves at once, and a
+  creature another mod drives. A move holds a [creature control](creature-control.md) lease, and waits while the creature is
+  ridden.
+- **How it ends.** At the last point the creature's home is there, so it does not walk back. If it guarded somebody before,
+  it guards them again instead. `CreatureMove.Cancel()`, a newer move of the same creature and the mod's unload end it too.
+- **A player has to be near**, as for everything the game's enemy AI does.
+- `Command.MoveTo` stays what it was: it only moves the creature's home, and the creature strolls there when it likes.
+
+### Waking an enemy (`CreatureRef.Rouse` and `Settle`, since 1.0)
+
+`Rouse` puts an enemy that rests, sleeps, roams or patrols into its fight. It needs a target first, and the game takes that
+up in the next step. `Settle` ends a fight in which nobody is left to fight: the creature is then idle, it does not go back to
+sleep.
+
+```csharp
+async Task Wake(EntityId enemy, EntityId player)
+{
+    var c = Creatures.Of(enemy);
+    c.PreferTarget(player, seconds: 10);
+    await Context.Scheduler.NextTick();
+    Context.Log.Info(c.Rouse().DisplayName);          // "Sleep to Combat", or why it was left as it was
+}
+```
+
+A target without a faction (a door, a training dummy) gets no place in the enemy's threat memory from the game, so the fight
+ends at once. For such a target call `HoldThreat(target)` every tick and `ReleaseThreat(target)` once at the end. The native
+rows behind these calls are described under `rouse` and `aggro_hold` below.
+
 ### Circle orders (`CreatureRef.Circle`, since 0.2.0-dev.33.42)
 
 The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the

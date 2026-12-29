@@ -314,6 +314,7 @@ internal static unsafe class Guarding
             Log($"guard order {o.Guard} -> {o.Target} ended: the guard is gone or dead");
             return;
         }
+        if (MovingGame.Moves.Of(o.Guard) is not null) return;  // on a move order: it guards again when that ends
         if (!World.TryGetPosition(o.Target, out var tp) || !World.Exists(o.Target))
         {
             Orders.Remove(o.Guard);
