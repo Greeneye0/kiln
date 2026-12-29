@@ -318,6 +318,7 @@ public sealed class MovingTests
         Assert.False(_g.Strolls);
         var second = Go(null, 40);
         Assert.True(m.Ended);
+        Assert.False(_g.Strolls);
         Pass(0.1);
         Assert.False(_g.Strolls);
         _moves.Cancel(second);
@@ -679,6 +680,44 @@ public sealed class MovingTests
         Assert.DoesNotContain("guard 77", _g.Log);
         Assert.DoesNotContain("attack 1", _g.Log);
         Assert.DoesNotContain("destroy 5001", _g.Log);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_kept_guard_order_returns_only_to_the_same_target(bool changed)
+    {
+        // The guard event might not have reached the game yet.
+        _g.At[77] = P(10);
+        var order = new GuardOrder(E, new EntityId(77), GuardOptions.Default, Mod.Name);
+        Guarding.Orders.Add(E, new Guarding.Order { Owner = Mod, Public = order });
+        try
+        {
+            Go(null, 20);
+            if (changed) _g.Serials[77] = 2;
+            _g.Put(20);
+            Pass(1);
+            Assert.Equal(!changed, Guarding.Orders.ContainsKey(E));
+            Assert.Equal(!changed, _g.Log.Contains("guard 77"));
+            Assert.Equal(changed, _g.Log.Contains("home 20"));
+        }
+        finally { Guarding.Orders.Remove(E); }
+    }
+
+    [Fact]
+    public void A_new_body_at_the_same_id_does_not_inherit_the_old_fight_or_guard()
+    {
+        _g.At[77] = _g.At[1] = P(10);
+        _g.Body = _g.Body!.Value with { Guard = new EntityId(77), Target = new EntityId(1) };
+        Go(null, 20);
+        _g.State = new(MoveLeaseState.Ended, BodyGone: true);
+        _g.Body = _g.Body.Value with { Guard = default, Target = default };
+        var m = Go(new() { Fights = MoveFights.Resume }, 0);
+        _g.State = new(MoveLeaseState.Active, 2);
+        Pass(1);
+        Assert.DoesNotContain("guard 77", _g.Log);
+        Assert.DoesNotContain("attack 1", _g.Log);
         Assert.Equal(MoveEnd.Arrived, EndOf(m));
     }
 

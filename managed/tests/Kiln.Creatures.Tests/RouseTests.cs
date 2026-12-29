@@ -208,7 +208,9 @@ public sealed unsafe class RouseTests
         var guard = new EntityId(2000);
         var owner = Creatures.OwnerKey.Named("rouse-tests");
         var order = new GuardOrder(guard, new EntityId(1), GuardOptions.Default, owner.Name);
-        MovingGame.Moves = new Moves(new MovingTests.Game());
+        var game = new MovingTests.Game();
+        game.At[1] = default;
+        MovingGame.Moves = new Moves(game);
         Guarding.Orders[guard] = new Guarding.Order { Owner = owner, Public = order };
         try
         {
