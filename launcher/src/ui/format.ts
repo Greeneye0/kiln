@@ -58,10 +58,12 @@ export function splitPath(path: string): [string, string] {
 // A mixed drop keeps only each skipped item's reason. Translate the same Kiln messages as
 // structured refusals, leaving arbitrary diagnostics and filenames untouched.
 export function importReason(message: string): string {
-  const disk = /^Not enough free disk space: ([\d.]+ [KMGT]?B) needed, ([\d.]+ [KMGT]?B) free\. Free some space and try again\.$/.exec(message);
+  const disk = /^Kiln needs ([\d.]+ [KMGT]?B) of free disk space, but only ([\d.]+ [KMGT]?B) is free\.$/.exec(message);
   if (disk) return t("errors.diskSpace", { needed: disk[1], free: disk[2] });
+  const expanded = /^This archive would unpack to more than (\d+) MiB, the limit for a download of this size\.$/.exec(message);
+  if (expanded) return t("errors.importLimit.nexusUnpacked", { limit: expanded[1] });
   for (const [key, text] of Object.entries(en.errors.importLimit)) {
-    if (key !== "linkSize" && text === message) return t(`errors.importLimit.${key}`);
+    if (!text.includes("{") && text === message) return t(`errors.importLimit.${key}`);
   }
   return message;
 }
@@ -77,21 +79,26 @@ export function errorText(e: unknown): string {
       switch (d.importLimit) {
         case "dll": return t("errors.importLimit.dll");
         case "modSize": return t("errors.importLimit.modSize");
-        case "zipSize": return t("errors.importLimit.zipSize");
-        case "zip64": return t("errors.importLimit.zip64");
         case "zipEntries": return t("errors.importLimit.zipEntries");
         case "memoryFile": return t("errors.importLimit.memoryFile");
         case "zipPassword": return t("errors.importLimit.zipPassword");
         case "zipPaths": return t("errors.importLimit.zipPaths");
         case "rarTimeout": return t("errors.importLimit.rarTimeout");
         case "zipMismatch": return t("errors.importLimit.zipMismatch");
-        case "sevenzSize": return t("errors.importLimit.sevenzSize");
         case "sevenzMismatch": return t("errors.importLimit.sevenzMismatch");
-        case "rarSize": return t("errors.importLimit.rarSize");
-        case "nexusDownload": return t("errors.importLimit.nexusDownload");
-        case "nexusUnpacked": return t("errors.importLimit.nexusUnpacked");
+        case "zipSize":
+        case "sevenzSize":
+        case "rarSize":
+        case "nexusUnpacked":
+          if (typeof d.limitMiB === "number") return t(`errors.importLimit.${d.importLimit}`, { limit: d.limitMiB });
+          break;
+        case "nexusDownload":
+          if (typeof d.limitGiB === "number") return t("errors.importLimit.nexusDownload", { limit: d.limitGiB });
+          break;
         case "linkSize":
-          if (typeof d.host === "string") return t("errors.importLimit.linkSize", { host: d.host });
+          if (typeof d.host === "string" && typeof d.limitGiB === "number") {
+            return t("errors.importLimit.linkSize", { host: d.host, limit: d.limitGiB });
+          }
           break;
       }
     }

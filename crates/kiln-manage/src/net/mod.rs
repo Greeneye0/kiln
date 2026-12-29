@@ -220,6 +220,11 @@ pub fn network_error(url: &Url) -> Error {
     Error::new(ErrorCode::Network, format!("The request to {} failed. Check your connection and try again.", url.redacted()))
 }
 
+/// Whether a failed exchange ran out of time while it waited for the answer (the request may have arrived).
+pub fn is_timeout(e: &Error) -> bool {
+    e.code == ErrorCode::Timeout || e.detail.as_ref().is_some_and(|d| d["timeout"] == true)
+}
+
 /// A provider's client: the policy checks, then the transport.
 pub struct Client<'a> {
     policy: Policy,
@@ -504,6 +509,7 @@ mod timeout_tests {
         let took = started.elapsed();
         let e = r.expect_err("a silent host gave an answer");
         assert_eq!(e.code, ErrorCode::Network);
+        assert!(is_timeout(&e), "{e:?}");
         assert!(!e.message.contains("per_page"), "the error holds the query: {}", e.message);
         assert!(took >= Duration::from_millis(400), "failed at once ({took:?}): the listener was not reached");
         assert!(took < Duration::from_millis(3000), "took {took:?}, the bound is 0.7 s");
@@ -597,7 +603,8 @@ impl Transport for UreqTransport {
             if total > max {
                 return Err(too_large(&url));
             }
-            sink.write_all(&buf[..n]).map_err(|_| Error::new(ErrorCode::Io, format!("The download from {} could not be kept.", url.redacted())))?;
+            sink.write_all(&buf[..n]).map_err(|e| crate::error::drive_error(&e).unwrap_or_else(||
+                Error::new(ErrorCode::Io, format!("The download from {} could not be kept.", url.redacted()))))?;
         }
         Ok(Response { status, headers, body: Vec::new() })
     }
@@ -613,7 +620,10 @@ impl UreqTransport {
 
     /// [`UreqTransport::start`] to `uri` (the request's own URL; a test's listener on 127.0.0.1).
     fn start_at(&self, req: WireRequest, uri: String) -> Result<ureq::http::Response<ureq::Body>> {
-        let fail = |_e: ureq::Error| network_error(&req.url);
+        let fail = |e: ureq::Error| match e {
+            ureq::Error::Timeout(_) => network_error(&req.url).with_detail(serde_json::json!({ "timeout": true })),
+            _ => network_error(&req.url),
+        };
         let mut b = ureq::http::Request::builder().method(req.method.as_str()).uri(uri);
         for (k, v) in &req.headers {
             b = b.header(k.as_str(), v.as_str());

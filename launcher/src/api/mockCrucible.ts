@@ -521,10 +521,10 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
     else if (before) d.activate(before, "client-steam");
   }
   if (d.seeded) {
-    if (FLAGS.has("shared") && d.profiles.has("ember-run")) {
+    if ((FLAGS.has("shared") || FLAGS.has("pending")) && d.profiles.has("ember-run")) {
       share({ profile: "ember-run" });
       const s = shared.get("ember-run")!;
-      s.snapshot = s.snapshot.filter((x) => !x.startsWith("kiln/weather-plus@")).map((x) => (x.startsWith("kiln/night-sky@") ? "kiln/night-sky@0.2.0" : x));
+      if (FLAGS.has("shared")) s.snapshot = s.snapshot.filter((x) => !x.startsWith("kiln/weather-plus@")).map((x) => (x.startsWith("kiln/night-sky@") ? "kiln/night-sky@0.2.0" : x));
       s.version.published = ago(3);
     }
   }
@@ -665,7 +665,7 @@ export function crucibleMockHandlers(d: CrucibleMockDeps): Record<string, Handle
       const pid = String(a.profileId);
       const s = shared.get(pid);
       if (!s) return null;
-      return { profile: pid, pack: clone(s.pack), version: clone(s.version), changed: changedOf(pid), requiresSignIn: !!s.pack.owner?.id };
+      return { profile: pid, pack: clone(s.pack), version: clone(s.version), changed: changedOf(pid), pending: FLAGS.has("pending") && s.version.number === 1, requiresSignIn: !!s.pack.owner?.id };
     },
     // (0.2.0-dev.32.37, Pawz) a server's pack for its players, and a Crucible code put on a server
     server_players_pack: (a) => serverPack(String(a.serverId)),

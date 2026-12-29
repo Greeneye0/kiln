@@ -38,6 +38,8 @@ struct State {
     fail_credits: u32,                 // the next PUT /credits calls that answer 503
     gone: std::collections::BTreeSet<String>, // packs that answer 410 (deleted or taken down)
     limit_search: bool,                // GET /search answers 429 (slow down)
+    completes: std::collections::VecDeque<(u16, &'static str)>, // the next answers to /complete: (status, error); 0: none in time
+    over_limit: Option<&'static str>,  // a new version is refused with this message (its size)
     fail: BTreeMap<String, u16>,       // API paths (/codes/EMBE-RRUN) that answer this status (a service in trouble)
 }
 
@@ -178,7 +180,10 @@ impl Fake {
         if host == "up.crucible.test" {
             let id = path.trim_start_matches("/up/").to_string();
             let u = s.uploads.get_mut(&id).expect("upload");
-            u.3 = Some(body);
+            match &mut u.3 {
+                Some(have) if req.url.path_and_query.contains("partNumber=") => have.extend(body),
+                staged => *staged = Some(body),
+            }
             s.puts.push(id);
             return Ok(Response { status: 200, headers: vec![("ETag".into(), "\"e\"".into())], body: Vec::new() });
         }
@@ -226,6 +231,16 @@ impl Fake {
             | (Method::Put, _) | (Method::Patch, _));
         if need_auth && (!authed || s.reject_sessions) && !anonymous {
             return json(401, serde_json::json!({ "error": "signed-out", "message": "Sign in with Discord first." }));
+        }
+        if let Some(message) = s.over_limit && matches!((req.method, parts.as_slice()), (Method::Post, ["quickshare"] | ["packs"] | ["packs", _, "versions"])) {
+            return json(422, serde_json::json!({ "error": "bad-index", "message": format!("The pack index has problems: {message}"), "problems": [message] }));
+        }
+        if matches!(parts.as_slice(), ["uploads", _, "complete"]) && let Some((status, error)) = s.completes.pop_front() {
+            return match (status, error) {
+                (0, _) => Err(crate::net::network_error(&req.url).with_detail(serde_json::json!({ "timeout": true }))),
+                (_, "") => Ok(Response { status, headers: vec![], body: b"<html>gateway</html>".to_vec() }),
+                _ => json(status, serde_json::json!({ "error": error, "message": "Said by the service." })),
+            };
         }
         match (req.method, parts.as_slice()) {
             (Method::Post, ["quickshare"]) | (Method::Post, ["packs"]) => {
@@ -419,9 +434,143 @@ fn an_upload_plan_that_does_not_cover_the_file_sends_nothing() {
     for (part_size, numbers) in [(10, vec![0, 1, 2]), (10, vec![1, 3]), (10, vec![1, 2, 2, 3]), (10, vec![1, 2, 3, 4]), (0, vec![1]), (10, vec![])] {
         let u = Upload { id: "u1".into(), sha256: sha.clone(), size: 25, multipart: true, part_size,
             parts: numbers.iter().map(|&n| UploadPart { part_number: n, url: "https://up.crucible.test/up/u1".into() }).collect(), ..Default::default() };
-        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.upload(&u, &path, &mut |_| {})));
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.upload(&u, &path, &mut Sending::new(&mut NoProgress, 25, "canceled"))));
         assert!(matches!(got, Ok(Err(_))), "{part_size} {numbers:?}: refused, not sent or a panic");
         assert!(fake.s.lock().unwrap().puts.is_empty(), "{part_size} {numbers:?}: nothing sent");
+    }
+}
+
+/// One file of 25 bytes sent to the fake (in three parts, or whole), then the /complete answers of `script` before the
+/// fake's own: the outcome, how often /complete was asked, and what the task said.
+fn finish_after(tag: &str, script: &[(u16, &'static str)], in_parts: bool, finish: (Duration, Duration), stop_at: Option<&'static str>) -> (Result<()>, usize, Vec<String>) {
+    struct Said { lines: Vec<String>, stop_at: Option<&'static str> }
+    impl Progress for Said {
+        fn report(&mut self, _: Option<f32>, message: &str) { self.lines.push(message.into()); }
+        fn canceled(&self) -> bool { self.stop_at.is_some_and(|m| self.lines.iter().any(|l| l == m)) }
+    }
+    let t = tmp(tag);
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let mut c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    assert_eq!(c.finish, (Duration::from_secs(10), Duration::from_secs(600)));
+    c.finish = finish;
+    let path = t.0.join("f.bin");
+    let data: Vec<u8> = (0..25).collect();
+    std::fs::write(&path, &data).unwrap();
+    let sha256 = crate::hash::sha256_hex(&data);
+    {
+        let mut s = fake.s.lock().unwrap();
+        s.uploads.insert("u1".into(), ("mod".into(), sha256.clone(), 25, None));
+        s.completes = script.iter().copied().collect();
+    }
+    let u = Upload { id: "u1".into(), sha256, size: 25, multipart: in_parts, part_size: 10, url: Some("https://up.crucible.test/up/u1".into()),
+        parts: (1..=3).map(|n| UploadPart { part_number: n, url: format!("https://up.crucible.test/up/u1?partNumber={n}") }).collect(), ..Default::default() };
+    let mut said = Said { lines: Vec::new(), stop_at };
+    let got = c.upload(&u, &path, &mut Sending::new(&mut said, 25, "canceled: share again"));
+    let asked = fake.sent().iter().filter(|r| r.ends_with("/uploads/u1/complete")).count();
+    (got, asked, said.lines)
+}
+
+const SOON: (Duration, Duration) = (Duration::from_millis(5), Duration::from_secs(20));
+
+#[test]
+fn a_large_file_the_service_still_checks_is_asked_about_again() {
+    let (got, asked, said) = finish_after("again", &[(0, ""), (504, ""), (502, ""), (409, "incomplete")], true, SOON, None);
+    got.unwrap();
+    assert_eq!(asked, 5);
+    assert_eq!(said.iter().filter(|l| *l == CHECKING).count(), 5, "{said:?}");
+    assert_eq!(said[..3], ["uploading 0 B of 25 B", "uploading 10 B of 25 B", "uploading 20 B of 25 B"]);
+}
+
+#[test]
+fn a_file_the_service_finishes_alone_counts_as_sent() {
+    for answer in [(202, "verifying"), (204, "")] {
+        let (got, asked, _) = finish_after("accepted", &[answer], true, SOON, None);
+        got.unwrap();
+        assert_eq!(asked, 1);
+    }
+}
+
+#[test]
+fn any_other_refusal_of_a_finished_upload_is_an_error_at_once() {
+    for (answer, in_parts, code) in [((409, "uploading"), true, ErrorCode::Busy), ((409, "conflict"), true, ErrorCode::Network), ((410, "expired"), true, ErrorCode::Refused),
+        ((422, "bad-file"), true, ErrorCode::InvalidArgument), ((500, ""), true, ErrorCode::Network), ((504, ""), false, ErrorCode::Network), ((0, ""), false, ErrorCode::Network)] {
+        let (got, asked, _) = finish_after("refused", &[answer], in_parts, SOON, None);
+        assert_eq!((got.unwrap_err().code, asked), (code, 1), "{answer:?}");
+    }
+}
+
+#[test]
+fn a_share_is_canceled_while_the_service_checks_a_file() {
+    let started = Instant::now();
+    let (got, asked, _) = finish_after("cancel", &[(409, "incomplete"); 9], true, (Duration::from_secs(60), Duration::from_secs(600)), Some(CHECKING));
+    let e = got.unwrap_err();
+    assert_eq!((e.code, e.message.as_str(), asked), (ErrorCode::Canceled, "canceled: share again", 1), "asked once, then not waited a minute for");
+    // and in the middle of a wait
+    struct Later(Instant);
+    impl Progress for Later {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn canceled(&self) -> bool { self.0.elapsed() > Duration::from_millis(300) }
+    }
+    let e = Sending::new(&mut Later(Instant::now()), 1, "canceled").wait(Duration::from_secs(60)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled);
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_file_never_confirmed_ends_with_what_to_do() {
+    let (got, asked, _) = finish_after("never", &[(409, "incomplete"); 200], true, (Duration::from_millis(10), Duration::from_millis(60)), None);
+    let e = got.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Busy);
+    assert_eq!(e.detail.unwrap()["uploadUnconfirmed"], true);
+    assert!(e.message.contains("Try again") && e.message.contains("only the files it still lacks"), "{}", e.message);
+    assert!((2..=7).contains(&asked), "{asked}");
+}
+
+#[test]
+fn a_pack_over_the_services_size_is_said_before_anything_is_sent() {
+    let t = tmp("size");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    let req = ShareRequest { profile: pid.clone(), ..Default::default() };
+    let limit = |e: Error| { let d = e.detail.clone().unwrap(); (e.code, d["shareLimit"].as_str().unwrap().to_string(), d["bytes"].as_u64().unwrap(), d["limitBytes"].as_u64().unwrap()) };
+    fake.s.lock().unwrap().over_limit = Some("the pack is 3221225472 bytes, over the 2147483648-byte limit");
+    let e = share(&a, &c, &req, None, &mut NoProgress).unwrap_err();
+    assert!(e.message.contains("3.0 GB") && e.message.contains("2.0 GB") && e.message.contains("Save it as a file"), "{}", e.message);
+    assert_eq!(limit(e), (ErrorCode::Refused, "pack".into(), 3 << 30, 2 << 30));
+    // the next version of a shared pack: refused the same way, and never tried as a new pack
+    fake.s.lock().unwrap().over_limit = None;
+    share(&a, &c, &req, None, &mut NoProgress).unwrap();
+    let puts = fake.s.lock().unwrap().puts.len();
+    add_mods(&a, &pid, &t.0, &["gamma"]);
+    fake.s.lock().unwrap().over_limit = Some("mods[2]: 805306368 bytes is over the 536870912-byte limit per file");
+    let before = fake.sent().len();
+    let e = share(&a, &c, &req, None, &mut NoProgress).unwrap_err();
+    assert_eq!(limit(e), (ErrorCode::Refused, "file".into(), 768 << 20, 512 << 20));
+    assert_eq!((fake.sent().len() - before, fake.s.lock().unwrap().puts.len()), (1, puts));
+
+    let request = format!("/packs/{}/versions", shared(&a, &pid).unwrap().unwrap().pack.id);
+    fake.s.lock().unwrap().fail.insert(request, 413);
+    let before = fake.sent().len();
+    assert!(is_over_limit(&share(&a, &c, &req, None, &mut NoProgress).unwrap_err()));
+    assert_eq!(fake.sent().len() - before, 1, "no new pack on a proxy size refusal");
+
+    // without an account
+    let index = |sizes: &[u64]| {
+        let ix = &shared(&a, &pid).unwrap().unwrap();
+        let mut index = shared_all(&a).profiles[&ix.profile].index.clone();
+        let one = index.mods[0].clone();
+        index.mods = sizes.iter().map(|n| { let mut m = one.clone(); m.file.as_mut().unwrap().size = *n; m }).collect();
+        ShareFiles { index, paths: BTreeMap::new(), total: sizes.iter().sum() }
+    };
+    anonymous_size(&index(&[256 << 20, 256 << 20]), false).unwrap();
+    for sizes in [&[(256 << 20) + 1][..], &[200 << 20; 3][..]] {
+        let e = anonymous_size(&index(sizes), false).unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["fileLimitBytes"], 256 << 20);
+        assert_eq!(limit(e).1, "signIn");
+        assert_eq!(limit(anonymous_size(&index(sizes), true).unwrap_err()).1, "link");
     }
 }
 
@@ -2017,4 +2166,69 @@ fn an_update_of_another_profile_to_the_same_version_leaves_a_waiting_update_alon
     let applied = pack::apply_queued(&b, &pid, &mut |_| Ok(false), &mut NoProgress).unwrap();
     assert_eq!(applied.updated.as_ref().unwrap().instance.version, "1.0.1");
     assert!(pack::queued(&b).unwrap().is_empty());
+}
+
+#[test]
+fn pack_review_stop_during_confirmation_and_expired_sign_in() {
+    let (expired, asked, _) = finish_after("expired-signin", &[(504, ""), (401, "expired")], true, SOON, None);
+    assert_eq!((expired.unwrap_err().code, asked), (ErrorCode::AuthFailed, 2));
+    let (stopped, asked, _) = finish_after("cancel-confirm", &[(204, "")], true, SOON, Some(CHECKING));
+    assert_eq!((stopped.unwrap_err().code, asked), (ErrorCode::Canceled, 1));
+}
+
+#[test]
+fn pack_review_an_oversized_http_request_is_not_a_deleted_pack() {
+    let e = refusal(413, b"");
+    assert!(is_over_limit(&e), "{e}");
+}
+
+#[test]
+fn pack_review_a_bad_upload_total_is_refused() {
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let c = Crucible::new(&ep, &fake, "0");
+    let index = serde_json::from_value(serde_json::json!({"format":2, "kind":"pack", "id":"test", "name":"Test", "version":"1.0.0", "mods":[]})).unwrap();
+    let files = ShareFiles { index, paths: BTreeMap::new(), total: 1 };
+    let plan = [Upload { size: u64::MAX, ..Default::default() }, Upload { size: 1, ..Default::default() }];
+    assert_eq!(send(&c, &plan, &files, "stop", &mut NoProgress).unwrap_err().code, ErrorCode::Network);
+    assert!(fake.sent().is_empty());
+}
+
+#[test]
+fn pack_review_expiry_after_upload_resumes_the_same_version() {
+    let t = tmp("expired-confirmation");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (dirs, profile) = creator(&t);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    let req = ShareRequest { profile, ..Default::default() };
+    fake.s.lock().unwrap().completes.push_back((401, "expired"));
+    assert_eq!(share(&dirs, &c, &req, None, &mut NoProgress).unwrap_err().code, ErrorCode::AuthFailed);
+    let pending = shared(&dirs, &req.profile).unwrap().unwrap();
+    assert!(pending.pending);
+    let resumed = share(&dirs, &c, &req, None, &mut NoProgress).unwrap();
+    assert_eq!((pending.pack.id, pending.version.id), (resumed.pack.id, resumed.version.id));
+    let state = fake.s.lock().unwrap();
+    assert_eq!((state.packs.len(), state.versions.len()), (1, 1));
+}
+
+#[test]
+fn pack_review_overrides_are_bounded_before_collecting_cached_bytes() {
+    let t = tmp("cached-overrides");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let c = Crucible::new(&ep, &fake, "0").with_session(Some(KEY.into()));
+    share(&a, &c, &ShareRequest { profile: pid.clone(), ..Default::default() }, None, &mut NoProgress).unwrap();
+    let mut ix = shared_all(&a).profiles[&pid].index.clone();
+    let dir = root(&a).join("cache/b");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bytes = vec![0u8; pack::MAX_OVERRIDE as usize + 1];
+    let sha256 = crate::hash::sha256_hex(&bytes);
+    std::fs::write(dir.join(&sha256), bytes).unwrap();
+    let entry = pack::PackOverride { path: "mod.ini".into(), side: Default::default(), mode: crate::modpack::merge::OverrideMode::Ini, sha256, size: None };
+    ix.overrides = vec![entry.clone()];
+    assert!(override_blobs(&a, &c, &ix, &Value::Null, &mut 0).is_err());
+    ix.overrides = (0..17).map(|i| pack::PackOverride { path: format!("mod{i}.ini"), size: Some(pack::MAX_OVERRIDE), ..entry.clone() }).collect();
+    assert!(pack::check_index(&ix).is_err());
 }

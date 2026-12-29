@@ -381,7 +381,7 @@ fn space_check_does_not_guess_the_size_of_a_link_download() {
     let d = data("unknown-size");
     let t = FakeTransport::new();
     t.reply(Method::Get, GH, Reply::bytes(200, &night_owl()));
-    let f = crate::quick::with_free_space_for_tests(Some(0), || {
+    let f = crate::fetch::with_free_space_for_tests(Some(crate::data_folder::needed_bytes(night_owl().len() as u64, 1, 4096)), || {
         fetch(&d.1, &parse(&link(GH)).unwrap(), &Sites::default(), &t, AGENT, &mut NoProgress)
     }).unwrap();
     assert_eq!(f.package.id, "night-owl");

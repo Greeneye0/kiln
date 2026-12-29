@@ -4593,6 +4593,8 @@ export interface CrucibleShared {
   profile: string; pack: CruciblePack; version: CrucibleVersion;
   /** null: the profile matches what was shared. */
   changed: { added: string[]; updated: string[]; removed: string[]; /** (0.2.0-dev.32.37) a server's pack: its settings files changed */ settings?: boolean } | null;
+  /** The stored version still has uploads to confirm. */
+  pending?: boolean;
   /** Account-owned shares still require sign-in to update; native owner capabilities never cross IPC. */
   requiresSignIn: boolean;
 }

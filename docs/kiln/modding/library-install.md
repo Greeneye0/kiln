@@ -44,7 +44,7 @@ Place a `libraries.lock.json` next to the archives. Replace the two placeholder 
 }
 ```
 
-The target is `server`, `client` or `hosted`. A hosted profile is checked at the menu and in the hosted world. A lock can list up to 256 candidate sources. Choose one to 64 archives, with one label per selected owner. Each archive may be under 4 GiB, with 4 GiB total per selection. Only regular files with paths relative to the lock qualify. Pick a closed profile with managed drop-ins disabled.
+The target is `server`, `client` or `hosted`. A hosted profile is checked at the menu and in the hosted world. A lock can list up to 256 candidate sources. Choose one to 64 archives, with one label per selected owner. Each archive may use up to 64 GiB, with 128 GiB total per selection. Review needs space in the data folder for all selected archives and one additional copy of the largest. Only regular files with paths relative to the lock qualify. Pick a closed profile with managed drop-ins disabled.
 
 ### Include a declared registry input
 

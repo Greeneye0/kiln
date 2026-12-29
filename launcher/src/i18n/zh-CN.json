@@ -7488,6 +7488,14 @@
       "saveInstead": "改为另存为文件",
       "uploadingTitle": "正在分享 {name}",
       "starting": "正在准备…",
+      "checking": "Crucible 正在检查文件",
+      "unconfirmed": "Crucible 还没有确认一个大文件。请几分钟后再试：只会发送它还缺少的文件。",
+      "tooLarge": {
+        "signIn": "不登录时，Crucible 最大接受 {limit} 的整合包，单个文件最大 {fileLimit}。这个整合包有 {size}。请用 Discord 登录后分享，或另存为文件。",
+        "link": "这个链接是在未登录时创建的，所以最大接受 {limit} 的整合包，单个文件最大 {fileLimit}。这个整合包有 {size}。请另存为文件，或登录后分享该配置方案的副本。",
+        "file": "这个整合包里有一个 {size} 的文件。Crucible 接受的单个文件最大为 {limit}。请把整合包另存为文件自行发送，或分享一个更小的。",
+        "pack": "这个整合包有 {size}。Crucible 接受的整合包最大为 {limit}。请另存为文件自行发送，或分享一个更小的。"
+      },
       "keepsGoing": "你可以关掉这个窗口，上传会继续进行。",
       "copied": "链接已复制，发给你的朋友吧。",
       "ready": "你的链接已就绪",
@@ -10006,21 +10014,20 @@
     "diskSpace": "磁盘可用空间不足：需要 {needed}，剩余 {free}。请释放空间后重试。",
     "importLimit": {
       "dll": "独立的 DLL 或 ASI 文件过大（上限：512 MiB）。",
-      "modSize": "模组过大（上限：单文件小于 4 GiB，总计 4 GiB）。",
-      "zipSize": "解压后的 zip 过大（上限：单文件小于 4 GiB，总计 4 GiB）。",
-      "zip64": "不支持 ZIP64 压缩包（上限：单文件小于 4 GiB，总计 4 GiB，10,000 个条目）。",
+      "modSize": "模组过大（上限：单文件 64 GiB，总计 128 GiB）。",
+      "zipSize": "解压后的 zip 过大（上限：{limit} MiB）。",
       "zipEntries": "此 zip 中的文件过多（上限：10,000 个条目）。",
       "memoryFile": "此文件需要读入内存，大小不能超过 512 MiB。",
       "zipPassword": "此 ZIP 文件需要密码。请先解压，再拖入文件夹。",
       "zipPaths": "ZIP 文件包含链接、特殊文件或超过 32 层的路径。",
       "rarTimeout": "解压 RAR 文件耗时过长。",
       "zipMismatch": "ZIP 文件已损坏，或某个条目的大小与声明不符。",
-      "sevenzSize": "解压后的 7z 过大（上限：单文件小于 4 GiB，总计 4 GiB）。",
+      "sevenzSize": "解压后的 7z 过大（上限：{limit} MiB）。",
       "sevenzMismatch": "7z 压缩包已损坏，或某个条目的大小与声明不符。",
-      "rarSize": "解压后的 .rar 超出了导入上限（10,000 个条目，4 GiB）。",
-      "nexusDownload": "文件超出了 Kiln 的 4 GiB 下载上限。",
-      "nexusUnpacked": "解压后的压缩包超出了 Kiln 的 4 GiB 上限。",
-      "linkSize": "来自 {host} 的文件超过 4 GiB（链接下载上限）。未安装任何内容。"
+      "rarSize": "解压后的 .rar 超出了导入上限（10,000 个条目，{limit} MiB）。",
+      "nexusDownload": "文件超出了 Kiln 的 {limit} GiB 下载上限。",
+      "nexusUnpacked": "解压后的压缩包超出了 Kiln 的 {limit} MiB 上限。",
+      "linkSize": "来自 {host} 的文件超过 {limit} GiB（链接下载上限）。未安装任何内容。"
     }
   }
 }

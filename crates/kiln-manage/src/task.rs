@@ -12,6 +12,37 @@ pub trait Progress {
     }
 }
 
+/// Long, single-entry packages need progress and cancellation inside a file, too. Read at most one byte
+/// past the expected size so even a false ZIP size cannot drive the write.
+pub(crate) fn stream(mut input: impl std::io::Read, mut output: impl std::io::Write, size: u64,
+    progress: &mut dyn Progress, action: &str) -> crate::Result<()> {
+    let mut buf = vec![0u8; 256 << 10];
+    let mut done = 0u64;
+    loop {
+        let want = (size - done).saturating_add(1).min(buf.len() as u64) as usize;
+        let n = match input.read(&mut buf[..want]) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if n == 0 && done == size { return Ok(()); }
+        done += n as u64;
+        if n == 0 || done > size {
+            return Err(crate::Error::new(crate::ErrorCode::HashMismatch, "The file size changed while Kiln was reading it."));
+        }
+        bytes(progress, action, done, n)?;
+        output.write_all(&buf[..n])?;
+    }
+}
+
+pub(crate) fn bytes(progress: &mut dyn Progress, action: &str, done: u64, n: usize) -> crate::Result<()> {
+    if done >> 22 != (done - n as u64) >> 22 {
+        progress.report(None, &format!("{action} ({} MiB)", done >> 20));
+    }
+    if progress.canceled() { return Err(crate::Error::new(crate::ErrorCode::Canceled, "Canceled.")); }
+    Ok(())
+}
+
 /// Ignores every report.
 pub struct NoProgress;
 

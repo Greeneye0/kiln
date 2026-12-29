@@ -76,6 +76,82 @@ public sealed class KilnPackPathTests
     }
 
     [Fact]
+    public void A_retry_recovers_the_previous_release_if_the_process_stopped_before_the_package_move()
+    {
+        InRoot(root =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "mod", "bin", "Release")).FullName;
+            var previous = Path.Combine(dir, "pack-stub-1.2.3.zip");
+            var package = Path.ChangeExtension(previous, ".kiln");
+            Directory.CreateDirectory(package); // force the retry to fail too
+            File.WriteAllText(previous, "new wrapper with no matching package");
+            var scratch = Directory.CreateDirectory(Path.Combine(dir, ".kiln-pack")).FullName;
+            var token = Guid.NewGuid().ToString("N");
+            File.WriteAllText(Path.Combine(scratch, Path.GetFileName(package) + ".lock"), token);
+            var temp = Path.Combine(scratch, token);
+            File.WriteAllText(temp + ".tmp", "new package");
+            File.WriteAllText(temp + ".old", "previous wrapper");
+            File.WriteAllText(Path.Combine(scratch, "unrelated.tmp"), "keep");
+            Assert.NotEqual(0, Pack(root).Code);
+            Assert.Equal("previous wrapper", File.ReadAllText(previous));
+            Assert.False(File.Exists(temp + ".old"));
+            Assert.False(File.Exists(temp + ".tmp"));
+            Assert.Equal("keep", File.ReadAllText(Path.Combine(scratch, "unrelated.tmp")));
+        });
+    }
+
+    [Fact]
+    public void A_small_package_and_release_use_plain_zip_headers()
+    {
+        InRoot(root =>
+        {
+            var (code, output, _, _, files) = Pack(root);
+            Assert.True(code == 0, output);
+            var package = Assert.Single(files);
+            foreach (var path in new[] { package, Path.ChangeExtension(package, ".zip") })
+            {
+                var data = File.ReadAllBytes(path);
+                Assert.Equal(0, BitConverter.ToUInt16(data, 28));
+                Assert.Equal(-1, data.AsSpan().IndexOf("PK\x06\x06"u8));
+                Assert.Equal(-1, data.AsSpan().IndexOf("PK\x06\x07"u8));
+            }
+        });
+    }
+
+    [Fact]
+    public void A_failed_release_zip_does_not_replace_the_previous_package_or_leave_a_copy()
+    {
+        InRoot(root =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "mod", "bin", "Release")).FullName;
+            var previous = Path.Combine(dir, "pack-stub-1.2.3.kiln");
+            File.WriteAllText(previous, "last good package");
+            Directory.CreateDirectory(Path.ChangeExtension(previous, ".zip"));
+            var result = Pack(root);
+            Assert.NotEqual(0, result.Code);
+            Assert.Equal("last good package", File.ReadAllText(previous));
+            Assert.Equal([previous], result.Zips);
+            Assert.Empty(Directory.EnumerateFiles(dir, "*.tmp"));
+        });
+    }
+
+    [Fact]
+    public void A_failed_package_publish_restores_the_release_zip()
+    {
+        InRoot(root =>
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "mod", "bin", "Release")).FullName;
+            var previous = Path.Combine(dir, "pack-stub-1.2.3.zip");
+            File.WriteAllText(previous, "last good zip");
+            Directory.CreateDirectory(Path.ChangeExtension(previous, ".kiln"));
+            var result = Pack(root);
+            Assert.NotEqual(0, result.Code);
+            Assert.Equal("last good zip", File.ReadAllText(previous));
+            Assert.Equal([previous], Directory.GetFiles(dir));
+        });
+    }
+
+    [Fact]
     public void A_service_consumer_omits_host_service_dependencies_but_keeps_its_own_files()
     {
         InRoot(root =>

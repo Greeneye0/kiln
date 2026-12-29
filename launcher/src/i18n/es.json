@@ -7100,6 +7100,14 @@
       "saveInstead": "Guardar como archivo en su lugar",
       "uploadingTitle": "Compartiendo {name}",
       "starting": "Preparando…",
+      "checking": "Crucible está comprobando el archivo",
+      "unconfirmed": "Crucible aún no ha confirmado un archivo grande. Inténtalo de nuevo en unos minutos: solo se envían los archivos que todavía le faltan.",
+      "tooLarge": {
+        "signIn": "Sin iniciar sesión, Crucible acepta packs de hasta {limit} con archivos de hasta {fileLimit}. Este pack ocupa {size}. Inicia sesión con Discord para compartirlo o guárdalo como archivo.",
+        "link": "Este enlace se creó sin iniciar sesión, así que acepta packs de hasta {limit} con archivos de hasta {fileLimit}. Este pack ocupa {size}. Guárdalo como archivo, o inicia sesión y comparte una copia del perfil.",
+        "file": "Un archivo de este pack ocupa {size}. Crucible acepta archivos de hasta {limit}. Guarda el pack como archivo y envíalo tú, o comparte uno más pequeño.",
+        "pack": "Este pack ocupa {size}. Crucible acepta packs de hasta {limit}. Guárdalo como archivo y envíalo tú, o comparte uno más pequeño."
+      },
       "keepsGoing": "Puedes cerrar esto. La subida continúa.",
       "copied": "Enlace copiado. Pégalo a tus amigos.",
       "ready": "Tu enlace está listo",
@@ -9639,21 +9647,20 @@
     "diskSpace": "No hay suficiente espacio libre en disco: se necesitan {needed} y hay {free} libres. Libera espacio e inténtalo de nuevo.",
     "importLimit": {
       "dll": "El archivo DLL o ASI suelto es demasiado grande (límite: 512 MiB).",
-      "modSize": "El mod es demasiado grande (límite: menos de 4 GiB por archivo, 4 GiB en total).",
-      "zipSize": "El zip descomprimido es demasiado grande (límite: menos de 4 GiB por archivo, 4 GiB en total).",
-      "zip64": "No se admiten archivos ZIP64 (límite: menos de 4 GiB por archivo, 4 GiB en total, 10 000 entradas).",
+      "modSize": "El mod es demasiado grande (límite: 64 GiB por archivo, 128 GiB en total).",
+      "zipSize": "El zip descomprimido es demasiado grande (límite: {limit} MiB).",
       "zipEntries": "Demasiados archivos en este zip (límite: 10 000 entradas).",
       "memoryFile": "Este archivo debe caber en la memoria (máximo 512 MiB).",
       "zipPassword": "Este ZIP requiere contraseña. Descomprímelo primero y luego arrastra la carpeta aquí.",
       "zipPaths": "El ZIP contiene un enlace, un archivo especial o una ruta de más de 32 niveles.",
       "rarTimeout": "El archivo RAR tardó demasiado en descomprimirse.",
       "zipMismatch": "El ZIP está dañado o el tamaño de una entrada no coincide con el indicado.",
-      "sevenzSize": "El 7z descomprimido es demasiado grande (límite: menos de 4 GiB por archivo, 4 GiB en total).",
+      "sevenzSize": "El 7z descomprimido es demasiado grande (límite: {limit} MiB).",
       "sevenzMismatch": "El archivo 7z está dañado o el tamaño de una entrada no coincide con el indicado.",
-      "rarSize": "El .rar descomprimido supera los límites de importación (10 000 entradas, 4 GiB).",
-      "nexusDownload": "El archivo supera el límite de descarga de 4 GiB de Kiln.",
-      "nexusUnpacked": "El archivo descomprimido supera el límite de 4 GiB de Kiln.",
-      "linkSize": "El archivo de {host} supera los 4 GiB, el máximo que descarga un enlace. No se instaló nada."
+      "rarSize": "El .rar descomprimido supera los límites de importación (10 000 entradas, {limit} MiB).",
+      "nexusDownload": "El archivo supera el límite de descarga de {limit} GiB de Kiln.",
+      "nexusUnpacked": "El archivo descomprimido supera el límite de {limit} MiB de Kiln.",
+      "linkSize": "El archivo de {host} supera los {limit} GiB, el máximo que descarga un enlace. No se instaló nada."
     }
   }
 }

@@ -40,7 +40,7 @@ use serde_json::Value;
 use sign::PublicKey;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// Crucible's API.
 pub const API: &str = "https://frostdev.io/kiln/crucible/api/v1";
@@ -52,8 +52,8 @@ pub const UPLOAD_SUFFIX: &str = ".r2.cloudflarestorage.com";
 /// and its public key goes here once the owner approves it (DESIGN.md section 13.6). Until then this is empty and the
 /// launcher shows no Crucible surface ([`Endpoints::enabled`]).
 pub const KEYS: &[&str] = &["3wedy1u9hKuyGh6UcRGBe1X8YvAiPyeALoIpVaBXK/s="];
-/// The largest pack Crucible takes (2 GiB) and the largest file (512 MiB).
-pub const MAX_PACK: u64 = 2 * 1024 * 1024 * 1024;
+/// A download can hold a local pack. Uploads have their own site limit.
+pub const MAX_PACK: u64 = crate::mod_size::PACK;
 
 fn err(code: ErrorCode, msg: impl Into<String>) -> Error {
     Error::new(code, msg)
@@ -304,12 +304,91 @@ pub struct Crucible<'a> {
     session: Option<String>,
     owner_key: Option<String>,
     agent: String,
+    /// How a finished upload is asked about again while Crucible still checks the file: the pause, and for how long.
+    finish: (Duration, Duration),
+}
+
+/// The upload of a share or a publish: what is sent of all it has to send, and the task it belongs to.
+pub struct Sending<'p> {
+    progress: &'p mut dyn Progress,
+    canceled: &'p str,
+    sent: u64,
+    total: u64,
+}
+
+impl<'p> Sending<'p> {
+    pub fn new(progress: &'p mut dyn Progress, total: u64, canceled: &'p str) -> Sending<'p> {
+        Sending { progress, canceled, sent: 0, total }
+    }
+
+    fn say(&mut self, message: &str) -> Result<()> {
+        if self.progress.canceled() {
+            return Err(err(ErrorCode::Canceled, self.canceled));
+        }
+        self.progress.report(Some(0.35 + self.sent as f32 / self.total.max(1) as f32 * 0.6), message);
+        Ok(())
+    }
+
+    fn step(&mut self) -> Result<()> {
+        self.say(&format!("uploading {} of {}", crate::util::human_size(self.sent), crate::util::human_size(self.total)))
+    }
+
+    /// Waits `time`, and stops within a quarter of a second when the task is canceled.
+    fn wait(&mut self, time: Duration) -> Result<()> {
+        let until = Instant::now() + time;
+        while !self.progress.canceled() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            std::thread::sleep(left.min(Duration::from_millis(250)));
+        }
+        Err(err(ErrorCode::Canceled, self.canceled))
+    }
+}
+
+/// The progress line while Crucible reads a large file it was sent (the launcher has it in the player's language).
+pub const CHECKING: &str = "Crucible is checking the file";
+
+/// A pack, or a file of one, is over what Crucible takes. Nothing was sent. `why`: signIn (an account may send more),
+/// link (made without an account, which keeps its limits), pack, file.
+fn over_limit(why: &str, bytes: u64, limit: u64) -> Error {
+    let anonymous = crate::mod_size::SITE_ANONYMOUS;
+    let (file, pack) = (anonymous.0 >> 20, anonymous.1 >> 20);
+    let (size, most) = (crate::util::human_size(bytes), crate::util::human_size(limit));
+    let message = match why {
+        "signIn" => format!("Without signing in, Crucible takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in with Discord to share it, or save it as a file."),
+        "link" => format!("This link was made without signing in, so it takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Save it as a file, or sign in and share a copy of the profile."),
+        "file" => format!("One file in this pack is {size}. Crucible takes files up to {most}. Save the pack as a file and send it yourself, or share a smaller one."),
+        _ => format!("This pack is {size}. Crucible takes packs up to {most}. Save it as a file and send it yourself, or share a smaller one."),
+    };
+    let mut detail = serde_json::json!({ "shareLimit": why, "bytes": bytes, "limitBytes": limit });
+    if matches!(why, "signIn" | "link") {
+        detail["fileLimitBytes"] = anonymous.0.into();
+    }
+    err(ErrorCode::Refused, message).with_detail(detail)
+}
+
+/// Whether an error is [`over_limit`]'s.
+pub(crate) fn is_over_limit(e: &Error) -> bool {
+    e.detail.as_ref().is_some_and(|d| d.get("shareLimit").is_some() || d["status"] == 413)
+}
+
+/// Crucible's own size refusal: "the pack is N bytes, over the M-byte limit", "N bytes is over the M-byte limit per file".
+fn size_refusal(message: &str) -> Option<Error> {
+    let (before, after) = message.split_once("over the ")?;
+    let (limit, rest) = after.split_once("-byte limit")?;
+    let bytes = before.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).next_back()?;
+    Some(over_limit(if rest.starts_with(" per file") { "file" } else { "pack" }, bytes.parse().ok()?, limit.parse().ok()?))
 }
 
 /// The service's refusal, in its own words (`{error, message}`), as a Kiln error.
 fn refusal(status: u16, body: &[u8]) -> Error {
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let kind = v.get("error").and_then(Value::as_str).unwrap_or("").to_string();
+    if (kind == "bad-index" || status == 413) && let Some(e) = v.get("message").and_then(Value::as_str).and_then(size_refusal) {
+        return e;
+    }
     let msg = v.get("message").and_then(Value::as_str).map(|s| s.chars().take(300).collect::<String>());
     let code = match (status, kind.as_str()) {
         (401, _) => ErrorCode::AuthFailed,
@@ -328,10 +407,11 @@ fn refusal(status: u16, body: &[u8]) -> Error {
         (_, Some(m)) => m,
         (ErrorCode::AuthFailed, None) => "Sign in with Discord to share. Your friends don't need to.".into(),
         (ErrorCode::NotFound, None) => "This pack is no longer on Crucible.".into(),
+        (_, None) if status == 413 => "Crucible refused this upload because it is too large. Save the pack as a file or share a smaller one.".into(),
         (_, None) => format!("Crucible refused that ({status})."),
     };
     let mut e = Error::new(code, message);
-    if !v.is_null() {
+    if status == 413 || !v.is_null() {
         e = e.with_detail(serde_json::json!({ "status": status, "service": v }));
     }
     e
@@ -340,7 +420,8 @@ fn refusal(status: u16, body: &[u8]) -> Error {
 impl<'a> Crucible<'a> {
     /// `version`: the launcher's (the User-Agent is `kiln-launcher/<version>` and nothing else).
     pub fn new(ep: &'a Endpoints, transport: &'a dyn Transport, version: &str) -> Crucible<'a> {
-        Crucible { ep, transport, session: None, owner_key: None, agent: format!("kiln-launcher/{version}") }
+        Crucible { ep, transport, session: None, owner_key: None, agent: format!("kiln-launcher/{version}"),
+            finish: (Duration::from_secs(10), Duration::from_secs(600)) }
     }
 
     /// The relay session key (the player's Discord sign-in): sent to the API only.
@@ -373,6 +454,15 @@ impl<'a> Crucible<'a> {
 
     /// One API call: JSON in, JSON out.
     pub fn call(&self, method: Method, path: &str, body: Option<&Value>, auth: bool) -> Result<Value> {
+        let resp = self.ask(method, path, body, auth).map_err(|e| if e.code == ErrorCode::Network || e.code == ErrorCode::Timeout { offline() } else { e })?;
+        if !(200..300).contains(&resp.status) {
+            return Err(refusal(resp.status, &resp.body));
+        }
+        serde_json::from_slice(&resp.body).map_err(|_| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))
+    }
+
+    /// [`Crucible::call`]'s request, and the answer as it came.
+    fn ask(&self, method: Method, path: &str, body: Option<&Value>, auth: bool) -> Result<net::Response> {
         let mut req = Request::new(method, format!("{}{path}", self.ep.api)).header("Accept", "application/json").max_response(4 * 1024 * 1024);
         if path.starts_with("/anonymous/") {
             let key = self.owner_key.as_deref().ok_or_else(|| err(ErrorCode::Refused, "This device does not hold the owner key for this link."))?;
@@ -386,11 +476,7 @@ impl<'a> Crucible<'a> {
         } else if matches!(method, Method::Post | Method::Put | Method::Patch) {
             req = req.json(&serde_json::json!({}));
         }
-        let resp = self.api_client()?.send(req).map_err(|e| if e.code == ErrorCode::Network || e.code == ErrorCode::Timeout { offline() } else { e })?;
-        if !(200..300).contains(&resp.status) {
-            return Err(refusal(resp.status, &resp.body));
-        }
-        serde_json::from_slice(&resp.body).map_err(|_| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))
+        self.api_client()?.send(req)
     }
 
     fn get<T: for<'de> Deserialize<'de>>(&self, path: &str, auth: bool) -> Result<T> {
@@ -489,6 +575,7 @@ impl<'a> Crucible<'a> {
             return Err(err(ErrorCode::HashMismatch, "A pack file is named by something that is no sha256. Nothing was downloaded."));
         }
         let url = self.file_url(given_url, role, &f.sha256)?;
+        crate::mod_size::room(dest, f.size, 0, false, 1)?;
         if let Some(d) = dest.parent() {
             std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
         }
@@ -535,9 +622,9 @@ impl<'a> Crucible<'a> {
     }
 
     /// Puts one file where Crucible's upload URL says, then tells Crucible it is done.
-    pub fn upload(&self, u: &Upload, path: &Path, sent: &mut dyn FnMut(u64)) -> Result<()> {
+    pub fn upload(&self, u: &Upload, path: &Path, sending: &mut Sending) -> Result<()> {
         use std::io::{Seek, SeekFrom};
-        let (have, size) = crate::hash::sha256_file(path)?;
+        let (have, size) = crate::hash::sha256_file_with(path, sending.progress)?;
         if have != u.sha256 || size != u.size {
             return Err(err(ErrorCode::HashMismatch, format!("{} changed since the share started; share again", path.display())));
         }
@@ -572,6 +659,7 @@ impl<'a> Crucible<'a> {
                 return Err(err(ErrorCode::Network, "Crucible sent an upload in parts that do not make up the file. Nothing was sent. Try again."));
             }
             for p in &u.parts {
+                sending.step()?;
                 let offset = (u64::from(p.part_number) - 1) * part_size;
                 let len = part_size.min(size.saturating_sub(offset));
                 let mut f = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
@@ -579,18 +667,55 @@ impl<'a> Crucible<'a> {
                 let r = put(&p.url, Body::Reader { reader: Box::new(std::io::Read::take(f, len)), len }, &BTreeMap::new())?;
                 let etag = r.header("etag").ok_or_else(|| err(ErrorCode::Network, "Crucible's storage did not confirm a part. Try again."))?.to_string();
                 parts.push(serde_json::json!({ "partNumber": p.part_number, "etag": etag }));
-                sent(len);
+                sending.sent += len;
             }
         } else {
             let url = u.url.as_deref().ok_or_else(|| err(ErrorCode::Network, "Crucible sent an upload without an address."))?;
             let f = std::fs::File::open(path).map_err(crate::util::io_at(path, "reading"))?;
             put(url, Body::File { file: f, len: size }, &u.headers)?;
-            sent(size);
+            sending.sent += size;
         }
         let body = if parts.is_empty() { serde_json::json!({}) } else { serde_json::json!({ "parts": parts }) };
         let prefix = if self.owner_key.is_some() { "/anonymous" } else { "" };
-        self.call(Method::Post, &format!("{prefix}/uploads/{}/complete", u.id), Some(&body), true)?;
-        Ok(())
+        self.complete(&format!("{prefix}/uploads/{}/complete", u.id), &body, u.multipart, sending)
+    }
+
+    /// Tells Crucible an upload is done. It puts a file sent in parts together and reads it whole before it answers,
+    /// which takes longer than the wait for an answer when the file is large; it goes on by itself meanwhile. So no
+    /// answer in time (or a proxy's 502 or 504) is asked again, and so is 409 `incomplete`, which it also says while it
+    /// is at work. Any 2xx is the end: the file is there, or Crucible finishes it alone.
+    fn complete(&self, path: &str, body: &Value, in_parts: bool, sending: &mut Sending) -> Result<()> {
+        let (pause, limit) = self.finish;
+        let started = Instant::now();
+        let unconfirmed = || err(ErrorCode::Busy, "Crucible has not confirmed a large file yet. Try again in a few minutes: only the files it still lacks are sent.")
+            .with_detail(serde_json::json!({ "uploadUnconfirmed": true }));
+        loop {
+            if sending.progress.canceled() { return Err(err(ErrorCode::Canceled, sending.canceled)); }
+            if in_parts {
+                if started.elapsed() >= limit { return Err(unconfirmed()); }
+                sending.say(CHECKING)?;
+            }
+            let answer = self.ask(Method::Post, path, Some(body), true);
+            // Cancel may have arrived while the call was in flight. Leave the pending version resumable.
+            if sending.progress.canceled() { return Err(err(ErrorCode::Canceled, sending.canceled)); }
+            let error = match answer {
+                Ok(r) if (200..300).contains(&r.status) => return Ok(()),
+                Ok(r) => {
+                    let incomplete = r.status == 409 && serde_json::from_slice::<Value>(&r.body).is_ok_and(|v| v["error"] == "incomplete");
+                    let e = refusal(r.status, &r.body);
+                    if !(incomplete || matches!(r.status, 502 | 504)) { return Err(e); }
+                    e
+                }
+                Err(e) if net::is_timeout(&e) => offline(),
+                Err(e) if e.code == ErrorCode::Network => return Err(offline()),
+                Err(e) => return Err(e),
+            };
+            if !in_parts {
+                return Err(error);
+            }
+            if started.elapsed().saturating_add(pause) >= limit { return Err(unconfirmed()); }
+            sending.wait(pause)?;
+        }
     }
 
     /// The anonymous install count (only when the player left "Count my installs" on).
@@ -953,13 +1078,13 @@ fn fetch_with(dirs: &DataDirs, c: &Crucible, version_id: &str, skip: &dyn Fn(&pa
     // saturating: sizes come from the index, and a wrapped sum would pass the limit
     let total: u64 = lacking.iter().map(|(_, f)| f.size).chain(ix.overrides.iter().map(|o| o.size.unwrap_or(0))).fold(0u64, u64::saturating_add);
     if total > MAX_PACK {
-        return Err(err(ErrorCode::Refused, "This pack is larger than Crucible allows (2 GB)."));
+        return Err(err(ErrorCode::Refused, format!("This pack is larger than {} GiB.", MAX_PACK >> 30)));
     }
     let mut got = 0u64;
     let (archives, _) = download_parts(dirs, c, &ix, &raw, &lacking, total, &mut got, progress)?;
     let blobs = override_blobs(dirs, c, &ix, &raw, &mut got)?;
     progress.report(Some(0.85), "checking the pack");
-    let done = pack::assemble_for(dirs, &ix, skip, &archives, &blobs, &out)?;
+    let done = pack::assemble_with(dirs, &ix, skip, &archives, &blobs, &out, progress)?;
     progress.report(Some(0.9), "pack checked");
     Ok((ix, done, got))
 }
@@ -968,17 +1093,23 @@ fn fetch_with(dirs: &DataDirs, c: &Crucible, version_id: &str, skip: &dyn Fn(&pa
 fn override_blobs(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, got: &mut u64) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut blobs = BTreeMap::new();
     let raw_overrides: Vec<Value> = raw.get("overrides").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut total = 0;
     for o in &ix.overrides {
         let dest = root(dirs).join("cache").join("b").join(&o.sha256);
         let f = StoredFile { sha256: o.sha256.clone(), size: o.size.unwrap_or(0), url: None };
         let url = raw_overrides.iter().find(|x| x.get("sha256").and_then(Value::as_str) == Some(&o.sha256)).and_then(|x| x.get("url")).and_then(Value::as_str);
-        if !(dest.is_file() && crate::hash::sha256_file(&dest).is_ok_and(|(h, _)| h == o.sha256)) {
+        if !(std::fs::metadata(&dest).is_ok_and(|m| m.is_file() && m.len() <= pack::MAX_OVERRIDE)
+            && crate::hash::sha256_file(&dest).is_ok_and(|(h, _)| h == o.sha256)) {
             if o.size.is_none() {
                 return Err(err(ErrorCode::Schema, format!("override {}: the index gives no size", o.path)));
             }
             c.download(url, "blob", &f, &dest, &mut |n| *got += n)?;
         }
-        blobs.insert(o.sha256.clone(), std::fs::read(&dest).map_err(crate::util::io_at(&dest, "reading"))?);
+        let bytes = pack::read_pack_override(&dest, &mut total)?;
+        if o.size.is_some_and(|n| n != bytes.len() as u64) || crate::hash::sha256_hex(&bytes) != o.sha256 {
+            return Err(err(ErrorCode::HashMismatch, format!("override {} does not match its index", o.path)));
+        }
+        blobs.insert(o.sha256.clone(), bytes);
     }
     Ok(blobs)
 }
@@ -1010,7 +1141,7 @@ pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool,
     let now: Vec<(String, StoredFile)> = lacking.iter().filter(|(id, _)| mods || is_layer(id)).cloned().collect();
     let total: u64 = now.iter().map(|(_, f)| f.size).chain(ix.overrides.iter().map(|o| o.size.unwrap_or(0))).fold(0u64, u64::saturating_add);
     if total > MAX_PACK {
-        return Err(err(ErrorCode::Refused, "This pack is larger than Crucible allows (2 GB)."));
+        return Err(err(ErrorCode::Refused, format!("This pack is larger than {} GiB.", MAX_PACK >> 30)));
     }
     let mut got = 0u64;
     let (archives, downloaded) = download_parts(dirs, c, &ix, &raw, &now, total, &mut got, progress)?;
@@ -1020,7 +1151,7 @@ pub fn fetch_update(dirs: &DataDirs, c: &Crucible, version_id: &str, mods: bool,
     // in the thin pack: the mods just downloaded (by their stored file: two kinds of mod may share an id)
     let carried = |m: &pack::PackMod| mods && m.file.as_ref().is_some_and(|f| now.iter().any(|(id, x)| id == &m.id && x.sha256 == f.sha256));
     let out = root(dirs).join("packs").join(format!("{version_id}.{}.{}.{}", crate::util::uuid_v4()?, if mods { "update" } else { "plan" }, pack::EXTENSION));
-    let file = pack::assemble_for(dirs, &ix, &|m| !carried(m), &archives, &blobs, &out)?;
+    let file = pack::assemble_with(dirs, &ix, &|m| !carried(m), &archives, &blobs, &out, progress)?;
     progress.report(Some(0.9), "pack checked");
     Ok(Thin { index: ix, file, downloaded, to_download: if mods { 0 } else { to_download } })
 }
@@ -1078,6 +1209,8 @@ fn download_parts(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, pa
     if progress.canceled() {
         return Err(err(ErrorCode::Canceled, "canceled"));
     }
+    let needed = jobs.iter().map(|j| j.file.size).fold(0u64, u64::saturating_add);
+    crate::mod_size::room(&root(dirs).join("cache"), needed, 0, false, jobs.len() as u64)?;
     let bytes = AtomicU64::new(*got);
     let (next, finished, ended) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
     let stop = AtomicBool::new(false);
@@ -1125,7 +1258,7 @@ fn download_parts(dirs: &DataDirs, c: &Crucible, ix: &PackIndex, raw: &Value, pa
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     });
-    let fetched: u64 = jobs.iter().map(|j| j.file.size).sum();
+    let fetched = needed;
     *got = bytes.load(Ordering::Relaxed);
     if let Some(e) = failed.into_inner().unwrap() {
         return Err(e);
@@ -1273,7 +1406,7 @@ pub fn repair(dirs: &DataDirs, c: &Crucible, pid: &str, progress: &mut dyn Progr
     let (archives, fetched) = download_parts(dirs, c, &ix, &raw, &lacking, total, &mut got, &mut Scaled { inner: progress, from: 0.0, to: 0.7 })?;
     progress.report(Some(0.6), "checking the files");
     let out = root(dirs).join("packs").join(format!("{vid}.repair.{}", pack::EXTENSION));
-    let done = pack::assemble_for(dirs, &ix, &parts.skip(), &archives, &parts.blobs, &out);
+    let done = pack::assemble_with(dirs, &ix, &parts.skip(), &archives, &parts.blobs, &out, progress);
     let r = done.and_then(|a| pack::repair_from(dirs, pid, &a.file, Some(&a.sha256), &mut Scaled { inner: progress, from: 0.6, to: 1.0 }));
     let _ = std::fs::remove_file(&out);
     Ok(pack::RepairResult { downloaded: fetched, ..r? })
@@ -1628,10 +1761,9 @@ fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<
     if req.game_builds.is_empty() {
         req.game_builds = builds;
     }
-    let built = pack::build_from(dirs, &src.profile, &src.config_dir, &req, &out, &mut Scaled { inner: progress, from: 0.0, to: 0.2 })?;
-    let result = archives(dirs, &built, progress);
-    let _ = std::fs::remove_file(&built.file);
-    result
+    let scratch = crate::library::TempDir::scratch(&out, "share")?;
+    let built = pack::build_from(dirs, &src.profile, &src.config_dir, &req, scratch.path(), &mut Scaled { inner: progress, from: 0.0, to: 0.2 })?;
+    archives(dirs, &built, progress)
 }
 
 /// The archives Crucible stores for a built pack (one per mod, the layer, each override), cached by sha256, and the
@@ -1644,11 +1776,12 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
         let mut total = 0u64;
         let cache = root(dirs).join("cache");
         let n = ix.mods.len().max(1);
+        let scratch = crate::library::TempDir::scratch(&cache.join("f"), "upload")?;
         for (i, m) in ix.mods.iter_mut().enumerate() {
             progress.report(Some(0.2 + i as f32 / n as f32 * 0.1), &format!("packing {}", m.name.clone().unwrap_or_else(|| m.id.clone())));
-            let tmp = cache.join("f").join(format!("new-{}-{}.zip", m.kind.as_str(), crate::hash::hex(&crate::util::random_bytes::<4>()?)));
+            let tmp = scratch.path().join("mod.zip");
             let lr = LibraryRef { kind: m.kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
-            let f = pack::mod_archive(dirs, &lr, &tmp)?;
+            let f = pack::mod_archive_with(dirs, &lr, &tmp, progress)?;
             let dest = cache.join("f").join(format!("{}.zip", f.sha256));
             crate::util::rename_replace(&tmp, &dest)?;
             total += f.size;
@@ -1656,9 +1789,10 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             m.file = Some(f);
         }
         let read = if ix.layer.is_some() {
-            let staging = crate::library::TempDir::new(&out, "share-layer")?;
+            let staging = crate::library::TempDir::scratch(&out, "share-layer")?;
             let r = pack::read(&built.file, Some(&built.sha256), Some(staging.path()))?;
-            let tmp = cache.join("l").join(format!("new-{}.zip", crate::hash::hex(&crate::util::random_bytes::<4>()?)));
+            let scratch = crate::library::TempDir::scratch(&cache.join("l"), "upload")?;
+            let tmp = scratch.path().join("layer.zip");
             let (f, hash) = pack::folder_archive(ModKind::Kiln, &staging.path().join(pack::LAYER_PATH), &tmp)?;
             if Some(&hash) != ix.layer.as_ref().map(|l| &l.hash) {
                 return Err(err(ErrorCode::Internal, "the pack layer's archive hashes differently from its index"));
@@ -1685,23 +1819,36 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             total += bytes.len() as u64;
             paths.insert(format!("blob:{}", o.sha256), dest);
         }
+        if total > crate::mod_size::SITE_UPLOAD {
+            return Err(over_limit("pack", total, crate::mod_size::SITE_UPLOAD));
+        }
         Ok(ShareFiles { index: ix, paths, total })
     })()
 }
 
 /// Sends what Crucible asked for (progress 0.35..0.95); the bytes it asked for.
 pub(crate) fn send(c: &Crucible, uploads: &[Upload], files: &ShareFiles, canceled: &str, progress: &mut dyn Progress) -> Result<u64> {
-    let to_send: u64 = uploads.iter().map(|u| u.size).sum();
-    let mut sent = 0u64;
+    let to_send = uploads.iter().try_fold(0u64, |n, u| n.checked_add(u.size))
+        .filter(|n| *n <= files.total)
+        .ok_or_else(|| err(ErrorCode::Network, "Crucible asked for more bytes than this pack contains. Nothing was sent."))?;
+    if progress.canceled() { return Err(err(ErrorCode::Canceled, canceled)); }
+    let mut sending = Sending::new(progress, to_send, canceled);
     for u in uploads {
-        if progress.canceled() {
-            return Err(err(ErrorCode::Canceled, canceled));
-        }
         let path = files.paths.get(&format!("{}:{}", u.role, u.sha256)).ok_or_else(|| err(ErrorCode::Internal, format!("Crucible asked for a file this pack does not have ({})", u.sha256)))?;
-        progress.report(Some(0.35 + sent as f32 / to_send.max(1) as f32 * 0.6), &format!("uploading {} of {}", crate::util::human_size(sent), crate::util::human_size(to_send)));
-        c.upload(u, path, &mut |n| sent += n)?;
+        sending.step()?;
+        c.upload(u, path, &mut sending)?;
     }
     Ok(to_send)
+}
+
+/// What Crucible takes without an account, checked before anything is sent. `link`: the pack has such a link already.
+fn anonymous_size(files: &ShareFiles, link: bool) -> Result<()> {
+    let (file, pack) = crate::mod_size::SITE_ANONYMOUS;
+    let large = file_list(&files.index).iter().any(|f| f["size"].as_u64().is_some_and(|n| n > file));
+    if large || files.total > pack {
+        return Err(over_limit(if link { "link" } else { "signIn" }, files.total, pack));
+    }
+    Ok(())
 }
 
 /// Every file of an upload index for `POST /uploads`.
@@ -1781,7 +1928,7 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
         if !c.signed_in() { return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to update this account-owned share.")); }
         None
     };
-    let scoped = Crucible { ep: c.ep, transport: c.transport, session: if anonymous { None } else { c.session.clone() }, owner_key: owner.as_ref().map(|o| o.key.clone()), agent: c.agent.clone() };
+    let scoped = Crucible { ep: c.ep, transport: c.transport, session: if anonymous { None } else { c.session.clone() }, owner_key: owner.as_ref().map(|o| o.key.clone()), agent: c.agent.clone(), finish: c.finish };
     let c = &scoped;
     let prefix = if anonymous { "/anonymous" } else { "" };
     let mut expired_fallback = None;
@@ -1801,6 +1948,9 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
         (ShareFiles { index: r.index.clone(), paths: files.paths, total: files.total }, answer)
     } else {
         let files = prepare(dirs, src, title, rec.as_ref(), game, progress)?;
+        if anonymous {
+            anonymous_size(&files, rec.is_some())?;
+        }
         let body = serde_json::json!({ "index": files.index, "title": title.filter(|t| !t.trim().is_empty()).map(str::to_string).unwrap_or_else(|| files.index.name.clone()) });
         progress.report(Some(0.32), "asking Crucible for upload slots");
         let answer = match &rec {
@@ -1811,7 +1961,7 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
                     a
                 }
                 // the pack was deleted or expired on Crucible: share it as a new one
-                Err(e) if !anonymous && matches!(e.code, ErrorCode::NotFound | ErrorCode::Refused) => {
+                Err(e) if !anonymous && matches!(e.code, ErrorCode::NotFound | ErrorCode::Refused) && !is_over_limit(&e) => {
                     serde_json::from_value(c.call(Method::Post, "/quickshare", Some(&body), true)?).map_err(|_| err(ErrorCode::Network, "Crucible sent an answer Kiln cannot read."))?
                 }
                 Err(e) => return Err(e),
@@ -1822,10 +1972,11 @@ fn share_source(dirs: &DataDirs, c: &Crucible, src: &ShareSource, title: Option<
                     // Only a rejected session on a NEW private link may fall back. Bans, moderation, budgets and
                     // all existing account-owned updates keep their refusal; no anonymous reset of an old pack.
                     Err(e) if !anonymous && e.code == ErrorCode::AuthFailed => {
+                        anonymous_size(&files, false)?;
                         let o = ownership::Owner { pack: None, key: crate::hash::hex(&crate::util::random_bytes::<32>()?) };
                         ownership::retire(dirs, &c.ep.api, key)?;
                         ownership::save(dirs, &c.ep.api, key, &o)?;
-                        let ac = Crucible { ep: c.ep, transport: c.transport, session: None, owner_key: Some(o.key.clone()), agent: c.agent.clone() };
+                        let ac = Crucible { ep: c.ep, transport: c.transport, session: None, owner_key: Some(o.key.clone()), agent: c.agent.clone(), finish: c.finish };
                         let v = ac.call(Method::Post, "/anonymous/quickshare", Some(&body), true)?;
                         owner = Some(o);
                         expired_fallback = Some(ac);

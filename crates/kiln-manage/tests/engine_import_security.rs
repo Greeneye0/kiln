@@ -25,8 +25,8 @@ fn direct_library_call_refuses_oversized_and_deep_engine_folders() {
     let t = tmp("limits");
     let src = t.0.join("set");
     set_mod(&src, "setmod", "1.0.0");
-    let huge = src.join("huge");
-    std::fs::File::create(&huge).unwrap().set_len(quick::MAX_IMPORT_FILE + 1).unwrap();
+    let huge = src.join("huge.dll");
+    std::fs::File::create(&huge).unwrap().set_len((512 << 20) + 1).unwrap();
     let dirs = DataDirs::at(t.0.join("data"));
     assert!(library::import(&dirs, &[src.clone()], &mut NoProgress).is_err());
     assert!(library::detect(&src).is_err());
@@ -248,13 +248,12 @@ fn direct_library_zip_limits_and_links_are_refused_before_extraction() {
     let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
     z.start_file("init.lua", zip::write::SimpleFileOptions::default()).unwrap();
     std::io::Write::write_all(&mut z, b"return {}").unwrap();
-    z.start_file("extra.bin", zip::write::SimpleFileOptions::default()).unwrap();
+    z.start_file("asset.bin", zip::write::SimpleFileOptions::default()).unwrap();
     std::io::Write::write_all(&mut z, b"x").unwrap();
     z.finish().unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
-    let cds: Vec<usize> = bytes.windows(4).enumerate().filter(|(_, w)| *w == b"PK\x01\x02").map(|(i, _)| i).collect();
-    assert_eq!(cds.len(), 2);
-    for cd in cds {
+    let entries: Vec<_> = bytes.windows(4).enumerate().filter(|(_, x)| *x == b"PK\x01\x02").map(|(i, _)| i).collect();
+    for cd in entries {
         bytes[cd + 24..cd + 28].copy_from_slice(&(3u32 << 30).to_le_bytes());
     }
     std::fs::write(&path, bytes).unwrap();

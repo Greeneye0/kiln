@@ -478,7 +478,7 @@ pub fn build_test_exe_with_functions(functions: &[(u32, u32)]) -> Vec<u8> {
 
 /// Exported names of a PE DLL.
 pub fn exports(path: &Path) -> Result<Vec<String>> {
-    let b = std::fs::read(path).map_err(crate::util::io_at(path, "reading"))?;
+    let b = crate::quick::read_in_memory(path)?;
     parse(&b).map(|p| p.exports).map_err(|e| Error::new(e.code, format!("{}: {}", path.display(), e.message)))
 }
 

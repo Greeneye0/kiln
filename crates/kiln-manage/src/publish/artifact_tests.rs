@@ -102,25 +102,10 @@ fn bombs() {
     // a small repetitive file is no bomb
     let small = vec![b'a'; 32 * 1024];
     assert!(reason(&d, &managed(&[("good-mod/assets/small.txt", Box::leak(small.into_boxed_slice()))])).starts_with("PASSED"));
-    // a member over the size limit: incompressible enough to get past the ratio rule first
-    let mut big = vec![0u8; (policy::MAX_MEMBER_BYTES + 1) as usize];
-    let mut x = 0x9E3779B97F4A7C15u64;
-    for chunk in big.chunks_mut(8) {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        let b = x.to_le_bytes();
-        chunk.copy_from_slice(&b[..chunk.len()]);
-    }
-    let path = d.0.join("huge.zip");
-    let mut w = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-    let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    w.start_file("good-mod/kiln.mod.json", stored).unwrap();
-    w.write_all(MANIFEST.as_bytes()).unwrap();
-    w.start_file("good-mod/assets/huge.bin", stored).unwrap();
-    w.write_all(&big).unwrap();
-    w.finish().unwrap();
-    assert_eq!(reason_of(&audit(&path, &AuditInput::default()).unwrap_err()), Some("member-too-large"));
+    // Exercise the counter used for declared and actual sizes without allocating tens of GiB.
+    let name = "good-mod/assets/huge.bin";
+    check_member_size(name, policy::MAX_MEMBER_BYTES).unwrap();
+    assert_eq!(reason_of(&check_member_size(name, policy::MAX_MEMBER_BYTES + 1).unwrap_err()), Some("member-too-large"));
 }
 
 #[test]
@@ -330,12 +315,17 @@ fn nested_native_manifests_and_case_insensitive_file_parents_are_refused() {
     assert_eq!(reason(&d, &managed(&[("good-mod/LOCALE", b"file collides with locale folder")])), "duplicate-name");
 }
 
+#[cfg(unix)] // Extending the empty fixture makes a hole. Avoid writing 2 GiB on Windows.
 #[test]
 fn an_oversized_source_is_refused_before_normalization_or_copy() {
     let d = Dir::new();
     let path = d.0.join("oversized.zip");
     std::fs::File::create(&path).unwrap().set_len(policy::MAX_ZIP_BYTES + 1).unwrap();
-    assert_eq!(reason_of(&normalize_root(&path, &d.0.join("normalized.zip")).unwrap_err()), Some("too-large"));
+    use std::os::unix::fs::MetadataExt;
+    assert_eq!(path.metadata().unwrap().blocks(), 0);
+    let err = normalize_root(&path, &d.0.join("normalized.zip")).unwrap_err();
+    assert_eq!(reason_of(&err), Some("too-large"));
+    assert!(err.message.contains("GitHub") && err.message.contains("under 2 GiB"));
     assert!(!d.0.join("normalized.zip").exists());
 }
 
@@ -364,4 +354,31 @@ fn native_plugins_cannot_be_published_as_kiln_mod_packages() {
     let package = d.zip("native.kiln", &[("native.json", NATIVE.as_bytes()), ("native-mod.dll", b"MZ own code")]);
     let wrapper = d.zip("release.zip", &[("native.kiln", &std::fs::read(package).unwrap())]);
     assert!(audit(&wrapper, &AuditInput::default()).is_err());
+}
+
+#[test]
+fn pack_review_publish_ratio_checks_the_remainder() {
+    let d = Dir::new();
+    let zip = d.zip("ratio.zip", &[("payload", &vec![0; 66_001])]);
+    let mut a = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+    let e = Entry { index: 0, name: "payload".into(), is_dir: false, compressed: 660 };
+    let result = read_member(&mut a, &e, &mut 0, false);
+    assert_eq!(result.err().as_ref().and_then(reason_of), Some("ratio"));
+}
+
+#[test]
+fn pack_review_publish_stops_at_the_declared_length() {
+    let d = Dir::new();
+    let zip = d.zip("short.zip", &[("payload", &vec![0; 1 << 20])]);
+    let mut bytes = std::fs::read(&zip).unwrap();
+    let at = bytes.windows(4).position(|b| b == b"PK\x01\x02").unwrap();
+    bytes[at + 24..at + 28].copy_from_slice(&1u32.to_le_bytes());
+    std::fs::write(&zip, bytes).unwrap();
+    let mut a = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+    let e = list(&mut a).unwrap().pop().unwrap();
+    let mut total = 0;
+    let result = read_member(&mut a, &e, &mut total, false);
+    // A ZIP decoder can also report a bad stream before it returns the extra byte.
+    assert!(matches!(result.err().as_ref().and_then(reason_of), Some("size-mismatch" | "zip-unreadable")));
+    assert!(total <= 1);
 }
