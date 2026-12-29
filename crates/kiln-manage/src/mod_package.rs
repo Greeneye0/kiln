@@ -76,14 +76,13 @@ pub(crate) fn place_with(src: &Path, rec: &crate::library::ImportRecord, dst: &P
     if dst.is_file() && crate::hash::sha256_file_with(dst, progress)?.0 == hash { return Ok((hash, false)); }
     let size = std::fs::metadata(src.join(name))?.len();
     crate::mod_size::file_size(size)?;
-    #[cfg(feature = "zip")]
-    {
+    let tmp = crate::library::TempDir::scratch_checked(dst.parent().unwrap(), "kiln-place", || {
+        #[cfg(feature = "zip")]
         let (bytes, files) = game_space(&src.join(name), size, progress)?;
-        crate::mod_size::room(dst, bytes, 0, false, files)?;
-    }
-    #[cfg(not(feature = "zip"))]
-    crate::mod_size::room(dst, size, 0, false, 1)?;
-    let tmp = crate::library::TempDir::scratch(dst.parent().unwrap(), "kiln-place")?;
+        #[cfg(not(feature = "zip"))]
+        let (bytes, files) = (size, 1);
+        crate::mod_size::room(dst, bytes, 0, false, files)
+    })?;
     let staged = tmp.path().join("payload");
     let mut file = std::fs::File::create_new(&staged)?;
     crate::task::stream(std::fs::File::open(src.join(name))?, &mut file, size, progress, "Copying to the game")?;
@@ -1329,8 +1328,7 @@ pub(crate) fn stage_with(path: &Path, parent: &Path, progress: &mut dyn crate::t
     let input = std::fs::File::open(path)?;
     let size = input.metadata()?.len();
     crate::mod_size::file_size(size)?;
-    let tmp = crate::library::TempDir::scratch(parent, "kiln-mod-package")?;
-    copy_room(parent, size, reserved)?;
+    let tmp = crate::library::TempDir::scratch_checked(parent, "kiln-mod-package", || copy_room(parent, size, reserved))?;
     let snapshot = tmp.path().join(".package");
     crate::task::stream(input, std::fs::File::create_new(&snapshot)?, size, progress, "Copying mod")?;
     let inspected = inspect_progress(&snapshot, InspectMode::VerifyOnly { capture_manifest: true }, &|| false, progress)?;

@@ -2423,13 +2423,20 @@ impl TempDir {
     /// Large disposable payloads. Reclaim leftovers from a stopped process on the next attempt.
     #[doc(hidden)]
     pub fn scratch(parent: &Path, tag: &str) -> Result<TempDir> {
+        Self::scratch_checked(parent, tag, || Ok(()))
+    }
+
+    /// Free old scratch space before measuring the drive, without creating a missing
+    /// destination or any new files until the preflight succeeds.
+    pub(crate) fn scratch_checked(parent: &Path, tag: &str, preflight: impl FnOnce() -> Result<()>) -> Result<TempDir> {
         use std::io::Write;
         if tag.is_empty() || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             return Err(Error::invalid("invalid scratch folder tag"));
         }
         let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
-        std::fs::create_dir_all(parent).map_err(io(parent, "creating"))?;
         reclaim_scratch(parent, tag);
+        preflight()?;
+        std::fs::create_dir_all(parent).map_err(io(parent, "creating"))?;
         let name = format!(".{tag}-{}", crate::hash::hex(&crate::util::random_bytes::<16>()?));
         let path = parent.join(&name);
         let mut builder = std::fs::DirBuilder::new();
