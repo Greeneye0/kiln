@@ -52,8 +52,9 @@ profile, would run anything left in `greeneye/`); a copy whose own files the pla
 under that name with a mod in it, or holding the same mod (the same `mod.json` id), is never touched: the profile then
 names the Library entry, as for a play-once start with another version. A folder under that name that holds only files
 a mod wrote (no manifest, no code: the settings a player kept from a hand install) takes Kiln's copy and keeps those
-files in it. The profile also names the Library entry of a mod Kiln could not place (an id that is no safe
-Windows folder name, a linked `greeneye` folder, a changed or unreadable Library entry, a copy that could not be
+files in it; where the mod has written a newer file of the same name into its Library entry since, the newer one goes on
+and the older one waits in `kiln/kept-mod-files/greeneye/<id>/` as `<name>.kept-1`. The profile also names the Library
+entry of a mod Kiln could not place (an id that is no safe Windows folder name, a linked `greeneye` folder, a changed or unreadable Library entry, a copy that could not be
 published): the launcher shows a warning with the reason (a copy that stays in `greeneye/` is listed as kept), and the
 other mods, the profile switch and Play go on. When publishing the copy fails after the files were moved out of the
 Library entry (below), they go back into the entry the mod then runs from. The forms `profile.json` gets for a
