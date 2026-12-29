@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The rules of CreatureRef.MoveAlong (kiln#511) on a small world: one creature that is put where a test wants it.
 using Kiln;
+using Kiln.TestKit;
 using Xunit;
 
 namespace Kiln.CreaturesTests;
 
+[Collection("UnreadableValue")]
 public sealed class MovingTests
 {
     private sealed class Game : IMoveGame
@@ -16,17 +18,32 @@ public sealed class MovingTests
         public bool Refuse, NoWaypoint, Clear = true, CalmWorks = true;
         public double Keeps = 3;
         public int Leases, Released, Calms;
+        public readonly Dictionary<uint, ulong> Serials = [];
+        public EntityRef Capture(EntityId e) => At.ContainsKey(e.Value) ? new(e, Serials.GetValueOrDefault(e.Value, 1UL)) : default;
+        public bool Current(EntityRef e) => !e.IsNone && Capture(e.Id) == e;
+        public bool SpawnFails, ReleaseFails;
+        public EntityId LeaseFails;
+        public int Errors;
+        public void Warn(CreatureMove m, Exception ex) => Errors++;
+        public ulong CircleOwner { get; set; }
+        public ulong CircleOf(EntityId e) => CircleOwner;
+        public void StopCircle(CreatureMove m) => CircleOwner = 0;
         public uint LastWaypoint = 5000;
         public readonly List<string> Log = [];
 
-        public MoveBody? Read(EntityId e) => e.Equals(E) || e.Value == 2000 ? Body : null;
+        public MoveBody? Read(EntityId e) => e.Equals(E) || e.Value == 2001 ? Body : null;
         public bool IsPlayer(EntityId e) => e.Value == 1;
         public WorldPosition? Position(EntityId e) => At.TryGetValue(e.Value, out var p) ? p : null;
         public ulong Acquire(CreatureMove m, out string? why) { why = Refuse ? "another mod moves it" : null; return Refuse ? 0 : (ulong)++Leases; }
-        public MoveLease Lease(CreatureMove m) => State;
-        public void Release(CreatureMove m) => Released++;
+        public MoveLease Lease(CreatureMove m) => m.Creature == LeaseFails ? throw new InvalidOperationException("lease") : State;
+        public void Release(CreatureMove m)
+        {
+            Released++;
+            if (ReleaseFails) throw new InvalidOperationException("release");
+        }
         public EntityId SpawnWaypoint(WorldPosition at)
         {
+            if (SpawnFails) throw new InvalidOperationException("spawn");
             if (NoWaypoint) return EntityId.None;
             At[++LastWaypoint] = at;
             return new EntityId(LastWaypoint);
@@ -130,7 +147,7 @@ public sealed class MovingTests
         Pass(0.5);
         Pass(14);
         Assert.False(m.Ended);
-        _g.Body = _g.Body!.Value with { State = EnemyState.Combat };
+        _g.Body = _g.Body!.Value with { State = EnemyState.Combat, Target = new EntityId(1) };
         Pass(60);
         Assert.False(m.Ended);
         _g.Body = _g.Body!.Value with { State = EnemyState.Idle };
@@ -295,9 +312,11 @@ public sealed class MovingTests
     public void It_does_not_stroll_while_it_is_on_a_move_and_may_again_afterwards()
     {
         var m = Go(null, 20);
+        Pass(0.1);
         Assert.False(_g.Strolls);
         var second = Go(null, 40);
         Assert.True(m.Ended);
+        Pass(0.1);
         Assert.False(_g.Strolls);
         _moves.Cancel(second);
         Assert.True(_g.Strolls);
@@ -468,15 +487,177 @@ public sealed class MovingTests
     }
 
     [Fact]
-    public void Code_that_waits_for_the_end_may_start_the_next_move_at_once()
+    public void A_mod_awaiting_cancellation_can_replace_the_new_order_on_its_next_tick()
     {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var mod = kiln.Load<CreatureSpawnCommandTests.EmptyTestMod>(new ModManifest("move-again"));
+        kiln.Step();
         CreatureMove? next = null;
-        var m = Go(null, 20);
-        m.Completion.ContinueWith(_ => next = Try(null, 40).Move, TaskContinuationOptions.ExecuteSynchronously);
-        _g.Put(20);
-        Pass(0.1);
+        async Task Again(CreatureMove first)
+        {
+            if (await first.Completion == MoveEnd.Cancelled) next = Go(null, 60);
+        }
+        var waiting = kiln.As(mod, () => Again(Go(null, 20)));
+        var second = kiln.As(mod, () => Go(null, 40));
+        Assert.Null(next);
+        Assert.Same(second, _moves.Of(E));
+        kiln.Step();
+        Assert.True(waiting.IsCompletedSuccessfully);
         Assert.NotNull(next);
         Assert.False(next.Ended);
+        Assert.Equal(MoveEnd.Cancelled, EndOf(second));
+        Assert.Same(next, _moves.Of(E));
         Assert.Equal(1, _moves.Count);
+    }
+
+    [Fact]
+    public void Another_mod_cannot_replace_the_move()
+    {
+        var first = Go(null, 20);
+        var r = _moves.Begin(E, [P(40)], MoveAlongOptions.Default, Creatures.OwnerKey.Named("other"));
+        Assert.False(r.Ok);
+        Assert.Same(first, _moves.Of(E));
+        Assert.Equal(1, _g.Leases);
+    }
+
+    [Fact]
+    public void A_failed_replacement_leaves_the_first_order_and_its_lease_alone()
+    {
+        var first = Go(null, 20);
+        Pass(0.1);
+        _g.NoWaypoint = true;
+        Assert.False(Try(null, 40).Ok);
+        Assert.Same(first, _moves.Of(E));
+        Assert.Equal((1, 0, false), (_g.Leases, _g.Released, _g.Strolls));
+        Assert.Equal(["guard 5001"], _g.Log);
+    }
+
+    [Fact]
+    public void A_thrown_spawn_gives_the_lease_back()
+    {
+        _g.SpawnFails = true;
+        Assert.Throws<InvalidOperationException>(() => Go(null, 20));
+        Assert.Equal(_g.Leases, _g.Released);
+        Assert.Equal(0, _moves.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_broken_service_call_does_not_strand_this_or_the_next_move(bool read)
+    {
+        var first = Go(null, 20);
+        var other = new EntityId(2001);
+        _g.At[other.Value] = P(10);
+        var second = _moves.Begin(other, [P(10)], MoveAlongOptions.Default, Mod).Move!;
+        if (read) _g.LeaseFails = E;
+        else _g.ReleaseFails = true;
+        _g.Put(20);
+        Pass(0.1);
+        Assert.Equal(read ? MoveEnd.Stuck : MoveEnd.Arrived, EndOf(first));
+        Assert.Equal(MoveEnd.Arrived, EndOf(second));
+        Assert.Equal((0, 2), (_moves.Count, _g.Released));
+        Assert.Equal(read ? 1 : 2, _g.Errors);
+    }
+
+    [Fact]
+    public void World_stop_cleans_up_even_when_the_lease_cannot_be_read()
+    {
+        var m = Go(null, 20);
+        _g.LeaseFails = E;
+        _moves.Drop(null);
+        Assert.Equal(MoveEnd.Cancelled, EndOf(m));
+        Assert.Equal((1, 0), (_g.Released, _moves.Count));
+        Assert.False(_g.At.ContainsKey(5001));
+    }
+
+    [Fact]
+    public void A_reused_id_is_neither_guarded_nor_attacked_even_at_the_same_place()
+    {
+        _g.At[77] = _g.At[1] = P(10);
+        _g.Body = _g.Body!.Value with { Guard = new EntityId(77), Target = new EntityId(1) };
+        var m = Go(new() { Fights = MoveFights.Resume }, 20);
+        _g.Serials[77] = _g.Serials[1] = _g.Serials[5001] = 2;
+        _g.Put(20);
+        Pass(0.1);
+        Assert.DoesNotContain("guard 77", _g.Log);
+        Assert.DoesNotContain("attack 1", _g.Log);
+        Assert.DoesNotContain("destroy 5001", _g.Log);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    [Fact]
+    public void A_new_player_in_the_slot_during_Resume_gets_no_threat()
+    {
+        var m = ArrivedWithATarget();
+        _g.Serials[1] = 2;
+        Pass(1.1);
+        Assert.Empty(_g.Log);
+        Assert.Equal(0, _g.Remembered);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+    }
+
+    [Fact]
+    public void A_creature_tamed_while_resuming_does_not_attack()
+    {
+        var m = ArrivedWithATarget();
+        _g.Body = _g.Body!.Value with { Ally = true };
+        Pass(1.1);
+        Assert.Equal(MoveEnd.Cancelled, EndOf(m));
+        Assert.Equal(0, _g.Remembered);
+    }
+
+    [Fact]
+    public void The_stroll_layer_waits_for_control_and_comes_off_during_a_ride()
+    {
+        _g.State = new(MoveLeaseState.Pending);
+        Go(null, 20);
+        Pass(1);
+        Assert.True(_g.Strolls);
+        _g.State = new(MoveLeaseState.Active, 1);
+        Pass(1);
+        Assert.False(_g.Strolls);
+        _g.State = new(MoveLeaseState.Preempted, 2);
+        Pass(1);
+        Assert.True(_g.Strolls);
+    }
+
+    [Fact]
+    public void Circling_without_a_target_is_no_fight()
+    {
+        var m = Go(null, 50);
+        _g.Body = _g.Body!.Value with { State = EnemyState.Circling };
+        Pass(16);
+        Assert.Equal(MoveEnd.Stuck, EndOf(m));
+    }
+
+    [Fact]
+    public void Only_an_accepted_move_replaces_its_mods_circle()
+    {
+        _g.CircleOwner = Creatures.OwnerKey.Named("other").Native;
+        Assert.False(Try(null, 20).Ok);
+        _g.CircleOwner = Mod.Native;
+        _g.NoWaypoint = true;
+        Assert.False(Try(null, 20).Ok);
+        Assert.Equal(Mod.Native, _g.CircleOwner);
+        _g.NoWaypoint = false;
+        Go(null, 20);
+        Assert.Equal(0UL, _g.CircleOwner);
+    }
+
+    [Fact]
+    public void A_move_at_clock_zero_still_finishes_Resume_and_releases_the_hold()
+    {
+        _g.NowMs = 0;
+        _g.At[1] = P(5);
+        _g.Body = _g.Body!.Value with { Target = new EntityId(1) };
+        var m = Go(new() { Fights = MoveFights.Resume }, 0);
+        Pass(0);
+        Pass(0.1);
+        Pass(5);
+        Assert.Equal(MoveEnd.Arrived, EndOf(m));
+        Assert.Equal((1, 1), (_g.Remembered, _g.Forgot));
+        Assert.Single(_g.Log, line => line == "home 0");
     }
 }
