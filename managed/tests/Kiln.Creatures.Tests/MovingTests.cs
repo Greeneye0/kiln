@@ -177,6 +177,16 @@ public sealed class MovingTests
     }
 
     [Fact]
+    public void A_ride_that_came_and_went_between_two_steps_still_gets_the_order_sent_again()
+    {
+        Go(null, 50);
+        Pass(0.1);
+        _g.State = new(MoveLeaseState.Active, 3);
+        Pass(0.1);
+        Assert.Equal(["guard 5001", "guard 5001"], _g.Log);
+    }
+
+    [Fact]
     public void How_the_lease_ends_says_how_the_move_ended()
     {
         foreach (var (lease, end) in new[]

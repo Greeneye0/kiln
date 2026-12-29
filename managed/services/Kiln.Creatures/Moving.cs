@@ -213,8 +213,7 @@ internal sealed class Moves(IMoveGame game)
         {
             // the new move takes over what the creature did before the old one
             (m.PriorGuard, m.PriorTarget) = (old.PriorGuard, c.Target.IsNone ? old.PriorTarget : c.Target);
-            old.PriorGuard = EntityId.None;
-            End(old, MoveEnd.Cancelled, false);
+            End(old, MoveEnd.Cancelled, write: false);
         }
         if (o.TimeLimit > TimeSpan.Zero) m.Until = now + (long)o.TimeLimit.TotalMilliseconds;
         if (!Place(m, now, fresh: true))
