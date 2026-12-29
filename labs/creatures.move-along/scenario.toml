@@ -9,7 +9,7 @@ touches = ["managed/services/Kiln.Creatures/**", "managed/services/Kiln.Creature
 [server]
 new = true
 mods = ["lab-agent", "move-along-lab"]
-rows = ["kiln.labbot", "labbot.join", "spawn.create", "spawn.destroy", "creatures.commands", "creature_control", "queries.ground"]
+rows = ["kiln.labbot", "labbot.join", "spawn.create", "spawn.destroy", "creatures.commands", "kiln.creature_control", "queries.ground"]
 
 [[player]]
 name = "Ada"
