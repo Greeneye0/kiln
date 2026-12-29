@@ -249,7 +249,7 @@ pub fn read_source(dir: &Path) -> Result<PackSource> {
 
 pub fn write_source(dir: &Path, s: &PackSource) -> Result<()> {
     std::fs::create_dir_all(dir).map_err(crate::util::io_at(dir, "creating"))?;
-    crate::util::write_json_atomic(&dir.join(SOURCE_FILE), s)
+    super::write_record(&dir.join(SOURCE_FILE), s)
 }
 
 static SOURCE_CHANGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -312,7 +312,7 @@ fn write_layer_manifest(dir: &Path, s: &PackSource) -> Result<()> {
     });
     let mut text = serde_json::to_string_pretty(&v)?;
     text.push('\n');
-    crate::util::write_atomic(&m, text.as_bytes())
+    crate::util::write_atomic_exclusive(&m, text.as_bytes())
 }
 
 /// What a new pack starts from.
@@ -387,7 +387,7 @@ fn init_with(dirs: &DataDirs, dir: &Path, id: String, name: String, profile: &cr
     let path = dir.join(SOURCE_FILE);
     let temp = dir.join(format!(".{SOURCE_FILE}.{}", crate::util::uuid_v4()?));
     let _one = SOURCE_CHANGE.lock().unwrap_or_else(|e| e.into_inner());
-    crate::util::write_json_atomic(&temp, &s)?;
+    super::write_record(&temp, &s)?;
     crate::util::rename_no_replace_new(&temp, &path).inspect_err(|_| { let _ = std::fs::remove_file(&temp); })?;
     // Only this call's source may go if the rest of the setup fails.
     write_layer_manifest(dir, &s).and_then(|_| open(dirs, dir)).inspect_err(|_| {
@@ -680,7 +680,7 @@ pub fn set_credits(dirs: &DataDirs, dir: &Path, credits: &BTreeMap<String, Credi
         }
         clean.insert(id.clone(), Credit { author, source, match_kind: c.match_kind.clone() });
     }
-    crate::util::write_json_atomic(&dir.join(CREDITS_FILE), &clean)?;
+    super::write_record(&dir.join(CREDITS_FILE), &clean)?;
     open(dirs, dir)
 }
 
@@ -1344,7 +1344,7 @@ pub fn layer_write(dir: &Path, path: &str, text: &str) -> Result<()> {
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(crate::util::io_at(d, "creating"))?;
     }
-    crate::util::write_atomic(&p, text.as_bytes())
+    crate::util::write_atomic_exclusive(&p, text.as_bytes())
 }
 
 pub fn layer_delete(dir: &Path, path: &str) -> Result<()> {

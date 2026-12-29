@@ -422,6 +422,24 @@ fn assert_still_v1(dirs: &DataDirs, ip: &str, alpha: &[u8]) {
 }
 
 #[test]
+fn update_and_undo_recover_the_base_and_leave_unrelated_siblings_alone() {
+    let t = tmp("undo-staging");
+    let (dirs, ip, v2) = installed_and_v2(&t);
+    let dir = dirs.profile(&ip);
+    let pd = dir.join(pack::INSTANCE_DIR);
+    let sentinels = ["pack/base.tmp/file", "pack/undo.new/file", "pack/instance.json.tmp",
+        "config/alpha.json.tmp", "config.undo-old/file"];
+    for path in sentinels { put(&dir, path, b"keep"); }
+    let alpha = std::fs::read(dir.join("config/alpha.json")).unwrap();
+    std::fs::rename(pd.join("base"), pd.join("base.old")).unwrap();
+    pack::update(&dirs, &update_of(&ip, &v2.file), &mut NoProgress).unwrap();
+    for path in sentinels { assert_eq!(std::fs::read(dir.join(path)).unwrap(), b"keep", "{path}"); }
+    pack::undo(&dirs, &ip).unwrap();
+    assert_still_v1(&dirs, &ip, &alpha);
+    for path in sentinels { assert_eq!(std::fs::read(dir.join(path)).unwrap(), b"keep", "{path}"); }
+}
+
+#[test]
 fn an_update_that_cannot_merge_a_file_changes_nothing() {
     let t = tmp("upfail1");
     let (dirs, ip, v2) = installed_and_v2(&t);

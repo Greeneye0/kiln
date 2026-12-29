@@ -70,6 +70,19 @@ fn studio_of(dirs: &DataDirs, src: &Path) -> studio::Studio {
 }
 
 #[test]
+fn studio_saves_leave_existing_temp_files_alone() {
+    let t = tmp("studio-siblings");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    put(&st.dir, "kiln-pack.json.tmp", b"keep");
+    put(&st.dir, "layer/content/items.json.tmp", b"keep");
+    studio::write_source(&st.dir, &st.source).unwrap();
+    studio::layer_write(&st.dir, "content/items.json", "{}").unwrap();
+    assert_eq!(std::fs::read(st.dir.join("kiln-pack.json.tmp")).unwrap(), b"keep");
+    assert_eq!(std::fs::read(st.dir.join("layer/content/items.json.tmp")).unwrap(), b"keep");
+}
+
+#[test]
 fn a_pack_starts_from_a_profile_or_empty_and_ids_stay_unique() {
     let t = tmp("create");
     let dirs = DataDirs::at(t.0.join("data"));

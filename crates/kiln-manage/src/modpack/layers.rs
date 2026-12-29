@@ -68,10 +68,11 @@ fn manifest_text(pid: &str, load_after: &[String]) -> Result<String> {
 pub fn ensure(dirs: &DataDirs, pid: &str) -> Result<PathBuf> {
     crate::profile::get(dirs, pid)?;
     let d = local_dir(dirs, pid);
+    super::pack::recover_dir(&d)?;
     std::fs::create_dir_all(d.join(CONTENT_DIR)).map_err(crate::util::io_at(&d, "creating"))?;
     let m = d.join(crate::hash::MOD_MANIFEST);
     if !m.is_file() {
-        crate::util::write_atomic(&m, manifest_text(pid, &[])?.as_bytes())?;
+        crate::util::write_atomic_exclusive(&m, manifest_text(pid, &[])?.as_bytes())?;
     }
     Ok(d)
 }
@@ -88,7 +89,7 @@ pub struct LocalFile {
 /// The player layer's data files (none when it was never made).
 pub fn files(dirs: &DataDirs, pid: &str) -> Result<Vec<LocalFile>> {
     crate::profile::get(dirs, pid)?;
-    content_files(&local_dir(dirs, pid))
+    content_files(&super::pack::current_dir(&local_dir(dirs, pid)))
 }
 
 /// `content/*.json` of a mod folder, by name.
@@ -132,7 +133,7 @@ pub fn write(dirs: &DataDirs, pid: &str, rel: &str, text: Option<&str>) -> Resul
             if !v.is_object() {
                 return Err(Error::new(ErrorCode::Schema, format!("{rel}: a data file is one {{ ... }} object")));
             }
-            crate::util::write_atomic(&p, t.as_bytes())
+            crate::util::write_atomic_exclusive(&p, t.as_bytes())
         }
         None => match std::fs::remove_file(&p) {
             Ok(()) => Ok(()),
@@ -160,6 +161,7 @@ pub fn save(dirs: &DataDirs, pid: &str) -> Result<Profile> {
 pub(crate) fn place(dirs: &DataDirs, p: &mut Profile) -> Result<Option<LibraryRef>> {
     let me = local_id(&p.id);
     let d = local_dir(dirs, &p.id);
+    super::pack::recover_dir(&d)?;
     let had = p.mods.kiln.iter().find(|m| m.id == me).cloned();
     if let Some(e) = &had
         && !d.join(crate::hash::MOD_MANIFEST).is_file()
@@ -171,17 +173,14 @@ pub(crate) fn place(dirs: &DataDirs, p: &mut Profile) -> Result<Option<LibraryRe
         if let Ok(at) = crate::library::path_of(dirs, &r)
             && at.is_dir()
         {
-            let tmp = crate::util::with_suffix(&d, ".tmp");
-            let _ = std::fs::remove_dir_all(&tmp);
-            crate::util::copy_tree(&at, &tmp)?;
-            super::pack::swap_in(&tmp, &d)?;
+            super::pack::replace_tree(&at, &d)?;
         }
     }
     p.mods.kiln.retain(|m| m.id != me);
     if content_files(&d)?.is_empty() {
         return Ok(None);
     }
-    crate::util::write_atomic(&d.join(crate::hash::MOD_MANIFEST), manifest_text(&p.id, &after_ids(p))?.as_bytes())?;
+    crate::util::write_atomic_exclusive(&d.join(crate::hash::MOD_MANIFEST), manifest_text(&p.id, &after_ids(p))?.as_bytes())?;
     let report = crate::library::import(dirs, std::slice::from_ref(&d), &mut NoProgress)?;
     let r = report.imported.iter().chain(&report.existing).find(|r| r.kind == ModKind::Kiln && r.id == me).cloned()
         .ok_or_else(|| Error::new(ErrorCode::Internal, format!("the library did not take the player layer {me}"))
@@ -306,6 +305,7 @@ pub fn drop(dirs: &DataDirs, pid: &str, keys: &[String]) -> Result<usize> {
         return Ok(0);
     }
     let d = local_dir(dirs, pid);
+    super::pack::recover_dir(&d)?;
     let mut list = content_files(&d)?;
     let before = list.clone();
     let mut gone = 0usize;
@@ -325,13 +325,13 @@ pub fn drop(dirs: &DataDirs, pid: &str, keys: &[String]) -> Result<usize> {
     }
     // all or nothing: the changed files go into a copy that replaces the working copy in one move
     if list != before {
-        let tmp = crate::util::with_suffix(&d, ".tmp");
-        let _ = std::fs::remove_dir_all(&tmp);
-        crate::util::copy_tree(&d, &tmp)?;
+        let stage = crate::library::TempDir::scratch(d.parent().unwrap(), "pack-local")?;
+        let tmp = stage.path();
+        crate::util::copy_tree(&d, tmp)?;
         for f in &list {
-            crate::util::write_atomic(&tmp.join(&f.path), f.text.as_bytes())?;
+            crate::util::write_atomic_exclusive(&tmp.join(&f.path), f.text.as_bytes())?;
         }
-        super::pack::swap_in(&tmp, &d)?;
+        super::pack::swap_in(tmp, &d)?;
     }
     Ok(gone)
 }

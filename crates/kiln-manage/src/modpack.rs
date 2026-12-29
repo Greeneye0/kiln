@@ -17,6 +17,13 @@ use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = "kiln-modpack.json";
 
+/// Pack records can live in a folder the creator edits directly.
+fn write_record(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut bytes = serde_json::to_vec_pretty(value)?;
+    bytes.push(b'\n');
+    crate::util::write_atomic_exclusive(path, &bytes)
+}
+
 /// Crucible packs (format 2, `.kilnpack`): build, verify, install as an instance, update, uninstall.
 pub mod pack;
 /// The three-way merge of a pack's config overrides.
