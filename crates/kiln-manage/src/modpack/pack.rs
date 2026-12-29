@@ -1268,6 +1268,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     // the 0.x mod API that every mod so far runs on (None: one needs this Kiln's line). A layer made here is written for this Kiln
     let last_zero = crate::semver::last_zero_api().filter(|_| req.layer.is_none());
     let mut zero_api = last_zero.as_ref().map(|_| SemVersion::new(0, 2, 0));
+    let (mut largest_mod, mut mod_bytes) = (0u64, 0u64);
     let mut newest = 315_532_800i64;
     let mut stamp = |p: &Path| {
         if let Ok(t) = std::fs::metadata(p).and_then(|m| m.modified()) {
@@ -1302,11 +1303,14 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 let file = at.file_name().and_then(|n| n.to_str()).ok_or_else(|| Error::invalid(format!("plugin {}: no file name", m.id)))?;
                 format!("{MODS_DIR}/plugin/{file}")
             } else { mod_path(kind, &m.id) };
+            let mut size = 0u64;
             for (rel, p) in files {
                 stamp(&p);
+                size = size.saturating_add(std::fs::metadata(&p).map_err(crate::util::io_at(&p, "reading"))?.len());
                 let zp = if kind == ModKind::Plugin { path.clone() } else { format!("{path}/{rel}") };
                 entries.push((zp, Src::Disk(p)));
             }
+            (largest_mod, mod_bytes) = (largest_mod.max(size), mod_bytes.saturating_add(size));
             let lib = libs.get(&(kind, m.id.clone()));
             let side = lib.and_then(|e| e.versions.iter().find(|v| v.hash == m.hash)).and_then(|v| v.side);
             let (dep, default) = match req.optional.get(&m.id) {
@@ -1347,7 +1351,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     }
     let kiln_ids: Vec<String> = mods.iter().filter(|m| m.kind == ModKind::Kiln).map(|m| m.id.clone()).collect();
     let (kiln, api) = match zero_api {
-        Some(api) => (ZERO_KILN.to_string(), api.to_string()),
+        Some(api) => (zero_kiln(largest_mod, mod_bytes).to_string(), api.to_string()),
         None => (kiln_floor(env!("CARGO_PKG_VERSION")), crate::profile::KILN_API.to_string()),
     };
     let mut index = PackIndex {
@@ -1897,9 +1901,13 @@ fn kiln_floor(tree: &str) -> String {
     }
 }
 
-/// The Kiln that a pack asks for when all its mods also run on the 0.2 line, as the packs made there do.
+/// The Kiln that a pack asks for when all its mods also run on the 0.2 line, as the packs made there do. Up to
+/// 0.2.0-dev.33.42 a file and a mod's archive could have 512 MiB, and the pack check took 2 GiB: one with a larger mod
+/// (`largest_mod`, unpacked) or more in all (`total`) asks for the Kiln that takes it.
 #[cfg(feature = "zip")]
-const ZERO_KILN: &str = "0.2.0-dev";
+fn zero_kiln(largest_mod: u64, total: u64) -> &'static str {
+    if largest_mod > 512 << 20 || total > 2 << 30 { "0.2.0-dev.33.43" } else { "0.2.0-dev" }
+}
 
 /// The 0.x mod API this mod of a pack asks for at least, when a Kiln of the 0.2 line (its last mod API: `last`) runs it too: a
 /// player who is still there can open the pack then. None when it needs a 1.x Kiln (its `apiVersion`, its `kiln` range, a
@@ -4322,6 +4330,23 @@ mod tests {
         assert!(!kiln_takes(">=1.1.0-beta", "1.0.5"), "a Kiln of the line before");
         // this very build
         assert!(kiln_takes(&format!(">={}", kiln_floor(env!("CARGO_PKG_VERSION"))), crate::version()));
+    }
+
+    #[test]
+    fn a_pack_too_large_for_an_older_kiln_asks_for_the_one_that_takes_it() {
+        const MIB: u64 = 1 << 20;
+        for (what, largest, total, large) in [
+            ("small", MIB, 3 * MIB, false),
+            ("at both limits", 512 * MIB, 2048 * MIB, false),
+            ("one mod over", 512 * MIB + 1, 600 * MIB, true),
+            ("many mods over", 400 * MIB, 2048 * MIB + 1, true),
+        ] {
+            let range = format!(">={}", zero_kiln(largest, total));
+            assert_eq!(kiln_takes(&range, "0.2.0-dev.33.42"), !large, "{what}");
+            for newer in ["0.2.0-dev.33.43", "1.0.0-beta.1", "1.0.0"] {
+                assert!(kiln_takes(&range, newer), "{what} on {newer}");
+            }
+        }
     }
 
     #[test]
